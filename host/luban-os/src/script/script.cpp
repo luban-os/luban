@@ -68,15 +68,24 @@ Json state_(const App& a) {
         j["perf"]["draw_ms_p95"] = dm.empty() ? 0.0 : dm[std::min(dm.size() - 1, dm.size() * 95 / 100)];
         j["perf"]["draw_ms_max"] = dm.empty() ? 0.0 : dm.back();
     }
-    j["tray"] = {{"backend", a.tray ? std::string(a.tray->backend()) : std::string{}}, {"error", a.tray_error},
-                 {"hidden", a.hidden}, {"said", a.tray_said}};
+    j["tray"] = {{"backend", a.tray_backend}, {"error", a.tray_error}, {"hidden", a.hidden}, {"said", a.tray_said},
+                 {"pid", a.tray_pid}};
     j["scale"] = imkit::scale();
     j["unit"] = imkit::unit();
     j["display"] = Json::array({ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y});
     if (a.window) j["fonts"] = a.window->font_dir().string();
     if (a.view == View::QuickStart) {
         j["quick_start"] = {{"said", a.quick_said}, {"can_make", a.quick_can_make}, {"more", a.more}, {"offer", a.new_offer},
-                            {"desktop", a.new_desktop}};
+                            {"desktop", a.new_desktop}, {"card", chosen_card_(a)}, {"traditional", a.new_trad},
+                            {"base", std::string(std::array<std::string_view, 3>{"tiny", "core", "desktop"}[static_cast<std::size_t>(std::clamp(a.new_base, 0, 2))])}};
+        // The groups as shown, each its cards (design 2026-10-19 §5.1).
+        Json groups = Json::array();
+        for (const auto& g : quick_groups_(const_cast<App&>(a))) {
+            Json cards = Json::array();
+            for (const auto& c : g.cards) cards.push_back(c.id);
+            groups.push_back({{"key", g.key}, {"cards", cards}});
+        }
+        j["quick_start"]["groups"] = groups;
         std::lock_guard l(const_cast<App&>(a).available_m);
         if (a.offers) {
             Json systems = Json::array(), desktops = Json::array();
@@ -108,6 +117,11 @@ Json state_(const App& a) {
             j["available"][name] = v.known ? (!v.listed ? "unlisted" : !v.here ? "not-here" : "yes") : "checking";
     }
     j["clipboard"] = a.window ? a.window->clipboard() : std::string{};
+    j["latency"] = Json::object();
+    for (const auto& [what, ms] : a.latency) j["latency"][what] = ms;
+    if (a.window)
+        j["window"] = {{"title", a.window->title()}, {"keyboard_grabbed", a.window->keyboard_grabbed()},
+                       {"pointer_locked", a.window->pointer_locked()}};
     j["admin_selected"] = a.admin_selected < static_cast<int>(a.systems.size()) ? a.systems[static_cast<std::size_t>(a.admin_selected)].name : std::string{};
     if (a.console) {
         // What a console shows, as text: its lines, trailing blanks dropped.
@@ -138,6 +152,11 @@ Json state_(const App& a) {
     if (a.display) {
         j["desktop"] = {{"texture", Json::array({a.texture.width, a.texture.height})},
                         {"asked", Json::array({a.desktop_size.width, a.desktop_size.height})}};
+        // The pointer: what the desktop says, and what the window shows now.
+        const auto p = a.display->pointer();
+        const auto [iw, ih] = a.window->pointer_image_size();
+        j["pointer"] = {{"said", p.shape}, {"shape", a.window->pointer_shown()}, {"custom", p.image.has_value()},
+                        {"size", Json::array({iw, ih})}, {"host_arrow", p.host_arrow}};
         if (a.display && a.display->shell()) {
             Json apps = Json::array(), windows = Json::array();
             for (const auto& app : a.display->applications()) apps.push_back(app.id);
@@ -308,6 +327,22 @@ void script_step_(App& a, Script& sc) {
             for (auto it = keys.rbegin(); it != keys.rend(); ++it) app.window->inject_key(*it, false);
         });
         next();
+    } else if (cmd == "press" || cmd == "release") {
+        // The button held down where the pointer goes, and let go: a drag.
+        float x = 0, y = 0;
+        words >> x >> y;
+        const bool down = cmd == "press";
+        sc.pending.push_back([x, y](App& app) { app.window->inject_pointer(x, y); });
+        sc.pending.push_back([x, y, down](App& app) { app.window->inject_button(x, y, 1, down); });
+        next();
+    } else if (cmd == "keydown" || cmd == "keyup") {
+        // A key held down, or let go: what is pressed meanwhile is pressed with it.
+        std::string k;
+        words >> k;
+        if (k.size() > 1) k[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(k[0])));
+        const bool down = cmd == "keydown";
+        sc.pending.push_back([k, down](App& app) { app.window->inject_key(k, down); });
+        next();
     } else if (cmd == "drop") {
         // A file dropped on the window, as a file manager drops it.
         std::string file;
@@ -354,10 +389,14 @@ void script_step_(App& a, Script& sc) {
             x = (it->second[0] + it->second[2]) / 2;
             y = (it->second[1] + it->second[3]) / 2;
         }
+        // `click <x> <y> right`: the other button.
+        std::string which;
+        words >> which;
+        const int button = which == "right" ? 3 : which == "middle" ? 2 : 1;
         sc.pending.push_back([x, y](App& app) { app.window->inject_pointer(x, y); });
         if (cmd == "click") {
-            sc.pending.push_back([x, y](App& app) { app.window->inject_button(x, y, 1, true); });
-            sc.pending.push_back([x, y](App& app) { app.window->inject_button(x, y, 1, false); });
+            sc.pending.push_back([x, y, button](App& app) { app.window->inject_button(x, y, button, true); });
+            sc.pending.push_back([x, y, button](App& app) { app.window->inject_button(x, y, button, false); });
         }
         next();
     } else if (cmd == "cell") {
@@ -369,9 +408,13 @@ void script_step_(App& a, Script& sc) {
         const float y = a.grid.y + (static_cast<float>(row) + 0.5f) * a.grid.cell_h;
         const int button = how == "middle" ? 2 : how == "right" ? 3 : 1;
         const int times = how == "double" ? 2 : how == "triple" ? 3 : 1;
-        sc.pending.push_back([x, y](App& app) { app.window->inject_pointer(x, y); });
+        // The move goes with the first press: clicks on one cell from two
+        // commands are as close as clicks from one (a frame apart each).
         for (int k = 0; k < times; ++k) {
-            sc.pending.push_back([x, y, button](App& app) { app.window->inject_button(x, y, button, true); });
+            sc.pending.push_back([x, y, button, k](App& app) {
+                if (k == 0) app.window->inject_pointer(x, y);
+                app.window->inject_button(x, y, button, true);
+            });
             sc.pending.push_back([x, y, button](App& app) { app.window->inject_button(x, y, button, false); });
         }
         next();
