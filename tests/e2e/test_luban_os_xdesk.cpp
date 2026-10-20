@@ -97,7 +97,7 @@ XTEST(LubanOs, XdeskStackedWindowsResizeBySuperRightDragAndByTheirBorders, .area
     const auto runtime = home.root() / "run";
     fs::create_directories(runtime);
     fs::permissions(runtime, fs::perms::owner_all, fs::perm_options::replace);
-    tk::write_file(home.root() / ".config" / "xdesk" / "state.json", R"({"arrangements":["stack"]})");
+    tk::write_file(home.root() / ".config" / "xdesk" / "wuxian.json", R"({"wuxian": 1, "workspaces": [{"id": 1, "rule": "stack"}]})");
     const auto client = colour_client(home).string();
     const auto before = home.root() / "before.ppm", corner = home.root() / "corner.ppm", border = home.root() / "border.ppm";
     auto r = run_script(home, std::format(R"(wait desktop
@@ -146,10 +146,11 @@ screenshot {}
     EXPECT_EQ(d[2], c[2]) << "the right edge stayed";
 }
 
-// The canvas's zoom is a view (design 2026-10-20 §9.1, G11): at 91 % a
-// click reaches the window, in its own coordinates, and the view stays.
+// The WuXian view's zoom is a view (design 2026-10-20 §9.1, G11; WuXian
+// §3.2): zoomed out to 77 % a click reaches the window, in its own
+// coordinates, and the view stays. The canvas session of before starts there.
 XTEST(LubanOs, XdeskCanvasZoomedWindowsTakeClicksAndTheViewStays, .area = "luban",
-      .covers = {"XDESK-CANVAS"}, .requires_ = {"linux", "xlings-bin"}) {
+      .covers = {"XDESK-CANVAS", "WUXIAN-VIEWS"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
     auto home = tk::Home::isolated("luban-os-xdesk-canvas-zoom");
@@ -158,7 +159,8 @@ XTEST(LubanOs, XdeskCanvasZoomedWindowsTakeClicksAndTheViewStays, .area = "luban
     fs::create_directories(runtime);
     fs::permissions(runtime, fs::perms::owner_all, fs::perm_options::replace);
     const auto client = colour_client(home).string();
-    const auto log = home.root() / "client.log", zoomed = home.root() / "zoomed.ppm", after = home.root() / "after.ppm";
+    const auto log = home.root() / "client.log", zoomed = home.root() / "zoomed.ppm", after = home.root() / "after.ppm",
+               whole = home.root() / "whole.ppm";
     tk::write_file(log, "");
     auto r = run_script(home, std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
@@ -169,23 +171,30 @@ screenshot {}
 click 550 400
 sleep 800
 screenshot {}
-)", zoomed.string(), after.string()),
+key Super+o
+sleep 1500
+screenshot {}
+)", zoomed.string(), after.string(), whole.string()),
                         {"--desktop-exec", xdesk_binary()->string(), "--profile", "canvas",
                          "--autostart", std::format("python3 {} c04040 --log {}", client, log.string())},
                         {{"XDG_RUNTIME_DIR", runtime.string()}});
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
-    const auto a = box_of(read_ppm(zoomed), kRed), b = box_of(read_ppm(after), kRed);
+    const auto a = box_of(read_ppm(zoomed), kRed), b = box_of(read_ppm(after), kRed), w = box_of(read_ppm(whole), kRed);
     ASSERT_GE(a[0], 0) << "no red window";
+    ASSERT_GE(w[0], 0) << "no red window in the workspace view";
     EXPECT_EQ(a, b) << "a click changes nothing of the view";
+    const double zoom = double(a[2] - a[0]) / double(w[2] - w[0]);
+    EXPECT_LT(zoom, 0.95) << "the WuXian view shows the workspace smaller";
+    EXPECT_GE(zoom, 0.5) << "and its windows still take the pointer";
     const auto said = tk::read_file(log);
     EXPECT_NE(said.find("button 272"), std::string::npos) << "the window got the click\n" << said;
-    // In its own coordinates: the point clicked, unzoomed (1 / 0.909).
+    // In its own coordinates: the point clicked, unzoomed.
     std::istringstream in(said.substr(said.find("button 272")));
     std::string word;
     int code = 0;
     double x = 0, y = 0;
     in >> word >> code >> word >> x >> y;
-    EXPECT_NEAR(x, (550 - a[0]) * 1.1, 6) << said;
+    EXPECT_NEAR(x, (550 - a[0]) / zoom, 6) << said;
 }
 
 // A client that draws to whole cells (foot) is told it is tiled and takes
@@ -224,19 +233,29 @@ screenshot {}
     EXPECT_EQ(green_start - red_end - 1, 4) << "between them only the gap (a short client left its own strip)";
 }
 
+// Super+O (design 2026-10-20 WuXian §3.2): the WuXian view -- the workspace
+// smaller on the plane, its three windows in it; zoomed out below half,
+// windows are pictures: a click selects one and the view stays, twice goes
+// in at 100 %; Super+O again: the workspace view, as it was.
 XTEST(LubanOs, XdeskCanvasShowsEveryWindowInItsOverviewAClickSelectsTwiceGoesIn, .area = "luban",
-      .covers = {"XDESK-COMPOSITOR", "XDESK-LAYOUT", "XDESK-CANVAS"}, .requires_ = {"linux", "xlings-bin"}) {
+      .covers = {"XDESK-COMPOSITOR", "XDESK-LAYOUT", "XDESK-CANVAS", "WUXIAN-VIEWS"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
     auto home = tk::Home::isolated("luban-os-xdesk-canvas");
     ASSERT_EQ(home.xlings({"self", "init"}).exit_code, 0);
-    const auto all = home.root() / "overview.ppm", once = home.root() / "once.ppm", in = home.root() / "in.ppm";
-    auto r = xdesk_with(home, "canvas", std::format(R"(wait desktop
+    const auto start = home.root() / "start.ppm", all = home.root() / "wuxian.ppm", small = home.root() / "small.ppm",
+               once = home.root() / "once.ppm", in = home.root() / "in.ppm", back = home.root() / "back.ppm";
+    std::string out;
+    for (int k = 0; k < 6; ++k) out += "key Super+-\nsleep 200\n";
+    auto r = xdesk_with(home, "xdesk", std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
 sleep 3000
+screenshot {}
 key Super+o
-sleep 1000
+sleep 1500
 screenshot {}
+screenshot {}
+{}sleep 800
 screenshot {}
 click desktop
 sleep 1000
@@ -245,23 +264,32 @@ click desktop
 click desktop
 sleep 1000
 screenshot {}
-)", all.string(), artifact("xdesk-canvas-overview.bmp").string(), once.string(), in.string()));
+key Super+o
+sleep 1500
+screenshot {}
+)", start.string(), all.string(), artifact("xdesk-wuxian-view.bmp").string(), out, small.string(), once.string(), in.string(),
+                                                     back.string()));
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
-    // Zoomed out: the three side by side, the middle one in the middle.
+    const auto s0 = box_of(read_ppm(start), kGreen);
+    ASSERT_GE(s0[0], 0) << "no green window";
+    // The WuXian view: the three side by side, green in the middle, the
+    // workspace smaller than the screen (the plane around it).
     const auto a = read_ppm(all);
     std::set<std::array<int, 3>> seen;
-    for (int x = 0; x < 1100; x += 10) seen.insert(a.at(x, 350));
+    for (int x = 0; x < 1100; x += 6) seen.insert(a.at(x, 350));
     EXPECT_TRUE(seen.contains(kRed) && seen.contains(kGreen) && seen.contains(kBlue));
     EXPECT_EQ(a.at(550, 350), kGreen);
-    // One click selects it: the view stays (design 2026-10-20 §9.1, G11).
-    EXPECT_NE(read_ppm(once).at(150, 350), kGreen) << "a click does not zoom in";
-    EXPECT_EQ(read_ppm(once).at(550, 350), kGreen);
-    // Twice: back to 1, it in the middle of the view.
-    const auto b = read_ppm(in);
-    EXPECT_EQ(b.at(550, 350), kGreen);
-    EXPECT_EQ(b.at(150, 350), kGreen) << "still zoomed out (it is as wide as it was made)";
-    EXPECT_EQ(b.at(950, 350), kGreen);
-    EXPECT_NE(a.at(150, 350), kGreen) << "the overview did not zoom out";
+    EXPECT_NE(a.at(3, 350), kRed) << "the workspace is smaller than the screen";
+    // Below half: a click selects -- the view stays.
+    const auto g = box_of(read_ppm(small), kGreen);
+    EXPECT_LT(g[2] - g[0], (s0[2] - s0[0]) / 2) << "zoomed out below half";
+    EXPECT_EQ(box_of(read_ppm(once), kGreen), g) << "a click does not move the view";
+    // Twice: in at 100 %, green in the middle.
+    const auto i = box_of(read_ppm(in), kGreen);
+    EXPECT_EQ(read_ppm(in).at(550, 350), kGreen);
+    EXPECT_NEAR(i[2] - i[0], s0[2] - s0[0], 3) << "its own size";
+    // Back to the workspace view: as it was.
+    EXPECT_EQ(box_of(read_ppm(back), kGreen), s0);
 }
 
 XTEST(LubanOs, XdeskSwitchesArrangementsAndComesBackToTheSameLayout, .area = "luban",
@@ -272,8 +300,8 @@ XTEST(LubanOs, XdeskSwitchesArrangementsAndComesBackToTheSameLayout, .area = "lu
     ASSERT_EQ(home.xlings({"self", "init"}).exit_code, 0);
     const auto split = home.root() / "split.ppm", whole = home.root() / "whole.ppm", back = home.root() / "back.ppm";
     // Tiled: blue joins green's column (Super+[); stacked (Super+m): blue the
-    // whole output (Super+f), then free again; on to the canvas and back to
-    // tiling: the columns as they were.
+    // whole output (Super+f), then free again; back to tiling (Super+m): the
+    // columns as they were.
     auto r = xdesk_with(home, "classic", std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
 sleep 3000
@@ -286,8 +314,6 @@ key Super+f
 sleep 1000
 screenshot {}
 key Super+f
-sleep 500
-key Super+m
 sleep 500
 key Super+m
 sleep 1000
@@ -347,6 +373,45 @@ state {}
     EXPECT_EQ(c["shape"], "default") << c.dump();
 }
 
+XTEST(LubanOs, AShakenPointerGrowsInTheDesktopsAccentAndShrinksBack, .area = "luban",
+      .covers = {"CURSOR-LOCATE", "CURSOR-SHAKE"}, .requires_ = {"linux", "xlings-bin"}) {
+    if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
+    if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
+    auto home = tk::Home::isolated("luban-os-pointer-shake");
+    ASSERT_EQ(home.xlings({"self", "init"}).exit_code, 0);
+    const auto runtime = home.root() / "run";
+    fs::create_directories(runtime);
+    fs::permissions(runtime, fs::perms::owner_all, fs::perm_options::replace);
+    const auto still = home.root() / "still.json", shaken = home.root() / "shaken.json", after = home.root() / "after.json";
+    // Over xdesk's panel, back and forth 500 px a dozen times as fast as the
+    // script goes: shaken. Then still: back to its size within a second.
+    std::string strokes;
+    for (int k = 0; k < 12; ++k) strokes += std::format("move {} 8\n", k % 2 ? 800 : 300);
+    auto r = run_script(home, std::format(R"(wait desktop
+waitfor desktop.texture.0 1100
+sleep 2500
+move 550 8
+sleep 800
+state {}
+{}state {}
+sleep 1800
+state {}
+)", still.string(), strokes, shaken.string(), after.string()),
+                        {"--desktop-session", "xdesk", "--desktop-exec", xdesk_binary()->string(), "--profile", "xdesk"},
+                        {{"XDG_RUNTIME_DIR", runtime.string()}});
+    ASSERT_EQ(r.exit_code, 0) << r.transcript();
+    const auto a = read_state(still)["pointer"], b = read_state(shaken)["pointer"], c = read_state(after)["pointer"];
+    // xdesk said how (its settings' defaults: grow and colour, 4 times, the accent).
+    EXPECT_EQ(a["locate"]["mode"], "grow-color") << a.dump();
+    EXPECT_EQ(a["locate"]["max"], 4) << a.dump();
+    EXPECT_EQ(a["locate"]["color"], "5e9cff") << a.dump();
+    EXPECT_EQ(a["drawn"], "default@1") << a.dump();
+    const auto drawn = b["drawn"].get<std::string>();
+    ASSERT_TRUE(drawn.starts_with("default@")) << b.dump();
+    EXPECT_GT(std::stod(drawn.substr(8)), 1.0) << "shaken, it grows: " << b.dump();
+    EXPECT_EQ(c["drawn"], "default@1") << "still, it is its size again: " << c.dump();
+}
+
 XTEST(LubanOs, AWindowThatDrawsNoPointerGetsXdesksInItsFrames, .area = "luban",
       .covers = {"LUBAN-OS-POINTER", "XDESK-COMPOSITOR"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
@@ -376,12 +441,12 @@ XTEST(LubanOs, AWindowThatDrawsNoPointerGetsXdesksInItsFrames, .area = "luban",
     EXPECT_EQ(read_ppm(shot).at(203, 153), (std::array<int, 3>{0x00, 0xff, 0x00})) << "the pointer, drawn where it is";
 }
 
-// Super+m held: the arrangements as cards, the next one lit; m again for the
-// one after; Super let go chooses it -- and the session after starts as it
-// was left (design 2026-10-19 §17.5, §17.12). A state.json that cannot be read
-// is said and never written over.
+// Super+m held: the rules as cards, the other one lit; Super let go chooses
+// it -- and the session after starts as it was left (design 2026-10-19
+// §17.5; 2026-10-20 WuXian §3.14). A wuxian.json that cannot be read is kept
+// beside, and WuXian starts anew.
 XTEST(LubanOs, XdeskChoosesArrangementsHeldWithSuperAndKeepsThem, .area = "luban",
-      .covers = {"XDESK-ARRANGEMENTS", "XDESK-COMPOSITOR"}, .requires_ = {"linux", "xlings-bin"}) {
+      .covers = {"XDESK-ARRANGEMENTS", "XDESK-COMPOSITOR", "WUXIAN-STATE"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
     auto home = tk::Home::isolated("luban-os-xdesk-chooser");
@@ -396,8 +461,9 @@ XTEST(LubanOs, XdeskChoosesArrangementsHeldWithSuperAndKeepsThem, .area = "luban
                            std::format("python3 {} c04040", client)},
                           {{"XDG_RUNTIME_DIR", runtime.string()}});
     };
-    const auto state = home.root() / ".config" / "xdesk" / "state.json";
-    auto arrangement = [&] { return Json::parse(tk::read_file(state))["arrangements"][0].get<std::string>(); };
+    // The workspace's rule as WuXian keeps it (wuxian.json, design 2026-10-20 WuXian §3.14).
+    const auto kept = home.root() / ".config" / "xdesk" / "wuxian.json";
+    auto rule = [&] { return Json::parse(tk::read_file(kept))["workspaces"][0]["rule"].get<std::string>(); };
     const auto held = home.root() / "held.ppm";
     auto r = session(std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
@@ -407,33 +473,33 @@ key m
 sleep 800
 screenshot {}
 screenshot {}
-key m
 keyup Super
-sleep 800
+sleep 2000
 )", held.string(), artifact("xdesk-chooser.bmp").string()));
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
     EXPECT_NE(read_ppm(held).at(550, 380), kRed) << "the chooser over the desktop while Super is held";
-    EXPECT_EQ(arrangement(), "canvas") << "tile, then stack, then canvas: chosen on letting Super go";
-    EXPECT_EQ(Json::parse(tk::read_file(state))["last"], "canvas");
-    // The next session starts as it was left: the next one from canvas is tile.
+    EXPECT_EQ(rule(), "stack") << "tile's other: chosen on letting Super go";
+    // The next session starts as it was left: stack's other is tile.
     r = session(R"(wait desktop
 waitfor desktop.texture.0 1100
 sleep 1500
 key Super+m
-sleep 800
+sleep 2000
 )");
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
-    EXPECT_EQ(arrangement(), "tile");
-    // Unreadable: started as new, and the file is the person's still.
-    tk::write_file(state, "{\"arrangements\": [");
+    EXPECT_EQ(rule(), "tile");
+    // Unreadable: started as new, the file it could not read kept beside it.
+    tk::write_file(kept, "{\"wuxian\": [");
     r = session(R"(wait desktop
 waitfor desktop.texture.0 1100
-sleep 1500
-key Super+m
-sleep 800
+sleep 2500
 )");
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
-    EXPECT_EQ(tk::read_file(state), "{\"arrangements\": [");
+    bool aside = false;
+    for (const auto& f : fs::directory_iterator(kept.parent_path()))
+        if (f.path().filename().string().starts_with("wuxian.json.before-") && tk::read_file(f.path()) == "{\"wuxian\": [") aside = true;
+    EXPECT_TRUE(aside) << "the file it could not read is kept";
+    EXPECT_TRUE(Json::parse(tk::read_file(kept)).is_object()) << "and WuXian is kept anew";
 }
 
 // A window's title bar, the other button: its menu (design 2026-10-19 §18.1).
@@ -449,7 +515,8 @@ XTEST(LubanOs, XdeskTitleBarMenuActsOnItsWindow, .area = "luban",
     const auto client = colour_client(home).string();
     const auto menu = home.root() / "menu.ppm", closed = home.root() / "closed.ppm";
     // One window, its title bar under the panel; the menu's last item closes it
-    // (4 items, a line, 4 workspaces, a line, Close: rows of 30, lines of 9).
+    // (4 items, a line, the one workspace and WuXian, a line, Close: rows of
+    // 30, lines of 9).
     auto r = run_script(home, std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
 sleep 2500
@@ -457,7 +524,7 @@ click 300 50 right
 sleep 600
 screenshot {}
 screenshot {}
-click 420 331
+click 420 271
 sleep 1200
 screenshot {}
 )", menu.string(), artifact("xdesk-window-menu.bmp").string(), closed.string()),
@@ -488,11 +555,11 @@ screenshot {}
     EXPECT_EQ(read_ppm(two).at(550, 400), kRed) << "on the second, as its rule says";
 }
 
-// A window dragged by its title (design 2026-10-19 §17.9): a preview where it
-// would land, and there it goes when let go -- red over the top of green is
-// red above green in green's column.
+// A window dragged by its title (design 2026-10-20 WuXian §3.8): the
+// arrangement frozen, a preview where it would land, and there it goes when
+// let go -- red over the top of green is red above green in green's column.
 XTEST(LubanOs, XdeskDraggedWindowLandsWhereItsPreviewWas, .area = "luban",
-      .covers = {"XDESK-DRAG-SNAP", "XDESK-COMPOSITOR"}, .requires_ = {"linux", "xlings-bin"}) {
+      .covers = {"XDESK-DRAG-SNAP", "XDESK-COMPOSITOR", "WUXIAN-DRAG"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
     auto home = tk::Home::isolated("luban-os-xdesk-drag");
@@ -520,10 +587,14 @@ screenshot {}
                          "--autostart", std::format("sh -c 'sleep 0.6; exec python3 {} 40c040'", client)},
                         {{"XDG_RUNTIME_DIR", runtime.string()}});
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
-    // While dragged: green's top half shows where red would go (the accent over green).
-    EXPECT_NE(read_ppm(during).at(1000, 250), kGreen) << "a preview over the top of green";
-    // And green already where the drop leaves it: the whole width, below (design 2026-10-20 §7.5, G6).
-    EXPECT_EQ(read_ppm(during).at(300, 600), kGreen) << "the others move to where the drop leaves them";
+    // While dragged: green's top half shows where red would go (the accent
+    // over green, see-through); nothing moves -- green where it is, red's own
+    // place kept (design 2026-10-20 WuXian §3.8).
+    const auto d = read_ppm(during);
+    EXPECT_NE(d.at(1000, 250), kGreen) << "a preview over the top of green";
+    EXPECT_NE(d.at(300, 600), kGreen) << "green does not move while red is dragged";
+    EXPECT_NE(d.at(1000, 600), kRed) << "green's bottom half is green's still";
+    EXPECT_NE(d.at(150, 600), kGreen) << "red's place is kept";
     // Let go: one column, red above green.
     const auto a = read_ppm(after);
     EXPECT_EQ(a.at(550, 200), kRed);
@@ -531,7 +602,7 @@ screenshot {}
 }
 
 XTEST(LubanOs, XdeskLauncherStartsWhatIsTypedAndThePanelSwitchesWorkspaces, .area = "luban",
-      .covers = {"XDESK-COMPOSITOR", "XDESK-SHELL", "XDESK-APPS"}, .requires_ = {"linux", "xlings-bin"}) {
+      .covers = {"XDESK-COMPOSITOR", "XDESK-SHELL", "XDESK-APPS", "WUXIAN-WORKSPACES"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
     auto home = tk::Home::isolated("luban-os-xdesk-launcher");
@@ -544,8 +615,34 @@ XTEST(LubanOs, XdeskLauncherStartsWhatIsTypedAndThePanelSwitchesWorkspaces, .are
     tk::write_file(data / "applications" / "greenery.desktop",
                    std::format("[Desktop Entry]\nType=Application\nName=Greenery\nExec=python3 {} 40c040\n",
                                colour_client(home).string()));
-    const auto open = home.root() / "open.ppm", started = home.root() / "started.ppm", other = home.root() / "other.ppm";
+    const std::vector<std::string> args{"--desktop-exec", xdesk_binary()->string(), "--profile", "classic"};
+    const std::map<std::string, std::string> env{{"XDG_RUNTIME_DIR", runtime.string()}, {"XDG_DATA_DIRS", data.string()},
+                                                 {"HOME", home.root().string()}};
+    // A second workspace (Super+Ctrl+N), back to the first: the status bar
+    // shows it -- its shape in its colour (design 2026-10-20 WuXian §3.13).
+    const auto bar = home.root() / "bar.ppm";
     auto r = run_script(home, std::format(R"(wait desktop
+waitfor desktop.texture.0 1100
+sleep 500
+key Super+Ctrl+n
+sleep 500
+key Super+1
+sleep 1500
+screenshot {}
+screenshot {}
+)", bar.string(), artifact("xdesk-status-bar.bmp").string()), args, env);
+    ASSERT_EQ(r.exit_code, 0) << r.transcript();
+    const auto teal = std::array<int, 3>{0x3f, 0xbf, 0xb0};   // workspace 2's colour (openwx::color_for(2))
+    int chip = -1;
+    {
+        const auto img = read_ppm(bar);
+        for (int x = 0; x < img.width / 2 && chip < 0; ++x)
+            for (int y = 6; y < 24; ++y)
+                if (img.at(x, y) == teal) { chip = x + 3; break; }
+    }
+    ASSERT_GE(chip, 0) << "no shape of workspace 2's colour on the status bar";
+    const auto open = home.root() / "open.ppm", started = home.root() / "started.ppm", other = home.root() / "other.ppm";
+    r = run_script(home, std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
 sleep 500
 key Super+space
@@ -558,13 +655,11 @@ key Return
 sleep 2500
 screenshot {}
 screenshot {}
-click 109 15
-sleep 500
+click {} 15
+sleep 800
 screenshot {}
-)", open.string(), artifact("xdesk-launcher.bmp").string(), started.string(), artifact("xdesk-launched.bmp").string(),
-                                          other.string()),
-                        {"--desktop-exec", xdesk_binary()->string(), "--profile", "classic"},
-                        {{"XDG_RUNTIME_DIR", runtime.string()}, {"XDG_DATA_DIRS", data.string()}, {"HOME", home.root().string()}});
+)", open.string(), artifact("xdesk-launcher.bmp").string(), started.string(), artifact("xdesk-launched.bmp").string(), chip,
+                                     other.string()), args, env);
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
     // The launcher is up, its first row chosen (the accent's blue).
     const auto a = read_ppm(open);
@@ -572,7 +667,7 @@ screenshot {}
     // Enter started it: green fills the output under the panel.
     const auto b = read_ppm(started);
     EXPECT_EQ(b.at(550, 400), kGreen);
-    // Workspace 2 from the panel: empty.
+    // Workspace 2 from the status bar (kept from the session before): empty.
     const auto c = read_ppm(other);
     EXPECT_NE(c.at(550, 400), kGreen);
 }
@@ -621,7 +716,8 @@ XTEST(LubanOs, XdeskTakesAPersonsSettingsOverItsProfiles, .area = "luban", .cove
     fs::create_directories(runtime);
     fs::permissions(runtime, fs::perms::owner_all, fs::perm_options::replace);
     fs::create_directories(config / "xdesk");
-    tk::write_file(config / "xdesk" / "classic.ini", "[theme]\nbackground = #203040\n[desktop]\ngap = 0\n");
+    // The person's xdesk.ini, which every session reads (the classic one of before too).
+    tk::write_file(config / "xdesk" / "xdesk.ini", "[theme]\nbackground = #203040\n[desktop]\ngap = 0\n");
     auto r = run_script(home, std::format("wait desktop\nwaitfor desktop.texture.0 1100\nsleep 500\nframes 2\nscreenshot {}\n", shot.string()),
                         {"--desktop-exec", xdesk_binary()->string(), "--profile", "classic"},
                         {{"XDG_RUNTIME_DIR", runtime.string()}, {"XDG_CONFIG_HOME", config.string()}});
@@ -685,17 +781,18 @@ bool tinted_(const Image& img, int channel) {
 // others, fitted, the chosen one as it is and the rest dimmed; Tab by
 // recency, and letting Alt go focuses it, the windows back in their places.
 XTEST(LubanOs, XdeskAltTabGoesBackQuicklyAndHeldShowsEveryWindowWhereItIs, .area = "luban",
-      .covers = {"XDESK-SWITCHERS"}, .requires_ = {"linux", "xlings-bin"}) {
+      .covers = {"XDESK-SWITCHERS", "XDESK-HIGHLIGHT"}, .requires_ = {"linux", "xlings-bin"}) {
     if (!app_binary()) GTEST_SKIP() << "no luban-os beside the xlings under test";
     if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
     auto home = tk::Home::isolated("luban-os-xdesk-alt-tab");
     ASSERT_EQ(home.xlings({"self", "init"}).exit_code, 0);
-    const auto quick = home.root() / "quick.ppm", spread = home.root() / "spread.ppm", chosen = home.root() / "chosen.ppm";
+    const auto quick = home.root() / "quick.ppm", spread = home.root() / "spread.ppm", lit = home.root() / "lit.ppm",
+               chosen = home.root() / "chosen.ppm";
     auto r = xdesk_with(home, "classic", std::format(R"(wait desktop
 waitfor desktop.texture.0 1100
 sleep 3000
 key Alt+Tab
-sleep 600
+sleep 2000
 key Super+Left
 sleep 1000
 screenshot {}
@@ -706,9 +803,11 @@ screenshot {}
 screenshot {}
 key Tab
 keyup Alt
-sleep 1200
+sleep 300
 screenshot {}
-)", quick.string(), spread.string(), artifact("xdesk-alt-tab.bmp").string(), chosen.string()));
+sleep 2000
+screenshot {}
+)", quick.string(), spread.string(), artifact("xdesk-alt-tab.bmp").string(), lit.string(), chosen.string()));
     ASSERT_EQ(r.exit_code, 0) << r.transcript();
     // Blue was focused; Alt+Tab went to green, and left of green is red.
     const auto a = read_ppm(quick);
@@ -723,7 +822,11 @@ screenshot {}
     EXPECT_TRUE(tinted_(b, 0)) << "red shown";
     EXPECT_TRUE(tinted_(b, 2)) << "blue shown";
     EXPECT_EQ(box_of(b, kRed)[0], -1) << "the others dimmed";
-    // Tab: blue; Alt let go: blue focused, the strip scrolled to it.
+    // Tab: blue; Alt let go: blue focused and lit a moment, the others
+    // dimmed (design 2026-10-20 WuXian §4.3) -- then all as they are.
+    const auto l = read_ppm(lit);
+    EXPECT_EQ(l.at(825, 400), kBlue) << "the one chosen, lit";
+    EXPECT_NE(l.at(275, 400), kGreen) << "the others dimmed while it is";
     const auto c = read_ppm(chosen);
     EXPECT_EQ(c.at(275, 400), kGreen);
     EXPECT_EQ(c.at(825, 400), kBlue);
@@ -859,9 +962,9 @@ state {}
     EXPECT_EQ(m["desktop"]["texture"][0], 1100) << m.dump();
     EXPECT_NE(m["window"]["title"].get<std::string>().find("mirroring display 1"), std::string::npos) << m["window"]["title"];
     EXPECT_GE(box_of(read_ppm(shot), kRed)[0], 0) << "the desktop's window, shown in the second";
-    // Its keys are the desktop's: Super+m there arranged the workspace.
-    const auto state = Json::parse(tk::read_file(first.root() / ".config" / "xdesk" / "state.json"));
-    EXPECT_EQ(state["arrangements"][0], "stack") << state.dump();
+    // Its keys are the desktop's: Super+m there arranged the workspace (WuXian keeps it).
+    const auto state = Json::parse(tk::read_file(first.root() / ".config" / "xdesk" / "wuxian.json"));
+    EXPECT_EQ(state["workspaces"][0]["rule"], "stack") << state.dump();
     // The first closed: the desktop went on, this window its primary at its own size.
     const auto p = Json::parse(tk::read_file(primary));
     EXPECT_NE(p["desktop"]["texture"][0], 1100) << p.dump();
@@ -917,18 +1020,18 @@ sleep 600
 key Escape
 sleep 300
 key Super+/
-sleep 400
+sleep 800
 type maxim
-sleep 300
+sleep 1000
 key Down
 key Down
 key Down
 key Return
-sleep 300
-key Super+Shift+x
 sleep 600
+key Super+Shift+x
+sleep 1000
 key Escape
-sleep 400
+sleep 600
 )", maximized.string(), settings.string(), artifact("xdesk-settings.bmp").string()));
     });
     // The control socket, as `xdesk msg` uses it.
@@ -975,10 +1078,51 @@ sleep 400
     // The settings over the desktop.
     const auto s = read_ppm(settings);
     EXPECT_NE(s.at(550, 400), kBlue) << "a card over the windows";
-    // The layout page's first choice: this workspace stacked, kept.
-    const auto state = Json::parse(tk::read_file(home.root() / ".config" / "xdesk" / "state.json"));
-    EXPECT_EQ(state["arrangements"][0], "stack") << state.dump();
+    // The layout page's first choice: this workspace stacked, kept (wuxian.json).
+    const auto state = Json::parse(tk::read_file(home.root() / ".config" / "xdesk" / "wuxian.json"));
+    EXPECT_EQ(state["workspaces"][0]["rule"], "stack") << state.dump();
     // The keys page: maximize given Super+Shift+X, kept in keys.json.
     const auto keys = Json::parse(tk::read_file(home.root() / ".config" / "xdesk" / "keys.json"));
     EXPECT_EQ(keys["maximize"], Json::array({"Super+Shift+x"})) << keys.dump();
+}
+
+// The renderer (design 2026-10-20 WuXian §7.2): the GPU when one draws, else
+// software -- and every step that fails says why, as the log and the About
+// page say it. CI has no GPU: each failure is made to happen.
+XTEST(LubanOs, XdeskDrawsInSoftwareWhenNoGpuDrawsAndSaysWhy, .area = "luban", .covers = {"GPU-SELECT"},
+      .requires_ = {"linux", "xlings-bin"}) {
+    if (!xdesk_binary()) GTEST_SKIP() << "no xdesk beside luban-os (mcpp build -p xdesk-app)";
+    auto home = tk::Home::isolated("xdesk-renderer");
+    const auto runtime = home.root() / "run";
+    fs::create_directories(runtime);
+    fs::permissions(runtime, fs::perms::owner_all, fs::perm_options::replace);
+    auto start = [&](std::map<std::string, std::string> extra) {
+        tk::RunOptions o;
+        o.argv = {xdesk_binary()->string(), "--profile", "xdesk"};
+        o.env = {{"PATH", "/usr/bin:/bin"}, {"HOME", home.root().string()}, {"XDG_RUNTIME_DIR", runtime.string()},
+                 {"XDG_CONFIG_HOME", (home.root() / "config").string()}};
+        o.env.insert(extra.begin(), extra.end());
+        // Its window's hello, then the stream ends: xdesk starts, draws, ends.
+        const std::string hello = "65535 800 600 1 0";
+        o.stdin_data = std::string("H") + char(0) + char(0) + char(0) + char(hello.size()) + hello;
+        o.timeout = std::chrono::seconds(30);
+        return tk::run(o);
+    };
+    auto said = [](const tk::RunResult& r) {
+        const auto at = r.err.find("xdesk: renderer: ");
+        return at == std::string::npos ? std::string{} : r.err.substr(at, r.err.find('\n', at) - at);
+    };
+    const auto chosen = start({{"XDESK_RENDERER", "pixman"}});
+    EXPECT_NE(said(chosen).find("software (pixman): XDESK_RENDERER=pixman"), std::string::npos) << chosen.transcript();
+    const auto none = start({{"XDESK_RENDER_NODES", (home.root() / "no-such-node").string()}});
+    EXPECT_NE(said(none).find("no render node"), std::string::npos) << none.transcript();
+    // A node that opens and is no GPU: EGL and GLES do not start on it.
+    const auto not_gpu = start({{"XDESK_RENDER_NODES", "/dev/null"}});
+    EXPECT_NE(said(not_gpu).find("EGL and GLES did not start on /dev/null"), std::string::npos) << not_gpu.transcript();
+    // One that cannot be opened.
+    const auto closed = home.root() / "closed";
+    tk::write_file(closed, "");
+    fs::permissions(closed, fs::perms::none, fs::perm_options::replace);
+    const auto refused = start({{"XDESK_RENDER_NODES", closed.string()}});
+    if (!std::ifstream(closed)) EXPECT_NE(said(refused).find("cannot be opened"), std::string::npos) << refused.transcript();
 }
