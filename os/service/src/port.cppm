@@ -8,13 +8,15 @@ export module luban.service.port;
 import std;
 import nlohmann.json;
 import luban.service.events;
+import opencaps;
 
 export namespace luban::service {
 
 namespace fs = std::filesystem;
 
-// The lowest xlings interface protocol this luban speaks (subos_command).
-inline constexpr std::string_view kMinProtocol = "1.9";
+// What this luban needs of the xlings it drives, in opencaps' words (registry: openlifa opencaps
+// SPEC.md §5): interface A with subos_command.
+inline const std::vector<opencaps::Need> kNeeds{{"xlings-interface", 1}};
 
 class Port {
 public:

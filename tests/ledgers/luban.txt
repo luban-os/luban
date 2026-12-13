@@ -796,3 +796,7 @@ ROOT-SAME-TREE
 # Real PID 1 startup through preparing exec init takes at most 200 milliseconds, including
 # fallback and boot --now
 PERF-STAGE0
+# luban and the xlings it drives compare opencaps provides and needs in the handshake; an xlings that
+# answers only its protocol is read as the provisions that protocol had; an unmet need names the side
+# to upgrade
+CAPS-HANDSHAKE

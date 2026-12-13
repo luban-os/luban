@@ -5,6 +5,7 @@ import nlohmann.json;
 import luban.platform;
 import luban.platform.stream;
 import luban.service.events;
+import opencaps;
 
 namespace luban::service {
 
@@ -75,12 +76,22 @@ std::optional<std::string> Port::handshake() const {
     if (rc != 0)
         return std::format("cannot run {} ({}): luban drives xlings", xlings_.string(),
                            err.empty() ? std::format("exit {}", rc) : err.substr(0, err.find('\n')));
-    auto j = nlohmann::json::parse(out, nullptr, false);
-    const auto have = j.is_object() ? j.value("protocol_version", "") : std::string{};
-    if (have.empty() || protocol_parts_(have) < protocol_parts_(kMinProtocol))
-        return std::format("this xlings speaks interface protocol {}; luban needs {} or newer -- update it: "
-                           "xlings self update", have.empty() ? "(unknown)" : have, kMinProtocol);
-    return std::nullopt;
+    const auto j = nlohmann::json::parse(out, nullptr, false);
+    // What it provides, in opencaps' words (interface protocol 1.21); an xlings before them said only
+    // its protocol, and 1.9 is interface A with subos_command: xlings-interface level 1.
+    opencaps::Provides provides;
+    if (j.is_object() && j.contains("provides") && j["provides"].is_array()) {
+        for (const auto& p : j["provides"])
+            if (p.is_string()) (void)opencaps::parse_provision(p.get<std::string>(), provides);
+    } else if (const auto have = j.is_object() ? j.value("protocol_version", "") : std::string{};
+               !have.empty() && protocol_parts_(have) >= protocol_parts_("1.9")) {
+        provides["xlings-interface"] = 1;
+    }
+    const auto unmet = opencaps::unmet(kNeeds, provides);
+    if (unmet.empty()) return std::nullopt;
+    // A need the registry here does not know: this luban is behind. Otherwise xlings is.
+    if (!unmet.front().known) return std::format("{} -- update luban", unmet.front().why());
+    return std::format("this xlings does not do what luban needs: {} -- update it: xlings self update", unmet.front().why());
 }
 
 int Port::capability(std::string_view name, const nlohmann::json& args, const Sink& sink,
