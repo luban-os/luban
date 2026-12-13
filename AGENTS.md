@@ -20,6 +20,9 @@ xlings' `.agents/docs/2026-12-11-ecosystem-unified-design.md` (supplement three:
   isolated homes and never a person's. Every push runs the set `ci`; the scripts that boot systems
   (`tests/e2e/*.sh`) and the ledger are the integration workflow's.
 - **Privacy**: nothing identifies a person (`tools/lint.sh`).
-- **Releases** are paused (xlings' design 2026-12-05 §3.6): `tools/luban_release.sh`,
-  `tools/luban_os_release.sh`, `tools/cursors_release.sh` when they resume.
-- Commits: `<type>(<scope>): <description>`; CI passes on Linux (x86_64, aarch64), macOS and Windows.
+- **Releases** are paused (xlings' design 2026-12-05 §3.6): `tools/luban_release.sh` (luban built
+  here, static on Linux, with `luban-init`), `tools/luban_os_release.sh`, `tools/cursors_release.sh`
+  when they resume. The integration workflow builds the release's luban and runs it with an xlings
+  candidate (`tools/ci/xlings_candidate.sh`), its C++ cases and its host-matrix scenarios.
+- Commits: `<type>(<scope>): <description>`; CI passes on Linux x86_64, macOS and Windows (aarch64 when
+  xim:mesa has an aarch64 artifact).

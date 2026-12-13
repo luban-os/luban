@@ -2,3 +2,4 @@ target/
 .mtest/
 mcpp.lock
 compile_commands.json
+.deps/

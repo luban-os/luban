@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, eco/split]
+    branches: [main]
   pull_request:
   workflow_dispatch:
   # Luban is built against base's and hal's branches (eco/split) as its manifests name them, and
@@ -30,7 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+        # No ubuntu-24.04-arm: the desktop's graphics stack (xim:mesa) has no linux-aarch64 artifact
+        # in the index yet.
+        os: [ubuntu-24.04, macos-15, windows-2025]
     defaults:
       run:
         shell: bash

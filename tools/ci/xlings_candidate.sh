@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The xlings Luban is integrated with: the release candidate (artifact xlings-linux-x86_64) of a run of
+# xlings' Linux CI -- the run given, else the latest successful one on the branch. Unpacked under
+# <dir>; XLINGS_BIN and XLINGS_TARBALL go to $GITHUB_ENV (GH_TOKEN reads the run).
+#
+#   tools/ci/xlings_candidate.sh <dir> <branch> [run]
+set -euo pipefail
+dir=${1:?usage: xlings_candidate.sh <dir> <branch> [run]}
+branch=${2:?usage: xlings_candidate.sh <dir> <branch> [run]}
+run=${3:-}
+if [[ -z "$run" ]]; then
+    run="$(gh run list -R openxlings/xlings -w xlings-ci-linux.yml -b "$branch" -s success -L 1 --json databaseId -q '.[0].databaseId')"
+fi
+[[ -n "$run" ]] || { echo "::error::no successful xlings Linux CI run on $branch"; exit 1; }
+gh run download "$run" -R openxlings/xlings -n xlings-linux-x86_64 -D "$dir"
+mkdir -p "$dir/x" && tar -xzf "$dir/release.tar.gz" -C "$dir/x"
+dir="$(cd "$dir" && pwd)"
+bin="$(find "$dir/x" -path '*/bin/xlings' -type f | head -1)"
+[[ -x "$bin" ]] || { echo "::error::the candidate has no bin/xlings"; exit 1; }
+echo "XLINGS_BIN=$bin" >> "$GITHUB_ENV"
+echo "XLINGS_TARBALL=$dir/release.tar.gz" >> "$GITHUB_ENV"
+echo "xlings candidate: run $run of $branch ($("$bin" --version))" >> "$GITHUB_STEP_SUMMARY"

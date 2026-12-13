@@ -1,0 +1,134 @@
+name: integration
+
+# Luban OS against the xlings it will run with (design 2026-12-11 supplement three, Z5): the release
+# candidate a run of xlings' Linux CI built (its artifact xlings-linux-x86_64) on a branch, by hand
+# or nightly against xlings' eco/split. Luban's C++ cases (set `ci`) and the scripts that need an
+# xlings release archive run with it, and Luban's host-matrix scenarios run in xlings' harness as an
+# ordinary user (tests/e2e/host-matrix).
+
+on:
+  workflow_dispatch:
+    inputs:
+      xlings_branch:
+        description: 'xlings branch whose latest successful Linux CI run gives the candidate'
+        required: false
+        default: 'eco/split'
+      xlings_run:
+        description: 'or that run id (it wins over the branch)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '20 5 * * *'
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XLINGS_NON_INTERACTIVE: '1'
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The xlings candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+
+      - uses: actions/checkout@v4
+        with:
+          repository: luban-os/xdesk
+          ref: eco/split
+          path: .deps/xdesk
+
+      - name: Build luban, the app and xdesk (luban-os/xdesk)
+        run: |
+          mcpp build -p luban-tool
+          mcpp build -p luban-os
+          (cd .deps/xdesk && mcpp build -p xdesk-app)
+          xdesk="$(find "$PWD/.deps/xdesk/target" -path '*/bin/xdesk-app/xdesk' -type f | head -1)"
+          [ -x "$xdesk" ] || { echo "::error::xdesk was not built"; exit 1; }
+          echo "XDESK_BIN=$xdesk" >> "$GITHUB_ENV"
+
+      - name: Luban's cases with the candidate
+        run: |
+          mtest run --set ci --group "integration-$GITHUB_RUN_ID" \
+            --report-json target/mtest/report.json --md target/mtest/report.md
+
+      - name: Gate
+        run: mtest gate --set ci --group "integration-$GITHUB_RUN_ID"
+
+      - name: Report
+        if: always()
+        run: |
+          [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  host-matrix:
+    # Luban's scenarios in xlings' host-matrix harness (its run.sh --suite --luban, from the same
+    # branch as the candidate): an ordinary user without sudo on a runner with AppArmor's user
+    # namespace restriction on, the candidate's release archive and a static luban built here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: openxlings/xlings
+          ref: ${{ inputs.xlings_branch || 'eco/split' }}
+          path: xlings-harness
+
+      - name: The xlings candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+
+      - name: A static luban (the release's build)
+        run: |
+          bash tools/luban_release.sh 0.0.0-integration target/release
+          mkdir -p target/release/x && tar -xzf target/release/luban-0.0.0-integration-linux-x86_64.tar.gz -C target/release/x
+          echo "LUBAN_STATIC=$PWD/target/release/x/luban-0.0.0-integration-linux-x86_64/bin/luban" >> "$GITHUB_ENV"
+
+      - name: Luban's scenarios
+        run: |
+          sudo bash xlings-harness/tests/e2e/host-matrix/run.sh --tarball "$XLINGS_TARBALL" --evidence evidence \
+            --suite tests/e2e/host-matrix/scenarios --luban "$LUBAN_STATIC" \
+            --scenarios "luban edition agent upgrade terminal inside oldhome"
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### host matrix (Luban)"; cat evidence/summary.md 2>/dev/null || echo "(no summary)"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-matrix-luban
+          path: evidence/
+          if-no-files-found: ignore
