@@ -106,7 +106,11 @@ std::vector<std::string> argv_(std::initializer_list<std::string_view> words) {
 std::vector<std::string> new_argv_(std::string_view name, std::string_view edition, std::string_view carrier) {
     auto args = argv_({"new", name, "--from", edition});
     if (!carrier.empty()) args.insert(args.end(), {"--carrier", std::string(carrier)});
-    else if constexpr (luban::platform::is_linux) args.insert(args.end(), {"--rootfs", "--domain-if-possible", "/xlings"});
+    // A root, presented by luban (interface B): its owner file, handed to xlings, which places it
+    // where the system lives (its domain's home) before the edition's packages are installed.
+    else if constexpr (luban::platform::is_linux)
+        args.insert(args.end(), {"--rootfs", "--owner", R"({"kind":"rootfs","presenter":"luban","owner":"luban"})",
+                                 "--domain-if-possible", "/xlings"});
     return args;
 }
 
@@ -1073,28 +1077,43 @@ Outcome rollback(const Context& c, std::string_view name, std::string_view to) {
         if (made.code == 0) std::ofstream(stays_here_(c, name)) << "rolled back to before its move\n";
         return made;
     }
-    auto args = argv_({"rollback", name});
-    if (!to.empty()) args.insert(args.end(), {"--to", std::string(to)});
-    return {.code = step_(c, "rollback", std::format("going back a generation of {}", name), args)};
+    std::optional<int> generation;
+    if (!to.empty()) {
+        int k = 0;
+        auto [p, ec] = std::from_chars(to.data(), to.data() + to.size(), k);
+        if (ec != std::errc{} || p != to.data() + to.size()) {
+            if (c.sink) c.sink(error("--to expects a generation number, or relayout", std::format("luban history {}", name)));
+            return {.code = 2};
+        }
+        generation = k;
+    }
+    // Where it lives: a system in its own userland is rolled back there, by this luban run inside it.
+    if (luban::subos::locate(luban::subos::HomeView{c.home}, name).domain) {
+        auto args = argv_({"__owner-run", name, "--", "luban", "__rollback", name});
+        if (generation) args.insert(args.end(), {"--to", std::to_string(*generation)});
+        return {.code = step_(c, "rollback", std::format("going back a generation of {}", name), args)};
+    }
+    if (c.sink) c.sink(phase("rollback", "begin", std::format("going back a generation of {}", name)));
+    auto back = root::rollback(luban::subos::HomeView{c.home}.instance(name), generation,
+                               [&](std::vector<std::string> words) {
+                                   auto args = argv_({"__restore", name});
+                                   args.insert(args.end(), words.begin(), words.end());
+                                   return c.port.subos(args, false, c.sink);
+                               });
+    if (!back) {
+        if (c.sink) c.sink(phase("rollback", "failed", std::format("going back a generation of {}", name)));
+        if (c.sink) c.sink(error(back.error(), std::format("luban history {}", name)));
+        return {.code = 1};
+    }
+    if (c.sink) c.sink(phase("rollback", "done", std::format("{}: root generation {} (was {})", name, back->to, back->from)));
+    return {.code = 0, .value = {{"from", back->from}, {"to", back->to}}};
 }
 
 Outcome history(const Context& c, std::string_view name) {
     if (!exists_(c, name)) return missing_(c, name);
-    Json rows = Json::array();
-    bool answered = false;
-    const Sink keep = [&](const Event& e) {
-        if (e.kind == Event::Kind::Data && e.data_kind == "subos_generations") rows = e.data, answered = true;
-        else if (e.kind == Event::Kind::Error && c.sink) c.sink(e);
-    };
-    int rc = c.port.subos(argv_({"rollback", name, "--list"}), false, keep);
-    // "Could not read" is never "none": an answer without the list (an
-    // xlings that printed it instead, design 2026-10-19 F13) is said.
-    if (rc == 0 && !answered) {
-        if (c.sink) c.sink(error(std::format("could not read the generations of {}: xlings answered without them", name),
-                                 std::format("xlings subos rollback {} --list", name)));
-        rc = 1;
-    }
-    return {.code = rc, .value = {{"generations", rows}}};
+    // Read where its files are: a system in its own userland keeps them in its domain's home.
+    const auto at = luban::subos::locate(luban::subos::HomeView{c.home}, name);
+    return {.code = 0, .value = {{"generations", root::generations(at.home.instance(name))}}};
 }
 
 Outcome remove(const Context& c, std::string_view name) { return remove_(c, name, true); }
@@ -1175,15 +1194,24 @@ Outcome stop(const Context& c, std::string_view name) {
 }
 
 Outcome boot(const Context& c, std::span<const std::string> args) {
-    std::vector<std::string> argv{"__boot"};
-    argv.insert(argv.end(), args.begin(), args.end());
-    Json entries;
-    const Sink keep = [&](const Event& e) {
-        if (e.kind == Event::Kind::Data && e.data_kind == "subos_boot") entries = e.data;
-        else if (c.sink) c.sink(e);
-    };
-    const int rc = c.port.subos(argv, false, keep);
-    return {.code = rc, .value = entries.is_object() ? entries : Json::object()};
+    root::Boot request;
+    for (const auto& a : args) {
+        if (a == "--once") request.once = true;
+        else if (a == "--now") request.now = true;
+        else if (a == "--fallback") request.fallback = true;
+        else if (a == "--mark-good") request.mark_good = true;
+        else if (!a.empty() && a[0] != '-' && request.name.empty()) request.name = a;
+        else {
+            if (c.sink) c.sink(error("unknown option for `luban boot`: " + a, "luban boot --help"));
+            return {.code = 2};
+        }
+    }
+    auto entries = root::boot(c.home, request);
+    if (!entries) {
+        if (c.sink) c.sink(error(entries.error(), request.name.empty() ? std::string{} : std::format("luban boot {} --once, then reboot", request.name)));
+        return {.code = 1};
+    }
+    return {.code = 0, .value = *entries};
 }
 
 namespace {

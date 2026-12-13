@@ -808,15 +808,26 @@ int cmd_enter(const svc::Context& c, const Parsed& p, const Globals& g) {
     return svc::enter_sandbox(c, target, o.temp, o.user);
 }
 
+// The self-check of the system this luban runs in: its items, and whether its package index reads.
+int check_here_(const svc::Context& c, bool json, bool fast = false) {
+    const bool index = c.port.capability("list_index_versions", Json::object(), {}) == 0;
+    auto result = svc::root::check_here(fast, index);
+    if (!result) {
+        std::println(std::cerr, "luban: {} (from the host: luban status <name> --check)", result.error());
+        return 2;
+    }
+    if (json) std::println("{}", result->report.dump());
+    else for (const auto& line : result->lines) std::println("{}", line);
+    return result->ok ? 0 : 1;
+}
+
 int cmd_status(const svc::Context& c, const Parsed& p, const Globals& g, Renderer& r) {
     // The self-check (design 2026-10-16 L §11): asked inside the system, by
     // the xlings of its session -- from the host through `subos exec`.
     if (p.flag("--check")) {
-        std::vector<std::string> check{"subos", "__check"};
-        if (g.json) check.push_back("--json");
-        if (p.words.empty()) return c.port.terminal(check);
-        std::vector<std::string> inside{"/run/xlings/xlings"};
-        inside.insert(inside.end(), check.begin(), check.end());
+        if (p.words.empty()) return check_here_(c, g.json);
+        std::vector<std::string> inside{"/usr/bin/luban", "__check"};
+        if (g.json) inside.push_back("--json");
         return svc::run_command(c, p.words[0], inside);
     }
     // What its latest operation did, the system's own record of it too
@@ -1794,6 +1805,39 @@ int run(int argc, char* argv[]) {
             std::println(std::cerr, "luban: {}", presented.error());
             return 1;
         }
+        return 0;
+    }
+    // The self-check, run inside the system (`luban status <name> --check` from the host).
+    if (!rest.empty() && rest.front() == "__check") {
+        bool json = false, fast = false;
+        for (std::size_t i = 1; i < rest.size(); ++i) {
+            if (rest[i] == "--json") json = true;
+            else if (rest[i] == "--fast") fast = true;
+            else return 2;
+        }
+        return check_here_(svc::Context{.home = home_dir_(), .port = svc::Port(svc::xlings_path())}, json, fast);
+    }
+    // A rollback where the system lives (its domain's namespace): `xlings subos __owner-run` runs it.
+    if (!rest.empty() && rest.front() == "__rollback" && (rest.size() == 2 || (rest.size() == 4 && rest[2] == "--to"))) {
+        std::optional<int> to;
+        if (rest.size() == 4) {
+            int k = 0;
+            auto [p, ec] = std::from_chars(rest[3].data(), rest[3].data() + rest[3].size(), k);
+            if (ec != std::errc{} || p != rest[3].data() + rest[3].size()) return 2;
+            to = k;
+        }
+        const svc::Port port(svc::xlings_path());
+        auto back = svc::root::rollback(luban::subos::HomeView{home_dir_()}.instance(rest[1]), to,
+                                        [&](std::vector<std::string> words) {
+                                            std::vector<std::string> args{"__restore", rest[1]};
+                                            args.insert(args.end(), words.begin(), words.end());
+                                            return port.subos(args, false, {});
+                                        });
+        if (!back) {
+            std::println(std::cerr, "luban: {}", back.error());
+            return 1;
+        }
+        std::println("{}: root generation {} (was {})", rest[1], back->to, back->from);
         return 0;
     }
     if (!rest.empty() && rest.front() == "__write" && rest.size() == 3) return raw_write_(rest[1], rest[2]);
