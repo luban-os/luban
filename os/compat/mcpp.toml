@@ -20,4 +20,4 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-luban.platform = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }   # a user's processes
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }   # a user's processes

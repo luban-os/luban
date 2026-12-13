@@ -6,7 +6,7 @@ import luban.archive;
 import luban.platform;
 import luban.platform.stream;
 import luban.journal;
-import luban.elfread;
+import luban.okelf;
 import luban.subos.boot;
 import luban.subos.caps;
 import luban.subos.door;

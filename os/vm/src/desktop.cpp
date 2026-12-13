@@ -26,6 +26,7 @@ import luban.platform;
 import luban.subos.home_view;
 import luban.subos.located;
 import luban.service;
+import luban.service.session;
 import luban.vm.protocol;
 import openbus;
 import luban.xbus.node;
@@ -500,22 +501,24 @@ int desktop_supervise(const fs::path& home, std::string_view name, std::span<con
             if (!pid) return std::unexpected(std::string("the desktop's command could not be started"));
             return Run{*pid, nullptr};
         }
-        const auto xlings = service::xlings_path();
         const auto region = frames ? std::format("OPENSAL_REGION=/run/luban/frames OPENSAL_REGION_SIZE={} ", kFramesBytes) : std::string{};
         // The luban the system reaches: a domain's own (its /xlings), else this
         // home's -- a sandbox does not see the host's home.
         const auto inner = std::format("{}OPENBUS_ROUTER=unix:/run/openbus/router.sock exec {} __desktop {} --size {}x{} --display {} --role {}",
                                        region, quoted_(system_luban_(home, name).string()), quoted_(session), mode.width, mode.height,
                                        quoted_(display), quoted_(role));
-        std::vector<std::string> argv{xlings.string(), "subos", "use", std::string(name)};
-        if (!persist.empty() && persist != "all") argv.insert(argv.end(), {"--persist", persist});
-        argv.insert(argv.end(), {"--mount", socket + ":/run/openbus/router.sock"});
+        // The system's session, luban's own (`__root-session`): the router's socket and the frames
+        // file granted to it, the desktop as its command.
+        service::session::Request session{.argv = {"/bin/sh", "-c", inner},
+                                          .persist = persist.empty() ? std::string("all") : persist,
+                                          .mounts = {socket + ":/run/openbus/router.sock"}};
         // The frames file as the system's domain sees it (its home is /xlings there).
         if (frames) {
             const auto seen = at.domain ? at.logical / fs::relative(frames_file, at.home.home) : frames_file;
-            argv.insert(argv.end(), {"--mount", seen.string() + ":/run/luban/frames:rw"});
+            session.mounts.push_back(seen.string() + ":/run/luban/frames:rw");
         }
-        argv.insert(argv.end(), {"--cmd", inner});
+        std::vector<std::string> argv{luban::platform::get_executable_path().string(), "__root-session", std::string(name),
+                                      service::session::to_json(session).dump()};
         auto env = luban::platform::environment();
         env["XLINGS_HOME"] = home.string();
         env.erase("XLINGS_SUBOS_MODE");

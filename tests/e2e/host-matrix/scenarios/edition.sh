@@ -24,7 +24,7 @@ fi
 require_isolation
 if has luban-nano; then
     step "luban new hmn --edition nano" ok -- L new hmn --edition nano
-    step "nano: xlings runs inside (no shell there)" ok -- X subos exec hmn -- /usr/bin/xlings --version
+    step "nano: xlings runs inside (no shell there)" ok -- L run hmn -- /usr/bin/xlings --version
 else
     record "skip: the index has no luban-nano yet" true 0 ""
 fi

@@ -20,6 +20,7 @@ import luban.sha.sha512;
 import luban.subos.rootfs;
 import luban.subos.session;
 import luban.service.archive;
+import luban.service.session;
 
 namespace luban::service {
 
@@ -73,7 +74,22 @@ int step_(const Context& c, std::string phase_name, std::string text, std::span<
 std::optional<std::string> unusable_(const Context& c, std::string_view name, std::string_view phase_name,
                                      const std::string& ready) {
     if (c.sink) c.sink(phase(std::string(phase_name), "begin", std::format("checking {}", name)));
-    const auto report = c.port.json({"subos", "exec", std::string(name), "--", "/usr/bin/luban", "__check", "--json"});
+    // Asked of this luban's session of it, its answer read from its output.
+    const auto report = [&]() -> std::expected<Json, std::string> {
+        const auto request = session::to_json(session::Request{.argv = {"/usr/bin/luban", "__check", "--json"}});
+        std::string out, err;
+        const int rc = luban::platform::stream::run(
+            {luban::platform::get_executable_path().string(), "__root-session", std::string(name), request.dump()},
+            [&](std::string_view channel, std::string_view bytes) { (channel == "stderr" ? err : out).append(bytes); });
+        Json found = Json(nullptr);
+        std::istringstream in(out);
+        for (std::string line; std::getline(in, line);)
+            if (auto d = Json::parse(line, nullptr, false); d.is_object()) found = std::move(d);
+        if (found.is_null())
+            return std::unexpected(err.empty() ? std::format("it answered nothing it could read (exit {})", rc)
+                                               : err.substr(0, err.find('\n')));
+        return found;
+    }();
     if (!report || !report->is_object() || !report->contains("ok")) {
         if (c.sink) c.sink(phase(std::string(phase_name), "done", ready + " (not checked)"));
         if (c.sink) c.sink(notice(std::format("its self-check did not answer: {}", report ? report->dump() : report.error()),
@@ -1190,7 +1206,13 @@ std::vector<Note> notes(const Context& c, const Environment& e) {
 
 Outcome stop(const Context& c, std::string_view name) {
     if (!exists_(c, name)) return missing_(c, name);
-    return {.code = step_(c, "stop", std::format("stopping {}", name), argv_({"stop", name}))};
+    // One in a prefix domain is stopped by the luban placed there.
+    if (luban::subos::locate(HomeView{c.home}, name).domain)
+        return {.code = c.port.terminal({"subos", "__owner-run", std::string(name), "--", "luban", "stop", std::string(name)})};
+    if (c.sink) c.sink(phase("stop", "begin", std::format("stopping {}", name)));
+    const bool stopped = session::stop(c.home, name);
+    if (c.sink) c.sink(phase("stop", "done", stopped ? std::format("{} stopped", name) : std::format("{} was not running", name)));
+    return {.code = 0};
 }
 
 Outcome boot(const Context& c, std::span<const std::string> args) {
@@ -1624,11 +1646,8 @@ std::vector<std::string> welcome(const Environment& e, std::string_view mode, bo
 }
 
 int enter_sandbox(const Context& c, std::string_view name, bool temp, std::string_view user) {
-    std::vector<std::string> args{"subos", "use", std::string(name)};
-    if (!user.empty()) args.insert(args.end(), {"--user", std::string(user)});
     auto settings = read_settings(c.home, name);
     const auto persist = temp ? std::string("none") : settings ? settings->persist : std::string("all");
-    if (persist != "all") args.insert(args.end(), {"--persist", persist});
     if (auto e = describe(c, name)) {
         WelcomeFacts facts;
         if (const auto release = luban::platform::kernel_release(); !release.empty()) facts.kernel = "Linux " + release;
@@ -1645,17 +1664,13 @@ int enter_sandbox(const Context& c, std::string_view name, bool temp, std::strin
             }
         }
         for (const auto& line : welcome(*e, "sandbox", temp, terminal_style(), facts)) std::println("{}", line);
-        luban::platform::set_env_variable("XLINGS_ENTER_QUIET", "1");
     }
-    return c.port.terminal(args);
+    return session::enter(c.home, c.port, name, session::Request{.persist = persist, .user = std::string(user)}, c.sink);
 }
 
 int run_command(const Context& c, std::string_view name, std::span<const std::string> argv, std::string_view user) {
-    std::vector<std::string> args{"subos", "exec", std::string(name)};
-    if (!user.empty()) args.insert(args.end(), {"--user", std::string(user)});
-    args.push_back("--");
-    args.insert(args.end(), argv.begin(), argv.end());
-    return c.port.terminal(args);
+    return session::enter(c.home, c.port, name,
+                          session::Request{.argv = {argv.begin(), argv.end()}, .user = std::string(user)}, c.sink);
 }
 
 bool default_password_in_use(const fs::path& root, std::string_view user) {

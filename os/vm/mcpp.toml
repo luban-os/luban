@@ -12,17 +12,17 @@ kind = "lib"
 
 [dependencies]
 nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
-luban.platform = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }
-luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }
-luban.journal = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }
-luban.subos = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }   # the SubOS model (D68)
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
+luban.journal = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }   # the SubOS model (D68)
 luban-service = { path = "../service" }
 opensal-wlr = { path = "../../adapters/opensal-wlr" }
-opensal.opensal   = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }
+opensal.opensal   = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
 openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "851fe546bd1c526c3c1fea299f35e7a78c41d144" }   # 0.5.0, until it is indexed (D70)
 openhal.openhal-emu = { git = "https://github.com/luban-os/hal.git", branch = "eco/split" }
-luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }
-luban.telemetry = { git = "https://github.com/luban-os/base.git", rev = "a93e1e9431c709ff355d2de41004507fb04b87b9" }
+luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
+luban.telemetry = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
 
 # A Mac's machines and its Luban host machine run on Virtualization.framework
 # (luban.vm.native.vz), called through the Objective-C runtime.

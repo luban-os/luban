@@ -1522,3 +1522,47 @@ E2E Luban__ASystemsSoundLeavesItAsAnOpenhalStream{"Luban.ASystemsSoundLeavesItAs
     expect(eq(opened->direction, openhal::audio::Direction::output));
     expect(eq(samples, wave));
 }};
+
+// A system's session is luban's own (xlings convergence design §5.4 ⑤): the root entered as its own
+// `/` through base's kit, the store closure its generation's content table names, this home's xlings
+// as session-init and as the client inside; the command's exit code is the session's.
+E2E Luban__ASystemsSessionIsLubansOwn{"Luban.ASystemsSessionIsLubansOwn", tag{"luban"}, tag{"area:luban"}, tag{"medium"}, clause{"ROOT-SESSION"}, clause{"PERF-ROOT-ENTRY"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, cap::static_xlings, cap::bwrap, cap::userns, [] {
+    const auto bin = luban_binary();
+    if (!bin) skip((std::ostringstream{} << "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)").str());
+    auto home = luban_home("luban-session", *bin);
+    auto made = run_luban(home, {"new", "box", "--xpkg", "fixture:my-os@1.0.0", "-y"});
+    expect(fatal(eq(made.exit_code, 0))) << made.transcript();
+    // A bwrap that makes sandboxes, in place of the one that only says yes.
+    fs::remove_all(home.dir() / "data/xpkgs/xim-x-bwrap");
+    expect(fatal(home.seed_sandbox_backend()));
+    auto ran = run_luban(home, {"run", "box", "--", "/run/xlings/xlings", "--version"});
+    expect(eq(ran.exit_code, 0)) << ran.transcript();
+    expect(ne(ran.out.find("xlings"), std::string::npos)) << ran.transcript();
+    // The command's exit code is the session's (a usage error there is 2 here).
+    auto inside = run_luban(home, {"run", "box", "--", "/run/xlings/xlings", "no-such-command"});
+    expect(eq(inside.exit_code, 2)) << inside.transcript();
+    // This host's programs are not there: the root is its own /.
+    auto host = run_luban(home, {"run", "box", "--", "/usr/bin/env", "true"});
+    expect(ne(host.exit_code, 0)) << host.transcript();
+    // Entering it costs at most 100 ms over a view's cold exec (PERF-ROOT-ENTRY), measured against the
+    // same program started directly plus the view's own 10 ms: medians of five.
+    const auto median_ms = [](const std::function<tk::RunResult()>& run) {
+        std::vector<double> ms;
+        for (int i = 0; i < 5; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            const auto r = run();
+            expect(eq(r.exit_code, 0)) << r.transcript();
+            ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
+        std::ranges::sort(ms);
+        return ms[2];
+    };
+    const auto entered = median_ms([&] { return run_luban(home, {"run", "box", "--", "/run/xlings/xlings", "--version"}); });
+    const auto direct = median_ms([&] { return tk::run({.argv = {tk::xlings_binary().string(), "--version"}}); });
+    std::println("{{\"perf\": \"root_entry_vs_direct\", \"entered_ms\": {:.1f}, \"direct_ms\": {:.1f}}}", entered, direct);
+    expect(le(entered - direct, 110.0)) << std::format("entered {:.1f} ms, direct {:.1f} ms", entered, direct);
+    // Nothing runs after the command: stopping says so.
+    auto stopped = run_luban(home, {"stop", "box"});
+    expect(eq(stopped.exit_code, 0)) << stopped.transcript();
+    expect(ne(stopped.transcript().find("was not running"), std::string::npos)) << stopped.transcript();
+}};

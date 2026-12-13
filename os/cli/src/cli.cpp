@@ -21,6 +21,8 @@ import openhal;
 import openhal.audio;
 import openas;
 import luban.subos.carrier;
+import luban.subos.session;
+import luban.service.session;
 import openbus;
 import luban.xbus.node;
 import openhal.display;
@@ -41,15 +43,12 @@ namespace {
 
 // What each luban command is in xlings's words, at the foot of its help: the
 // way to everything xlings can do starts from here. A root's making, history,
-// rollback and image are luban's own and have none.
+// rollback, image and sessions (enter, run, stop) are luban's own and have none.
 const std::map<std::string, std::string, std::less<>>& equivalents() {
     static const std::map<std::string, std::string, std::less<>> value{
-        {"enter", "xlings subos use <name> [--persist home|none]"},
-        {"run", "xlings subos exec <name> -- <command...>"},
         {"ls", "xlings subos list"},
         {"status", "xlings subos status <name>"},
         {"config", "xlings subos config <name> --<key> <value> (isolation)"},
-        {"stop", "xlings subos stop <name>"},
         {"upgrade", "xlings subos upgrade <name> [--to <version>] [--dry-run] [-y]"},
         {"rm", "xlings subos remove <name>"},
         {"setup", "xlings self doctor --isolation --fix"},
@@ -1756,6 +1755,13 @@ int audio_(const std::vector<std::string>& rest) {
 }
 
 int run(int argc, char* argv[]) {
+    // net=nat's namespace holder for a system's session: first, while this program has one thread.
+    if (argc >= 2 && std::string_view(argv[1]) == "__netns") {
+        std::vector<std::string> holder(argv + 2, argv + argc);
+        return luban::subos::session::network_holder(holder);
+    }
+    // A detached system session's supervisor (luban.subos.session's `host` starts it).
+    if (argc == 2 && std::string_view(argv[1]) == "__session-supervise") return svc::session::supervise_detached(home_dir_());
     // Its words, before anything is said (design 2026-10-19 §7).
     svc::register_words();
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -1840,6 +1846,18 @@ int run(int argc, char* argv[]) {
         }
         std::println("{}: root generation {} (was {})", rest[1], back->to, back->from);
         return 0;
+    }
+    // A system's session where the system lives (its domain's namespace): `xlings subos __owner-run` runs it.
+    if (!rest.empty() && rest.front() == "__root-session" && rest.size() == 3) {
+        const auto request = nlohmann::json::parse(rest[2], nullptr, false);
+        if (!request.is_object()) return 2;
+        return svc::session::enter(home_dir_(), svc::Port(svc::xlings_path()), rest[1],
+                                   svc::session::request_from_json(request), [](const svc::Event& e) {
+                                       if (e.kind == svc::Event::Kind::Error)
+                                           std::println(std::cerr, "luban: {}{}", e.text, e.hint.empty() ? "" : "\n  " + e.hint);
+                                       else if (e.kind == svc::Event::Kind::Notice)
+                                           std::println(std::cerr, "luban: {}", e.text);
+                                   });
     }
     if (!rest.empty() && rest.front() == "__write" && rest.size() == 3) return raw_write_(rest[1], rest[2]);
     if (!rest.empty() && rest.front() == "__pipe" && rest.size() == 3) return pipe_(rest[1], rest[2]);

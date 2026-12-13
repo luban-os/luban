@@ -809,6 +809,12 @@ ROOT-PROJECT
 ROOT-PRESENT-FAIL
 # rollback moves the pointer, back or to a generation named; it does not lay the root out again
 ROOT-ROLLBACK
+# a system's session is luban's: entered as its own / through base's kit with the store closure its
+# generation's content table names and this home's xlings as session-init; a system in a prefix
+# domain is entered by the luban placed there; the command's exit code is the session's
+ROOT-SESSION
+# entering a system with its checked closure adds at most 100 ms over a view's cold exec
+PERF-ROOT-ENTRY
 # factory /etc fills only what is missing; sysusers only appends
 ROOT-ETC-FACTORY
 # with glibc broken, luban rolls the root back
