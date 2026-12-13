@@ -119,9 +119,9 @@ jobs:
 
       - name: A static luban (the release's build)
         run: |
-          bash tools/luban_release.sh 0.0.0-integration target/release
-          mkdir -p target/release/x && tar -xzf target/release/luban-0.0.0-integration-linux-x86_64.tar.gz -C target/release/x
-          echo "LUBAN_STATIC=$PWD/target/release/x/luban-0.0.0-integration-linux-x86_64/bin/luban" >> "$GITHUB_ENV"
+          bash tools/luban_release.sh target/release
+          mkdir -p target/release/x && tar -xzf target/release/luban-*-linux-x86_64.tar.gz -C target/release/x
+          echo "LUBAN_STATIC=$(find "$PWD/target/release/x" -path '*/bin/luban' -type f | head -1)" >> "$GITHUB_ENV"
 
       - name: Luban's scenarios
         run: |
