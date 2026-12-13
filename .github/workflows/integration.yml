@@ -75,7 +75,9 @@ jobs:
 
       - name: Luban's cases with the candidate
         run: |
-          mtest run --set integration --group "integration-$GITHUB_RUN_ID" \
+          # With xdesk at hand the desktop's cases run too (each holds the CPU alone): the e2e
+          # program takes longer than mtest's default limit.
+          mtest run --set integration --timeout 20m --group "integration-$GITHUB_RUN_ID" \
             --report-json target/mtest/report.json --md target/mtest/report.md
 
       - name: Gate
