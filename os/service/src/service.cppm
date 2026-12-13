@@ -13,7 +13,7 @@ export import luban.service.capabilities;
 import std;
 import luban.i18n;
 import nlohmann.json;
-import luban.opencaps;
+import opencaps;
 
 export namespace luban::service {
 

@@ -37,7 +37,7 @@ Luban keeps no specification of its own: openhal and openas are openlifa's (`ope
 - `opensal` -- a surface: given pixels, gives back events; `opensal.wire` carries one across an address space. It is base's (`luban-os/base/specs/opensal`): Luban and the desktop both use it, as `openbus` (`luban-os/base/specs/openbus`).
 - `openhal` -- devices: which GPUs, displays, audio endpoints and input devices a machine has: openlifa's ([openlifa/openhal](https://github.com/openlifa/openhal), by commit until it is indexed).
 - `openas` -- actors (people, agents, programs, services), what they did and what they may do: openlifa's (`openlifa.openas` from mcpp-index, D70).
-- `opencaps` -- what the parts of a system provide and need, by name and level, so that parts released apart can tell whether they work together. It is base's (`luban-os/base/specs/opencaps`, module `luban.opencaps`): xlings and Luban both read it.
+- `opencaps` -- what the parts of a system provide and need, by name and level, so that parts released apart can tell whether they work together. It is openlifa's (`openlifa/opencaps`, module `opencaps`): xlings and Luban both read it.
 - `openwx` -- open WuXian: the desktop's own (`xdesk/openwx`), until it goes to openlifa.
 
 ## adapters/, libs/

@@ -8,7 +8,7 @@ import nlohmann.json;
 import luban.sha.sha256;
 import luban.platform;
 import luban.platform.target;
-import luban.opencaps;
+import opencaps;
 
 namespace luban::service {
 

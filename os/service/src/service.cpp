@@ -4,7 +4,7 @@ import std;
 import luban.i18n;
 import luban.compat;
 import nlohmann.json;
-import luban.opencaps;
+import opencaps;
 import luban.platform;
 import luban.subos.door;
 import luban.journal;

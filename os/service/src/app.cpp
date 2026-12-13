@@ -6,7 +6,7 @@ import std;
 import nlohmann.json;
 import luban.platform;
 import luban.platform.stream;
-import luban.opencaps;
+import opencaps;
 
 namespace luban::service {
 
