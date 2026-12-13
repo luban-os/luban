@@ -17,32 +17,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/project_test_lib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/rootfs_lib.sh"
 
 BIN="$(find_xlings_bin)"
-LUBAN="$(find_luban_bin)"
 RUNTIME_DIR="$(runtime_home_dir luban_image)"
 rm -rf "$RUNTIME_DIR"; mkdir -p "$RUNTIME_DIR"
 rootfs_home "$RUNTIME_DIR/home"
 H="$RH"
-cp "$LUBAN" "$H/bin/luban"
-cp "$LUBAN" "$H/bin/luban-init"
-# The index under test, when CI names one (an xim-pkgindex PR not yet
-# published: tools/ci/xlings_tools.sh checked it out), instead of the published.
-if [[ -d "${XLINGS_TOOLS_HOME:-}/index-under-test" ]]; then
-  python3 -c '
-import json, os, sys
-cfg = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else {}
-cfg["index_repos"] = [{"name": "xim", "url": sys.argv[2]}]
-json.dump(cfg, open(sys.argv[1], "w"), indent=2)
-' "$H/.xlings.json" "$XLINGS_TOOLS_HOME/index-under-test"
-  # An index already synced stays until it is gone (tools/ci/xlings_tools.sh).
-  rm -rf "$H/data/xim-pkgindex"
-  X update >"$RUNTIME_DIR/update.log" 2>&1 || { tail -20 "$RUNTIME_DIR/update.log"; fail "xlings update (the index under test)"; }
-  log "index under test: $(readlink -f "$H/data/xim-pkgindex")"
-fi
-L() { ( cd /tmp && env -u XLINGS_ACTIVE_SUBOS -u XLINGS_SUBOS_MODE XLINGS_HOME="$H" DISPLAY= WAYLAND_DISPLAY= "$H/bin/luban" "$@" ); }
-# Where a Luban system's own files are: in the system domain's private home
-# when this host built it there (part 3 §3.4), else in the home itself.
-sysdir() { local d="$H/domains/xlings/private/subos/$1"; [[ -d "$d" ]] && echo "$d" || echo "$H/subos/$1"; }
-
 # limine: the index's (prebuilt boot files and a static tool), installed by
 # the edition's boot profile when the first image is made.
 log "luban new t --edition tiny"

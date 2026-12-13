@@ -94,6 +94,24 @@ timeout = "30m"   # roots built and booted: minutes, not the default five
 tags = ["suite:distro", "luban"]
 # platforms: linux
 
+[programs."distro/luban_root_test"]
+command = ["bash", "-c", "bash tests/e2e/luban_root_test.sh"]
+timeout = "30m"   # roots built and entered: minutes, not the default five
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
+[programs."distro/luban_docker_test"]
+command = ["bash", "-c", "bash tests/e2e/luban_docker_test.sh"]
+timeout = "30m"
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
+# The tarball luban_docker_test exported, imported on WSL 2 (the wsl-import job of integration.yml).
+[programs."wsl/luban_wsl_import"]
+command = ["pwsh", "-NoProfile", "-File", "tests/e2e/luban_wsl_import_test.ps1"]
+tags = ["suite:wsl", "luban"]
+# platforms: windows (WSL 2)
+
 [programs."distro/rootfs_boot_test"]
 command = ["bash", "-c", "bash tests/e2e/rootfs_boot_test.sh"]
 timeout = "30m"   # roots built and booted: minutes, not the default five
@@ -121,6 +139,15 @@ clauses = ["CARRIER-WSL2-LUBAN"]
 
 [cases."distro/luban_image_test"]
 clauses = ["LUBAN-ISO", "LUBAN-DRIVE", "LUBAN-TRY", "LUBAN-BOOT-PROFILE", "LUBAN-ISO-UEFI", "LUBAN-ISO-HYBRID", "LUBAN-QCOW2", "LUBAN-MACHINE-DESKTOP", "LAYER-BOUNDARY-IN-SYSTEM", "LUBAN-MACHINE-NETWORK", "LUBAN-RUN-MACHINE", "LUBAN-MACHINE-POWEROFF", "LUBAN-MACHINE-SUDO"]
+
+[cases."distro/luban_root_test"]
+clauses = ["ROOT-PROJECT", "INST-ROOTFS", "ISO-ROOTFS", "ROOT-ROLLBACK", "ROOT-ETC-FACTORY", "LUBAN-TINY", "LUBAN-CORE", "ECO-HOST-INDEPENDENT", "SHIM-NO-SHELL", "LUBAN-DESKTOP-RENDER"]
+
+[cases."distro/luban_docker_test"]
+clauses = ["EXPORT-OCI", "ROOT-SURVIVES-GLIBC", "ROOT-SELF-UPDATE"]
+
+[cases."wsl/luban_wsl_import"]
+clauses = ["EXPORT-WSL"]
 
 [cases."distro/rootfs_boot_test"]
 clauses = ["BOOT-STAGE0", "BOOT-NOW", "EXPORT-DISK", "ROOT-SAME-TREE", "PERF-STAGE0"]

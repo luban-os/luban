@@ -784,10 +784,10 @@ I18N-DOMAINS
 # stage-0 picks the host from boot.json, points /usr at it and execs its init
 BOOT-STAGE0
 
-# subos boot --now switches user space where the init supports it, refuses elsewhere
+# luban boot --now switches user space where the init supports it, refuses elsewhere
 BOOT-NOW
 
-# subos export --disk boots under qemu
+# luban export --format disk boots under qemu
 EXPORT-DISK
 
 # one declaration gives the same tree as a bwrap instance, a container and a boot
@@ -800,3 +800,41 @@ PERF-STAGE0
 # answers only its protocol is read as the provisions that protocol had; an unmet need names the side
 # to upgrade
 CAPS-HANDSHAKE
+
+# ── a root presented by luban (from xlings' ledger with D89: a root is its owner's) ─────────────
+
+# root presentation: merged-usr links, /usr at the current generation, direct links into payloads
+ROOT-PROJECT
+# a presentation that fails leaves the root at the generation it had
+ROOT-PRESENT-FAIL
+# rollback moves the pointer, back or to a generation named; it does not lay the root out again
+ROOT-ROLLBACK
+# factory /etc fills only what is missing; sysusers only appends
+ROOT-ETC-FACTORY
+# with glibc broken, luban rolls the root back
+ROOT-SURVIVES-GLIBC
+# in deployment R, self update is a new generation of the host SubOS and can be rolled back
+ROOT-SELF-UPDATE
+# a root instance: uid 0 inside, no host /usr, policy, broker and audit as for any instance
+INST-ROOTFS
+# an instance can run on its own rootfs
+ISO-ROOTFS
+# every form-X executable of tiny/core resolves its closure in an empty root; programs run with no
+# mapping outside it
+ECO-HOST-INDEPENDENT
+# a shim (aliases included) dispatches in a root with no /bin/sh
+SHIM-NO-SHELL
+# luban export <name> <file>.tar.gz is a root docker imports and runs
+EXPORT-OCI
+# luban export <name> <file>.tar.gz imports with wsl --import, and the imported root is the edition
+# (WSL 2 on CI; blocking)
+EXPORT-WSL
+# luban-tiny: made from its xpkg, exported, booted, installs inside
+LUBAN-TINY
+# luban-core: compiles and runs a program inside
+LUBAN-CORE
+# luban-desktop: a GL program compiled inside renders a frame offscreen, every GL object from the
+# payloads
+LUBAN-DESKTOP-RENDER
+# the self-check answers only inside a system: its items, and whether the system is usable
+LUBAN-SELF-CHECK

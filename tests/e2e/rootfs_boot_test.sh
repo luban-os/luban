@@ -2,7 +2,7 @@
 # A root booted by a kernel (design part 2 §8): stage-0, the boot entries,
 # and one declaration giving the same tree wherever it is presented.
 #
-# The disk is `subos export --rootfs` plus two SubOS of its own (copies of
+# The disk is `luban export <name> <dir>/` plus two SubOS of its own (copies of
 # its default: `trial`, and `broken`, whose generation lost its init), made
 # into ext4 as root inside a user namespace. The kernel is the root's own
 # (/usr/lib/modules/<ver>/vmlinuz, from xim:linux-kernel). A state file in
@@ -10,8 +10,8 @@
 # prints what each boot was and powers off.
 #
 #   boot 1: the trial is `broken` -- stage-0 skips it (no init), drops the
-#           trial, boots `default`; then `subos boot trial --once`;
-#   boot 2: `trial`, once; inside it, `subos boot default --now`: init
+#           trial, boots `default`; then `luban boot trial --once`;
+#   boot 2: `trial`, once; inside it, `luban boot default --now`: init
 #           re-execs stage-0 and user space is `default` without a new kernel;
 #   boot 3: not confirmed, the trial is gone: `default` again.
 # And the tree of /usr is the same in the bwrap instance, the container and
@@ -29,17 +29,17 @@ trap 'docker rmi -f "$IMG" >/dev/null 2>&1 || true' EXIT
 
 rootfs_home "$RUNTIME_DIR/home"
 H="$RH"
-rootfs_new tiny subos:luban-tiny "$RUNTIME_DIR/new.log" || fail "subos new --from subos:luban-tiny"
+rootfs_new tiny subos:luban-tiny "$RUNTIME_DIR/new.log" || fail "luban new tiny --xpkg subos:luban-tiny"
 # The kernel is the machine's, not the edition's (Luban design §A6): installed
 # into the root to boot it (an edition from before that already has it).
 retry X install -y --subos tiny xim:linux-kernel >"$RUNTIME_DIR/kernel.log" 2>&1 \
   || { tail -20 "$RUNTIME_DIR/kernel.log"; fail "install the kernel into the root"; }
-S="$H/subos/tiny"
+S="$(sysdir tiny)"; SEEN="$(sysseen tiny)"
 KERNEL="$(root_kernel "$S")"
 [[ -f "$KERNEL" ]] || fail "the root has no kernel"
 
 log "the tree, in a bwrap instance"
-tree_instance="$(X subos exec tiny -- /bin/sh -c "$tree_lines_script" | md5sum | cut -d' ' -f1)"
+tree_instance="$(L run tiny -- /bin/sh -c "$tree_lines_script" | md5sum | cut -d' ' -f1)"
 
 cat > "$S/rootfs/etc/rc.local" <<'EOF'
 #!/bin/sh
@@ -66,11 +66,11 @@ poweroff -f
 EOF
 chmod +x "$S/rootfs/etc/rc.local"
 
-log "export --rootfs, two more SubOS, ext4"
-X subos export tiny --rootfs "$RUNTIME_DIR/root" >"$RUNTIME_DIR/export.log" 2>&1 \
-  || { cat "$RUNTIME_DIR/export.log"; fail "export --rootfs"; }
+log "export to a directory, two more SubOS, ext4"
+L export tiny "$RUNTIME_DIR/root/" >"$RUNTIME_DIR/export.log" 2>&1 \
+  || { cat "$RUNTIME_DIR/export.log"; fail "luban export tiny <dir>/"; }
 R="$RUNTIME_DIR/root"
-IH="$R$H"
+IH="$R$SEEN"
 for n in trial broken; do
   cp -a "$IH/subos/default" "$IH/subos/$n"
   mkdir -p "$IH/config/subos/$n"
@@ -81,8 +81,8 @@ gen="$(readlink "$IH/subos/broken/root")"
 rm -f "$IH/subos/broken/$gen/usr/bin/init"
 # boot 1's trial: a SubOS with no init.
 printf '{"default":"default","fallback":"default","once":"broken","tries":{}}\n' > "$IH/boot.json"
-X subos export tiny --disk "$RUNTIME_DIR/probe.img" >/dev/null 2>&1 || true   # (exercises --disk itself)
-[[ -s "$RUNTIME_DIR/probe.img" ]] || fail "export --disk wrote nothing"
+L export tiny "$RUNTIME_DIR/probe.img" --format disk >/dev/null 2>&1 || true   # (exercises the disk format itself)
+[[ -s "$RUNTIME_DIR/probe.img" ]] || fail "luban export --format disk wrote nothing"
 # The machine's disk lives in memory where there is room: stage-0's budget is
 # its own work, and a CI runner's disk stalled on blocks no earlier boot had
 # touched (the trial's first ldconfig: 25 ms one run, 490 ms the next).
@@ -100,7 +100,7 @@ qemu_boot() {
   [[ -w /dev/kvm ]] && accel=(-enable-kvm -cpu host)
   timeout 600 qemu-system-x86_64 "${accel[@]}" -m 1024 -smp 2 -nographic -no-reboot -nic none \
     -kernel "$KERNEL" -drive "file=$DISK,format=raw,if=virtio" \
-    -append "root=/dev/vda rw console=ttyS0 panic=-1 init=$H/boot/xlings-init" \
+    -append "root=/dev/vda rw console=ttyS0 panic=-1 init=$SEEN/boot/xlings-init" \
     > "$RUNTIME_DIR/boot-$1.log" 2>&1 || true
   tr -d '\r' < "$RUNTIME_DIR/boot-$1.log" | grep -E "xlings-init:|LUBAN-BOOT" || true
 }
@@ -144,7 +144,7 @@ while IFS=' ' read -r stage elapsed; do
 done < <(printf '%s\n' "$b1" "$b2" "$b3" | sed -n 's/.*LUBAN-BOOT stage=\([0-9]*\) .* stage0_us=\([0-9][0-9]*\).*/\1 \2/p')
 
 log "the same tree: instance, container, machine"
-X subos export tiny --tar "$RUNTIME_DIR/tiny.tar.gz" >/dev/null 2>&1 || fail "export --tar"
+L export tiny "$RUNTIME_DIR/tiny.tar.gz" >/dev/null 2>&1 || fail "luban export tiny tiny.tar.gz"
 docker import "$RUNTIME_DIR/tiny.tar.gz" "$IMG" >/dev/null
 tree_container="$(docker run --rm --network none "$IMG" /bin/sh -c "$tree_lines_script" | md5sum | cut -d' ' -f1)"
 log "  instance $tree_instance  container $tree_container  machine $tree_vm"

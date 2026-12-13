@@ -38,7 +38,7 @@ luban export box box.iso --boot virt
 ```
 
 不写 `--boot` 时用 edition 的启动层。没有任何启动层时，用环境里已有的内核（`xlings install linux-kernel --subos box`），
-或者用 `xlings subos export` 的 `--kernel <vmlinuz>`。
+或者用 `--kernel <vmlinuz>`。
 
 ## 试运行镜像
 

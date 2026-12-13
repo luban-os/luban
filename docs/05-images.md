@@ -44,7 +44,7 @@ luban export box box.iso --boot virt
 
 Without `--boot`, the edition's profile is used. Without any profile, the
 kernel already in the environment (`xlings install linux-kernel --subos box`),
-or `--kernel <vmlinuz>` with `xlings subos export`.
+or `--kernel <vmlinuz>`.
 
 ## Trying an image
 

@@ -19,10 +19,13 @@ rootfs_home() {
     local luban; luban="$(find_luban_bin)"
     cp "$luban" "$dir/bin/luban"; cp "$luban" "$dir/bin/luban-init"
     # XLINGS_TEST_INDEX: an index to use instead of the published one (a
-    # local checkout while its PR is open).
-    if [[ -n "${XLINGS_TEST_INDEX:-}" ]]; then
+    # local checkout while its PR is open); in CI, the index under test that
+    # tools/ci/xlings_tools.sh checked out, when there is one.
+    local index="${XLINGS_TEST_INDEX:-}"
+    [[ -z "$index" && -d "${XLINGS_TOOLS_HOME:-}/index-under-test" ]] && index="$XLINGS_TOOLS_HOME/index-under-test"
+    if [[ -n "$index" ]]; then
         printf '{"mirror":"%s","index_repos":[{"name":"xim","url":"%s"}]}\n' \
-            "${XLINGS_TEST_MIRROR:-GLOBAL}" "$XLINGS_TEST_INDEX" > "$dir/.xlings.json"
+            "${XLINGS_TEST_MIRROR:-GLOBAL}" "$index" > "$dir/.xlings.json"
     else
         printf '{"mirror":"%s"}\n' "${XLINGS_TEST_MIRROR:-GLOBAL}" > "$dir/.xlings.json"
     fi
@@ -56,14 +59,32 @@ retry() {
     done
 }
 
-# `subos new <name> --rootfs --from <edition>`, retried from scratch: a
-# mirror's bad minute leaves a half-made root, which the next try removes.
+# luban against $RH, as X is xlings.
+L() {
+    ( cd /tmp && env -u XLINGS_ACTIVE_SUBOS -u XLINGS_PROJECT_DIR -u XLINGS_SUBOS_MODE \
+        -u XLINGS_BROKER_SOCKET -u XLINGS_SESSION_FD XLINGS_HOME="$RH" DISPLAY= WAYLAND_DISPLAY= \
+        "$RH/bin/luban" "$@" )
+}
+
+# Where a Luban system's own files are: in the system domain's private home
+# when this host built it there (part 3 §3.4), else in the home itself.
+sysdir() { local d="$RH/domains/xlings/private/subos/$1"; [[ -d "$d" ]] && echo "$d" || echo "$RH/subos/$1"; }
+# The home a system's files are in, and that home as the system sees it (what
+# its links and records name): /xlings in a domain, else the home's own path.
+syshome() { (cd "$(sysdir "$1")/../.." && pwd -P); }
+sysseen() { [[ "$(sysdir "$1")" == "$RH/domains/"* ]] && echo /xlings || echo "$RH"; }
+# A path a system names, where it is on this host.
+onhost() { local seen="$1" name="$2" s; s="$(sysseen "$name")"
+           [[ "$seen" == "$s/"* ]] && echo "$(syshome "$name")/${seen#"$s"/}" || echo "$seen"; }
+
+# `luban new <name> --xpkg <edition>`, retried from scratch: a mirror's bad
+# minute leaves a half-made root, which the next try removes.
 rootfs_new() {
     local name="$1" from="$2" log="$3" n=0
-    until X subos new "$name" --rootfs --from "$from" >"$log" 2>&1; do
+    until L new "$name" --xpkg "$from" -y >"$log" 2>&1; do
         n=$((n + 1))
         [[ $n -ge 3 ]] && { tail -30 "$log"; return 1; }
-        X subos remove -y "$name" >/dev/null 2>&1 || true
+        L rm "$name" -y >/dev/null 2>&1 || true
         sleep 5
     done
 }

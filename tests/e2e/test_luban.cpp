@@ -6,6 +6,7 @@ import luban.test.support.programs;
 import std;
 import nlohmann.json;
 import luban.platform;
+import luban.subos.rootfs;
 import openhal.audio;
 
 import mcpplibs.mtest;
@@ -35,6 +36,32 @@ end
 )LUA", name, Json(manifest.dump()).dump());
 }
 
+// What luban hands xlings when it makes a root: the owner file (a root, presented by luban).
+const std::string kRootOwner = R"({"kind":"rootfs","presenter":"luban","owner":"luban"})";
+
+// The official index's luban as a fixture: the presenter of a root is the luban under test.
+std::string luban_recipe(const fs::path& luban) {
+    const Json program = "#!/bin/sh\nexec '" + fs::absolute(luban).string() + "' \"$@\"\n";
+    return std::format(R"LUA(
+package = {{ spec = '1', name = 'luban', type = 'package', archs = {{'x86_64', 'aarch64'}}, programs = {{'luban'}},
+            presents = {{ luban = {{ program = 'luban', command = {{ '${{program}}', '__present', '${{scope}}' }} }} }},
+            xpm = {{ linux = {{ ['1.0.0'] = {{}} }} }} }}
+import('xim.libxpkg.pkginfo')
+import('xim.libxpkg.xvm')
+function install()
+    local bin = path.join(pkginfo.install_dir(), 'bin')
+    os.mkdir(bin)
+    io.writefile(path.join(bin, 'luban'), {})
+    os.exec('chmod +x ' .. path.join(bin, 'luban'))
+    return true
+end
+function config()
+    xvm.add('luban', {{ bindir = path.join(pkginfo.install_dir(), 'bin') }})
+    return true
+end
+)LUA", program.dump());
+}
+
 // A home with a fixture index (one template that declares a root and one
 // package), xlings and luban in its bin/, and a bwrap of its own that says yes.
 tk::Home luban_home(std::string_view name, const fs::path& luban,
@@ -46,6 +73,8 @@ tk::Home luban_home(std::string_view name, const fs::path& luban,
     fs::create_directories(primary / "pkgs");
     // The official index's edition every fixture system is built on (design
     // 2026-10-18 §4.4: a Luban system's chain reaches an official edition).
+    // Its first package is luban, which presents a root (xlings convergence design §5.4): here the
+    // luban under test, as the official index's xim:luban declares it.
     tk::write_file(primary / "pkgs/luban/base.lua", R"LUA(
 package = { spec = '1', name = 'base', namespace = 'luban', type = 'subos', categories = {'subos', 'distribution'},
             archs = {'x86_64', 'aarch64'}, xpm = { linux = { ['1.0.0'] = {} } } }
@@ -53,10 +82,11 @@ import('xim.libxpkg.pkginfo')
 function install()
     local dir = pkginfo.install_dir()
     os.mkdir(dir)
-    io.writefile(path.join(dir, '.xlings.json'), '{"subos_kind":"rootfs","packages":[],"workspace":{}}')
+    io.writefile(path.join(dir, '.xlings.json'), '{"subos_kind":"rootfs","packages":["xim:luban@1.0.0"],"workspace":{}}')
     return true
 end
 )LUA");
+    tk::write_file(primary / "pkgs/l/luban.lua", luban_recipe(luban));
     tk::write_file(repo / "xim-indexrepos.lua", "xim_indexrepos = {}\n");
     tk::write_file(repo / "pkgs/h/hello.lua", R"LUA(
 package = { spec = '1', name = 'hello', archs = {'x86_64', 'aarch64'}, xpm = { linux = { ['1.0.0'] = {} } } }
@@ -701,7 +731,7 @@ E2E Luban__ATemplateOnlyInstalledIsUsedAndSaid{"Luban.ATemplateOnlyInstalledIsUs
     fs::remove(home.root() / "index/pkgs/m/my-os.lua");
     expect(fatal(eq(home.xlings({"update"}).exit_code, 0)));
     const auto made = home.xlings({"interface", "subos_command", "--args",
-                                   R"({"argv":["new","box","--rootfs","--from","fixture:my-os"],"yes":true})"});
+                                   Json{{"argv", {"new", "box", "--rootfs", "--owner", kRootOwner, "--from", "fixture:my-os"}}, {"yes", true}}.dump()});
     expect(fatal(eq(made.exit_code, 0))) << made.transcript();
     int said = 0;
     for (const auto& j : made.json_lines())
@@ -723,7 +753,7 @@ E2E Luban__AHomeWithoutItsIndexYetFetchesItBeforeChoosingAVersion{"Luban.AHomeWi
     std::error_code ec;
     for (const auto* gone : {"data/xim-pkgindex", "data/xim-index-repos", "data/fixture"}) fs::remove_all(home.dir() / gone, ec);
     const auto made = home.xlings({"interface", "subos_command", "--args",
-                                   R"({"argv":["new","box","--rootfs","--from","fixture:my-os"],"yes":true})"});
+                                   Json{{"argv", {"new", "box", "--rootfs", "--owner", kRootOwner, "--from", "fixture:my-os"}}, {"yes", true}}.dump()});
     expect(fatal(eq(made.exit_code, 0))) << made.transcript();
     expect(eq(made.out.find("could not be read"), std::string::npos)) << made.out;
     expect(static_cast<bool>(fs::is_directory(home.dir() / "subos/box")));
@@ -798,7 +828,7 @@ E2E Luban__WhatASystemNeedsThatThisLubanLacksIsSaid{"Luban.WhatASystemNeedsThatT
     expect(ne(refused.err.find("xlings update luban"), std::string::npos)) << refused.transcript();
     expect(!static_cast<bool>(fs::exists(home.dir() / "subos/box")));
     // One made another way (an older luban, xlings itself): said by status.
-    expect(fatal(eq(home.xlings({"subos", "new", "box", "--from", "fixture:future-os@1.0.0", "--rootfs"}).exit_code, 0)));
+    expect(fatal(eq(home.xlings({"subos", "new", "box", "--from", "fixture:future-os@1.0.0", "--rootfs", "--owner", kRootOwner}).exit_code, 0)));
     auto st = run_luban(home, {"--json", "status", "box"});
     expect(fatal(eq(st.exit_code, 0))) << st.transcript();
     Json j;
@@ -1352,7 +1382,7 @@ end
     expect(eq(setup.exit_code, 0)) << setup.transcript();
 }};
 
-E2E Luban__ARollbackTakesThePackagesBackSoTheNextEntryKeepsIt{"Luban.ARollbackTakesThePackagesBackSoTheNextEntryKeepsIt", tag{"luban"}, tag{"area:luban"}, tag{"medium"}, clause{"LUBAN-ROLLBACK-PACKAGES"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
+E2E Luban__ARollbackTakesThePackagesBackSoTheNextEntryKeepsIt{"Luban.ARollbackTakesThePackagesBackSoTheNextEntryKeepsIt", tag{"luban"}, tag{"area:luban"}, tag{"medium"}, clause{"LUBAN-ROLLBACK-PACKAGES"}, clause{"ROOT-ROLLBACK"}, clause{"ROOT-PROJECT"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     if constexpr (!tk::is_linux) skip((std::ostringstream{} << "a Luban root is a Linux root").str());
     const auto bin = luban_binary();
     if (!bin) skip((std::ostringstream{} << "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)").str());
@@ -1378,14 +1408,53 @@ end
         return j.is_object() ? j.value("workspace", Json::object()) : Json::object();
     };
     expect(fatal(!static_cast<bool>(workspace().contains("world"))));
+    const auto box = home.dir() / "subos/box";
+    const auto made = luban::subos::rootfs::current(box);
+    expect(fatal(static_cast<bool>(made.has_value())));
     auto added = home.xlings({"install", "-y", "--subos", "box", "fixture:world@1.0.0"});
     expect(fatal(eq(added.exit_code, 0))) << added.transcript();
     expect(fatal(static_cast<bool>(workspace().contains("world")))) << workspace().dump();
+    // Presented: a new generation of /usr, its program a link straight into the payload.
+    const auto installed = luban::subos::rootfs::current(box);
+    expect(fatal(static_cast<bool>(installed.has_value() && *installed != *made)));
+    expect(static_cast<bool>(fs::is_symlink(box / "root/usr/bin/world")));
+    expect(eq(fs::read_symlink(box / "root/usr/bin/world").parent_path().parent_path().filename(), "fixture-x-world"));
     auto back = run_luban(home, {"rollback", "box", "-y"});
     expect(fatal(eq(back.exit_code, 0))) << back.transcript();
+    // The pointer moves back; nothing is laid out again.
+    expect(eq(luban::subos::rootfs::current(box), made));
+    expect(!static_cast<bool>(fs::exists(box / "root/usr/bin/world")));
     // The packages are the earlier generation's: the next entry rebuilds that root.
     expect(!static_cast<bool>(workspace().contains("world"))) << workspace().dump();
     expect(eq(back.transcript().find("made before generations recorded"), std::string::npos)) << back.transcript();
+    // And forward again to the generation named.
+    auto forward = run_luban(home, {"rollback", "box", "--to", std::to_string(*installed), "-y"});
+    expect(fatal(eq(forward.exit_code, 0))) << forward.transcript();
+    expect(eq(luban::subos::rootfs::current(box), installed));
+    expect(static_cast<bool>(fs::exists(box / "root/usr/bin/world")));
+    expect(static_cast<bool>(workspace().contains("world"))) << workspace().dump();
+}};
+
+// The self-check (design 2026-10-16 L §11) answers only inside a system: from the host it says where
+// to ask; inside, its items and whether the system is usable, in the exit code too.
+E2E Luban__TheSelfCheckAnswersOnlyInsideASystem{"Luban.TheSelfCheckAnswersOnlyInsideASystem", tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-SELF-CHECK"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
+    if constexpr (!tk::is_linux) skip((std::ostringstream{} << "Luban systems are Linux").str());
+    if (fs::exists("/etc/xlings/usr")) skip((std::ostringstream{} << "this host is a Luban system").str());
+    const auto bin = luban_binary();
+    if (!bin) skip((std::ostringstream{} << "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)").str());
+    auto home = luban_home("luban-self-check", *bin);
+    auto outside = run_luban(home, {"__check", "--json"});
+    expect(eq(outside.exit_code, 2)) << outside.transcript();
+    expect(ne(outside.err.find("not a Luban system"), std::string::npos)) << outside.transcript();
+    expect(ne(outside.err.find("luban status <name> --check"), std::string::npos)) << outside.transcript();
+    tk::RunOptions o;
+    o.argv = {(home.dir() / "bin/luban").string(), "__check", "--json", "--fast"};
+    o.env = home.env();
+    o.env["XLINGS_ROOT_INSTANCE"] = "box";
+    auto inside = tk::run(o);
+    const auto report = Json::parse(inside.out, nullptr, false);
+    expect(fatal(static_cast<bool>(report.is_object() && report.contains("items")))) << inside.transcript();
+    expect(eq(inside.exit_code, report.value("ok", false) ? 0 : 1)) << inside.transcript();
 }};
 
 E2E Luban__TheHostStatusIsWhatThisComputerCanMake{"Luban.TheHostStatusIsWhatThisComputerCanMake", tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-HOST-STATUS"}, cap::xlings_bin, [] {

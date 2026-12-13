@@ -93,7 +93,7 @@ Options: `--to <N>` — This generation, or `relayout`: what it was before its m
 
 Write it out: .iso, .img, .qcow2, .tar(.zst), .luban, or a directory
 
-Options: `--format <FORMAT>` — iso, img, qcow2, tar, luban or dir, whatever the name says; `--size <SIZE>` — Disk size (img, qcow2); `--boot <PROFILE>` — How an image boots: generic (machines), virt (VMs), or ns:name
+Options: `--format <FORMAT>` — iso, img, qcow2, tar, luban, dir or disk (a root file system), whatever the name says; `--size <SIZE>` — Disk size (img, qcow2); `--boot <PROFILE>` — How an image boots: generic (machines), virt (VMs), or ns:name; `--kernel <VMLINUZ>` — The kernel a bootable image boots instead of the root's own; `--with-data` — Its /root, /home, /var, /srv and /opt too
 
 ## `luban import <file>` (more)
 

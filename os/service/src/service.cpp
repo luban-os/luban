@@ -67,13 +67,13 @@ int step_(const Context& c, std::string phase_name, std::string text, std::span<
     return rc;
 }
 
-// The self-check (design 2026-10-16 L §11), asked inside the system by its
-// session's xlings: nullopt when it is usable, otherwise what failed. A
+// The self-check (design 2026-10-16 L §11), asked inside the system of the
+// luban there (`luban __check`): nullopt when it is usable, otherwise what failed. A
 // check that cannot be asked is said and does not hold anything up.
 std::optional<std::string> unusable_(const Context& c, std::string_view name, std::string_view phase_name,
                                      const std::string& ready) {
     if (c.sink) c.sink(phase(std::string(phase_name), "begin", std::format("checking {}", name)));
-    const auto report = c.port.json({"subos", "exec", std::string(name), "--", "/run/xlings/xlings", "subos", "__check", "--json"});
+    const auto report = c.port.json({"subos", "exec", std::string(name), "--", "/usr/bin/luban", "__check", "--json"});
     if (!report || !report->is_object() || !report->contains("ok")) {
         if (c.sink) c.sink(phase(std::string(phase_name), "done", ready + " (not checked)"));
         if (c.sink) c.sink(notice(std::format("its self-check did not answer: {}", report ? report->dump() : report.error()),
@@ -1358,16 +1358,18 @@ Outcome export_environment(const Context& c, const ExportOptions& o) {
         return {.code = 0, .value = {{"file", o.file.string()}, {"entries", *written}}};
     }
     static const std::map<std::string, std::string, std::less<>> flag_of{
-        {"iso", "--iso"}, {"img", "--drive"}, {"qcow2", "--qcow2"}, {"tar", "--tar"}, {"dir", "--rootfs"}};  // tool-ok: format names
+        {"iso", "--iso"}, {"img", "--drive"}, {"qcow2", "--qcow2"}, {"tar", "--tar"}, {"dir", "--rootfs"}, {"disk", "--disk"}};  // tool-ok: format names
     auto f = flag_of.find(format);
     if (f == flag_of.end()) {
-        if (c.sink) c.sink(error(std::format("no format '{}'", format), "iso, img, qcow2, tar, dir or luban"));
+        if (c.sink) c.sink(error(std::format("no format '{}'", format), "iso, img, qcow2, tar, dir, disk or luban"));
         return {.code = 2};
     }
     // Where its files are, and the home it sees: an image carries that home at its own path.
     const auto at = luban::subos::locate(luban::subos::HomeView{c.home}, o.name);
     image::Request request{.name = o.name, .out = o.file, .flag = f->second, .boot = o.boot, .logical = at.logical};
     if (!o.size.empty()) request.size = o.size;
+    request.kernel = o.kernel.empty() ? fs::path{} : fs::absolute(o.kernel);
+    request.with_data = o.with_data;
     if (c.sink) c.sink(phase("export", "begin", std::format("making {} of {}", o.file.string(), o.name)));
     const int rc = image::write(at.home.home, request, c.port, c.sink);
     if (c.sink) c.sink(phase("export", rc == 0 ? "done" : "failed", std::format("making {} of {}", o.file.string(), o.name)));

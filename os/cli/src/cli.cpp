@@ -40,20 +40,17 @@ std::string default_carrier();
 namespace {
 
 // What each luban command is in xlings's words, at the foot of its help: the
-// way to everything xlings can do starts from here.
+// way to everything xlings can do starts from here. A root's making, history,
+// rollback and image are luban's own and have none.
 const std::map<std::string, std::string, std::less<>>& equivalents() {
     static const std::map<std::string, std::string, std::less<>> value{
-        {"new", "xlings subos new <name> --from luban:<edition>"},
         {"enter", "xlings subos use <name> [--persist home|none]"},
         {"run", "xlings subos exec <name> -- <command...>"},
         {"ls", "xlings subos list"},
         {"status", "xlings subos status <name>"},
         {"config", "xlings subos config <name> --<key> <value> (isolation)"},
         {"stop", "xlings subos stop <name>"},
-        {"history", "xlings subos rollback <name> --list"},
         {"upgrade", "xlings subos upgrade <name> [--to <version>] [--dry-run] [-y]"},
-        {"rollback", "xlings subos rollback <name> [--to <N>]"},
-        {"export", "xlings subos export <name> --tar|--rootfs <file> (images: luban's)"},
         {"rm", "xlings subos remove <name>"},
         {"setup", "xlings self doctor --isolation --fix"},
     };
@@ -1039,6 +1036,8 @@ int cmd_export(const svc::Context& c, const Parsed& p, const Globals& g, Rendere
     if (auto x = p.option("--format")) o.format = *x;
     if (auto x = p.option("--size")) o.size = *x;
     if (auto x = p.option("--boot")) o.boot = *x;
+    if (auto x = p.option("--kernel")) o.kernel = *x;
+    o.with_data = p.flag("--with-data");
     auto out = svc::export_environment(c, o);
     r.value(out.value);
     if (!out.ok()) return out.code;
@@ -1446,9 +1445,11 @@ const spec::CommandSpec& tree() {
              .level = Level::More, .effect = "reversible"},
             {.name = "export", .description = "Write it out: .iso, .img, .qcow2, .tar(.zst), .luban, or a directory",
              .arguments = {{"name", "Which", true}, {"file", "Where; the format follows the name", true}},
-             .options = {{"--format <FORMAT>", "iso, img, qcow2, tar, luban or dir, whatever the name says"},
+             .options = {{"--format <FORMAT>", "iso, img, qcow2, tar, luban, dir or disk (a root file system), whatever the name says"},
                          {"--size <SIZE>", "Disk size (img, qcow2)"},
-                         {"--boot <PROFILE>", "How an image boots: generic (machines), virt (VMs), or ns:name"}},
+                         {"--boot <PROFILE>", "How an image boots: generic (machines), virt (VMs), or ns:name"},
+                         {"--kernel <VMLINUZ>", "The kernel a bootable image boots instead of the root's own", false, Level::More},
+                         {"--with-data", "Its /root, /home, /var, /srv and /opt too", false, Level::More}},
              .level = Level::More, .effect = "reversible"},
             {.name = "import", .description = "Make an environment from a .luban someone exported",
              .arguments = {{"file", "The .luban file", true}},
@@ -1815,7 +1816,7 @@ int run(int argc, char* argv[]) {
             else if (rest[i] == "--fast") fast = true;
             else return 2;
         }
-        return check_here_(svc::Context{.home = home_dir_(), .port = svc::Port(svc::xlings_path())}, json, fast);
+        return check_here_(svc::Context{.home = home_dir_(), .port = svc::Port(svc::xlings_path())}, json || g.json, fast);
     }
     // A rollback where the system lives (its domain's namespace): `xlings subos __owner-run` runs it.
     if (!rest.empty() && rest.front() == "__rollback" && (rest.size() == 2 || (rest.size() == 4 && rest[2] == "--to"))) {

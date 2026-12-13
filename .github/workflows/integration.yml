@@ -144,8 +144,8 @@ jobs:
           if-no-files-found: ignore
 
   systems:
-    # The scripts that build, export and boot systems (mtest's suite:distro: luban_image_test,
-    # rootfs_boot_test) with the candidate's release archive and the release's luban; their tools
+    # The scripts that build, export and boot systems (mtest's suite:distro: luban_root_test,
+    # luban_docker_test, luban_image_test, rootfs_boot_test) with the candidate's release archive and the release's luban; their tools
     # (bwrap, qemu, the firmware) from xlings (tools/ci/xlings_tools.sh), KVM when the runner has it.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -189,7 +189,86 @@ jobs:
             --report-json target/mtest/report.json --md target/mtest/report.md \
             || { mtest explain --run last; exit 1; }
 
+      # The luban-tiny tarball luban_docker_test exported, for wsl --import.
+      - name: Attach the root tarball
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: luban-tiny-tar
+          path: /tmp/xlings-e2e-*/luban_docker/tiny.tar.gz
+          if-no-files-found: ignore
+
       - name: Report
         if: always()
         run: |
           [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  wsl-import:
+    # The tarball the systems job exported, imported on WSL 2 (EXPORT-WSL; mtest's suite:wsl).
+    needs: systems
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the root tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: luban-tiny-tar
+          path: root
+
+      - name: WSL 2 (the runner's environment)
+        id: setup
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Alpine-3.22
+          wsl-version: 2
+
+      - name: WSL 2 (the runner's environment, again)
+        id: setup_again
+        if: steps.setup.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Alpine-3.22
+          wsl-version: 2
+
+      - name: The runner's WSL 2 is there
+        if: steps.setup.outcome != 'success' && steps.setup_again.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host "::error::the runner's WSL 2 could not be set up twice (the environment, not luban): see the two setup steps"
+          exit 1
+
+      - name: xlings and mtest (.xlings.json)
+        shell: pwsh
+        run: |
+          $script = "$env:TEMP\xlings-quick-install.ps1"
+          for ($i = 1; $i -le 3; $i++) {
+            try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop `
+                    -Uri https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 `
+                    -OutFile $script; break }
+            catch { Write-Host "bootstrap download failed (attempt $i/3); retrying"; Start-Sleep 10 }
+          }
+          & $script
+          $xlings = "$env:USERPROFILE\.xlings\bin\xlings.exe"
+          if (-not (Test-Path $xlings)) { Write-Host "::error::no xlings installed"; exit 1 }
+          $pin = (Get-Content .xlings.json | ConvertFrom-Json).workspace.mtest
+          & $xlings install -y "xim:mtest@$pin"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::xlings install mtest@$pin failed"; exit 1 }
+          "$env:USERPROFILE\.xlings\subos\current\bin" >> $env:GITHUB_PATH
+          "$env:USERPROFILE\.xlings\bin"                 >> $env:GITHUB_PATH
+
+      - name: wsl --import, run
+        shell: pwsh
+        run: |
+          $tar = Get-ChildItem -Recurse root -Filter tiny.tar.gz | Select-Object -First 1
+          if (-not $tar) { Write-Host "::error::no tarball from the systems job"; exit 1 }
+          $env:LUBAN_TINY_TAR = $tar.FullName
+          # A lane of its own on a Windows machine (WSL 2): the ledger's hosts are Linux's.
+          $env:MTEST_HOST = "windows-wsl"
+          mtest run --tag suite:wsl --jobs 1 --group "systems-$env:GITHUB_RUN_ID"
+          if ($LASTEXITCODE -ne 0) { mtest explain --run last; exit 1 }

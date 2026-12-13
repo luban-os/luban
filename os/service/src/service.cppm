@@ -451,6 +451,8 @@ struct ExportOptions {
     std::string format;            // empty: from the file name
     std::string size;
     std::string boot;
+    fs::path kernel;               // a kernel image instead of the root's own
+    bool with_data{false};         // /root, /home, /var, /srv, /opt too
 };
 Outcome export_environment(const Context& c, const ExportOptions& o);
 Outcome import_environment(const Context& c, const fs::path& file, std::string name, bool here = false);

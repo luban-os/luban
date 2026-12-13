@@ -30,7 +30,8 @@ small on purpose.
 | `modules/image` | images, in-process: GPT, FAT, ISO 9660 with El Torito, qcow2 |
 | `host/luban` | the binary: luban, or stage-0 when started as `luban-init` |
 | `host/luban-os` | the Luban OS app: its windows, and its tray (`luban-os __tray`) |
-| `src/core/subos/root` | the xlings side of a root: projection, generations, rollback, export |
+| `os/service` (`luban.service.root`, `.image`) | a root's presenter: its generations, layout, `/etc`, rollback, self-check and image |
+| xlings (`src/core/view`) | a root's content: which programs, links and view it has (the content table), what packages a generation restores |
 
 A specification imports only the standard library and itself; a library (`hal/`, `adapters/`,
 `libs/`, base's) never imports xlings, Luban or a service; the OS service imports no presentation; nothing in
@@ -42,9 +43,17 @@ Config). `tools/lint_layer_deps.sh` checks each rule.
 1. The edition's template is read; its ABI and architectures are checked against
    this machine, and the host is checked (the one-time setup asked) — before any
    download.
-2. The root is made: the edition's `from` chain, its packages installed as one
-   plan (in-process, one terminal), its policy selected and locked.
-3. `instance.json` records the edition: its reference, the chain, each package as
+2. The root is made: luban hands xlings the owner file (a root, presented by
+   luban), and xlings installs the edition's `from` chain and its packages as one
+   plan (in-process, one terminal), its policy selected and locked. The edition's
+   first package is luban, which declares that it presents a root.
+3. Each change of the root's packages is presented: xlings writes the content
+   table (`content/next.json`: programs, links, view, workspace) and runs
+   `luban __present <instance>`, which commits /usr's generation, lays the tree
+   out, fills `/etc` and its users and refreshes the library cache; a step that
+   fails leaves the generation the root had. A rollback switches the generation
+   and has xlings restore the packages it recorded (`subos __restore`).
+4. `instance.json` records the edition: its reference, the chain, each package as
    installed, the policy. `luban upgrade` plans from that record: what the
    edition brought and you left alone moves, what you moved stays.
 
@@ -52,7 +61,9 @@ Config). `tools/lint_layer_deps.sh` checks each rule.
 
 1. The boot profile is installed into the root (its `share/luban/boot.json` names
    the kernel release and the command line).
-2. The root is staged: the instance becomes the image's default, with its closure.
+2. The root is staged: xlings writes the system home the image carries
+   (`subos __export-home`), and luban the root around it -- the instance as the
+   image's default, its owner file, boot configuration and `/etc`.
 3. The image is written in-process by `luban.image`: for a drive, GPT with an EFI
    system partition (FAT, written here) and an ext4 root by PARTUUID; for an ISO,
    ISO 9660 with El Torito entries (BIOS where the machine has one, UEFI always)

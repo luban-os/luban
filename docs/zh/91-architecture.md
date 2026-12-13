@@ -29,7 +29,8 @@
 | `modules/image` | 进程内写出的镜像：GPT、FAT、带 El Torito 的 ISO 9660、qcow2 |
 | `host/luban` | 二进制：luban，或以 `luban-init` 启动时的 stage-0 |
 | `host/luban-os` | Luban OS 应用：它的窗口，以及托盘（`luban-os __tray`） |
-| `src/core/subos/root` | 根的 xlings 一侧：投影、代、回滚、导出 |
+| `os/service`（`luban.service.root`、`.image`） | 根的呈现者：代、布局、`/etc`、回滚、自检与镜像 |
+| xlings（`src/core/view`） | 根的内容：有哪些程序、链接与视图（内容表），一代恢复哪些包 |
 
 规范只引用标准库和它自己；库（`hal/`、`adapters/`、`libs/` 与 base 的）从不引用 xlings、Luban 或服务；OS 服务不引用任何呈现层；`luban/` 里的任何东西都不引用
 xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_layer_deps.sh` 逐条检查。
@@ -37,13 +38,14 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 ## 由 edition 创建环境
 
 1. 读取 edition 的模板；在任何下载之前，按这台机器检查它的 ABI 和架构，并检查宿主（询问一次性设置）。
-2. 创建根：edition 的 `from` 链，它的包作为一个计划安装（进程内，同一个终端），它的策略被选定并锁定。
-3. `instance.json` 记录 edition：引用、链、每个包的安装版本、策略。`luban upgrade` 根据这份记录做计划：edition 带来且你没动过的会更新，你动过的保持不变。
+2. 创建根：luban 把所有者文件（一个根，由 luban 呈现）交给 xlings，xlings 把 edition 的 `from` 链和它的包作为一个计划安装（进程内，同一个终端），它的策略被选定并锁定。edition 的第一个包是 luban，它声明自己呈现根。
+3. 根的包每变一次就呈现一次：xlings 写出内容表（`content/next.json`：程序、链接、视图、工作区）并运行 `luban __present <实例>`，由它提交 /usr 的代、布置目录树、填充 `/etc` 与用户并刷新库缓存；某一步失败时根停在原来的代。回滚切换代，并让 xlings 恢复该代记录的包（`subos __restore`）。
+4. `instance.json` 记录 edition：引用、链、每个包的安装版本、策略。`luban upgrade` 根据这份记录做计划：edition 带来且你没动过的会更新，你动过的保持不变。
 
 ## 镜像
 
 1. 启动层装进根（它的 `share/luban/boot.json` 写明内核版本和命令行）。
-2. 准备根：实例成为镜像的默认项，带上它的闭包。
+2. 准备根：xlings 写出镜像携带的系统 home（`subos __export-home`），luban 写出它外面的根——实例作为镜像的默认项、所有者文件、启动配置与 `/etc`。
 3. 由 `luban.image` 在进程内写出镜像：驱动器是带 EFI 系统分区（FAT，在这里写出）和按 PARTUUID 挂载的 ext4 根的 GPT；
    ISO 是带 El Torito 启动项（机器有 BIOS 时有 BIOS 项，UEFI 项总有）和混合 GPT 的 ISO 9660，其 EFI 系统分区就是 El Torito 镜像。
 4. x86_64 上 `limine bios-install` 让它能从驱动器以 BIOS 启动。
