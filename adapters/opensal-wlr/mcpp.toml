@@ -15,5 +15,5 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-opensal.opensal  = { git = "https://github.com/luban-os/base.git", rev = "c89595759fc8648e52226e0bac42d305a2609b69" }
+opensal.opensal  = { git = "https://github.com/luban-os/base.git", rev = "7b8c837092c3d245f849071c8b1650b5d9334619" }
 mcpplibs.os = "0.4.14"

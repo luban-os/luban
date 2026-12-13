@@ -1787,6 +1787,15 @@ int run(int argc, char* argv[]) {
         return 0;
     }
     // Plumbing first: what qemu, the drive writer and the docs tools run.
+    // Interface B: the content owner runs this on an instance whose owner file names `luban`.
+    if (!rest.empty() && rest.front() == "__present" && rest.size() == 2) {
+        auto presented = svc::root::present(rest[1]);
+        if (!presented) {
+            std::println(std::cerr, "luban: {}", presented.error());
+            return 1;
+        }
+        return 0;
+    }
     if (!rest.empty() && rest.front() == "__write" && rest.size() == 3) return raw_write_(rest[1], rest[2]);
     if (!rest.empty() && rest.front() == "__pipe" && rest.size() == 3) return pipe_(rest[1], rest[2]);
     if (!rest.empty() && rest.front() == "__vm-supervise" && rest.size() == 3) return vm::supervise(rest[1], rest[2]);

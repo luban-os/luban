@@ -14,5 +14,5 @@ kind = "lib"
 
 [dependencies]
 nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
-luban.platform = { git = "https://github.com/luban-os/base.git", rev = "c89595759fc8648e52226e0bac42d305a2609b69" }
-luban.subos = { git = "https://github.com/luban-os/base.git", rev = "c89595759fc8648e52226e0bac42d305a2609b69" }   # the SubOS model (D68)
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "7b8c837092c3d245f849071c8b1650b5d9334619" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "7b8c837092c3d245f849071c8b1650b5d9334619" }   # the SubOS model (D68)
