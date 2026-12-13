@@ -186,7 +186,8 @@ jobs:
       - name: Systems built, exported, booted
         run: |
           mtest run --tag suite:distro --jobs 1 --group "systems-$GITHUB_RUN_ID" \
-            --report-json target/mtest/report.json --md target/mtest/report.md
+            --report-json target/mtest/report.json --md target/mtest/report.md \
+            || { mtest explain --run last; exit 1; }
 
       - name: Report
         if: always()

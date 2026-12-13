@@ -335,6 +335,38 @@ namespace {
 
 // An edition's declared login shell, set when the root has it; said, and
 // left to the root's best, when it does not.
+// A system in its own userland (the /xlings domain) runs this luban: luban and luban-init (the
+// same program by another name, a machine's first process) beside the domain's entry, replaced
+// whole when they differ. The program is the one beside this process (the luban CLI itself, or
+// the one beside the Luban OS app). Until editions carry `luban:luban` (design 2026-12-11 §12.1).
+std::optional<std::string> place_self_(const Context& c, std::string_view name) {
+    const auto at = luban::subos::locate(HomeView{c.home}, name);
+    if (!at.domain) return std::nullopt;
+    std::error_code ec;
+    const auto here = luban::platform::get_executable_path().parent_path();
+    const auto luban = here / "luban";
+    if (!fs::is_regular_file(luban, ec)) return std::nullopt;
+    for (const auto* tool : {"luban", "luban-init"}) {
+        const auto source = fs::is_regular_file(here / tool, ec) ? here / tool : luban;
+        const auto target = at.home.home / "bin" / tool;
+        if (fs::is_regular_file(target, ec) && fs::file_size(source, ec) == fs::file_size(target, ec)
+            && luban::platform::read_file_to_string(source.string()) == luban::platform::read_file_to_string(target.string()))
+            continue;
+        const auto staged = fs::path(target.string() + ".luban.new");
+        fs::remove(staged, ec);
+        if (!fs::copy_file(source, staged, ec) || ec)
+            return std::format("{} could not be placed: {}", target.string(), ec.message());
+        fs::permissions(staged, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec
+                                | fs::perms::others_read | fs::perms::others_exec, ec);
+        fs::rename(staged, target, ec);
+        if (ec) {
+            fs::remove(staged, ec);
+            return std::format("{} could not be placed: {}", target.string(), ec.message());
+        }
+    }
+    return std::nullopt;
+}
+
 void preset_login_shell_(const Context& c, std::string_view name, std::string shell = {}) {
     const auto usr = usr_of(c.home, name);
     const auto root = root_of(c.home, name);
@@ -601,6 +633,11 @@ Outcome create(const Context& given_context, const NewOptions& o, const NewPrevi
     if (passed_over.empty()) passed_over = preview.lineage.passed_over;
     if (!passed_over.empty() && c.sink) c.sink(notice(passed_over, "xlings self update"));
     if (rc != 0) return {.code = rc};
+    if (const auto placed = place_self_(c, o.name)) {
+        if (c.sink) c.sink(error(std::format("{} is made, and luban is not in it: {}", o.name, *placed),
+                                 std::format("luban upgrade {}", o.name)));
+        return {.code = 1};
+    }
     // A system that names itself says so in its os-release (design §4.5).
     if (const auto release = os_release(preview.lineage); !release.empty())
         if (auto root = root_of(c.home, o.name)) {
@@ -969,6 +1006,12 @@ Outcome upgrade(const Context& c, std::string_view name, std::string_view to, bo
     const bool upToDate = rc == 0 && plan.value("up_to_date", false);
     const auto done = upToDate ? std::format("{} is up to date", name) : text;
     if (c.sink) c.sink(phase("upgrade", rc == 0 ? "done" : "failed", done));
+    if (rc == 0 && !dry_run)
+        if (const auto placed = place_self_(c, name)) {
+            if (c.sink) c.sink(error(std::format("{}'s luban is not this one: {}", name, *placed),
+                                     std::format("luban upgrade {}", name)));
+            return {.code = 1, .value = plan};
+        }
     // A new generation that is not usable is not kept (L §11): the previous
     // one is current again.
     if (rc == 0 && !dry_run && !upToDate && luban::platform::is_linux) {
