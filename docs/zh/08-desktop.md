@@ -137,7 +137,7 @@ WuXian 视图里每个工作区是一块带彩色边框的底板，上方有标�
 | Return 或 Ctrl+Alt+T / Q 或 Alt+F4 | 终端 / 关闭窗口 | 同 |
 | I / / | 设置 / 设置的快捷键页 | 同 |
 
-全部按键见[生成的键位表](../../generated/xdesk-keys.zh.md)，与桌面的行为一致。**Super+/** 打开设置的快捷键页：按分组列出每个操作，
+全部按键见[生成的键位表](https://github.com/luban-os/xdesk/blob/main/docs/generated/xdesk-keys.zh.md)，与桌面的行为一致。**Super+/** 打开设置的快捷键页：按分组列出每个操作，
 输入即查找；在一项上按回车再按新的组合键即改为它（原属于别的操作的会从那里移走，并说明），Delete 恢复。键位按套提供——Luban，
 以及不用 hjkl 的 Luban——你改的保存在 `~/.config/xdesk/keys.json`。按住 Super 一秒浮出最常用的键。
 

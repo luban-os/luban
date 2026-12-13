@@ -206,7 +206,7 @@ them, bookmarks, collapsing, every key, the settings — each done by doing it,
 each skippable (or the whole ended). Again any time: *Tour of the desktop* in
 the applications, or `xdesk msg tour start`.
 
-Every key, as the desktop has it, is in [the generated table](../generated/xdesk-keys.md).
+Every key, as the desktop has it, is in [the generated table](https://github.com/luban-os/xdesk/blob/main/docs/generated/xdesk-keys.md).
 **Super+/** opens the settings at their keys page: every action by group,
 searched as you type; Enter on one, then the new chord, gives it that chord
 (one another action had is taken from it, and said so); Delete puts it back.

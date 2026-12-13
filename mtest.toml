@@ -75,6 +75,10 @@ item   = "MACHINE-PROFILE-DEVICES"
 reason = "planned: lands at checkpoint K1d"
 
 
+[[ledger.luban.waiver]]
+item   = "LUBAN-TOOL-SHIPPED"
+reason = "luban left xlings' archive with the split (xlings design 2026-12-11 supplement three, D71); Luban's own release ships it (Z5)"
+
 # What every push runs: the C++ programs.
 [sets.ci]
 programs = ["unit", "e2e"]

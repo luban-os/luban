@@ -741,7 +741,6 @@ state {}
     expect(eq(read_state(st2)["clipboard"], "from-the-host"));
 }};
 
-
 E2E LubanOs__XdeskTakesAPersonsSettingsOverItsProfiles{"LubanOs.XdeskTakesAPersonsSettingsOverItsProfiles", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-CONFIG"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
     if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
@@ -1002,24 +1001,6 @@ state {}
     const auto p = Json::parse(tk::read_file(primary));
     expect(ne(p["desktop"]["texture"][0], 1100)) << p.dump();
     expect(eq(p["window"]["title"].get<std::string>().find("mirroring"), std::string::npos)) << p["window"]["title"];
-}};
-
-// The keys the documents list are the desktop's own table (design
-// 2026-10-20 §12.4): generated, so they are what the desktop does.
-// XDESK_KEYS_WRITE=1 writes them again.
-E2E LubanOs__XdesksKeysDocumentIsItsOwnTable{"LubanOs.XdesksKeysDocumentIsItsOwnTable", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-KEYS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
-    for (const auto zh : {false, true}) {
-        tk::RunOptions o;
-        o.argv = {xdesk_binary()->string(), "--keys-markdown", zh ? "zh" : "en"};
-        const auto r = tk::run(o);
-        expect(fatal(eq(r.exit_code, 0))) << r.transcript();
-        const auto doc = zh ? std::string("# xdesk 的快捷键\n\n<!-- 由 `xdesk --keys-markdown zh` 生成，请勿手改。键位测试在 XDESK_KEYS_WRITE=1 时重写它。 -->\n\n")
-                            : std::string("# xdesk's keys\n\n<!-- Generated from `xdesk --keys-markdown en`; do not edit by hand. The keys test rewrites it with XDESK_KEYS_WRITE=1. -->\n\n");
-        const auto file = fs::current_path() / "docs" / "generated" / (zh ? "xdesk-keys.zh.md" : "xdesk-keys.md");
-        if (const char* w = std::getenv("XDESK_KEYS_WRITE"); w && std::string_view(w) == "1") tk::write_file(file, doc + r.out);
-        expect(eq(tk::read_file(file), doc + r.out)) << file << " is not the desktop's table: XDESK_KEYS_WRITE=1 writes it again";
-    }
 }};
 
 // The settings and the control socket (design 2026-10-20 §11.4, §12.3,

@@ -63,4 +63,5 @@ luban.subos     = { git = "https://github.com/luban-os/base.git", branch = "eco/
 luban.xbus      = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 luban.term      = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 luban.opencaps  = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+luban.i18n      = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 openhal.openhal-emu = { git = "https://github.com/luban-os/hal.git", branch = "eco/split" }

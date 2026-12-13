@@ -2,8 +2,8 @@
 
 <!-- Generated from `luban --command-reference-json`; do not edit by hand.
      Regenerate with:
-       python3 tests/unit/scripts/test_generated_command_reference.py \
-         --xlings <path-to-xlings> --write
+       python3 tests/scripts/test_generated_command_reference.py \
+         --luban <path-to-luban> --write
 -->
 
 Levels: `common` is what `luban --help` shows, `more` what `luban help --all` adds,

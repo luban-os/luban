@@ -34,5 +34,7 @@ pat="(?<![A-Za-z0-9_./-])/home/(?!${allowed_home}/)[a-z][a-z0-9_-]*/|(?<![A-Za-z
 hits="$(git ls-files -z | xargs -0 grep -nIP -- "$pat" 2>/dev/null | grep -v 'privacy-ok:' | grep -v '^tools/lint.sh:' || true)"
 if [[ -n "$hits" ]]; then echo "privacy: these lines identify a person:"; echo "$hits"; fail=1; fi
 
-[[ $fail == 0 ]] && echo "lint: PASS (layers, headers, compat, privacy)"
+for extra in lint_compat lint_i18n lint_env_reads; do bash "tools/$extra.sh" || fail=1; done
+
+[[ $fail == 0 ]] && echo "lint: PASS (layers, headers, compat, privacy, words, the app's reads)"
 exit $fail

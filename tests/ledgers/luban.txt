@@ -774,3 +774,7 @@ MACHINE-PROFILE-BOOT
 # a machine presents the required virtio devices: console, random, read-only root, one writable
 # share, a control channel
 MACHINE-PROFILE-DEVICES
+
+# catalogues register by domain; English is complete in each; no key without English; arguments
+# agree; the fallback chain and pick(); no tr(en, zh) in luban-os
+I18N-DOMAINS
