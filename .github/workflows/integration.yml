@@ -1,10 +1,10 @@
 name: integration
 
 # Luban OS against the xlings it will run with (design 2026-12-11 supplement three, Z5): the release
-# candidate a run of xlings' Linux CI built (its artifact xlings-linux-x86_64) on a branch, by hand
-# or nightly against xlings' eco/split. Luban's C++ cases (set `ci`) and the scripts that need an
-# xlings release archive run with it, and Luban's host-matrix scenarios run in xlings' harness as an
-# ordinary user (tests/e2e/host-matrix).
+# candidate a run of xlings' Linux CI built (its artifact xlings-linux-x86_64) on a branch, on a pull
+# request, by hand or nightly against xlings' eco/split. Luban's cases (set `integration`), its
+# host-matrix scenarios in xlings' harness as an ordinary user (tests/e2e/host-matrix), and the
+# scripts that build and boot systems (`systems`) run with it.
 
 on:
   workflow_dispatch:
@@ -19,6 +19,9 @@ on:
         default: ''
   schedule:
     - cron: '20 5 * * *'
+  # A pull request is integrated as well: xlings is the program Luban runs, and a change here is
+  # checked against the xlings it will meet (the candidate of xlings' eco/split).
+  pull_request:
 
 concurrency:
   group: integration-${{ github.ref }}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The xlings Luban is integrated with: the release candidate (artifact xlings-linux-x86_64) of a run of
-# xlings' Linux CI -- the run given, else the latest successful one on the branch. Unpacked under
-# <dir>; XLINGS_BIN and XLINGS_TARBALL go to $GITHUB_ENV (GH_TOKEN reads the run).
+# xlings' Linux CI -- the run given, else the latest successful one on the branch, else the newest
+# that left the candidate. Unpacked under <dir>; XLINGS_BIN and XLINGS_TARBALL go to $GITHUB_ENV
+# (GH_TOKEN reads the run).
 #
 #   tools/ci/xlings_candidate.sh <dir> <branch> [run]
 set -euo pipefail
@@ -11,7 +12,16 @@ run=${3:-}
 if [[ -z "$run" ]]; then
     run="$(gh run list -R openxlings/xlings -w xlings-ci-linux.yml -b "$branch" -s success -L 1 --json databaseId -q '.[0].databaseId')"
 fi
-[[ -n "$run" ]] || { echo "::error::no successful xlings Linux CI run on $branch"; exit 1; }
+if [[ -z "$run" ]]; then
+    # No successful run yet: the newest run whose release job left the candidate (a later lane
+    # may have failed; what is integrated is the build, and the summary says which run it was).
+    for r in $(gh run list -R openxlings/xlings -w xlings-ci-linux.yml -b "$branch" -L 10 --json databaseId -q '.[].databaseId'); do
+        if gh api "repos/openxlings/xlings/actions/runs/$r/artifacts" -q '.artifacts[].name' | grep -qx xlings-linux-x86_64; then
+            run="$r"; echo "::warning::no successful xlings Linux CI run on $branch: run $r's candidate"; break
+        fi
+    done
+fi
+[[ -n "$run" ]] || { echo "::error::no xlings Linux CI run on $branch left a candidate"; exit 1; }
 gh run download "$run" -R openxlings/xlings -n xlings-linux-x86_64 -D "$dir"
 mkdir -p "$dir/x" && tar -xzf "$dir/release.tar.gz" -C "$dir/x"
 dir="$(cd "$dir" && pwd)"
