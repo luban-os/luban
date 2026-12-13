@@ -1364,11 +1364,13 @@ Outcome export_environment(const Context& c, const ExportOptions& o) {
         if (c.sink) c.sink(error(std::format("no format '{}'", format), "iso, img, qcow2, tar, dir or luban"));
         return {.code = 2};
     }
-    const bool machine_image = format == "iso" || format == "img" || format == "qcow2";
-    auto args = argv_({machine_image ? "__export" : "export", o.name, f->second, o.file.string()});
-    if (!o.size.empty()) args.insert(args.end(), {"--size", o.size});
-    if (!o.boot.empty()) args.insert(args.end(), {"--boot", o.boot});
-    const int rc = step_(c, "export", std::format("making {} of {}", o.file.string(), o.name), args);
+    // Where its files are, and the home it sees: an image carries that home at its own path.
+    const auto at = luban::subos::locate(luban::subos::HomeView{c.home}, o.name);
+    image::Request request{.name = o.name, .out = o.file, .flag = f->second, .boot = o.boot, .logical = at.logical};
+    if (!o.size.empty()) request.size = o.size;
+    if (c.sink) c.sink(phase("export", "begin", std::format("making {} of {}", o.file.string(), o.name)));
+    const int rc = image::write(at.home.home, request, c.port, c.sink);
+    if (c.sink) c.sink(phase("export", rc == 0 ? "done" : "failed", std::format("making {} of {}", o.file.string(), o.name)));
     return {.code = rc, .value = {{"file", o.file.string()}, {"format", format}}};
 }
 
