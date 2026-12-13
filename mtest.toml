@@ -71,6 +71,10 @@ item   = "MACHINE-PROFILE-BOOT"
 reason = "planned: lands at checkpoint K1b"
 
 [[ledger.luban.waiver]]
+item   = "VIEW-KERNEL-EQ"
+reason = "deferred: its evidence is a root's view on a carrier's guest kernel (WSL 2) beside the same declaration on Linux; the integration workflow's runners have no guest kernel (moved from xlings with the carriers' orchestration, convergence D82)"
+
+[[ledger.luban.waiver]]
 item   = "MACHINE-PROFILE-DEVICES"
 reason = "planned: lands at checkpoint K1d"
 

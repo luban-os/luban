@@ -838,3 +838,5 @@ LUBAN-CORE
 LUBAN-DESKTOP-RENDER
 # the self-check answers only inside a system: its items, and whether the system is usable
 LUBAN-SELF-CHECK
+# the same content declaration gives the same root view on every kernel (a carrier's guest kernel too)
+VIEW-KERNEL-EQ
