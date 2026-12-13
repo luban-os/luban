@@ -15,5 +15,5 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-opensal  = { path = "../../../base/specs/opensal" }
+opensal.opensal  = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 mcpplibs.os = "0.4.14"

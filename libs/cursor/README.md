@@ -68,4 +68,4 @@ tremor is not a shake. A press, a locked or a hidden pointer resets it.
 
 Users: the Luban OS window (its pointer over a desktop, grown while shaken;
 opensal `'p'` says how), and the Luban pointer theme (`luban:cursors`), which
-`luban/tools/cursors_release.sh` makes from `luban/os/window/cursors/luban.path`.
+`tools/cursors_release.sh` makes from `os/window/cursors/luban.path`.

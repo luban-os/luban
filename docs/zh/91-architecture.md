@@ -6,29 +6,29 @@
 
 ## 代码在哪里
 
-`luban/` 里是 Luban 的包（`luban/README.md`），`base/` 里是 Luban、桌面与 xlings 共用的（`base/README.md`），一个目录一个角色：规范、子系统、提供者、库、服务与 OS：
+`luban/` 里是 Luban 的包（`README.md`），`base/` 里是 Luban、桌面与 xlings 共用的（`base/README.md`），一个目录一个角色：规范、子系统、提供者、库、服务与 OS：
 
 | 包 | 内容 |
 |---|---|
-| `base/specs/opensal` | 表面：接收像素、返回事件；`opensal.wire` 跨地址空间传递 |
+| `luban-os/base/specs/opensal` | 表面：接收像素、返回事件；`opensal.wire` 跨地址空间传递 |
 | `openlifa.openhal`（[openlifa/openhal](https://github.com/openlifa/openhal)） | 设备：一台机器有哪些 GPU、显示器、音频端点和输入设备 |
 | `openlifa.openas`（mcpp-index） | 主体与它们做的事：主体与委托、效果类别、一次运行的信封 |
-| `base/specs/openbus` | 总线：按路径与接口的对象，call、发布、stream、event、region，路由之间的链路 |
-| `luban/hal/openhal-host` | openhal 在 Linux、macOS、Windows 上的设备源 |
-| `luban/hal/openhal-emu` | 不存在的设备：虚拟显示器（没有人看的 opensal 提供方，画面可取成 PNG）、以步骤表示的输入 |
-| `luban/adapters/opensal-wlr`、`luban/libs/{imkit,tray,cursor}` | 把 wlroots 合成器接成 opensal 表面；控件；状态栏图标；指针 |
-| `base/libs/telemetry` | 程序说自己：指标、飞行记录器、结构化日志、剖析、转储 |
-| `base/services/xbus` | XBus，openbus 的实现：路由、节点库、`xbus`（服务：有自己的进程与端点，经它的库访问） |
-| `luban/xdesk/{base,layout,compositor,app}` | xdesk 桌面：它的库与它的程序 |
-| `luban/os/system` | stage-0（第一个进程）、启动项、机器的 `/etc`、归档 |
-| `luban/os/service` | 环境与机器的操作与事件；这台电脑能做什么（`luban status`） |
-| `luban/os/vm` | 机器：supervisor、终端中继、guest 会话、hypervisor |
-| `luban/os/cli` | `luban` 命令：一棵声明式命令树；每个命令的效果类别；给程序用的 `luban interface` |
-| `luban/os/window` | Luban OS 应用的窗口（SDL3）与 Dear ImGui |
-| `luban/os/compat` | 只为已发布的旧版本保留的东西，各自写明何时删除 |
+| `luban-os/base/specs/openbus` | 总线：按路径与接口的对象，call、发布、stream、event、region，路由之间的链路 |
+| `luban-os/hal/openhal-host` | openhal 在 Linux、macOS、Windows 上的设备源 |
+| `luban-os/hal/openhal-emu` | 不存在的设备：虚拟显示器（没有人看的 opensal 提供方，画面可取成 PNG）、以步骤表示的输入 |
+| `adapters/opensal-wlr`、`libs/{imkit,tray,cursor}` | 把 wlroots 合成器接成 opensal 表面；控件；状态栏图标；指针 |
+| `luban-os/base/libs/telemetry` | 程序说自己：指标、飞行记录器、结构化日志、剖析、转储 |
+| `luban-os/base/services/xbus` | XBus，openbus 的实现：路由、节点库、`xbus`（服务：有自己的进程与端点，经它的库访问） |
+| `luban-os/xdesk/{base,layout,compositor,app}` | xdesk 桌面：它的库与它的程序 |
+| `os/system` | stage-0（第一个进程）、启动项、机器的 `/etc`、归档 |
+| `os/service` | 环境与机器的操作与事件；这台电脑能做什么（`luban status`） |
+| `os/vm` | 机器：supervisor、终端中继、guest 会话、hypervisor |
+| `os/cli` | `luban` 命令：一棵声明式命令树；每个命令的效果类别；给程序用的 `luban interface` |
+| `os/window` | Luban OS 应用的窗口（SDL3）与 Dear ImGui |
+| `os/compat` | 只为已发布的旧版本保留的东西，各自写明何时删除 |
 | `modules/image` | 进程内写出的镜像：GPT、FAT、带 El Torito 的 ISO 9660、qcow2 |
-| `luban/host/luban` | 二进制：luban，或以 `luban-init` 启动时的 stage-0 |
-| `luban/host/luban-os` | Luban OS 应用：它的窗口，以及托盘（`luban-os __tray`） |
+| `host/luban` | 二进制：luban，或以 `luban-init` 启动时的 stage-0 |
+| `host/luban-os` | Luban OS 应用：它的窗口，以及托盘（`luban-os __tray`） |
 | `src/core/subos/root` | 根的 xlings 一侧：投影、代、回滚、导出 |
 
 规范只引用标准库和它自己；库（`hal/`、`adapters/`、`libs/` 与 base 的）从不引用 xlings、Luban 或服务；OS 服务不引用任何呈现层；`luban/` 里的任何东西都不引用

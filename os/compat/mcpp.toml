@@ -1,4 +1,4 @@
-# luban/os/compat: every judgement and path that exists only for a released
+# os/compat: every judgement and path that exists only for a released
 # older version of a Luban part, in one place, so each can be removed when it
 # is no longer needed (design 2026-10-19 §15.3). Nothing else in luban/ or
 # apps/ branches on an old version (tools/lint_compat.sh).
@@ -20,4 +20,4 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-luban.platform = { path = "../../../base/platform" }   # a user's processes
+luban.platform = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }   # a user's processes

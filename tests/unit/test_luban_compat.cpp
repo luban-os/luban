@@ -44,7 +44,7 @@ UTest LubanCompat__OldLubanOsWindowsAreFoundNotEnded{"LubanCompat.OldLubanOsWind
 
 UTest LubanCompat__EveryEntryIsListedWhereItIsDocumented{"LubanCompat.EveryEntryIsListedWhereItIsDocumented", tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-UPGRADE-REVERSIBLE"}, [] {
     const auto spec = tk::read_file(std::filesystem::current_path() / "docs/specs/upgrade-and-compatibility.md");
-    const auto readme = tk::read_file(std::filesystem::current_path() / "luban/os/compat/README.md");
+    const auto readme = tk::read_file(std::filesystem::current_path() / "os/compat/README.md");
     for (const auto& e : compat::kEntries) {
         expect(ne(spec.find(std::format("`{}`", e.name)), std::string::npos)) << e.name;
         expect(ne(readme.find(std::format("`{}`", e.name)), std::string::npos)) << e.name;

@@ -11,7 +11,7 @@
 # the index's glibc and X11 libraries, which an install patches it onto, as it
 # does every glibc payload. Its desktop entry and icon are in share/.
 #
-#   luban/tools/luban_os_release.sh [binary]   # default: the newest dist build
+#   tools/luban_os_release.sh [binary]   # default: the newest dist build
 #
 # Needs patchelf (xlings install patchelf; CI: tools/ci/xlings_tools.sh patchelf).
 set -euo pipefail
@@ -45,7 +45,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
     esac
   done < <(otool -L "$out/bin/luban-os" | tail -n +2 | awk '{print $1}')
   cp "$project/luban/host/luban-os/share/luban-os.svg" "$out/share/icons/hicolor/scalable/apps/"
-  printf 'luban-os %s (openxlings/xlings, luban/host/luban-os): the Luban OS window for macOS; the system frameworks only\n' \
+  printf 'luban-os %s (openxlings/xlings, host/luban-os): the Luban OS window for macOS; the system frameworks only\n' \
     "$version" > "$out/README.provenance"
   file="$project/build/$name.tar.gz"
   tar -czf "$file" -C "$project/build" "$name"
@@ -87,7 +87,7 @@ readelf -l "$out/bin/luban-os" | grep -q "interpreter: $loader" || fail "the loa
 
 cp "$project/luban/host/luban-os/share/luban-os.desktop" "$out/share/applications/"
 cp "$project/luban/host/luban-os/share/luban-os.svg" "$out/share/icons/hicolor/scalable/apps/"
-printf 'luban-os %s (openxlings/xlings, luban/host/luban-os): the Luban OS window; glibc and X11 linked, loader %s, no RPATH -- an xlings install patches it onto the index'"'"'s glibc\n' \
+printf 'luban-os %s (openxlings/xlings, host/luban-os): the Luban OS window; glibc and X11 linked, loader %s, no RPATH -- an xlings install patches it onto the index'"'"'s glibc\n' \
   "$version" "$loader" > "$out/README.provenance"
 
 file="$project/build/$name.tar.gz"

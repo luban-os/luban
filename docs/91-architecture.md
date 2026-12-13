@@ -7,29 +7,29 @@ small on purpose.
 
 ## Where the code is
 
-`luban/` holds Luban's packages (`luban/README.md`) and `base/` what Luban, the desktop and xlings share (`base/README.md`), a directory per role: specifications, subsystems, providers, libraries, services and the OS:
+`luban/` holds Luban's packages (`README.md`) and `base/` what Luban, the desktop and xlings share (`base/README.md`), a directory per role: specifications, subsystems, providers, libraries, services and the OS:
 
 | Package | What |
 |---|---|
-| `base/specs/opensal` | a surface: given pixels, gives back events; `opensal.wire` across an address space |
+| `luban-os/base/specs/opensal` | a surface: given pixels, gives back events; `opensal.wire` across an address space |
 | `openlifa.openhal` ([openlifa/openhal](https://github.com/openlifa/openhal)) | devices: which GPUs, displays, audio endpoints and input devices a machine has |
 | `openlifa.openas` (mcpp-index) | actors and what they do: the actor and its delegation, effect classes, the envelope of a run |
-| `base/specs/openbus` | the bus: objects by path and interface, call, publish, stream, event, region, links between routers |
-| `luban/hal/openhal-host` | openhal's source on Linux, macOS and Windows |
-| `luban/hal/openhal-emu` | devices that are not there: a virtual display (an opensal provider nobody sees, its picture as PNG), input as steps |
-| `luban/adapters/opensal-wlr`, `luban/libs/{imkit,tray,cursor}` | a wlroots compositor as an opensal surface; widgets; a status-area icon; pointers |
-| `base/libs/telemetry` | what a program says of itself: metrics, a flight recorder, a structured log, profiles, dumps |
-| `base/services/xbus` | XBus, openbus's implementation: the router, the node library, `xbus` (a service: a process with an endpoint, reached by its library) |
-| `luban/xdesk/{base,layout,compositor,app}` | the xdesk desktop: its libraries and its program |
-| `luban/os/system` | stage-0 (the first process), boot entries, a machine's `/etc`, archives |
-| `luban/os/service` | environments and machines as operations with events; what this computer can do (`luban status`) |
-| `luban/os/vm` | machines: supervisor, terminal relay, guest sessions, hypervisors |
-| `luban/os/cli` | the `luban` command: one declared tree; each command's effect; `luban interface` for programs |
-| `luban/os/window` | the Luban OS app's window (SDL3) and Dear ImGui |
-| `luban/os/compat` | what is kept only for a released older part, with when it goes |
+| `luban-os/base/specs/openbus` | the bus: objects by path and interface, call, publish, stream, event, region, links between routers |
+| `luban-os/hal/openhal-host` | openhal's source on Linux, macOS and Windows |
+| `luban-os/hal/openhal-emu` | devices that are not there: a virtual display (an opensal provider nobody sees, its picture as PNG), input as steps |
+| `adapters/opensal-wlr`, `libs/{imkit,tray,cursor}` | a wlroots compositor as an opensal surface; widgets; a status-area icon; pointers |
+| `luban-os/base/libs/telemetry` | what a program says of itself: metrics, a flight recorder, a structured log, profiles, dumps |
+| `luban-os/base/services/xbus` | XBus, openbus's implementation: the router, the node library, `xbus` (a service: a process with an endpoint, reached by its library) |
+| `luban-os/xdesk/{base,layout,compositor,app}` | the xdesk desktop: its libraries and its program |
+| `os/system` | stage-0 (the first process), boot entries, a machine's `/etc`, archives |
+| `os/service` | environments and machines as operations with events; what this computer can do (`luban status`) |
+| `os/vm` | machines: supervisor, terminal relay, guest sessions, hypervisors |
+| `os/cli` | the `luban` command: one declared tree; each command's effect; `luban interface` for programs |
+| `os/window` | the Luban OS app's window (SDL3) and Dear ImGui |
+| `os/compat` | what is kept only for a released older part, with when it goes |
 | `modules/image` | images, in-process: GPT, FAT, ISO 9660 with El Torito, qcow2 |
-| `luban/host/luban` | the binary: luban, or stage-0 when started as `luban-init` |
-| `luban/host/luban-os` | the Luban OS app: its windows, and its tray (`luban-os __tray`) |
+| `host/luban` | the binary: luban, or stage-0 when started as `luban-init` |
+| `host/luban-os` | the Luban OS app: its windows, and its tray (`luban-os __tray`) |
 | `src/core/subos/root` | the xlings side of a root: projection, generations, rollback, export |
 
 A specification imports only the standard library and itself; a library (`hal/`, `adapters/`,

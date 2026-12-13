@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The fonts Luban OS ships, as the layout baselines were recorded with them
-# (luban/tests/e2e/luban-os/baseline/fonts.txt): fetched, checked against their
+# (tests/e2e/luban-os/baseline/fonts.txt): fetched, checked against their
 # digest, unpacked, and named to later steps as LUBAN_OS_FONTS.
 #
 #   tools/ci/luban_fonts.sh [dir]     (default $RUNNER_TEMP/luban-fonts)

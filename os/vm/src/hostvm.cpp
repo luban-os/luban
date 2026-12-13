@@ -1,5 +1,5 @@
 // The Luban host machine on a Mac (part 4 §6.2): `luban __vm <verb>`, the
-// vz carrier's helper -- the contract base/subos/src/carrier/vz.cppm names:
+// vz carrier's helper -- the contract luban-os/base/subos/src/carrier/vz.cppm names:
 //
 //   probe                                   0: this Mac can run it (stdout: what)
 //   status --name N                         0 running, 3 stopped, 4 absent

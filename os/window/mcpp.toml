@@ -7,7 +7,7 @@
 # musl has no dlopen.
 #
 # SDL's and Dear ImGui's headers are read here for the backends only; an
-# application draws with imkit.imgui (luban/libs/imkit). The pointer over a
+# application draws with imkit.imgui (libs/imkit). The pointer over a
 # desktop is the Luban theme (cursors/luban.path) drawn by cursorkit.
 [package]
 namespace = "luban"
@@ -18,7 +18,7 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-opensal = { path = "../../../base/specs/opensal" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 cursorkit = { path = "../../libs/cursor" }
 compat.imgui = "1.92.8-docking"
 compat.sdl3 = "3.4.2"

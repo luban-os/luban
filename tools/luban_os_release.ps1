@@ -18,7 +18,7 @@ $out = Join-Path $project "build\$name"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force -Path "$out\bin" | Out-Null
 Copy-Item $binary "$out\bin\luban-os.exe"
-"luban-os $version (openxlings/xlings, luban/host/luban-os): the Luban OS window for Windows; Windows' own DLLs only" |
+"luban-os $version (openxlings/xlings, host/luban-os): the Luban OS window for Windows; Windows' own DLLs only" |
     Set-Content "$out\README.provenance"
 $zip = Join-Path $project "build\$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }

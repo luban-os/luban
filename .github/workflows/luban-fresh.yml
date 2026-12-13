@@ -1,4 +1,4 @@
-name: xlings-ci-luban-fresh
+name: luban-fresh
 
 # Luban as a person meets it, from a fresh install of the RELEASED xlings
 # (what `latest` is; never a pinned version): every edition made and used on
@@ -23,7 +23,7 @@ on:
     - cron: '30 6 * * *'
 
 concurrency:
-  group: xlings-ci-luban-fresh-${{ github.ref }}
+  group: luban-fresh-${{ github.ref }}
   cancel-in-progress: true
 
 env:

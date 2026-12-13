@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Luban pointer theme's release payload (luban:cursors; design 2026-10-20
 # WuXian §8.1): build/luban-cursors-<version>.tar.gz and its .sha256, made by
-# cursor-make from luban/os/window/cursors/luban.path -- the text the Luban OS
+# cursor-make from os/window/cursors/luban.path -- the text the Luban OS
 # window carries, so the pointer is the same inside a system and out.
 #
 #   luban-cursors-<version>/share/icons/Luban/cursors   Xcursor files at 24, 30, 36, 48, 60
@@ -11,7 +11,7 @@
 #
 # Data: the same files for every system and machine.
 #
-#   luban/tools/cursors_release.sh [cursor-make]   # default: the newest dist build
+#   tools/cursors_release.sh [cursor-make]   # default: the newest dist build
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,7 +38,7 @@ done
 grep -q '^Inherits=Luban$' "$out/share/icons/default/index.theme" || fail "the default theme does not inherit Luban"
 mkdir -p "$out/share/licenses/luban-cursors"
 cp "$project/LICENSE" "$out/share/licenses/luban-cursors/LICENSE"
-printf 'luban-cursors %s (openxlings/xlings): the Luban pointer theme, drawn by cursorkit (luban/libs/cursor) from luban/os/window/cursors/luban.path; Apache-2.0\n' \
+printf 'luban-cursors %s (openxlings/xlings): the Luban pointer theme, drawn by cursorkit (libs/cursor) from os/window/cursors/luban.path; Apache-2.0\n' \
   "$version" > "$out/README.provenance"
 
 file="$project/build/$name.tar.gz"

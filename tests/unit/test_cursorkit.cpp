@@ -1,4 +1,4 @@
-// cursorkit (luban/libs/cursor): the Luban pointer theme's text, the shapes
+// cursorkit (libs/cursor): the Luban pointer theme's text, the shapes
 // drawn at any size, Xcursor files, and the shake that says someone is
 // looking for the pointer (design 2026-10-20 WuXian §8).
 import luban.testkit;

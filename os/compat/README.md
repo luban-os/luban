@@ -1,4 +1,4 @@
-# luban/os/compat
+# os/compat
 
 Every judgement and path that exists only for a released older version of a
 Luban part, in one package, so each is removed when it is no longer needed

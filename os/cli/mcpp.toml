@@ -1,6 +1,6 @@
 # The luban command (Luban OS architecture design §6): its tree (help by level,
 # completion, suggestions) and its terminal rendering of the service's events.
-# A library so that tests drive it; luban/host/luban is the binary.
+# A library so that tests drive it; host/luban is the binary.
 [package]
 namespace = "luban"
 name      = "luban-cli"
@@ -12,19 +12,19 @@ kind = "lib"
 [dependencies]
 nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
 luban-compat = { path = "../compat" }
-luban.sha = { path = "../../../base/libs/sha" }
-luban.platform = { path = "../../../base/platform" }
-luban.runtime  = { path = "../../../base/libs/runtime" }
-luban.journal = { path = "../../../base/libs/journal" }
-luban.subos = { path = "../../../base/subos" }   # the SubOS model (D68)
-luban.climodel = { path = "../../../base/libs/climodel" }
-luban.i18n     = { path = "../../../base/libs/i18n" }
+luban.sha = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+luban.platform = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+luban.journal = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+luban.subos = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }   # the SubOS model (D68)
+luban.climodel = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+luban.i18n     = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 luban-service = { path = "../service" }
 luban-vm = { path = "../vm" }
-opensal = { path = "../../../base/specs/opensal" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
 openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "851fe546bd1c526c3c1fea299f35e7a78c41d144" }   # 0.5.0, until it is indexed (D70)
-openhal-emu = { path = "../../hal/openhal-emu" }
+openhal.openhal-emu = { git = "https://github.com/luban-os/hal.git", branch = "eco/split" }
 openlifa.openas = "0.2.1"
 opensal-wlr = { path = "../../adapters/opensal-wlr" }
-luban.xbus        = { path = "../../../base/services/xbus" }
-openbus     = { path = "../../../base/specs/openbus" }
+luban.xbus        = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
+openbus.openbus     = { git = "https://github.com/luban-os/base.git", branch = "eco/split" }
