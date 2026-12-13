@@ -1,5 +1,5 @@
 // What the Luban OS e2e tests share (test_luban_os.cpp, test_luban_os_xdesk.cpp):
-// the app beside the xlings under test, run for a few frames or driven by a
+// the app this repository built (luban.test.support.programs), run for a few frames or driven by a
 // script, its state and its screenshots.
 // (converted from luban_os_support.hpp: a header shared by test files becomes a module, design D25)
 export module luban.test.support.os;
@@ -9,6 +9,7 @@ import nlohmann.json;
 import luban.platform;
 import mcpplibs.mtest;
 import luban.testkit;
+import luban.test.support.programs;
 using namespace mcpplibs::mtest;
 namespace tk = luban::testkit;
 namespace fs = std::filesystem;
@@ -16,15 +17,7 @@ using Json = nlohmann::json;
 
 export namespace luban_os_e2e {
 
-std::optional<fs::path> app_binary() {
-    if (const char* forced = std::getenv("LUBAN_OS_BIN"); forced && *forced) return fs::path(forced);
-    const auto xlings = tk::xlings_binary();
-    if (xlings.empty()) return std::nullopt;
-    for (const auto& c : {xlings.parent_path() / "luban-os", xlings.parent_path() / "luban-os" / "luban-os",
-                          xlings.parent_path() / "luban-os.exe", xlings.parent_path() / "luban-os" / "luban-os.exe"})
-        if (fs::is_regular_file(c)) return c;
-    return std::nullopt;
-}
+std::optional<fs::path> app_binary() { return luban_e2e::app_binary(); }
 tk::RunResult app(const tk::Home& home, std::vector<std::string> args) {
     tk::RunOptions o;
     o.argv = {app_binary()->string(), "--headless", "--frames", "4", "--dump-state"};

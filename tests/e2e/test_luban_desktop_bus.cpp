@@ -6,6 +6,7 @@
 // host's environment (`--here`): what the bus and the displays do, without a
 // system to install.
 import luban.testkit;
+import luban.test.support.programs;
 import std;
 import nlohmann.json;
 import luban.platform;
@@ -27,23 +28,8 @@ using namespace std::chrono_literals;
 
 namespace {
 
-std::optional<fs::path> luban_bin_() {
-    if (const char* forced = std::getenv("LUBAN_BIN"); forced && *forced) return fs::path(forced);
-    const auto xlings = tk::xlings_binary();
-    if (xlings.empty()) return std::nullopt;
-    for (const auto& candidate : {xlings.parent_path() / "luban", xlings.parent_path() / "luban-tool" / "luban"})
-        if (fs::is_regular_file(candidate)) return candidate;
-    return std::nullopt;
-}
-
-std::optional<fs::path> xdesk_bin_() {
-    if (const char* forced = std::getenv("XDESK_BIN"); forced && *forced) return fs::path(forced);
-    const auto xlings = tk::xlings_binary();
-    if (xlings.empty()) return std::nullopt;
-    for (const auto& candidate : {xlings.parent_path() / "xdesk", xlings.parent_path() / "xdesk-app" / "xdesk"})
-        if (fs::is_regular_file(candidate)) return candidate;
-    return std::nullopt;
-}
+std::optional<fs::path> luban_bin_() { return luban_e2e::luban_binary(); }
+std::optional<fs::path> xdesk_bin_() { return luban_e2e::xdesk_binary(); }
 
 // A Wayland client in one colour, as the xdesk tests use (xdg-shell over the
 // plain wire, its pixels in shared memory).
@@ -198,7 +184,7 @@ struct Desk {
 E2E LubanDesktopBus__ACoveredWindowsBookmarkComesOutFromUnderTheWindowOverIt{"LubanDesktopBus.ACoveredWindowsBookmarkComesOutFromUnderTheWindowOverIt", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-BOOKMARK-TABS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban or xdesk beside the xlings under test").str());
+    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban built here or no XDESK_BIN").str());
     // Two of a fixed size: they float, in the middle, the newest above -- the small one wholly under the big one.
     Desk d("luban-desktop-bookmark", *luban, *xdesk, {{"40c040", 200, 150, 0, true}, {"4040c0", 560, 380, 800, true}}, "1024x640",
            R"({"wuxian": 1, "workspaces": [{"id": 1, "rule": "stack"}]})");
@@ -230,7 +216,7 @@ E2E LubanDesktopBus__ACoveredWindowsBookmarkComesOutFromUnderTheWindowOverIt{"Lu
 E2E LubanDesktopBus__TheSettingsAreAWindowOfTheirOwn{"LubanDesktopBus.TheSettingsAreAWindowOfTheirOwn", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-SETTINGS-APP"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban or xdesk beside the xlings under test").str());
+    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban built here or no XDESK_BIN").str());
     Desk d("luban-desktop-settings", *luban, *xdesk, {}, "1024x640");
     expect(fatal(!static_cast<bool>(d.display.empty()))) << "the desktop did not come";
     const auto control = luban::vm::system_bus_root("box") + "/service/xdesk/control";
@@ -294,7 +280,7 @@ std::array<int, 3> png_at_(const std::string& png, int width, int x, int y) {
 E2E LubanDesktopBus__TheWallpaperIsAColourAPictureOrTheEngine{"LubanDesktopBus.TheWallpaperIsAColourAPictureOrTheEngine", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-WALLPAPER"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban or xdesk beside the xlings under test").str());
+    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban built here or no XDESK_BIN").str());
     {
         Desk d("luban-desktop-paper", *luban, *xdesk, {}, "800x500", {}, "[wallpaper]\nkind = solid\ncolour = #203826\n");
         expect(fatal(!static_cast<bool>(d.display.empty())));
@@ -330,8 +316,8 @@ E2E LubanDesktopBus__TheWallpaperIsAColourAPictureOrTheEngine{"LubanDesktopBus.T
 E2E LubanDesktopBus__ADesktopRunsOnAVirtualDisplayAndEverythingOfItIsOnTheBus{"LubanDesktopBus.ADesktopRunsOnAVirtualDisplayAndEverythingOfItIsOnTheBus", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-DISPLAY-VIRTUAL"}, clause{"LUBAN-BUS-DESKTOP"}, clause{"LUBAN-DISPLAY-HOTPLUG"}, clause{"LUBAN-DESKTOP-APP-LOGS"}, clause{"LUBAN-DESKTOP-SESSION-END"}, clause{"LUBAN-CLIPBOARD-SESSION"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban) skip((std::ostringstream{} << "no luban beside the xlings under test (mcpp build -p luban-tool, or LUBAN_BIN)").str());
-    if (!xdesk) skip((std::ostringstream{} << "no xdesk beside the xlings under test (mcpp build -p xdesk-app, or XDESK_BIN)").str());
+    if (!luban) skip((std::ostringstream{} << "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)").str());
+    if (!xdesk) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("luban-desktop-bus");
     const auto root = home.root();
     // A session the desktop runs in this host's environment: xdesk with one window.
@@ -563,7 +549,7 @@ print(" ".join(names))
 E2E LubanDesktopBus__AnAgentDrivesADesktopOnlyWithItsGrant{"LubanDesktopBus.AnAgentDrivesADesktopOnlyWithItsGrant", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-DESKTOP-CONTROL-GRANT"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban or xdesk beside the xlings under test").str());
+    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban built here or no XDESK_BIN").str());
     Desk d("luban-desktop-grant", *luban, *xdesk, {}, "1024x640");
     expect(fatal(!static_cast<bool>(d.display.empty()))) << "the desktop did not come";
     auto agent = luban::xbus::Node::connect({.name = "an-agent", .actor = "agent:test",
@@ -601,7 +587,7 @@ E2E LubanDesktopBus__AnAgentDrivesADesktopOnlyWithItsGrant{"LubanDesktopBus.AnAg
 E2E LubanDesktopBus__AVirtualDisplayExtendsTheDesktopWithAWorkspaceOfItsOwn{"LubanDesktopBus.AVirtualDisplayExtendsTheDesktopWithAWorkspaceOfItsOwn", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-MULTI-OUTPUT"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban or xdesk beside the xlings under test").str());
+    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban built here or no XDESK_BIN").str());
     Desk d("luban-desktop-extend", *luban, *xdesk, {{"c04040", 300, 200, 0, true}}, "1024x640",
            R"({"wuxian": 1, "workspaces": [{"id": 1, "rule": "stack"}, {"id": 2, "rule": "stack"}]})");
     expect(fatal(!static_cast<bool>(d.display.empty()))) << "the desktop did not come";
@@ -670,7 +656,7 @@ E2E LubanDesktopBus__AVirtualDisplayExtendsTheDesktopWithAWorkspaceOfItsOwn{"Lub
 E2E LubanDesktopBus__AnImageCrossesTheClipboardBothWays{"LubanDesktopBus.AnImageCrossesTheClipboardBothWays", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"LUBAN-CLIPBOARD-IMAGE"}, clause{"LUBAN-CLIPBOARD-FILES"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto luban = luban_bin_();
     const auto xdesk = xdesk_bin_();
-    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban or xdesk beside the xlings under test").str());
+    if (!luban || !xdesk) skip((std::ostringstream{} << "no luban built here or no XDESK_BIN").str());
     Desk d("luban-desktop-clip-image", *luban, *xdesk, {}, "800x600");
     expect(fatal(!static_cast<bool>(d.display.empty()))) << "the desktop did not come";
     // A picture of one pixel (a call carries at most a mebibyte).

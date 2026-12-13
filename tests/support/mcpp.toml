@@ -1,6 +1,6 @@
-# What Luban's end-to-end cases share (design 2026-12-11 §16.1, X1): the Luban OS app beside the
-# xlings under test, xdesk and its clients, their states and screenshots. Built on xlings' test
-# support; it goes with tests to the luban repository (L0).
+# What Luban's end-to-end cases share (design 2026-12-11 §16.1, X1; supplement three): the programs
+# under test (this repository's luban and Luban OS app, luban-os/xdesk's xdesk), xdesk's clients,
+# their states and screenshots. Built on base's luban.testkit.
 [package]
 namespace = "luban"
 name      = "luban-test-support"

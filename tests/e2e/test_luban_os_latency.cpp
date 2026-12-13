@@ -56,7 +56,7 @@ package = {{ spec = '1', name = '{}', namespace = 'luban', description = 'the {}
 
 E2E LubanOsLatency__InteractionsStayWithinTheirBudgets{"LubanOsLatency.InteractionsStayWithinTheirBudgets", tag{"luban"}, tag{"area:luban"}, tag{"medium"}, clause{"LUBAN-OS-LATENCY"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, resource{"serial:cpu"}, [] {
     const auto app = beside_xlings_({"luban-os"});
-    if (!app) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
+    if (!app) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
     auto home = tk::Home::isolated("luban-os-latency");
     fixture_index_(home);
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));

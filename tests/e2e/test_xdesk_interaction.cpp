@@ -44,8 +44,8 @@ Json press_drag(double x0, double y0, double x1, double y1, std::string button =
 // screen (§8.8); a maximized one covers the others, each gets a bookmark on
 // it; pointing at one lights it, clicking it raises and focuses its window (§8.4).
 E2E XdeskInteraction__StackedWindowsKeepTheirTitleBarsAndCoveredOnesAreBookmarked{"XdeskInteraction.StackedWindowsKeepTheirTitleBarsAndCoveredOnesAreBookmarked", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-BOUNDS"}, clause{"WUXIAN-BOOKMARKS"}, clause{"XDESK-HEADLESS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-stacked");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     tk::write_file(home.root() / ".config" / "xdesk" / "wuxian.json", R"({"wuxian": 1, "workspaces": [{"id": 1, "rule": "stack"}]})");
@@ -95,8 +95,8 @@ E2E XdeskInteraction__StackedWindowsKeepTheirTitleBarsAndCoveredOnesAreBookmarke
 // double-click on its title bar collapses it to the title bar and back;
 // zoomed far out a window is a picture, moved by any part of it.
 E2E XdeskInteraction__AFreeWindowResizesCollapsesAndMovesAsAPicture{"XdeskInteraction.AFreeWindowResizesCollapsesAndMovesAsAPicture", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-WUXIAN-REACH"}, clause{"WUXIAN-COLLAPSE"}, clause{"XDESK-HEADLESS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-free");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     XdeskSession d(home, "classic");
@@ -161,8 +161,8 @@ E2E XdeskInteraction__AFreeWindowResizesCollapsesAndMovesAsAPicture{"XdeskIntera
 // The minimap (§8.9): clicking a workspace there puts it in the middle of
 // the view; dragging the view's box pans; dragging a free window there moves it.
 E2E XdeskInteraction__TheMinimapCentresPansAndMoves{"XdeskInteraction.TheMinimapCentresPansAndMoves", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-MINIMAP"}, clause{"XDESK-HEADLESS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-minimap");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     XdeskSession d(home, "classic");
@@ -217,8 +217,8 @@ E2E XdeskInteraction__TheMinimapCentresPansAndMoves{"XdeskInteraction.TheMinimap
 // widths, maximizes, goes full screen and floats; workspaces are made, gone
 // to, and a window sent between them.
 E2E XdeskInteraction__TheKeysMoveTheFocusTheWindowsAndTheWorkspaces{"XdeskInteraction.TheKeysMoveTheFocusTheWindowsAndTheWorkspaces", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-KEYS"}, clause{"XDESK-HEADLESS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-keys");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     XdeskSession d(home, "classic");
@@ -282,8 +282,8 @@ E2E XdeskInteraction__TheKeysMoveTheFocusTheWindowsAndTheWorkspaces{"XdeskIntera
 // moved by its label and scaled by its corner; the background dragged pans;
 // Super and the wheel zoom about the pointer.
 E2E XdeskInteraction__InTheWuXianViewWorkspacesMoveAndScaleAndTheViewPansAndZooms{"XdeskInteraction.InTheWuXianViewWorkspacesMoveAndScaleAndTheViewPansAndZooms", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"WUXIAN-WORKSPACES"}, clause{"WUXIAN-VIEWS"}, clause{"XDESK-HEADLESS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-wuxian");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     XdeskSession d(home, "classic");
@@ -328,8 +328,8 @@ E2E XdeskInteraction__InTheWuXianViewWorkspacesMoveAndScaleAndTheViewPansAndZoom
 // step goes on to the next, a step may be skipped, the tour ended -- and it
 // is given once (the state keeps that); the launcher gives it again.
 E2E XdeskInteraction__TheFirstSessionGivesTheTourOnceStepsDoneByDoingThem{"XdeskInteraction.TheFirstSessionGivesTheTourOnceStepsDoneByDoingThem", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, clause{"XDESK-TOUR"}, clause{"XDESK-HEADLESS"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-tour");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     {

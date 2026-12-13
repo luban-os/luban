@@ -9,6 +9,7 @@ import luban.platform;
 import mcpplibs.mtest;
 import luban.testkit;
 import luban.test.support.os;
+import luban.test.support.programs;
 using namespace mcpplibs::mtest;
 namespace tk = luban::testkit;
 namespace fs = std::filesystem;
@@ -16,15 +17,8 @@ using Json = nlohmann::json;
 
 export namespace luban_os_e2e {
 
-// xdesk (luban-os/xdesk/app), built beside the app; XDESK_BIN names another.
-std::optional<fs::path> xdesk_binary() {
-    if (const char* forced = std::getenv("XDESK_BIN"); forced && *forced) return fs::path(forced);
-    const auto app = app_binary();
-    if (!app) return std::nullopt;
-    for (const auto& c : {app->parent_path() / "xdesk", app->parent_path().parent_path() / "xdesk-app" / "xdesk"})
-        if (fs::is_regular_file(c)) return c;
-    return std::nullopt;
-}
+// xdesk is luban-os/xdesk's build (XDESK_BIN; the integration workflow builds it).
+std::optional<fs::path> xdesk_binary() { return luban_e2e::xdesk_binary(); }
 
 
 // A Wayland client in one colour (xdg-shell over the plain wire, its pixels

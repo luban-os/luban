@@ -2,6 +2,7 @@
 // __agent-stdio), reached through luban.vm's Client over a child process:
 // the path a PC's Luban OS window takes to the host machine's sandboxes.
 import luban.testkit;
+import luban.test.support.programs;
 import std;
 import nlohmann.json;
 import luban.vm;
@@ -12,18 +13,8 @@ using namespace mcpplibs::mtest;
 namespace cap = luban::testkit::cap;
 namespace tk = luban::testkit;
 namespace fs = std::filesystem;
+using luban_e2e::luban_binary;
 using Json = nlohmann::json;
-
-namespace {
-std::optional<fs::path> luban_binary() {
-    if (const char* forced = std::getenv("LUBAN_BIN"); forced && *forced) return fs::path(forced);
-    const auto xlings = tk::xlings_binary();
-    if (xlings.empty()) return std::nullopt;
-    for (const auto& candidate : {xlings.parent_path() / "luban", xlings.parent_path() / "luban-tool" / "luban"})
-        if (fs::is_regular_file(candidate)) return candidate;
-    return std::nullopt;
-}
-}  // namespace
 
 // What a PC's Luban OS window reaches the host machine's sandboxes through
 // (part 4 §8.2): luban's agent on a relay's standard input and output, a
@@ -31,7 +22,7 @@ std::optional<fs::path> luban_binary() {
 // its exit code -- here with luban itself as the relay, as wsl.exe runs it there.
 E2E LubanRelay__TheAgentOnARelaysStdioRunsCommandsOnPipesAndOnATerminal{"LubanRelay.TheAgentOnARelaysStdioRunsCommandsOnPipesAndOnATerminal", tag{"luban"}, tag{"area:luban"}, clause{"CARRIER-WSL2-LUBAN"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, [] {
     const auto bin = luban_binary();
-    if (!bin) skip((std::ostringstream{} << "no luban beside the xlings under test (mcpp build -p luban-tool, or LUBAN_BIN)").str());
+    if (!bin) skip((std::ostringstream{} << "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)").str());
     auto client = luban::vm::Client::through({bin->string(), "__agent-stdio"});
     expect(fatal(static_cast<bool>(client))) << client.error();
     std::map<std::uint32_t, std::string> out;

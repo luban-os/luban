@@ -69,8 +69,8 @@ Measured timed_(const tk::Home& home, std::string_view profile, std::string_view
 }  // namespace
 
 E2E XdeskPerf__TheOverviewTenTimesStaysWithinItsCpuBudget{"XdeskPerf.TheOverviewTenTimesStaysWithinItsCpuBudget", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, tag{"medium"}, clause{"XDESK-PERF"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, resource{"serial:cpu"}, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-perf-overview");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     // The same session twice: once still, once with the overview ten times;
@@ -97,8 +97,8 @@ E2E XdeskPerf__TheOverviewTenTimesStaysWithinItsCpuBudget{"XdeskPerf.TheOverview
 // however much changes meanwhile; restored, all of it at once (design
 // 2026-10-20 §13.2, §13.3).
 E2E XdeskPerf__AStillDesktopSendsNoFramesAndAHiddenWindowNone{"XdeskPerf.AStillDesktopSendsNoFramesAndAHiddenWindowNone", tag{"desktop"}, tag{"luban"}, tag{"area:luban"}, tag{"medium"}, clause{"XDESK-PERF"}, only{mcpplibs::mtest::platform::linux}, cap::xlings_bin, resource{"serial:cpu"}, [] {
-    if (!app_binary()) skip((std::ostringstream{} << "no luban-os beside the xlings under test").str());
-    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk beside luban-os (mcpp build -p xdesk-app)").str());
+    if (!app_binary()) skip((std::ostringstream{} << "no luban-os built here (mcpp build -p luban-os, or LUBAN_OS_BIN)").str());
+    if (!xdesk_binary()) skip((std::ostringstream{} << "no xdesk (XDESK_BIN: luban-os/xdesk built)").str());
     auto home = tk::Home::isolated("xdesk-perf-still");
     expect(fatal(eq(home.xlings({"self", "init"}).exit_code, 0)));
     const auto a = home.root() / "a.json", b = home.root() / "b.json", c = home.root() / "c.json", d = home.root() / "d.json";
