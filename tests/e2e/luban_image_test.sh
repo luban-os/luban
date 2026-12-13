@@ -13,13 +13,11 @@
 # xim:edk2-firmware, installed into the test's home as a user would.
 #
 set -euo pipefail
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../tests/e2e" && pwd)/project_test_lib.sh"
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../tests/e2e" && pwd)/rootfs_lib.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/project_test_lib.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/rootfs_lib.sh"
 
 BIN="$(find_xlings_bin)"
-LUBAN="$(dirname "$BIN")/luban"
-[[ -x "$LUBAN" ]] || LUBAN="$(dirname "$BIN")/luban-tool/luban"
-[[ -x "$LUBAN" ]] || fail "no luban beside $BIN"
+LUBAN="$(find_luban_bin)"
 RUNTIME_DIR="$(runtime_home_dir luban_image)"
 rm -rf "$RUNTIME_DIR"; mkdir -p "$RUNTIME_DIR"
 rootfs_home "$RUNTIME_DIR/home"

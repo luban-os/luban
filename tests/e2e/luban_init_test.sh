@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# luban and luban-init (SubOS design part 3 §8; Luban design §A1.1): one
-# static binary, shipped in the Linux release under both names, linking
-# nothing of the frontend. As luban-init it refuses to run as anything but a
-# machine's first process; as luban it is the Luban tool, released with (and
-# versioned as) the xlings next to it.
+# luban and luban-init (SubOS design part 3 §8; Luban design §A1.1): one static binary, shipped in
+# luban's Linux release (tools/luban_release.sh) under both names. As luban-init it refuses to run as
+# anything but a machine's first process; as luban it is the Luban tool, versioned as its archive.
 set -euo pipefail
-tarball="${1:?usage: luban_init_test.sh <release tarball>}"
+tarball="${1:?usage: luban_init_test.sh <luban release tarball>}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$tarball" -C "$work"
@@ -14,10 +12,6 @@ init="$(find "$work" -path '*/bin/luban-init' -type f | head -1)"
 if command -v file >/dev/null 2>&1; then
   file "$init" | grep -qi 'statically linked' || { echo "FAIL: luban-init is not static: $(file "$init")"; exit 1; }
 fi
-xl="$(dirname "$init")/xlings"
-size_init=$(wc -c < "$init"); size_xl=$(wc -c < "$xl")
-# Its own package: a fraction of the client, not a copy of it.
-(( size_init * 2 < size_xl )) || { echo "FAIL: luban-init ($size_init) is not much smaller than xlings ($size_xl) -- does it link the frontend?"; exit 1; }
 set +e
 out="$("$init" 2>&1)"; rc=$?
 set -e
@@ -26,9 +20,10 @@ set -e
 luban="$(dirname "$init")/luban"
 [[ -x "$luban" ]] || { echo "FAIL: the release ships no bin/luban"; exit 1; }
 cmp -s "$luban" "$init" || { echo "FAIL: bin/luban and bin/luban-init are not the same binary"; exit 1; }
-want="$("$xl" --version | awk '{print $NF}' | head -1)"
+top="$(basename "$(dirname "$(dirname "$init")")")"   # luban-<version>-<platform>
+want="${top#luban-}"; want="${want%-linux-*}"
 got="$("$luban" --version)"
-[[ "$got" == "luban $want" ]] || { echo "FAIL: luban reports '$got', the xlings beside it is $want"; exit 1; }
+[[ "$got" == "luban $want" ]] || { echo "FAIL: luban reports '$got', its archive is $top"; exit 1; }
 help="$("$luban" --help)"
 [[ "$help" == *"new <name>"* && "$help" == *"luban help --all"* ]] || { echo "FAIL: luban --help: $help"; exit 1; }
-echo "PASS: luban / luban-init shipped, static, ${size_init} bytes (xlings ${size_xl}); refuses outside PID 1; luban $want"
+echo "PASS: luban / luban-init shipped, static, $(wc -c < "$init") bytes; refuses outside PID 1; luban $want"

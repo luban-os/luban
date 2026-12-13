@@ -65,13 +65,18 @@ jobs:
           [ -x "$xdesk" ] || { echo "::error::xdesk was not built"; exit 1; }
           echo "XDESK_BIN=$xdesk" >> "$GITHUB_ENV"
 
+      - name: The release's luban (luban_init_test)
+        run: |
+          bash tools/luban_release.sh target/release
+          echo "LUBAN_TARBALL=$(ls "$PWD"/target/release/luban-*-linux-x86_64.tar.gz)" >> "$GITHUB_ENV"
+
       - name: Luban's cases with the candidate
         run: |
-          mtest run --set ci --group "integration-$GITHUB_RUN_ID" \
+          mtest run --set integration --group "integration-$GITHUB_RUN_ID" \
             --report-json target/mtest/report.json --md target/mtest/report.md
 
       - name: Gate
-        run: mtest gate --set ci --group "integration-$GITHUB_RUN_ID"
+        run: mtest gate --set integration --group "integration-$GITHUB_RUN_ID"
 
       - name: Report
         if: always()
@@ -132,3 +137,53 @@ jobs:
           name: host-matrix-luban
           path: evidence/
           if-no-files-found: ignore
+
+  systems:
+    # The scripts that build, export and boot systems (mtest's suite:distro: luban_image_test,
+    # rootfs_boot_test) with the candidate's release archive and the release's luban; their tools
+    # (bwrap, qemu, the firmware) from xlings (tools/ci/xlings_tools.sh), KVM when the runner has it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      XLINGS_TEST_NETWORK: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The xlings candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+
+      - name: The release's luban
+        run: |
+          bash tools/luban_release.sh target/release
+          mkdir -p target/release/x && tar -xzf target/release/luban-*-linux-x86_64.tar.gz -C target/release/x
+          echo "LUBAN_BIN=$(find "$PWD/target/release/x" -path '*/bin/luban' -type f | head -1)" >> "$GITHUB_ENV"
+          echo "LUBAN_TARBALL=$(ls "$PWD"/target/release/luban-*-linux-x86_64.tar.gz)" >> "$GITHUB_ENV"
+
+      - name: The systems' tools (bwrap, qemu, kvm)
+        run: |
+          bash tools/ci/xlings_tools.sh bwrap qemu-system e2fsprogs edk2-firmware limine
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
+
+      - name: Systems built, exported, booted
+        run: |
+          mtest run --tag suite:distro --jobs 1 --group "systems-$GITHUB_RUN_ID" \
+            --report-json target/mtest/report.json --md target/mtest/report.md
+
+      - name: Report
+        if: always()
+        run: |
+          [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true

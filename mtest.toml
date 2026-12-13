@@ -75,13 +75,14 @@ item   = "MACHINE-PROFILE-DEVICES"
 reason = "planned: lands at checkpoint K1d"
 
 
-[[ledger.luban.waiver]]
-item   = "LUBAN-TOOL-SHIPPED"
-reason = "luban left xlings' archive with the split (xlings design 2026-12-11 supplement three, D71); Luban's own release ships it (Z5)"
-
 # What every push runs: the C++ programs.
 [sets.ci]
 programs = ["unit", "e2e"]
+
+# What the integration workflow runs with an xlings candidate and the release's luban
+# (LUBAN_TARBALL); the systems it boots are its `systems` job (--tag suite:distro).
+[sets.integration]
+programs = ["unit", "e2e", "tests/e2e/luban_init_test.sh"]
 
 [programs."lint/os_icon"]
 command = ["bash", "-c", "python3 tools/luban_os_icon.py --check"]
@@ -93,8 +94,14 @@ timeout = "30m"   # roots built and booted: minutes, not the default five
 tags = ["suite:distro", "luban"]
 # platforms: linux
 
+[programs."distro/rootfs_boot_test"]
+command = ["bash", "-c", "bash tests/e2e/rootfs_boot_test.sh"]
+timeout = "30m"   # roots built and booted: minutes, not the default five
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
 [programs."tests/e2e/luban_init_test.sh"]
-command = ["bash", "-c", "bash tests/e2e/luban_init_test.sh \"$(realpath \"${XLINGS_TARBALL:?an xlings release archive with this luban}\")\""]
+command = ["bash", "-c", "bash tests/e2e/luban_init_test.sh \"$(realpath \"${LUBAN_TARBALL:?a luban release archive (tools/luban_release.sh)}\")\""]
 kind = "e2e"
 timeout = "20m"
 tags = ["shell", "luban"]
@@ -114,6 +121,9 @@ clauses = ["CARRIER-WSL2-LUBAN"]
 
 [cases."distro/luban_image_test"]
 clauses = ["LUBAN-ISO", "LUBAN-DRIVE", "LUBAN-TRY", "LUBAN-BOOT-PROFILE", "LUBAN-ISO-UEFI", "LUBAN-ISO-HYBRID", "LUBAN-QCOW2", "LUBAN-MACHINE-DESKTOP", "LAYER-BOUNDARY-IN-SYSTEM", "LUBAN-MACHINE-NETWORK", "LUBAN-RUN-MACHINE", "LUBAN-MACHINE-POWEROFF", "LUBAN-MACHINE-SUDO"]
+
+[cases."distro/rootfs_boot_test"]
+clauses = ["BOOT-STAGE0", "BOOT-NOW", "EXPORT-DISK", "ROOT-SAME-TREE", "PERF-STAGE0"]
 
 [cases."tests/e2e/luban_init_test.sh"]
 clauses = ["LUBAN-INIT", "LUBAN-TOOL-SHIPPED"]

@@ -5,19 +5,21 @@
 # installs it beside the xlings it runs (design 2026-12-11 supplement three: xlings' archive carries
 # xlings alone).
 #
-#   tools/luban_release.sh <version> <out-dir>
+#   tools/luban_release.sh <out-dir>
 #
+# The version is luban's (`luban --version`: luban::service::kVersion, os/service/src/service.cppm).
 # MCPP_TARGET picks the target (Linux default: <arch>-linux-musl, the static build); the platform
 # name is the one xlings' archives use (linux-x86_64, linux-aarch64, macosx-arm64, windows-x86_64).
 set -euo pipefail
 
-version=${1:?usage: luban_release.sh <version> <out-dir>}
-outdir=${2:?usage: luban_release.sh <version> <out-dir>}
+outdir=${1:?usage: luban_release.sh <out-dir>}
 cd "$(dirname "$0")/.."
+version="$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' os/service/src/service.cppm | head -1)"
 mkdir -p "$outdir"
 outdir="$(cd "$outdir" && pwd)"
 
 fail() { echo "[luban] $*" >&2; exit 1; }
+[[ -n "$version" ]] || fail "no kVersion in os/service/src/service.cppm"
 arch="$(uname -m)"; [[ "$arch" == arm64 ]] && arch=aarch64
 case "$(uname -s)" in
     Linux)  target="${MCPP_TARGET:-$arch-linux-musl}"; arch="${target%%-*}"; plat="linux-$arch" ;;
@@ -30,7 +32,7 @@ args=(build -p luban-tool --profile dist)
 [[ -n "$target" ]] && args+=(--target "$target")
 mcpp "${args[@]}" || fail "mcpp build -p luban-tool failed"
 exe=luban; [[ "$plat" == windows-* ]] && exe=luban.exe
-bin="$(find target -path "*/bin/luban-tool/$exe" -type f -exec ls -t {} + | head -1)"
+bin="$(find "target/${target:-}" -path "*/bin/luban-tool/$exe" -type f -exec ls -t {} + | head -1)"   # this target's build
 [[ -f "$bin" ]] || fail "$exe not found under target/*/bin/luban-tool"
 if [[ "$plat" == linux-* ]] && command -v file >/dev/null; then
     file "$bin" | grep -qi "statically linked" || fail "$bin is not statically linked"
