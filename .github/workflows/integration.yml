@@ -43,15 +43,7 @@ jobs:
         run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
 
       - name: Install xlings and the build tools (.xlings.json)
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
-          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
-          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-          for attempt in 1 2 3 4 5; do
-            if xlings install -y; then break; fi
-            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
-            sleep 60
-          done
+        run: bash tools/ci/xlings_setup.sh
 
       - uses: actions/checkout@v4
         with:
@@ -109,15 +101,7 @@ jobs:
         run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
 
       - name: Install xlings and the build tools (.xlings.json)
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
-          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
-          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-          for attempt in 1 2 3 4 5; do
-            if xlings install -y; then break; fi
-            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
-            sleep 60
-          done
+        run: bash tools/ci/xlings_setup.sh
 
       - name: A static luban (the release's build)
         run: |
@@ -160,15 +144,7 @@ jobs:
         run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
 
       - name: Install xlings and the build tools (.xlings.json)
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
-          export PATH="$HOME/.xlings/subos/current/bin:$PATH"
-          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-          for attempt in 1 2 3 4 5; do
-            if xlings install -y; then break; fi
-            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
-            sleep 60
-          done
+        run: bash tools/ci/xlings_setup.sh
 
       - name: The release's luban
         run: |
