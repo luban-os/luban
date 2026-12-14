@@ -399,16 +399,26 @@ void preset_login_shell_(const Context& c, std::string_view name, std::string sh
         const auto at = luban::subos::locate(luban::subos::HomeView{c.home}, name);
         const auto file = luban::subos::physical(at, *usr / "share" / "luban" / "settings.json");
         std::error_code ec;
-        if (!fs::is_regular_file(file, ec)) return;
-        const auto d = nlohmann::json::parse(luban::platform::read_file_to_string(file.string()), nullptr, false);
-        if (!d.is_object() || !d.contains("login_shell") || !d["login_shell"].is_string()) return;
-        shell = d["login_shell"].get<std::string>();
+        if (fs::is_regular_file(file, ec)) {
+            const auto d = nlohmann::json::parse(luban::platform::read_file_to_string(file.string()), nullptr, false);
+            if (d.is_object() && d.contains("login_shell") && d["login_shell"].is_string())
+                shell = d["login_shell"].get<std::string>();
+        }
     }
-    if (shell == luban::subos::root_etc::login_shell(*root)) return;
+    // Declared nowhere: the best the finished root has. Its first layout ran when only /bin/sh was
+    // there (the root is made empty, its packages follow), so it is chosen here, once, at its making.
+    const bool declared = !shell.empty();
+    if (!declared)
+        for (const auto* candidate : {"/usr/bin/fish", "/usr/bin/bash"})
+            if (root_has_(c, name, candidate)) {
+                shell = candidate;
+                break;
+            }
+    if (shell.empty() || shell == luban::subos::root_etc::login_shell(*root)) return;
     if (!root_has_(c, name, shell)) {
-        if (c.sink) c.sink(notice(std::format("its edition names {} as the login shell, which {} does not have",
-                                              shell, name),
-                                  std::format("xlings install {} --subos {}", fs::path(shell).filename().string(), name)));
+        if (c.sink && declared)
+            c.sink(notice(std::format("its edition names {} as the login shell, which {} does not have", shell, name),
+                          std::format("xlings install {} --subos {}", fs::path(shell).filename().string(), name)));
         return;
     }
     if (auto set = luban::subos::root_etc::set_login_shell(*root / "etc", "root", shell); !set && c.sink)

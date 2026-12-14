@@ -45,7 +45,7 @@ SEEN="$(sysseen tiny)"
 
 log "1. luban export, docker import"
 L export tiny "$RUNTIME_DIR/tiny.tar.gz" >"$RUNTIME_DIR/export.log" 2>&1 \
-  || { cat "$RUNTIME_DIR/export.log"; fail "luban export tiny tiny.tar.gz"; }
+  || { cat "$RUNTIME_DIR/export.log" >&2; fail "luban export tiny tiny.tar.gz"; }
 docker import "$RUNTIME_DIR/tiny.tar.gz" "$IMG" >/dev/null
 D() { docker run --rm "$@"; }
 out="$(D --network none "$IMG" /bin/sh -c '. /etc/os-release; echo "os=$ID/$VARIANT_ID"; readlink /usr; xlings --version; getconf GNU_LIBC_VERSION; cat /etc/xlings/root.json' 2>&1)" \

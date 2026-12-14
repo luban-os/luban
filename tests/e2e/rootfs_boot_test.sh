@@ -68,7 +68,7 @@ chmod +x "$S/rootfs/etc/rc.local"
 
 log "export to a directory, two more SubOS, ext4"
 L export tiny "$RUNTIME_DIR/root/" >"$RUNTIME_DIR/export.log" 2>&1 \
-  || { cat "$RUNTIME_DIR/export.log"; fail "luban export tiny <dir>/"; }
+  || { cat "$RUNTIME_DIR/export.log" >&2; fail "luban export tiny <dir>/"; }
 R="$RUNTIME_DIR/root"
 IH="$R$SEEN"
 for n in trial broken; do

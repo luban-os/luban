@@ -115,7 +115,7 @@ cdrom() {
 }
 
 log "luban export t t.iso, booted (written in-process: El Torito BIOS+UEFI, hybrid GPT)"
-L export t "$RUNTIME_DIR/t.iso" "${BOOT[@]}" > "$RUNTIME_DIR/iso.log" 2>&1 || { cat "$RUNTIME_DIR/iso.log"; fail "export iso"; }
+L export t "$RUNTIME_DIR/t.iso" "${BOOT[@]}" > "$RUNTIME_DIR/iso.log" 2>&1 || { cat "$RUNTIME_DIR/iso.log" >&2; fail "export iso"; }
 file "$RUNTIME_DIR/t.iso" | grep -q "ISO 9660" || fail "not an ISO: $(file "$RUNTIME_DIR/t.iso")"
 if [[ "$arch" == x86_64 ]]; then
   boot iso-bios -cdrom "$RUNTIME_DIR/t.iso" -boot d
@@ -152,7 +152,7 @@ repos.append({"name": "fixture", "url": sys.argv[2], "source": "git"})
 json.dump(cfg, open(sys.argv[1], "w"))
 ' "$H/.xlings.json" "$FIX"
 L export t "$RUNTIME_DIR/p.iso" --boot fixture:luban-boot-test > "$RUNTIME_DIR/profile.log" 2>&1 \
-  || { cat "$RUNTIME_DIR/profile.log"; fail "export --boot"; }
+  || { cat "$RUNTIME_DIR/profile.log" >&2; fail "export --boot"; }
 grep -aq "luban.profile=test" "$RUNTIME_DIR/p.iso" || fail "the profile's command line is not in the image"
 if X subos __export t --iso "$RUNTIME_DIR/both.iso" --boot generic --kernel /dev/null >/dev/null 2>&1; then
   fail "--boot and --kernel together were accepted"
@@ -161,14 +161,14 @@ boot iso-profile -cdrom "$RUNTIME_DIR/p.iso" -boot d
 fi
 
 log "luban export t <dir>/ (a directory is written with its slash)"
-L export t "$RUNTIME_DIR/rootdir/" > "$RUNTIME_DIR/dir.log" 2>&1 || { cat "$RUNTIME_DIR/dir.log"; fail "export dir/"; }
+L export t "$RUNTIME_DIR/rootdir/" > "$RUNTIME_DIR/dir.log" 2>&1 || { cat "$RUNTIME_DIR/dir.log" >&2; fail "export dir/"; }
 # Its /usr may be a link that resolves inside the root, not on this host.
 [[ ( -d "$RUNTIME_DIR/rootdir/usr" || -L "$RUNTIME_DIR/rootdir/usr" ) && -d "$RUNTIME_DIR/rootdir/etc" ]] \
   || { ls -la "$RUNTIME_DIR/rootdir" | head; fail "export dir/ wrote no root"; }
 [[ ! -e "$RUNTIME_DIR/rootdir/rootdir" ]] || fail "export dir/ nested the root inside itself"
 
 log "luban export t t.img (a drive), booted"
-L export t "$RUNTIME_DIR/t.img" --size 1G "${BOOT[@]}" > "$RUNTIME_DIR/drive.log" 2>&1 || { cat "$RUNTIME_DIR/drive.log"; fail "export drive"; }
+L export t "$RUNTIME_DIR/t.img" --size 1G "${BOOT[@]}" > "$RUNTIME_DIR/drive.log" 2>&1 || { cat "$RUNTIME_DIR/drive.log" >&2; fail "export drive"; }
 # Its partition table, read without a machine's tool: the EFI system partition.
 python3 -c '
 import struct, sys, uuid
@@ -182,7 +182,7 @@ if [[ "$arch" == x86_64 ]]; then boot drive-bios -drive "file=$RUNTIME_DIR/t.img
 boot drive-uefi "${UEFI[@]}" -drive "file=$RUNTIME_DIR/t.img,format=raw,if=virtio"
 
 log "luban export t t.qcow2 (in-process), booted"
-L export t "$RUNTIME_DIR/t.qcow2" --size 1G "${BOOT[@]}" > "$RUNTIME_DIR/qcow2.log" 2>&1 || { cat "$RUNTIME_DIR/qcow2.log"; fail "export qcow2"; }
+L export t "$RUNTIME_DIR/t.qcow2" --size 1G "${BOOT[@]}" > "$RUNTIME_DIR/qcow2.log" 2>&1 || { cat "$RUNTIME_DIR/qcow2.log" >&2; fail "export qcow2"; }
 [[ "$(head -c 4 "$RUNTIME_DIR/t.qcow2" | od -An -tx1 | tr -d ' \n')" == 514649fb ]] || fail "not a qcow2"
 boot qcow2-uefi "${UEFI[@]}" -drive "file=$RUNTIME_DIR/t.qcow2,format=qcow2,if=virtio"
 
