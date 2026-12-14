@@ -31,8 +31,9 @@ H="$RH"
 log "1. tiny"
 rootfs_new tiny subos:luban-tiny "$RUNTIME_DIR/new-tiny.log" || fail "luban new tiny --xpkg subos:luban-tiny"
 S="$(sysdir tiny)"; SH="$(syshome tiny)"; SEEN="$(sysseen tiny)"
-# The owner file luban handed xlings: a root, presented by luban.
-grep -q '"presenter": *"luban"' "$SH/config/subos/tiny/instance.json" || fail "the root names no presenter"
+# The owner file luban handed xlings: a root, made by luban (it names no presenter: the root is presented in process).
+grep -q '"kind": *"rootfs"' "$SH/config/subos/tiny/instance.json" || fail "the instance is not declared a root"
+! grep -q '"presenter"' "$SH/config/subos/tiny/instance.json" || fail "the root names a presenter"
 # /usr is the mount point a presentation mounts the generation on (design
 # 2026-10-16 L §6.2); the generation it presents is recorded beside /etc.
 [[ -d "$S/rootfs/usr" && ! -L "$S/rootfs/usr" ]] || fail "rootfs/usr is not a directory"

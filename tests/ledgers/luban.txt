@@ -805,8 +805,6 @@ CAPS-HANDSHAKE
 
 # root presentation: merged-usr links, /usr at the current generation, direct links into payloads
 ROOT-PROJECT
-# a presentation that fails leaves the root at the generation it had
-ROOT-PRESENT-FAIL
 # rollback moves the pointer, back or to a generation named; it does not lay the root out again
 ROOT-ROLLBACK
 # a system's session is luban's: entered as its own / through base's kit with the store closure its

@@ -515,7 +515,7 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
     const auto image_home = stage / logical.relative_path();
     // Its owner file and its boot configuration: the image's own default, a root presented by luban.
     if (auto w = luban::subos::instance::write(luban::subos::HomeView{image_home}, "default",
-                                               json{{"kind", "rootfs"}, {"presenter", "luban"}, {"owner", "luban"}}); !w)
+                                               json{{"kind", "rootfs"}, {"owner", "luban"}}); !w)
         return fail(w.error());
     if (auto saved = bt::save(image_home / "boot.json", bt::Config{}); !saved) return fail(saved.error());
 

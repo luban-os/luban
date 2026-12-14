@@ -14,6 +14,7 @@ import luban.platform.stream;
 import luban.subos.home_view;
 import luban.subos.door;
 import luban.service;
+import luban.subos.service.root;
 import luban.vm;
 import opensal.wlr;
 import opensal;
@@ -807,7 +808,7 @@ int cmd_enter(const svc::Context& c, const Parsed& p, const Globals& g) {
 // The self-check of the system this luban runs in: its items, and whether its package index reads.
 int check_here_(const svc::Context& c, bool json, bool fast = false) {
     const bool index = c.port.capability("list_index_versions", Json::object(), {}) == 0;
-    auto result = svc::root::check_here(fast, index);
+    auto result = luban::subos::service::root::check_here(fast, index);
     if (!result) {
         std::println(std::cerr, "luban: {} (from the host: luban status <name> --check)", result.error());
         return 2;
@@ -1805,15 +1806,6 @@ int run(int argc, char* argv[]) {
         return 0;
     }
     // Plumbing first: what qemu, the drive writer and the docs tools run.
-    // Interface B: the content owner runs this on an instance whose owner file names `luban`.
-    if (!rest.empty() && rest.front() == "__present" && rest.size() == 2) {
-        auto presented = svc::root::present(rest[1]);
-        if (!presented) {
-            std::println(std::cerr, "luban: {}", presented.error());
-            return 1;
-        }
-        return 0;
-    }
     // The self-check, run inside the system (`luban status <name> --check` from the host).
     if (!rest.empty() && rest.front() == "__check") {
         bool json = false, fast = false;
@@ -1834,12 +1826,8 @@ int run(int argc, char* argv[]) {
             to = k;
         }
         const svc::Port port(svc::xlings_path());
-        auto back = svc::root::rollback(luban::subos::HomeView{home_dir_()}.instance(rest[1]), to,
-                                        [&](std::vector<std::string> words) {
-                                            std::vector<std::string> args{"__restore", rest[1]};
-                                            args.insert(args.end(), words.begin(), words.end());
-                                            return port.subos(args, false, {});
-                                        });
+        svc::XlingsContent content{port, {}};
+        auto back = luban::subos::service::root::rollback(luban::subos::HomeView{home_dir_()}.instance(rest[1]), to, content);
         if (!back) {
             std::println(std::cerr, "luban: {}", back.error());
             return 1;

@@ -10,7 +10,7 @@ export import luban.service.events;
 export import luban.service.port;
 export import luban.service.settings;
 export import luban.service.capabilities;
-export import luban.service.root;
+export import luban.service.content_port;
 export import luban.service.image;
 import std;
 import luban.i18n;

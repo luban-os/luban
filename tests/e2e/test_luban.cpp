@@ -36,15 +36,14 @@ end
 )LUA", name, Json(manifest.dump()).dump());
 }
 
-// What luban hands xlings when it makes a root: the owner file (a root, presented by luban).
-const std::string kRootOwner = R"({"kind":"rootfs","presenter":"luban","owner":"luban"})";
+// What luban hands xlings when it makes a root: the owner file (a root, made by luban).
+const std::string kRootOwner = R"({"kind":"rootfs","owner":"luban"})";
 
-// The official index's luban as a fixture: the presenter of a root is the luban under test.
+// The official index's luban as a fixture: the luban under test, the first package of an edition.
 std::string luban_recipe(const fs::path& luban) {
     const Json program = "#!/bin/sh\nexec '" + fs::absolute(luban).string() + "' \"$@\"\n";
     return std::format(R"LUA(
 package = {{ spec = '1', name = 'luban', type = 'package', archs = {{'x86_64', 'aarch64'}}, programs = {{'luban'}},
-            presents = {{ luban = {{ program = 'luban', command = {{ '${{program}}', '__present', '${{scope}}' }} }} }},
             xpm = {{ linux = {{ ['1.0.0'] = {{}} }} }} }}
 import('xim.libxpkg.pkginfo')
 import('xim.libxpkg.xvm')
@@ -73,8 +72,7 @@ tk::Home luban_home(std::string_view name, const fs::path& luban,
     fs::create_directories(primary / "pkgs");
     // The official index's edition every fixture system is built on (design
     // 2026-10-18 §4.4: a Luban system's chain reaches an official edition).
-    // Its first package is luban, which presents a root (xlings convergence design §5.4): here the
-    // luban under test, as the official index's xim:luban declares it.
+    // Its first package is luban: here the luban under test.
     tk::write_file(primary / "pkgs/luban/base.lua", R"LUA(
 package = { spec = '1', name = 'base', namespace = 'luban', type = 'subos', categories = {'subos', 'distribution'},
             archs = {'x86_64', 'aarch64'}, xpm = { linux = { ['1.0.0'] = {} } } }

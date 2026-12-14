@@ -19,10 +19,14 @@ import luban.subos.root_etc;
 import luban.sha.sha512;
 import luban.subos.rootfs;
 import luban.subos.session;
+import luban.subos.service.root;
+import luban.service.content_port;
 import luban.service.archive;
 import luban.service.session;
 
 namespace luban::service {
+
+namespace root = luban::subos::service::root;
 
 namespace {
 
@@ -125,7 +129,7 @@ std::vector<std::string> new_argv_(std::string_view name, std::string_view editi
     // A root, presented by luban (interface B): its owner file, handed to xlings, which places it
     // where the system lives (its domain's home) before the edition's packages are installed.
     else if constexpr (luban::platform::is_linux)
-        args.insert(args.end(), {"--rootfs", "--owner", R"({"kind":"rootfs","presenter":"luban","owner":"luban"})",
+        args.insert(args.end(), {"--rootfs", "--owner", R"({"kind":"rootfs","owner":"luban"})",
                                  "--domain-if-possible", "/xlings"});
     return args;
 }
@@ -1110,12 +1114,8 @@ Outcome rollback(const Context& c, std::string_view name, std::string_view to) {
         return {.code = step_(c, "rollback", std::format("going back a generation of {}", name), args)};
     }
     if (c.sink) c.sink(phase("rollback", "begin", std::format("going back a generation of {}", name)));
-    auto back = root::rollback(luban::subos::HomeView{c.home}.instance(name), generation,
-                               [&](std::vector<std::string> words) {
-                                   auto args = argv_({"__restore", name});
-                                   args.insert(args.end(), words.begin(), words.end());
-                                   return c.port.subos(args, false, c.sink);
-                               });
+    XlingsContent content{c.port, c.sink};
+    auto back = root::rollback(luban::subos::HomeView{c.home}.instance(name), generation, content);
     if (!back) {
         if (c.sink) c.sink(phase("rollback", "failed", std::format("going back a generation of {}", name)));
         if (c.sink) c.sink(error(back.error(), std::format("luban history {}", name)));

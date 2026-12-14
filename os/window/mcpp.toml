@@ -18,7 +18,7 @@ version   = "0.1.0"
 kind = "lib"
 
 [dependencies]
-opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "9add3fab0b51ecba7a465821b90bd229c4326bda" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "16a069fd8f3ec9280f697b7021fd6af83408a1ce" }
 cursorkit = { path = "../../libs/cursor" }
 compat.imgui = "1.92.8-docking"
 compat.sdl3 = "3.4.2"
