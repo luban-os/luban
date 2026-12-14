@@ -6,7 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
   # Luban is built against base's and hal's branches (eco/split) as its manifests name them, and
-  # its e2e cases drive the latest xlings release (Luban runs xlings, never links it).
+  # its e2e cases drive xlings (Luban runs xlings, never links it): the release candidate of xlings'
+  # eco/split on Linux (as the integration workflow's), the latest release where there is no
+  # candidate (macOS, Windows).
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -62,6 +64,12 @@ jobs:
           mcpp --version
           mtest --version
 
+      - name: The xlings candidate (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate eco/split
+
       - name: Build luban and the app
         run: |
           mcpp build -p luban-tool
@@ -71,7 +79,10 @@ jobs:
       # release archive with this luban, and the ledger, are the integration workflow's.
       - name: Test
         run: |
-          XLINGS_BIN="$HOME/.xlings/bin/xlings"; [ -f "$XLINGS_BIN" ] || XLINGS_BIN="$HOME/.xlings/bin/xlings.exe"; export XLINGS_BIN
+          if [ -z "${XLINGS_BIN:-}" ]; then
+            XLINGS_BIN="$HOME/.xlings/bin/xlings"; [ -f "$XLINGS_BIN" ] || XLINGS_BIN="$HOME/.xlings/bin/xlings.exe"
+          fi
+          export XLINGS_BIN
           mtest run --set ci --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH" \
             --report-json target/mtest/report.json --md target/mtest/report.md
 
