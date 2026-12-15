@@ -51,8 +51,9 @@ sh_target="$(readlink "$S/root/usr/bin/sh")"
 [[ -z "$(root_kernel "$S")" ]] || fail "the edition put a kernel into the root"
 grep -q '"profile": *"xim:luban-boot-generic@' "$SH/config/subos/tiny/instance.json" \
   || fail "the edition's boot profile is not recorded"
-[[ -L "$S/rootfs/etc/inittab" && -x "$S/rootfs/etc/init.d/rcS" ]] || fail "factory /etc missing"
-grep -q '^ID=luban' "$S/rootfs/etc/os-release" || fail "no luban os-release"
+# The factory files are links to what the system calls /xlings/...: in a domain they are named from
+# inside (step 2 reads them there); on the host they are links, not files.
+[[ -L "$S/rootfs/etc/inittab" && -L "$S/rootfs/etc/init.d/rcS" ]] || fail "factory /etc missing"
 grep -q '^root:x:0:0:' "$S/rootfs/etc/passwd" || fail "no root user"
 grep -q '^nobody:' "$S/rootfs/etc/passwd" || fail "sysusers did not add nobody"
 # Factory /etc fills only what is missing; sysusers only appends.
@@ -60,8 +61,9 @@ echo "mine" > "$S/rootfs/etc/hostname.local"
 echo "kept:x:4242:4242::/:/bin/false" >> "$S/rootfs/etc/passwd"
 
 log "2. entered as its own root"
-out="$(L run tiny -- /bin/sh -c 'id -u; . /etc/os-release; echo "$ID/$VARIANT_ID"; test -e /usr/bin/apt-get && echo HOST-USERLAND; echo done' 2>&1)" \
+out="$(L run tiny -- /bin/sh -c 'id -u; . /etc/os-release; echo "$ID/$VARIANT_ID"; test -x /etc/init.d/rcS || echo NO-RCS; test -e /usr/bin/apt-get && echo HOST-USERLAND; echo done' 2>&1)" \
   || fail "run failed: $out"
+! grep -q NO-RCS <<<"$out" || fail "the factory /etc names no init script inside the root: $out"
 grep -qx 0 <<<"$out" || fail "not uid 0 inside: $out"
 grep -qx 'luban/tiny' <<<"$out" || fail "not the root's os-release: $out"
 ! grep -q HOST-USERLAND <<<"$out" || fail "the host's /usr is visible"
@@ -77,9 +79,9 @@ after="$(readlink "$S/root")"
 grep -q '^kept:x:4242:' "$S/rootfs/etc/passwd" || fail "a presentation dropped a user the machine added"
 L rollback tiny -y >/dev/null 2>&1 || fail "rollback failed"
 [[ "$(readlink "$S/root")" == "$before" ]] || fail "rollback did not move the pointer back"
-[[ ! -e "$S/root/usr/bin/make" ]] || fail "make still in the rolled-back generation"
+[[ ! -L "$S/root/usr/bin/make" ]] || fail "make still in the rolled-back generation"
 L rollback tiny --to "${after##*/}" -y >/dev/null 2>&1 || fail "rollback --to failed"
-[[ -e "$S/root/usr/bin/make" ]] || fail "rollback --to did not bring make back"
+[[ -L "$S/root/usr/bin/make" ]] || fail "rollback --to did not bring make back"
 
 log "4. the role table"
 L boot tiny >/dev/null 2>&1 || fail "luban boot tiny"
@@ -94,8 +96,7 @@ done
 log "5. core from tiny"
 rootfs_new core subos:luban-core "$RUNTIME_DIR/new-core.log" || fail "luban new core --xpkg subos:luban-core"
 C="$(sysdir core)"; CH="$(syshome core)"; CSEEN="$(sysseen core)"
-grep -q '^VARIANT_ID=core' "$C/rootfs/etc/os-release" || fail "core's os-release did not win"
-[[ -e "$C/rootfs/etc/inittab" ]] || fail "tiny's inittab did not come down the chain"
+[[ -L "$C/rootfs/etc/inittab" ]] || fail "tiny's inittab did not come down the chain"
 cat > "$C/rootfs/root/hello.c" <<'EOF'
 #include <stdio.h>
 int main(void) {
@@ -109,8 +110,9 @@ int main(void) {
     return 0;
 }
 EOF
-out="$(L run core -- /bin/sh -c 'ls --version | head -1; bash -c "echo bash-ok"; cd /root && gcc hello.c -o hello && ./hello' 2>&1)" \
+out="$(L run core -- /bin/sh -c 'grep "^VARIANT_ID=" /etc/os-release; ls --version | head -1; bash -c "echo bash-ok"; cd /root && gcc hello.c -o hello && ./hello' 2>&1)" \
   || fail "core: $out"
+grep -q '^VARIANT_ID=core' <<<"$out" || fail "core's os-release did not win: $out"
 grep -q 'GNU coreutils' <<<"$out" || fail "ls is not GNU coreutils: $out"
 grep -q 'bash-ok' <<<"$out" || fail "no bash: $out"
 grep -q 'hello from luban-core' <<<"$out" || fail "the program did not run: $out"

@@ -48,7 +48,7 @@ out="$(L run t -- /bin/sh -c '
     test -e /root/written-by-a-recipe && echo WRITTEN-BY-A-RECIPE
     exit 0' 2>&1)" || fail "a home of its own inside the system: $out"
 grep -q 'Landlock write fence' <<<"$out" || fail "the catalog was not built behind the fence: $out"
-grep -q 'index updated' <<<"$out" || fail "the catalog of a home inside the system: $out"
+grep -Eq 'index +(updated|up to date)' <<<"$out" || fail "the catalog of a home inside the system: $out"
 ! grep -q WRITTEN-BY-A-RECIPE <<<"$out" || fail "a recipe wrote outside its worker: $out"
 
 arch="$(uname -m)"

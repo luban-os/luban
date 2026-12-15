@@ -528,11 +528,14 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
     // How an image boots: --boot, else the edition's profile; else the root's own kernel (or --kernel).
     // A system in a prefix domain keeps its files in the domain's private home, seen inside as `logical` (base's locate).
     const auto at = luban::subos::locate(luban::subos::HomeView{home}, r.name);
+    // Where the system's store and tools are: its own home (the domain's private one for a system in a
+    // prefix domain), where an install into it puts its packages.
+    const auto& store = at.home.home;
     auto boot = read_json_(at.home.instance_file(r.name)).value("boot", json::object());
     auto profile_name = r.boot;
     if (profile_name.empty() && r.kernel.empty() && bootable) profile_name = boot.value("profile", std::string());
     if (!profile_name.empty()) {
-        auto profile = apply_boot_profile_(home, r.name, boot_profile_ref_(profile_name), port, sink);
+        auto profile = apply_boot_profile_(store, r.name, boot_profile_ref_(profile_name), port, sink);
         if (!profile) return fail(profile.error().first, profile.error().second);
         for (const auto* k : {"release", "cmdline"})
             if (profile->contains(k)) boot[k] = (*profile)[k];
@@ -577,19 +580,19 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
         if (auto written = luban::archive::write_tar_gz(stage, scratch->path() / "output", luban::archive::ArchiveOwner::Root); !written)
             return fail("writing the tarball: " + written.error());
     } else if (r.flag == "--disk") {
-        auto mkfs = tool_(home, "mkfs.ext4", sink);
+        auto mkfs = tool_(store, "mkfs.ext4", sink);
         if (!mkfs) return 1;
-        auto argv = as_root_(home, {*mkfs, "-q", "-F", "-L", "luban", "-d", stage.string(), (scratch->path() / "output").string(), r.size}, sink);
+        auto argv = as_root_(store, {*mkfs, "-q", "-F", "-L", "luban", "-d", stage.string(), (scratch->path() / "output").string(), r.size}, sink);
         if (!argv) return 1;
-        if (run_tool_(home, *argv, sink, "writing the disk image") != 0) return 1;
+        if (run_tool_(store, *argv, sink, "writing the disk image") != 0) return 1;
     } else if (r.flag == "--drive" || r.flag == "--qcow2") {
         const auto raw = scratch->path() / (r.flag == "--drive" ? "output" : "drive.raw");
-        if (auto made = write_drive_(stage, home, logical, r.kernel, r.size, scratch->path(), raw, boot, r.name, sink); !made)
+        if (auto made = write_drive_(stage, store, logical, r.kernel, r.size, scratch->path(), raw, boot, r.name, sink); !made)
             return fail(made.error().first, made.error().second);
         if (r.flag == "--qcow2")
             if (auto q = luban::subos::image::write_qcow2(raw, scratch->path() / "output"); !q) return fail("writing the qcow2: " + q.error());
     } else if (r.flag == "--iso") {
-        if (auto made = write_live_iso_(stage, home, logical, r.kernel, scratch->path(), boot, r.name, sink); !made)
+        if (auto made = write_live_iso_(stage, store, logical, r.kernel, scratch->path(), boot, r.name, sink); !made)
             return fail(made.error().first, made.error().second);
     }
     const auto from = r.flag == "--rootfs" ? stage : scratch->path() / "output";

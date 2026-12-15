@@ -1397,13 +1397,15 @@ Outcome export_environment(const Context& c, const ExportOptions& o) {
         return {.code = 2};
     }
     // Where its files are, and the home it sees: an image carries that home at its own path.
+    // The writer is given the home the system is recorded in (it finds the system's own files and its
+    // logical home through `locate`); tools and logs come from that home too.
     const auto at = luban::subos::locate(luban::subos::HomeView{c.home}, o.name);
     image::Request request{.name = o.name, .out = o.file, .flag = f->second, .boot = o.boot, .logical = at.logical};
     if (!o.size.empty()) request.size = o.size;
     request.kernel = o.kernel.empty() ? fs::path{} : fs::absolute(o.kernel);
     request.with_data = o.with_data;
     if (c.sink) c.sink(phase("export", "begin", std::format("making {} of {}", o.file.string(), o.name)));
-    const int rc = image::write(at.home.home, request, c.port, c.sink);
+    const int rc = image::write(c.home, request, c.port, c.sink);
     if (c.sink) c.sink(phase("export", rc == 0 ? "done" : "failed", std::format("making {} of {}", o.file.string(), o.name)));
     return {.code = rc, .value = {{"file", o.file.string()}, {"format", format}}};
 }
