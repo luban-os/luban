@@ -55,13 +55,13 @@ opensal-wlr   = { path = "adapters/opensal-wlr" }
 tray          = { path = "libs/tray" }
 cursorkit     = { path = "libs/cursor" }
 # base and hal, by their branches until they are released (D75)
-opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
-openbus.openbus = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
-luban.testkit   = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
-luban.platform  = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
-luban.subos     = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
-luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
-luban.term      = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+openbus.openbus = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.testkit   = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.platform  = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.subos     = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.term      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
 openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }   # openlifa (D83)
-luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "12e1c3139f87f8264aac73468ae2e15220317cf3" }
+luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
 openhal.openhal-emu = { git = "https://github.com/luban-os/hal.git", branch = "eco/split" }
