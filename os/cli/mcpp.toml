@@ -1,0 +1,30 @@
+# The luban command (Luban OS architecture design §6): its tree (help by level,
+# completion, suggestions) and its terminal rendering of the service's events.
+# A library so that tests drive it; host/luban is the binary.
+[package]
+namespace = "luban"
+name      = "luban-cli"
+version   = "0.1.0"
+
+[targets.luban-cli]
+kind = "lib"
+
+[dependencies]
+nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
+luban-compat = { path = "../compat" }
+luban.sha = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.journal = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }   # the SubOS model (D68)
+luban.climodel = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.i18n     = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban-service = { path = "../service" }
+luban-vm = { path = "../vm" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "851fe546bd1c526c3c1fea299f35e7a78c41d144" }   # 0.5.0, until it is indexed (D70)
+openhal.openhal-emu = { git = "https://github.com/luban-os/hal.git", branch = "eco/split" }
+openlifa.openas = "0.2.1"
+opensal-wlr = { path = "../../adapters/opensal-wlr" }
+luban.xbus        = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+openbus.openbus     = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }

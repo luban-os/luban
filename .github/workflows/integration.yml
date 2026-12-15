@@ -1,0 +1,251 @@
+name: integration
+
+# Luban OS against the xlings it will run with (design 2026-12-11 supplement three, Z5): the release
+# candidate a run of xlings' Linux CI built (its artifact xlings-linux-x86_64) on a branch, on a pull
+# request, by hand or nightly against xlings' eco/split. Luban's cases (set `integration`), its
+# host-matrix scenarios in xlings' harness as an ordinary user (tests/e2e/host-matrix), and the
+# scripts that build and boot systems (`systems`) run with it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      xlings_branch:
+        description: 'xlings branch whose latest successful Linux CI run gives the candidate'
+        required: false
+        default: 'eco/split'
+      xlings_run:
+        description: 'or that run id (it wins over the branch)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '20 5 * * *'
+  # A pull request is integrated as well: xlings is the program Luban runs, and a change here is
+  # checked against the xlings it will meet (the candidate of xlings' eco/split).
+  pull_request:
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XLINGS_NON_INTERACTIVE: '1'
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The xlings candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: bash tools/ci/xlings_setup.sh
+
+      - uses: actions/checkout@v4
+        with:
+          repository: luban-os/xdesk
+          ref: eco/split
+          path: .deps/xdesk
+
+      - name: Build luban, the app and xdesk (luban-os/xdesk)
+        run: |
+          mcpp build -p luban-tool
+          mcpp build -p luban-os
+          (cd .deps/xdesk && mcpp build -p xdesk-app)
+          xdesk="$(find "$PWD/.deps/xdesk/target" -path '*/bin/xdesk-app/xdesk' -type f | head -1)"
+          [ -x "$xdesk" ] || { echo "::error::xdesk was not built"; exit 1; }
+          echo "XDESK_BIN=$xdesk" >> "$GITHUB_ENV"
+
+      - name: The release's luban (luban_init_test)
+        run: |
+          bash tools/luban_release.sh target/release
+          echo "LUBAN_TARBALL=$(ls "$PWD"/target/release/luban-*-linux-x86_64.tar.gz)" >> "$GITHUB_ENV"
+
+      - name: Luban's cases with the candidate
+        run: |
+          # With xdesk at hand the desktop's cases run too (each holds the CPU alone): the e2e
+          # program takes longer than mtest's default limit.
+          mtest run --set integration --timeout 20m --group "integration-$GITHUB_RUN_ID" \
+            --report-json target/mtest/report.json --md target/mtest/report.md
+
+      - name: Gate
+        run: mtest gate --set integration --group "integration-$GITHUB_RUN_ID"
+
+      - name: Report
+        if: always()
+        run: |
+          [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  host-matrix:
+    # Luban's scenarios in xlings' host-matrix harness (its run.sh --suite --luban, from the same
+    # branch as the candidate): an ordinary user without sudo on a runner with AppArmor's user
+    # namespace restriction on, the candidate's release archive and a static luban built here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: openxlings/xlings
+          ref: ${{ inputs.xlings_branch || 'eco/split' }}
+          path: xlings-harness
+
+      - name: The xlings candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: bash tools/ci/xlings_setup.sh
+
+      - name: A static luban (the release's build)
+        run: |
+          bash tools/luban_release.sh target/release
+          mkdir -p target/release/x && tar -xzf target/release/luban-*-linux-x86_64.tar.gz -C target/release/x
+          echo "LUBAN_STATIC=$(find "$PWD/target/release/x" -path '*/bin/luban' -type f | head -1)" >> "$GITHUB_ENV"
+
+      - name: Luban's scenarios
+        run: |
+          sudo bash xlings-harness/tests/e2e/host-matrix/run.sh --tarball "$XLINGS_TARBALL" --evidence evidence \
+            --suite tests/e2e/host-matrix/scenarios --luban "$LUBAN_STATIC" \
+            --scenarios "luban edition agent upgrade terminal inside oldhome"
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### host matrix (Luban)"; cat evidence/summary.md 2>/dev/null || echo "(no summary)"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-matrix-luban
+          path: evidence/
+          if-no-files-found: ignore
+
+  systems:
+    # The scripts that build, export and boot systems (mtest's suite:distro: luban_root_test,
+    # luban_docker_test, luban_image_test, rootfs_boot_test) with the candidate's release archive and the release's luban; their tools
+    # (bwrap, qemu, the firmware) from xlings (tools/ci/xlings_tools.sh), KVM when the runner has it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      XLINGS_TEST_NETWORK: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The xlings candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+
+      - name: Install xlings and the build tools (.xlings.json)
+        run: bash tools/ci/xlings_setup.sh
+
+      - name: The release's luban
+        run: |
+          bash tools/luban_release.sh target/release
+          mkdir -p target/release/x && tar -xzf target/release/luban-*-linux-x86_64.tar.gz -C target/release/x
+          echo "LUBAN_BIN=$(find "$PWD/target/release/x" -path '*/bin/luban' -type f | head -1)" >> "$GITHUB_ENV"
+          echo "LUBAN_TARBALL=$(ls "$PWD"/target/release/luban-*-linux-x86_64.tar.gz)" >> "$GITHUB_ENV"
+
+      - name: The systems' tools (bwrap, qemu, kvm)
+        run: |
+          bash tools/ci/xlings_tools.sh bwrap qemu-system e2fsprogs edk2-firmware limine
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
+
+      - name: Systems built, exported, booted
+        run: |
+          mtest run --tag suite:distro --jobs 1 --group "systems-$GITHUB_RUN_ID" \
+            --report-json target/mtest/report.json --md target/mtest/report.md \
+            || { mtest explain --run last; exit 1; }
+
+      # The luban-tiny tarball luban_docker_test exported, for wsl --import.
+      - name: Attach the root tarball
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: luban-tiny-tar
+          path: /tmp/xlings-e2e-*/luban_docker/tiny.tar.gz
+          if-no-files-found: ignore
+
+      - name: Report
+        if: always()
+        run: |
+          [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  wsl-import:
+    # The tarball the systems job exported, imported on WSL 2 (EXPORT-WSL; mtest's suite:wsl).
+    needs: systems
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the root tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: luban-tiny-tar
+          path: root
+
+      - name: WSL 2 (the runner's environment)
+        id: setup
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Alpine-3.22
+          wsl-version: 2
+
+      - name: WSL 2 (the runner's environment, again)
+        id: setup_again
+        if: steps.setup.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Alpine-3.22
+          wsl-version: 2
+
+      - name: The runner's WSL 2 is there
+        if: steps.setup.outcome != 'success' && steps.setup_again.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host "::error::the runner's WSL 2 could not be set up twice (the environment, not luban): see the two setup steps"
+          exit 1
+
+      - name: xlings and build tools (.xlings.json)
+        shell: pwsh
+        run: |
+          $script = "$env:TEMP\xlings-quick-install.ps1"
+          for ($i = 1; $i -le 3; $i++) {
+            try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop `
+                    -Uri https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 `
+                    -OutFile $script; break }
+            catch { Write-Host "bootstrap download failed (attempt $i/3); retrying"; Start-Sleep 10 }
+          }
+          & $script
+          $xlings = "$env:USERPROFILE\.xlings\bin\xlings.exe"
+          if (-not (Test-Path $xlings)) { Write-Host "::error::no xlings installed"; exit 1 }
+          & $xlings update
+          $global:LASTEXITCODE = 0
+          & $xlings install -y
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::xlings install workspace tools failed"; exit 1 }
+          "$env:USERPROFILE\.xlings\subos\current\bin" >> $env:GITHUB_PATH
+          "$env:USERPROFILE\.xlings\bin"                 >> $env:GITHUB_PATH
+
+      - name: wsl --import, run
+        shell: pwsh
+        run: |
+          $tar = Get-ChildItem -Recurse root -Filter tiny.tar.gz | Select-Object -First 1
+          if (-not $tar) { Write-Host "::error::no tarball from the systems job"; exit 1 }
+          $env:LUBAN_TINY_TAR = $tar.FullName
+          # A lane of its own on a Windows machine (WSL 2): the ledger's hosts are Linux's.
+          $env:MTEST_HOST = "windows-wsl"
+          mtest run --tag suite:wsl --jobs 1 --group "systems-$env:GITHUB_RUN_ID"
+          if ($LASTEXITCODE -ne 0) { mtest explain --run last; exit 1 }

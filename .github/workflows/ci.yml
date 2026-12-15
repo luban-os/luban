@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Luban is built against base's and hal's branches (eco/split) as its manifests name them, and
+  # its e2e cases drive xlings (Luban runs xlings, never links it): the release candidate of xlings'
+  # eco/split on Linux (as the integration workflow's), the latest release where there is no
+  # candidate (macOS, Windows).
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XLINGS_NON_INTERACTIVE: '1'
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/lint.sh
+
+  test:
+    name: test ${{ matrix.os }}
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # No ubuntu-24.04-arm: the desktop's graphics stack (xim:mesa) has no linux-aarch64 artifact
+        # in the index yet.
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xlings (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+
+      - name: Install xlings (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://d2learn.org/xlings-install.ps1.txt | iex
+          "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install the build tools (.xlings.json)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+          mcpp --version
+          mtest --version
+
+      - name: The xlings candidate (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate eco/split
+
+      - name: Build luban and the app
+        run: |
+          mcpp build -p luban-tool
+          mcpp build -p luban-os
+
+      # The C++ programs (mtest.toml's set `ci`); the scripts that boot systems or need an xlings
+      # release archive with this luban, and the ledger, are the integration workflow's.
+      - name: Test
+        run: |
+          if [ -z "${XLINGS_BIN:-}" ]; then
+            XLINGS_BIN="$HOME/.xlings/bin/xlings"; [ -f "$XLINGS_BIN" ] || XLINGS_BIN="$HOME/.xlings/bin/xlings.exe"
+          fi
+          export XLINGS_BIN
+          mtest run --set ci --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH" \
+            --report-json target/mtest/report.json --md target/mtest/report.md
+
+      - name: Gate (failures)
+        run: mtest gate --set ci --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"
+
+      - name: Report
+        if: always()
+        run: |
+          [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
