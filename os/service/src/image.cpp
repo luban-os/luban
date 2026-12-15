@@ -95,6 +95,37 @@ int run_tool_(const fs::path& home, const std::vector<std::string>& argv, const 
     return rc;
 }
 
+// A machine's /etc with its links followed. Its factory links name files of the system's own instance (a prefix domain's are
+// under its /xlings, which this host reaches through the domain's private home) and the image's instance is its own default,
+// so a link copied as a link would name what the image does not have; the file it names is what the image carries.
+std::expected<void, std::string> copy_followed_(const fs::path& from, const fs::path& to, const luban::subos::Located& at, int depth = 0) {
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(from, ec))) {
+        if (depth > 32) return std::unexpected("too many links at " + from.string());
+        auto target = fs::read_symlink(from, ec);
+        if (ec) return std::unexpected(std::format("cannot read the link {}: {}", from.string(), ec.message()));
+        if (target.is_relative()) target = from.parent_path() / target;
+        // What names the system's own home is, here, the domain's private one.
+        if (const auto rel = target.lexically_relative(at.logical); !rel.empty() && *rel.begin() != "..") target = at.home.home / rel;
+        return copy_followed_(luban::subos::physical(at, target), to, at, depth + 1);
+    }
+    const auto status = fs::status(from, ec);
+    if (ec || !fs::exists(status)) return {};   // a link to nothing carries nothing
+    if (fs::is_directory(status)) {
+        fs::create_directories(to, ec);
+        if (ec) return std::unexpected(std::format("cannot create {}: {}", to.string(), ec.message()));
+        for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec))
+            if (auto copied = copy_followed_(it->path(), to / it->path().filename(), at, depth + 1); !copied) return copied;
+        if (ec) return std::unexpected(std::format("cannot read {}: {}", from.string(), ec.message()));
+        return {};
+    }
+    if (!fs::is_regular_file(status)) return {};
+    fs::create_directories(to.parent_path(), ec);
+    fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+    if (ec) return std::unexpected(std::format("cannot copy {}: {}", from.string(), ec.message()));
+    return {};
+}
+
 std::expected<void, std::string> copy_tree_(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::create_directories(to.parent_path(), ec);
@@ -527,9 +558,7 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
     // container) and keeps the link.
     const auto usrForm = (r.flag == "--tar" || r.flag == "--rootfs") ? rf::UsrForm::Link : rf::UsrForm::Mount;
     const auto tree = luban::subos::root::tree_of(at.home.home, r.name);
-    // Its links stay links: in a prefix domain they name the system's own /xlings, which this host does not have.
-    fs::copy(tree / "etc", stage / "etc", fs::copy_options::recursive | fs::copy_options::copy_symlinks | fs::copy_options::overwrite_existing, ec);
-    if (ec) return fail("cannot copy the root's /etc: " + ec.message());
+    if (auto copied = copy_followed_(tree / "etc", stage / "etc", at); !copied) return fail("cannot copy the root's /etc: " + copied.error());
     if (r.with_data)
         for (auto d : {"root", "home", "var", "srv", "opt"})
             if (auto copied = copy_tree_(tree / d, stage / d); !copied) return fail(copied.error());
