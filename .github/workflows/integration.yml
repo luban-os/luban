@@ -219,7 +219,7 @@ jobs:
           Write-Host "::error::the runner's WSL 2 could not be set up twice (the environment, not luban): see the two setup steps"
           exit 1
 
-      - name: xlings and mtest (.xlings.json)
+      - name: xlings and build tools (.xlings.json)
         shell: pwsh
         run: |
           $script = "$env:TEMP\xlings-quick-install.ps1"
@@ -232,9 +232,10 @@ jobs:
           & $script
           $xlings = "$env:USERPROFILE\.xlings\bin\xlings.exe"
           if (-not (Test-Path $xlings)) { Write-Host "::error::no xlings installed"; exit 1 }
-          $pin = (Get-Content .xlings.json | ConvertFrom-Json).workspace.mtest
-          & $xlings install -y "xim:mtest@$pin"
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::xlings install mtest@$pin failed"; exit 1 }
+          & $xlings update
+          $global:LASTEXITCODE = 0
+          & $xlings install -y
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::xlings install workspace tools failed"; exit 1 }
           "$env:USERPROFILE\.xlings\subos\current\bin" >> $env:GITHUB_PATH
           "$env:USERPROFILE\.xlings\bin"                 >> $env:GITHUB_PATH
 
