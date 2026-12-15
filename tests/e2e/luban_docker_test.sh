@@ -45,11 +45,12 @@ SEEN="$(sysseen tiny)"
 
 log "1. luban export, docker import"
 L export tiny "$RUNTIME_DIR/tiny.tar.gz" >"$RUNTIME_DIR/export.log" 2>&1 \
-  || { cat "$RUNTIME_DIR/export.log" >&2
-       { echo "--- new.log"; tail -30 "$RUNTIME_DIR/new.log"
-         echo "--- $H/subos/tiny"; find "$H/subos/tiny" -maxdepth 2 2>&1 | head -40
-         echo "--- $H/domains"; find "$H/domains" -maxdepth 4 2>&1 | head -40
-         echo "--- instance"; cat "$H/config/subos/tiny/instance.json" 2>&1 | head -20; } >&2
+  || { PRIV="$H/domains/xlings/private"
+       { echo "--- rootfs of tiny"; ls -la "$PRIV/subos/tiny" "$PRIV/subos/tiny/rootfs" 2>&1 | head -30
+         echo "--- owner rootfs"; ls -la "$H/subos/tiny" 2>&1 | head -10
+         echo "--- new.log"; tail -12 "$RUNTIME_DIR/new.log"
+         echo "--- present"; grep -rhi "present\|machine /etc\|etc" "$PRIV"/logs/ops 2>/dev/null | tail -8
+         echo "--- export.log"; cat "$RUNTIME_DIR/export.log"; } >&2
        fail "luban export tiny tiny.tar.gz"; }
 docker import "$RUNTIME_DIR/tiny.tar.gz" "$IMG" >/dev/null
 D() { docker run --rm "$@"; }
