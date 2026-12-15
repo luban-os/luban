@@ -56,7 +56,7 @@ docker import "$RUNTIME_DIR/tiny.tar.gz" "$IMG" >/dev/null
 D() { docker run --rm "$@"; }
 out="$(D --network none "$IMG" /bin/sh -c '. /etc/os-release; echo "os=$ID/$VARIANT_ID"; readlink /usr; xlings --version; getconf GNU_LIBC_VERSION; cat /etc/xlings/root.json' 2>&1)" \
   || { PRIV="$H/domains/xlings/private"
-       { echo "--- system dir"; ls -la "$PRIV/subos/tiny" 2>&1 | head -20
+       { set +e; echo "--- system dir"; ls -la "$PRIV/subos/tiny" 2>&1 | head -20
          echo "--- root pointer"; readlink -f "$PRIV/subos/tiny/root" 2>&1; ls -la "$PRIV/subos/tiny/root/usr/share/factory/etc/" 2>&1 | head -12
          echo "--- generation"; ls -la "$PRIV/subos/tiny/root.gen/5" 2>&1 | head -12; head -12 "$PRIV/subos/tiny/root.gen/5/mounts.tsv" 2>&1
          echo "--- tarball etc"; tar -tvzf "$RUNTIME_DIR/tiny.tar.gz" 2>&1 | grep -E " (\./)?etc/(os-release|passwd|profile|shells)" | head -10; } >&2
