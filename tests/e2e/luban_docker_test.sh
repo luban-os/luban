@@ -55,7 +55,11 @@ L export tiny "$RUNTIME_DIR/tiny.tar.gz" >"$RUNTIME_DIR/export.log" 2>&1 \
 docker import "$RUNTIME_DIR/tiny.tar.gz" "$IMG" >/dev/null
 D() { docker run --rm "$@"; }
 out="$(D --network none "$IMG" /bin/sh -c '. /etc/os-release; echo "os=$ID/$VARIANT_ID"; readlink /usr; xlings --version; getconf GNU_LIBC_VERSION; cat /etc/xlings/root.json' 2>&1)" \
-  || fail "the image does not run: $out"
+  || { PRIV="$H/domains/xlings/private"
+       { echo "--- tarball etc"; tar -tvzf "$RUNTIME_DIR/tiny.tar.gz" 2>&1 | grep -E " (\./)?etc/" | head -40
+         echo "--- tree etc"; ls -la "$PRIV/subos/tiny/rootfs/etc" 2>&1 | head -40
+         echo "--- tree usr"; ls -la "$PRIV/subos/tiny/rootfs/" 2>&1 | head -20; } >&2
+       fail "the image does not run: $out"; }
 grep -q 'os=luban/tiny' <<<"$out" || fail "not luban tiny: $out"
 grep -q "$SEEN/subos/default/root/usr" <<<"$out" || fail "/usr is not the default SubOS's presentation: $out"
 grep -q "^xlings " <<<"$out" || fail "no xlings in the image: $out"
