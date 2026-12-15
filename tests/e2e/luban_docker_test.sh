@@ -11,8 +11,8 @@
 #      libraries through /lib64 and the logical-root loader;
 #   4. a half-written /usr (libc gone from the current generation): programs
 #      fail, luban rolls the root back, they run again;
-#   5. no patchelf and no way to get one: an install fails and says why,
-#      instead of reporting a payload it could not relocate as installed;
+#   5. no patchelf: ELF relocation is in process (luban.okelf), so an
+#      install needs no tool and the payload is linked into /usr/lib;
 #   6. the layout the system was made in (multi: /xlings, built in the system
 #      domain; single: the builder's home path), recorded in the image;
 #   7. self update in deployment R is a new generation: /usr/bin/xlings
@@ -88,13 +88,14 @@ out="$(D -e H="$SEEN" -v "$RUNTIME_DIR/host-true:/root/host-true:ro" "$IMG" /bin
 grep -q broken <<<"$out" || fail "removing libc from /usr broke nothing: $out"
 grep -q restored <<<"$out" || fail "rollback did not restore the root: $out"
 
-log "5. no patchelf, none to fetch"
+log "5. no patchelf: ELF relocation is in process"
 docker run --name warm "$IMG" /bin/sh -c 'xlings install -y zlib >/dev/null 2>&1 && xlings remove -y zlib >/dev/null 2>&1' \
   || fail "warming the download cache"
 docker commit warm "$IMG-warm" >/dev/null
-out="$(D --network none "$IMG-warm" /bin/sh -c 'xlings remove -y patchelf >/dev/null 2>&1; xlings install -y zlib; echo rc=$?' 2>&1)" || true
-grep -q 'rc=0' <<<"$out" && fail "zlib reported installed without a patchelf to relocate it: $out"
-grep -q 'patchelf' <<<"$out" || fail "the failure does not name patchelf: $out"
+out="$(D --network none "$IMG-warm" /bin/sh -c 'xlings remove -y patchelf >/dev/null 2>&1; command -v patchelf >/dev/null 2>&1 && echo patchelf-still-here; xlings install -y zlib; echo rc=$?; test -e /usr/lib/libz.so.1 && echo zlib-in-usr' 2>&1)" || true
+grep -q 'rc=0' <<<"$out" || fail "zlib did not install without patchelf: $out"
+! grep -q 'patchelf-still-here' <<<"$out" || fail "patchelf is still in the image: $out"
+grep -q 'zlib-in-usr' <<<"$out" || fail "zlib is not in /usr/lib after the install: $out"
 
 log "6. the layout it was made in, recorded in the image"
 out="$(D --network none "$IMG" /bin/sh -c 'cat /etc/xlings/root.json "$0/.xlings-home"; readlink /usr' "$SEEN" 2>&1)" \
