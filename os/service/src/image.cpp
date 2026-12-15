@@ -13,6 +13,7 @@ import luban.subos.door;
 import luban.subos.home_view;
 import luban.subos.image;
 import luban.subos.instance;
+import luban.subos.located;
 import luban.subos.ports;
 import luban.subos.root;
 import luban.subos.roles;
@@ -324,7 +325,7 @@ std::uint64_t size_bytes_(std::string_view size) {
 // PARTUUID -- a drive that boots on a machine as on qemu, and keeps what it
 // writes. The GPT and the FAT are written in-process (luban.subos.image).
 std::expected<void, std::pair<std::string, std::string>> write_drive_(
-    const fs::path& stage, const fs::path& home, const fs::path& kernel_file, const std::string& size,
+    const fs::path& stage, const fs::path& home, const fs::path& logical, const fs::path& kernel_file, const std::string& size,
     const fs::path& scratch, const fs::path& output, const nlohmann::json& boot, std::string_view name,
     const Sink& sink) {
     auto kernel = kernel_of_(stage, kernel_file, boot, name);
@@ -357,16 +358,16 @@ std::expected<void, std::pair<std::string, std::string>> write_drive_(
     // The system partition.
     // Stage-0 is luban-init: without it beside the client the image cannot
     // start (xlings-init only hands over to it), so it is not made.
-    if (!fs::exists(stage / home.relative_path() / "boot" / "luban-init", ec))
+    if (!fs::exists(stage / logical.relative_path() / "boot" / "luban-init", ec))
         return std::unexpected(std::pair{std::format("no luban-init beside {}: a machine starts with it, so the "
-                                                     "image would not boot", (home / "bin" / "xlings").string()),
+                                                     "image would not boot", (logical / "bin" / "xlings").string()),
                                          std::string("xlings self update")});
     const auto init = "luban-init";
     const std::string conf = std::format(
         "# A Luban drive (luban export <name> <file>.img)\ntimeout: 3\n\n/Luban\n    protocol: linux\n"
         "    path: boot():/boot/vmlinuz\n"
         "    cmdline: root=PARTUUID={} rw rootwait {} init={}/boot/{}\n",
-        luban::subos::image::to_string(root_uuid), kernel_args_(boot), home.generic_string(), init);
+        luban::subos::image::to_string(root_uuid), kernel_args_(boot), logical.generic_string(), init);
     std::vector<luban::subos::image::File> files{
         {.path = "EFI/BOOT/" + std::string(machine.efi_loader), .from = *limine / machine.efi_loader},
         {.path = "boot/vmlinuz", .from = *kernel},
@@ -407,7 +408,7 @@ std::expected<void, std::pair<std::string, std::string>> write_drive_(
 // hybrid GPT, so it boots from a disc and from a drive it is written to --
 // on BIOS too once `limine bios-install` has run (x86_64).
 std::expected<void, std::pair<std::string, std::string>> write_live_iso_(
-    const fs::path& stage, const fs::path& home, const fs::path& kernel_file, const fs::path& scratch,
+    const fs::path& stage, const fs::path& home, const fs::path& logical, const fs::path& kernel_file, const fs::path& scratch,
     const nlohmann::json& boot, std::string_view name, const Sink& sink) {
     std::error_code ec;
     auto found = kernel_of_(stage, kernel_file, boot, name);
@@ -434,9 +435,9 @@ std::expected<void, std::pair<std::string, std::string>> write_live_iso_(
     fs::copy_file(*limine / machine.efi_loader, iso / "EFI" / "BOOT" / machine.efi_loader, ec);
     // Stage-0 is luban-init: without it beside the client the image cannot
     // start (xlings-init only hands over to it), so it is not made.
-    if (!fs::exists(stage / home.relative_path() / "boot" / "luban-init", ec))
+    if (!fs::exists(stage / logical.relative_path() / "boot" / "luban-init", ec))
         return std::unexpected(std::pair{std::format("no luban-init beside {}: a machine starts with it, so the "
-                                                     "image would not boot", (home / "bin" / "xlings").string()),
+                                                     "image would not boot", (logical / "bin" / "xlings").string()),
                                          std::string("xlings self update")});
     const auto init = "luban-init";
     {
@@ -444,7 +445,7 @@ std::expected<void, std::pair<std::string, std::string>> write_live_iso_(
         conf << "# A live Luban system (luban export <name> <file>.iso)\n"
              << "timeout: 3\n\n/Luban\n    protocol: linux\n    path: boot():/boot/vmlinuz\n"
              << "    module_path: boot():/boot/initramfs.img\n"
-             << std::format("    cmdline: {} rdinit={}/boot/{}\n", kernel_args_(boot), home.generic_string(), init);
+             << std::format("    cmdline: {} rdinit={}/boot/{}\n", kernel_args_(boot), logical.generic_string(), init);
         if (!conf) return std::unexpected(std::pair{std::string("cannot write limine.conf"), std::string{}});
     }
     const auto output = scratch / "output";
@@ -494,7 +495,9 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
         return fail(std::format("cannot export '{}': {}", r.name, v.reason), v.next);
 
     // How an image boots: --boot, else the edition's profile; else the root's own kernel (or --kernel).
-    auto boot = read_json_(luban::subos::HomeView{home}.instance_file(r.name)).value("boot", json::object());
+    // A system in a prefix domain keeps its files in the domain's private home, seen inside as `logical` (base's locate).
+    const auto at = luban::subos::locate(luban::subos::HomeView{home}, r.name);
+    auto boot = read_json_(at.home.instance_file(r.name)).value("boot", json::object());
     auto profile_name = r.boot;
     if (profile_name.empty() && r.kernel.empty() && bootable) profile_name = boot.value("profile", std::string());
     if (!profile_name.empty()) {
@@ -523,7 +526,7 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
     // the mount point stage-0 mounts; a tarball or a directory is started by another init (WSL, a
     // container) and keeps the link.
     const auto usrForm = (r.flag == "--tar" || r.flag == "--rootfs") ? rf::UsrForm::Link : rf::UsrForm::Mount;
-    const auto tree = luban::subos::root::tree_of(home, r.name);
+    const auto tree = luban::subos::root::tree_of(at.home.home, r.name);
     fs::copy(tree / "etc", stage / "etc", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
     if (ec) return fail("cannot copy the root's /etc: " + ec.message());
     if (r.with_data)
@@ -551,12 +554,12 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
         if (run_tool_(home, *argv, sink, "writing the disk image") != 0) return 1;
     } else if (r.flag == "--drive" || r.flag == "--qcow2") {
         const auto raw = scratch->path() / (r.flag == "--drive" ? "output" : "drive.raw");
-        if (auto made = write_drive_(stage, logical, r.kernel, r.size, scratch->path(), raw, boot, r.name, sink); !made)
+        if (auto made = write_drive_(stage, home, logical, r.kernel, r.size, scratch->path(), raw, boot, r.name, sink); !made)
             return fail(made.error().first, made.error().second);
         if (r.flag == "--qcow2")
             if (auto q = luban::subos::image::write_qcow2(raw, scratch->path() / "output"); !q) return fail("writing the qcow2: " + q.error());
     } else if (r.flag == "--iso") {
-        if (auto made = write_live_iso_(stage, logical, r.kernel, scratch->path(), boot, r.name, sink); !made)
+        if (auto made = write_live_iso_(stage, home, logical, r.kernel, scratch->path(), boot, r.name, sink); !made)
             return fail(made.error().first, made.error().second);
     }
     const auto from = r.flag == "--rootfs" ? stage : scratch->path() / "output";
