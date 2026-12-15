@@ -527,7 +527,8 @@ int write(const fs::path& home, const Request& r, const Port& port, const Sink& 
     // container) and keeps the link.
     const auto usrForm = (r.flag == "--tar" || r.flag == "--rootfs") ? rf::UsrForm::Link : rf::UsrForm::Mount;
     const auto tree = luban::subos::root::tree_of(at.home.home, r.name);
-    fs::copy(tree / "etc", stage / "etc", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    // Its links stay links: in a prefix domain they name the system's own /xlings, which this host does not have.
+    fs::copy(tree / "etc", stage / "etc", fs::copy_options::recursive | fs::copy_options::copy_symlinks | fs::copy_options::overwrite_existing, ec);
     if (ec) return fail("cannot copy the root's /etc: " + ec.message());
     if (r.with_data)
         for (auto d : {"root", "home", "var", "srv", "opt"})
