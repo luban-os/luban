@@ -112,7 +112,7 @@ ohal_program() {    # package, the target's directory under target/, mcpp's opti
 }
 if [[ -n "$target" ]]; then ohal_program terminal "$target" --target "$target"
 else ohal_program terminal ""; fi
-[[ -z "$mvm" ]] || ohal_program cpu-kvm "$arch-linux-gnu" --static
+[[ -z "$mvm" ]] || ohal_program cpu-kvm "" --static    # by whichever C library the build of this processor takes
 
 "$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
