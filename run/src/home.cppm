@@ -30,6 +30,8 @@ struct Home {
     std::filesystem::path door(RunId id) const { return run(id) / "door"; }
     // Directories only the run has: its home, its temporary files, what is kept apart for it. They go with it.
     std::filesystem::path own(RunId id) const { return run(id) / "own"; }
+    // What git joined while the run's changes are taken: gone with the one that takes them, or with their decision.
+    std::filesystem::path taking(RunId id) const { return run(id) / "taking"; }
     // The histories of the directories runs had branches of (luban.xfs), and what stands at that name for the
     // programs of a run that has one: an empty directory.
     std::filesystem::path versions() const { return root / "versions"; }

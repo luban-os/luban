@@ -51,6 +51,7 @@ public:
     Answer wait(std::string_view verb, const Json& with);
 
     bool                               in_a_run() const { return !home_; }
+    const std::optional<Home>&         home() const { return home_; }    // luban's, for whoever is in no run
     const std::shared_ptr<xbus::Node>& node() const { return node_; }
 
 private:

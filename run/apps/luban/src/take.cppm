@@ -317,16 +317,17 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
 
 namespace {
 
-// A directory of this program's own, gone with it; in it, the project's with what git has joined.
+// A directory of this program's own beneath `above`, gone with it; in it, the project's with what git has joined.
 class Room {
 public:
-    Room() : at_(plain((os::dirs::temp() / std::format("luban-take-{:x}{:x}", std::random_device{}(), std::random_device{}())).string())) {
+    explicit Room(const fs::path& above) : at_(plain((above / std::format("{:x}{:x}", std::random_device{}(), std::random_device{}())).string())) {
         std::error_code ignored;
         fs::create_directories(at_, ignored);
     }
     ~Room() {
         std::error_code ignored;
         fs::remove_all(at_, ignored);
+        fs::remove(fs::path(at_).parent_path(), ignored);    // the last one out
     }
     Room(const Room&)            = delete;
     Room& operator=(const Room&) = delete;
@@ -358,7 +359,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     const auto come = read_changes(met->value("come", Json::array()));
 
     // What git brings is found out first: it may not join.
-    const Room room;
+    const Room room(outside.home() ? outside.home()->taking(run) : os::dirs::temp() / "luban-taking");
     std::vector<Joining> joinings;
     const auto clear = [&] { for (const auto& j : joinings) clear_away(*git, j, run); };
     Problems why;

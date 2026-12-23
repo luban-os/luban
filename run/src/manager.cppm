@@ -930,6 +930,9 @@ Answer Manager::decide(RunId id, const Json& with) {
     const auto r = with_branches(id, true);
     if (!r) return std::unexpected(r.error());
     if (auto gone = versions("drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;
+    // What a taking that was ended has left.
+    std::error_code ignored;
+    std::filesystem::remove_all(home_.taking(id), ignored);
     const std::scoped_lock held{lock_};
     change(id, [&](Record& r) { r.outcome = outcome; });
     note(luban::journal::Kind::Lifecycle, name_of(outcome), *table_.find(id));

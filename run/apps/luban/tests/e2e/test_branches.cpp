@@ -4,6 +4,7 @@ import std;
 import luban.run.test;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
+import openkal.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -67,6 +68,17 @@ std::string outcome(const Luban& luban, RunId run) { return std::string{run::nam
 // Whether this system shows a directory at the name of another; elsewhere the branch is at a path of its own.
 bool at_its_name(const Luban& luban, RunId run) {
     return std::ranges::none_of(luban.of(run).notes, [](const auto& n) { return n.what.contains("for the run"); });
+}
+
+// Whether what is written to a directory can be kept apart from it here.
+bool keeps_apart(const fs::path& at) {
+    const auto name  = run::plain(at.string());
+    const auto where = kal::fs::locate(name.data(), name.size());
+    kal_dir d {};
+    if (where.base.h == 0 || kal_fs_open_dir(where.base, name.data() + where.rest, name.size() - where.rest, &d) != kal_ok) return false;
+    const bool can = kal::fs::properties(d).has(kal::fs::apart);
+    kal::fs::close(d);
+    return can;
 }
 
 }  // namespace
@@ -241,6 +253,28 @@ UTest Branch__ARunThatChangesNothingLeavesNothing{"Branch.ARunThatChangesNothing
     expect(eq(decide(luban, "drop", left).status, 0) && !luban({"ps"}).out.contains("waiting"));
 }};
 
+// One with more files than a branch is copied for is read where a version of it lies, and what is written is kept
+// apart: all a run does with a branch it does with that one, and so does the run it asks for.
+UTest Branch__AProjectTooLargeToCopyIsKeptApart{"Branch.AProjectTooLargeToCopyIsKeptApart", tag{"branch"}, clause{"RUN-BRANCH"}, clause{"RUN-SUB-AGENT"}, [] {
+    const Luban luban;
+    if (!keeps_apart(luban.home.root)) skip("nothing keeps what is written to a directory apart from it here: every branch is a copy");
+    const Project p{luban.here / "app"};
+    for (int i = 0; i < 20'001; ++i) write(p.at / std::format("many/{}/{}", i / 256, i), std::format("{}\n", i));
+    const auto inner = luban.home.root / "inner.toml";
+    write(inner, std::format("program = {}\nagent = true\n", Json(agent("does", {"read", "many/0/7", ";", "add", "many/0/7", "the second\n", ";", "write", "many/second", "2\n"})).dump()));
+    const auto run = works(luban, p.at, {"write", "many/0/7", "the first\n", ";", "remove", "many/1/300", ";", "write", "many/new", "1\n", ";", "luban", "run", "--from", run::plain(inner.string()), ";",
+                                         "luban", "take", "2", "--yes", ";", "read", "many/0/7", ";", "read", "many/2/600"}, {"--agent"});
+    expect(fatal(eq(run, 2ull)));
+    expect(eq(p.text("many/0/7"), "7\n") && eq(p.text("many/1/300"), "300\n") && !fs::exists(p.at / "many/new"));
+    expect(eq(changed(luban, 1), Words{"changed many/0/7", "removed many/1/300", "added many/new", "added many/second"}));
+    // Meanwhile the project went on, in other files.
+    write(p.at / "many/3/800", "mine\n");
+    const auto taken = decide(luban, "take", 1);
+    expect(eq(taken.status, 0)) << taken.err;
+    expect(eq(p.text("many/0/7"), "the first\nthe second\n") && !fs::exists(p.at / "many/1/300") && eq(p.text("many/new"), "1\n") && eq(p.text("many/second"), "2\n"));
+    expect(eq(p.text("many/3/800"), "mine\n") && eq(p.text("many/70/18000"), "18000\n"));
+}};
+
 // An agent another one asks for begins with what that one has now, and gives it back to it.
 UTest Branch__AnAgentsAgentBranchesFromIt{"Branch.AnAgentsAgentBranchesFromIt", tag{"branch"}, clause{"RUN-SUB-AGENT"}, [] {
     const Luban luban;
@@ -362,5 +396,6 @@ UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", 
         const auto open = p.open();
         expect(open.contains(" M src/lines") && !open.contains(" D ") && !open.contains(std::format("?? {}\n", file)) && !open.contains(".xfs-writing")) << round << "\n" << open;
         for (std::size_t from = 0, n = 0; (from = p.text("src/lines").find(file + "\n", from)) != std::string::npos; ++from) expect(lt(n++, 1uz)) << "taken twice";
+        expect(!fs::exists(luban.home.taking(run))) << round << ": what git joined is still there";
     }
 }};

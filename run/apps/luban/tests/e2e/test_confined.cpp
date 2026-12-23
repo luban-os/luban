@@ -90,7 +90,8 @@ UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{
     expect(eq(said.status, 0)) << said.err;
     expect(eq(lines(said.out), (Words{"a note", "kept", "x" "a test", "a test", "nothing", "passed", "unset", "plain"}))) << said.out;
     expect(!fs::exists(me.itself / "notes/two") && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
-    expect(me.of(me.last()).notes.size() >= 1 && std::ranges::any_of(me.of(me.last()).notes, [](const auto& n) { return n.what.contains("OTHER_API_KEY"); }));
+    // What is kept back is said, then and afterwards.
+    expect(said.err.contains("OTHER_API_KEY") && !said.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << said.err;
 }};
 
 UTest Confined__ADefinitionThatCannotBeMeantIsSaid{"Confined.ADefinitionThatCannotBeMeantIsSaid", tag{"confined"}, clause{"RUN-DEFINITION"}, [] {

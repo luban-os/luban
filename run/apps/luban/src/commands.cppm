@@ -534,6 +534,7 @@ int show(const Typed& t) {
     table(rows);
     if (r->ending)
         for (const auto& p : r->ending->why) std::println("  {} {}", p.where, p.what);
+    for (const auto& n : r->notes) std::println("note: {} {}", n.where, n.what);
     if (r->state == State::lost)
         std::println("Its guard is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);

@@ -178,6 +178,9 @@ int status_of(const Ending& ending) {
 
 namespace {
 
+// A problem that keeps nothing from going on, in a line.
+void note(const subos::Problem& p) { std::println(std::cerr, "luban: {} {}{}", p.where, p.what, p.help.empty() ? "" : std::format("; {}", p.help)); }
+
 // Why the system did not start the file, once it has said that it is no program of its own.
 subos::Problem what_it_is(const std::string& path) {
     const auto head = os::fs::read(path, 4096);
@@ -223,9 +226,11 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
         kept_back.push_back(name);
         return true;
     });
-    if (!kept_back.empty())
-        notes.push_back({"variables", std::format("{} hold a key by their names, and were not passed", kept_back | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()),
-                         "name them in `needs.variables` of the program, or in the environment's"});
+    if (!kept_back.empty()) {
+        notes.push_back({kept_back | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(),
+                         "not passed: a variable of such a name holds a key", "what needs it names it in `variables`"});
+        note(notes.back());
+    }
     return variables;
 }
 
@@ -327,7 +332,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
             if (std::ranges::any_of(variables, [&](const std::string& v) { return v.size() > name.size() + 1 && v.starts_with(name) && v[name.size()] == '='; }))
                 return refuse(kFailed, {{std::string{name}, "is set, and leads git to that place from any directory: the branch would not keep it apart", std::format("unset {}", name)}});
     // What was settled otherwise than whoever asked may expect.
-    for (const auto& n : record.notes) std::println(std::cerr, "luban: {} {}{}", n.where, n.what, n.help.empty() ? "" : std::format("; {}", n.help));
+    std::ranges::for_each(record.notes, note);
     const auto places = places_of(home, manager, record);
     if (!places) return refuse(kFailed, places.error());
     if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});

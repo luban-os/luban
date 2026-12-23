@@ -19,7 +19,7 @@ discover = ["tests/**/*.cpp", "!tests/support/**"]
 
 [dependencies]
 luban.run        = { path = "../.." }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "bbf4ecb288c9f313ec607d523449fd2283eecb81" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 mcpplibs.openkal = ">=0.27.4, <0.28.0"
 mcpplibs.os      = "0.4.22"
 
