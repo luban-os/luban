@@ -71,6 +71,14 @@ ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
     ohal="$work/ohal"
     git clone --quiet --depth 1 --branch "$ohal_branch" https://github.com/luban-os/ohal.git "$ohal"
+    # ohal states its own build tools (.xlings.json), which need not be at this repository's versions.
+    if command -v xlings >/dev/null; then
+        for attempt in 1 2 3; do
+            if (cd "$ohal" && xlings install -y); then break; fi
+            [[ "$attempt" != 3 ]] || fail "the tools of ohal's .xlings.json could not be installed"
+            sleep 30
+        done
+    fi
 fi
 args=(build -p openhal-terminal --profile dist)
 [[ -z "$target" ]] || args+=(--target "$target")
