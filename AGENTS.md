@@ -8,7 +8,7 @@ xlings' `.agents/docs/2026-12-11-ecosystem-unified-design.md` (supplement three:
 
 - **Luban runs xlings, never links it** (D72): no `xlings.*` import, no path or git dependency on
   xlings; the service talks to the `xlings` beside `luban` through its interface and JSON events
-  (`os/service/src/port.cppm`). What it shares with xlings is base's; the devices are hal's; the
+  (`os/service/src/port.cppm`). What it shares with xlings is base's; the devices are ohal's; the
   desktop is xdesk's, taken from the index (`tools/lint.sh`, layers).
 - **C headers** only in a binding (`*/*/src/native`, `os/window/src`, `os/vm/src/native`); no
   preprocessor branch elsewhere: `if constexpr` over `mcpplibs.os`' constants.

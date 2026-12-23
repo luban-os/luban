@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Luban's rules (AGENTS.md), checked on every push before the builds:
 #   layers   a module imports the standard library, mcpp-index's libraries, the specifications, base's
-#            and hal's modules and its own: never xlings.* (Luban runs xlings, D72) or the desktop's
+#            and ohal's modules and its own: never xlings.* (Luban runs xlings, D72) or the desktop's
 #   compat   what exists only for a released older part is in os/compat (luban::compat): no frozen
 #            edition name (subos:luban-*) elsewhere
 #   headers  a C header is read only in a binding: a library's or adapter's native unit (*/*/src/native),

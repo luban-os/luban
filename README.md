@@ -17,7 +17,7 @@ C++23 modules; Linux, macOS and Windows hosts. Documents: [docs/](docs/README.md
 
 - [base](https://github.com/luban-os/base): the SubOS subsystem, the host door, the platform layer, the
   bus and the libraries xlings and Luban share; by git and branch until it is released.
-- [hal](https://github.com/luban-os/hal): openhal's providers (the host's devices, a machine's emulated ones).
+- [ohal](https://github.com/luban-os/ohal): openhal's providers (the host's devices, a machine's emulated ones).
 - [xdesk](https://github.com/luban-os/xdesk): the desktop a system's session runs (`luban:xdesk` from the index).
 - [xlings](https://github.com/openxlings/xlings): the package manager every system lives in. Luban runs it
   (the `xlings` beside `luban`, `$LUBAN_XLINGS`) and talks to it through its interface and JSON

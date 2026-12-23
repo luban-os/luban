@@ -15,8 +15,8 @@ small on purpose.
 | `openlifa.openhal` ([openlifa/openhal](https://github.com/openlifa/openhal)) | devices: which GPUs, displays, audio endpoints and input devices a machine has |
 | `openlifa.openas` (mcpp-index) | actors and what they do: the actor and its delegation, effect classes, the envelope of a run |
 | `luban-os/base/specs/openbus` | the bus: objects by path and interface, call, publish, stream, event, region, links between routers |
-| `luban-os/hal/openhal-host` | openhal's source on Linux, macOS and Windows |
-| `luban-os/hal/openhal-emu` | devices that are not there: a virtual display (an opensal provider nobody sees, its picture as PNG), input as steps |
+| `luban-os/ohal/openhal-host` | openhal's source on Linux, macOS and Windows |
+| `luban-os/ohal/openhal-emu` | devices that are not there: a virtual display (an opensal provider nobody sees, its picture as PNG), input as steps |
 | `adapters/opensal-wlr`, `libs/{imkit,tray,cursor}` | a wlroots compositor as an opensal surface; widgets; a status-area icon; pointers |
 | `luban-os/base/libs/telemetry` | what a program says of itself: metrics, a flight recorder, a structured log, profiles, dumps |
 | `luban-os/base/services/xbus` | XBus, openbus's implementation: the router, the node library, `xbus` (a service: a process with an endpoint, reached by its library) |

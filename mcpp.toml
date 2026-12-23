@@ -1,6 +1,6 @@
 # luban: Luban OS -- the system (stage-0, service, vm, the luban command, compat, the app's window),
 # the programs on the host (luban, luban-os), the adapters and libraries only it uses, its tests and
-# tools (design 2026-12-12 supplement one §3.1; 2026-12-11 supplement three). It links base and hal;
+# tools (design 2026-12-12 supplement one §3.1; 2026-12-11 supplement three). It links base and ohal;
 # xlings is a program it runs (the one beside it, $LUBAN_XLINGS), never a library it links (D72).
 # This root is the tests of the packages (tests/unit, tests/e2e) and builds nothing itself.
 [workspace]
@@ -54,7 +54,7 @@ luban-vm      = { path = "os/vm" }
 opensal-wlr   = { path = "adapters/opensal-wlr" }
 tray          = { path = "libs/tray" }
 cursorkit     = { path = "libs/cursor" }
-# base and hal, by their branches until they are released (D75)
+# base and ohal, by their branches until they are released (D75)
 opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
 openbus.openbus = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
 luban.testkit   = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
@@ -64,4 +64,4 @@ luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d2
 luban.term      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
 openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }   # openlifa (D83)
 luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-openhal.openhal-emu = { git = "https://github.com/luban-os/hal.git", branch = "eco/split" }
+openhal.openhal-emu = { git = "https://github.com/luban-os/ohal.git", branch = "eco/split" }
