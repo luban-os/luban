@@ -194,7 +194,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package }
       # One host runs a program in a machine: the runner's user is given /dev/kvm as GitHub documents it,
-      # and the one thing that is not the package's, the Linux, is installed with xlings.
+      # and the one thing that is not the package's, the Linux, is installed with xlings. The install test
+      # and the cases are told that a machine is to be made there, so that none of theirs is skipped.
       - name: A Linux from xlings, and /dev/kvm (Linux x86_64)
         if: matrix.host == 'linux-x86_64'
         run: |
@@ -202,13 +203,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           bash tools/ci/xlings_install.sh
+          kernel=6.12.112-r3
           for attempt in 1 2 3 4 5; do
-            if "$HOME/.xlings/subos/current/bin/xlings" install -y linux-kernel-virt@6.12.112-r3; then break; fi
+            if "$HOME/.xlings/subos/current/bin/xlings" install -y "linux-kernel-virt@$kernel"; then break; fi
             [ "$attempt" = 5 ] && { echo "::error::the kernel could not be installed"; exit 1; }
             sleep 60
           done
           echo "KERNEL_HOME=$HOME/.xlings" >> "$GITHUB_ENV"
           echo "REQUIRE_MACHINE=1" >> "$GITHUB_ENV"
+          # The cases run with a home of their own, so the kernel is named to them by its file.
+          vmlinuz=$(find "$HOME/.xlings/data/xpkgs/xim-x-linux-kernel-virt/$kernel" -type f -name vmlinuz -print -quit)
+          [ -n "$vmlinuz" ] || { echo "::error::no vmlinuz in linux-kernel-virt@$kernel"; exit 1; }
+          echo "LUBAN_KERNEL=$vmlinuz" >> "$GITHUB_ENV"
+          echo "LUBAN_E2E_MACHINE=1" >> "$GITHUB_ENV"
 
       - run: bash tests/e2e/luban_package_test.sh package/luban-*
 
