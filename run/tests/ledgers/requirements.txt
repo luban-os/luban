@@ -105,3 +105,11 @@ RUN-MAY
 # a run that goes on by itself has a terminal from its start to its end; a person comes to it and leaves it, sees what was
 # written, and what they type reaches its program
 RUN-TERMINAL
+
+# where the system lets luban do it, a program that knows nothing of images starts one in an environment as it starts any
+# other
+RUN-IMAGES
+
+# an environment has packages a person has installed: each with all it was put together with, found first, and in place
+# of the system's directories where it has none
+RUN-TOOLS

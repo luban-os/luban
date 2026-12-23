@@ -105,6 +105,66 @@ UTest Confined__ADefinitionThatCannotBeMeantIsSaid{"Confined.ADefinitionThatCann
     expect(me.does({"--in", "none-such"}, {"where"}).err.contains("confined"));
 }};
 
+UTest Confined__AProgramOfTheSystemStartsAnImage{"Confined.AProgramOfTheSystemStartsAnImage", tag{"confined"}, clause{"RUN-IMAGES"}, [] {
+    const Person me;
+    if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+    // This test program, by a name that says nothing of what it is, and by one that does.
+    for (const auto name : {"tool", "tool.oke"}) {
+        fs::copy_file(agent("exit", {}).front(), me.project / name);
+        fs::permissions(me.project / name, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    }
+    write(me.project / "Makefile", "all:\n\t./tool --mtest-child exit 0\n\t./tool.oke --mtest-child does write made by-make\n");
+    const auto shell = [&](std::string_view in, std::string line) {
+        auto o = me.how({"run", "--in", std::string{in}, "--", "/bin/sh", "-c", std::move(line)});
+        o.cwd = me.project;
+        return os::process::run(o, os::process::bounds{.hard = 60s}).value();
+    };
+    for (const auto in : {"confined", "branch"}) {
+        const auto said = shell(in, "./tool --mtest-child exit 5; echo $?; ./tool.oke --mtest-child exit 6; echo $?");
+        expect(eq(said.out, "5\n6\n")) << in << said.err;
+        if (!os::env::find_executable("make")) continue;
+        const auto made = shell(in, "make -s && cat made");
+        expect(eq(made.status.shell_code(), 0) && made.out.ends_with("by-make")) << in << made.out << made.err;
+    }
+}};
+
+UTest Confined__ToolsAreThePackagesNamed{"Confined.ToolsAreThePackagesNamed", tag{"confined"}, clause{"RUN-TOOLS"}, [] {
+    Person me;
+    // What a person has installed: an image, and a program of the system that is started with words and a variable.
+    const auto home = me.itself / "installed", image = home / "data/xpkgs/xim-x-tool/1.2/tool.oke", script = home / "data/xpkgs/xim-x-greets/1/bin/greets";
+    fs::create_directories(image.parent_path());
+    fs::copy_file(agent("exit", {}).front(), image);
+    write(script, "#!/bin/sh\necho \"$GREETS $*\"\n");
+    fs::permissions(script, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    const auto one = [](Json entry) { return Json{{"type", "program"}, {"versions", {{"1", std::move(entry)}}}}; };
+    write(home / ".xlings.json", Json{{"versions", {{"tool", one({{"path", image.parent_path().string()}, {"file", "tool.oke"}, {"format", "ok"}})},
+                                                    {"greets", one({{"path", script.parent_path().string()}, {"alias", {"greets --root=${XLINGS_DYNAMIC_SUBOS_DIR}"}}, {"envs", {{"GREETS", "says"}}}})}}}}.dump());
+    me.more.emplace_back("XLINGS_HOME", run::plain(home.string()));
+    const auto runs = [&](std::string_view in, Words words) {
+        words.insert(words.begin(), {"run", "--in", std::string{in}, "--"});
+        auto o = me.how(words);
+        o.cwd = me.project;
+        return os::process::run(o, os::process::bounds{.hard = 60s}).value();
+    };
+    // Without the system's directories, the tools are all there is.
+    me.defines("only", "[has]\nbase = \"none\"\ntools = [\"xim:tool\"]\n");
+    const auto said = runs("only", {"tool", "--mtest-child", "does", "list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"});
+    expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << said.out << said.err;
+    // Beside them, and where nothing is held, they are found first.
+    me.defines("beside", "[has]\ntools = [\"xim:tool\", \"xim:greets\"]\n");
+    me.defines("agreed", "like = \"direct\"\n[has]\ntools = [\"xim:greets\"]\n");
+    for (const auto in : {"beside", "agreed"}) {
+        for (const auto& words : {Words{"greets", "you"}, Words{"/bin/sh", "-c", "greets you"}}) {
+            const auto greets = runs(in, words);
+            expect(greets.out.starts_with("says --root=/") && greets.out.ends_with("/own/tools you\n")) << in << greets.out << greets.err;
+        }
+    }
+    // One that is not installed is said with what brings it.
+    me.defines("absent", "[has]\ntools = [\"xim:none-such\"]\n");
+    const auto absent = runs("absent", {"true"});
+    expect(eq(absent.status.shell_code(), 125) && absent.err.contains("xlings install xim:none-such")) << absent.err;
+}};
+
 UTest Confined__AHostIsReachedByItsName{"Confined.AHostIsReachedByItsName", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
     Person   me;
     Upstream person;

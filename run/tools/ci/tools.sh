@@ -34,7 +34,9 @@ install() {
 for tool in "$@"; do
   if [ "$tool" = okrun ] && [ -n "${UNRELEASED:-}" ]; then
     unreleased --okrun .cache/okrun
-    bin=$(dirname "$(find "$PWD/.cache/okrun" -maxdepth 2 -type f -name 'okrun*'))"); export PATH="$bin:$PATH"
+    # The program itself where a script beside it leads there: a confined run has the loader's own directory.
+    found=$(find "$PWD/.cache/okrun" -type f -path '*/bin/okrun*' | head -1)
+    bin=$(dirname "${found:-$(find "$PWD/.cache/okrun" -maxdepth 2 -type f -name 'okrun*' | head -1)}"); export PATH="$bin:$PATH"
     [ -z "$windows" ] || bin=$(cygpath -w "$bin")
     echo "$bin" >> "$GITHUB_PATH"
   else

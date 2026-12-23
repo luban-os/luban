@@ -19,12 +19,17 @@ struct Here {
     std::map<std::string, std::string> links;
 
     Around around(std::string program = "/usr/bin/sh") const {
-        return {.home = "/home/me", .program = std::move(program), .luban = {"/opt/luban/bin/okrun"}, .cache = "",
+        return {.home = "/home/me", .typed = program, .program = program, .luban = {"/opt/luban/bin/okrun"}, .cache = "",
                 .door = "/run/luban/7/door",
                 .there = [this](const std::string& d) { return directories.contains(d); },
                 .real = [this](const std::string& f) { const auto it = links.find(f); return it == links.end() ? f : it->second; },
                 .given = [](const subos::Place&) { return true; },
-                .reached = [](const std::string&) { return true; }};
+                .reached = [](const std::string&) { return true; },
+                .package = [](const std::string& name) -> std::expected<Package, subos::Problem> {
+                    if (name == "xim:git") return Package{{"/packages/git/2", "/packages/ssl/1"}, {{.name = "git", .file = "/packages/git/2/bin/git"}}};
+                    return std::unexpected(subos::Problem{name, "is not installed", "xlings install " + name});
+                },
+                .tools = "/home/me/.luban/runs/7/own/tools"};
     }
 };
 
@@ -35,10 +40,10 @@ Definition defined(std::string_view toml = "") {
     return std::move(*d);
 }
 
-struct Whole { subos::Environment environment; Problems wrong; };
+struct Whole { subos::Environment environment; Problems wrong; Outfit outfit; };
 Whole completed(const Definition& d, const Around& around, const Wants& needs = {}) {
-    Whole out {.environment = d.environment};
-    complete(out.environment, d, needs, around, out.wrong);
+    Whole out {.environment = d.environment, .wrong = {}, .outfit = {}};
+    out.outfit = complete(out.environment, d, needs, around, out.wrong);
     return out;
 }
 std::string from(const Whole& w, std::string_view at) {
@@ -135,4 +140,28 @@ UTest Surroundings__AnAgreedOneOnlyAddsWhatIsStated{"Surroundings.AnAgreedOneOnl
     const auto w = completed(d, here.around(), {.places = {{.at = "~/.omp", .write = true}}, .hosts = {"a.example"}});
     expect(eq(w.environment.places.size(), 2uz) && eq(from(w, "/home/me/notes"), "host:/home/me/notes"));
     expect(w.environment.network == subos::Network::all && w.environment.hosts.empty());
+}};
+
+UTest Surroundings__AToolIsItsPackageAndWhatThatNeeds{"Surroundings.AToolIsItsPackageAndWhatThatNeeds", tag{"run"}, clause{"RUN-TOOLS"}, [] {
+    const Here here;
+    auto around  = here.around("");
+    around.typed = "git";
+    const std::string both = "tools = [\"xim:git\"]\n", none = "[has]\nbase = \"none\"\n" + both, host = "[has]\n" + both;
+    const auto w = completed(defined(none), around);
+    expect(eq(w.wrong.size(), 0uz)) << (w.wrong.empty() ? "" : w.wrong.front().what);
+    expect(eq(from(w, "/packages/git/2"), "host:/packages/git/2") && eq(from(w, "/packages/ssl/1"), "host:/packages/ssl/1"));
+    expect(eq(from(w, "/usr"), "own:tools") && eq(from(w, "/lib64"), "own:tools/lib64")) << "they stand in for the system's directories";
+    expect(eq(w.outfit.program, "/usr/bin/git") && eq(w.outfit.tools, "/usr/bin"));
+    // Beside the system's directories they have one of their own; so they do where nothing is held.
+    const auto beside = completed(defined(host), around);
+    expect(eq(from(beside, "/usr"), "host:/usr") && eq(from(beside, "/home/me/.luban/runs/7/own/tools"), "own:tools"));
+    expect(eq(beside.outfit.program, "/home/me/.luban/runs/7/own/tools/bin/git") && eq(beside.outfit.tools, "/home/me/.luban/runs/7/own/tools/bin"));
+    const auto agreed = completed(defined("like = \"branch\"\n" + host), around);
+    expect(eq(agreed.outfit.program, "/home/me/.luban/runs/7/own/tools/bin/git") && eq(from(agreed, "/packages/git/2"), ""));
+    // Named by its file, a program is that file; where nobody has it, that is said, and so is a tool that is not there.
+    around.typed = around.program = "/usr/bin/git";
+    expect(eq(completed(defined(host), around).outfit.program, "/usr/bin/git"));
+    around.typed = "hg", around.program = "";
+    expect(eq(completed(defined(host), around).wrong.size(), 1uz));
+    expect(eq(completed(defined("[has]\ntools = [\"xim:hg\"]\n"), here.around()).wrong.front().help, "xlings install xim:hg"));
 }};

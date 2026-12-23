@@ -6,12 +6,15 @@ export module luban.run.surroundings;
 
 import std;
 export import luban.run.definition;
+export import luban.run.packages;
 
 export namespace luban::run {
 
 // Sources of places, in luban's words: a branch of a directory; the host's directory; the same with what is written
 // kept apart; a directory of the run's own; one with nothing in it; what is luban's.
 inline constexpr std::string_view kBranched = "xfs:", kHost = "host:", kOwn = "own:", kEmpty = "empty:", kLubans = "luban:";
+// Of the run's own directories, the one that is made of its tools (`make_root`).
+inline constexpr std::string_view kOfTools = "own:tools";
 // Whether a place gives nothing that was there before the run.
 bool made_for_the_run(const subos::Place& place);
 
@@ -20,7 +23,8 @@ std::optional<std::string> source(const subos::Place& place, std::string_view ki
 
 struct Around {
     std::string              home;       // the person's directory; empty where none is known
-    std::string              program;    // the run's program
+    std::string              typed;      // the run's program as it was asked for, and the file that is outside; may be empty
+    std::string              program;
     std::vector<std::string> luban;      // the files this program is started from
     std::string              cache;      // what the loader of images keeps of them, to start them sooner; may be empty
     std::string              door;       // the directory of the run's name
@@ -30,14 +34,22 @@ struct Around {
     // Whether whoever asks has this place, and reaches this host. What nobody stated is given as far as they do.
     std::function<bool(const subos::Place&)>       given;
     std::function<bool(const std::string&)>        reached;
+    std::function<std::expected<Package, subos::Problem>(const std::string&)> package;
+    std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
+};
+
+struct Outfit {
+    std::string program;    // the file that is the run's program
+    std::string tools;      // where its tools are started by their names; empty where the environment names none
 };
 
 // A name with `~` as the home directory.
 std::string at_home(std::string_view name, std::string_view home);
 
 // Adds to `environment`, which has the places of the project, all the definition says; and to one that gives
-// nothing else, what the program needs and what is around it. What cannot be given is said.
-void complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong);
+// nothing else, what the program needs and what is around it. What cannot be given is said. A program that is asked
+// for by its name alone is the one of the environment's tools, where they have it.
+Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong);
 
 }  // namespace luban::run
 
@@ -177,29 +189,55 @@ private:
 
 }  // namespace
 
-void complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
+Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
     Completing now {environment, around, wrong};
     const bool only_named = environment.isolation != subos::Isolation::agreed;
     for (const auto& p : definition.wants.places) now.place(p, Completing::kOfTheDefinition);
     environment.tools.append_range(definition.wants.tools);
     environment.devices.append_range(definition.wants.devices);
     now.hosts(definition.wants, true);
-    if (!only_named) return;    // it has the rest as the host has it
+    if (only_named)
+        for (const auto& t : needs.tools)
+            if (!std::ranges::contains(environment.tools, t)) environment.tools.push_back(t);
+
+    Outfit out {.program = around.program, .tools = {}};
+    // They are started by their names in a directory the run has for it. Without the system's directories that is where
+    // those are, and all a root has for its programs with it: they look for headers, libraries and each other there.
+    const bool stand_in = only_named && !definition.system;
+    if (!environment.tools.empty()) out.tools = stand_in ? "/usr/bin" : around.tools + "/bin";
+    bool one_of_them = false;
+    for (const auto& t : environment.tools) {
+        const auto found = around.package(t);
+        if (!found) {
+            wrong.push_back(found.error());
+            continue;
+        }
+        if (!std::exchange(one_of_them, one_of_them || std::ranges::contains(found->programs, around.typed, &Program::name)) && one_of_them)
+            out.program = std::format("{}/{}", out.tools, around.typed);
+        if (only_named)
+            for (const auto& d : found->directories) now.add({.at = d, .from = std::string{kHost} + d});
+    }
+    if (out.program.empty()) wrong.push_back({around.typed, "is not on the path", {}});
+    if (!only_named || out.program.empty()) return out;    // it has the rest as the host has it
 
     for (const auto& p : needs.places) now.place(p, Completing::kOfTheProgram);
     if (environment.network != subos::Network::all) now.hosts(needs, false);
-    environment.tools.append_range(needs.tools);
     environment.devices.append_range(needs.devices);
     if (definition.system) {
         now.known_places(known().system, kHost, false);
         now.known_places(known().tools, kHost, false);
         now.known_places(known().apart, kApart, true);
+    } else if (stand_in && !out.tools.empty()) {
+        for (const auto& [at, part] : {std::pair{"/usr", ""}, {"/bin", "/bin"}, {"/sbin", "/sbin"}, {"/lib", "/lib"}, {"/lib64", "/lib64"}})
+            now.add({.at = at, .from = std::string{kOfTools} + part});
     }
+    if (!stand_in && !out.tools.empty()) now.add({.at = around.tools, .from = std::string{kOfTools}});
     now.own_places(known().own);
-    now.file(around.program, "the program of the run");
+    if (!one_of_them) now.file(out.program, "the program of the run");
     for (const auto& f : around.luban) now.file(f, "a file of luban's");
     if (!around.cache.empty()) now.known_places({around.cache}, kHost, false);
     now.add({.at = around.door, .from = std::string{kLubans} + "door"});
+    return out;
 }
 
 }  // namespace luban::run

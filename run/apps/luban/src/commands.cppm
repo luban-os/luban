@@ -23,6 +23,7 @@ import luban.run.home;
 import luban.run.inside;
 import luban.run.manager;
 import luban.run.network;
+import luban.run.places;
 import luban.run.record;
 import luban.run.table;
 import luban.run.take;
@@ -235,16 +236,15 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         r.environment = std::move(*text);
     }
     if (r.arguments.empty()) return std::unexpected(misunderstood("which program is to run is not said", "run"));
-    const auto file = program_file(r.arguments.front());
-    if (!file) {
-        say("nothing was started", {{r.arguments.front(), "is not on the path", {}}});
-        return std::unexpected(kNotFound);
-    }
-    r.path = *file;
+    // One that is not found here may be of the environment's tools.
+    r.path = program_file(r.arguments.front()).value_or("");
     return Wanted{std::move(r), detached};
 }
 
 std::vector<std::string> variables() { return os::env::variables(); }
+
+// The status where nothing was started: a shell's own for a program that is nowhere.
+int of_none(const Wanted& w) { return w.request.path.empty() ? kNotFound : kFailed; }
 
 // A run asked for inside another, or one that goes on by itself: the manager starts its guard.
 int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
@@ -256,7 +256,7 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
         for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()})
             streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
     const auto started = outside.ask("start", with, std::move(streams));
-    if (!started) return refuse("nothing was started", started.error(), json), kFailed;
+    if (!started) return refuse("nothing was started", started.error(), json), of_none(w);
     const auto id = started->at("run").get<RunId>();
     if (w.detached) {
         if (json) std::println("{}", started->dump());
@@ -316,8 +316,8 @@ int explain(const Wanted& w, const Home& home, bool json) {
                                                                               : e.hosts | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()});
     table(rows);
     if (!plan) return refuse("this would not run", plan.error(), false);
-    for (const auto* notes : {&choice->record.notes, &plan->notes})
-        for (const auto& n : *notes) std::println("note: {} {}", n.where, n.what);
+    for (const auto& notes : {choice->record.notes, notes_of(*plan)})
+        for (const auto& n : notes) std::println("note: {} {}", n.where, n.what);
     return 0;
 }
 
@@ -371,7 +371,7 @@ int run(const Typed& t) {
     if (const auto status = join(post->manager(), *w, t.has("--json"))) return *status;
     if (w->detached) return run_elsewhere(post->manager(), *w, t.has("--json"));
     const auto begun = post->manager().ask("begin", to_json(w->request));
-    if (!begun) return refuse("nothing was started", begun.error(), t.has("--json")), kFailed;
+    if (!begun) return refuse("nothing was started", begun.error(), t.has("--json")), of_none(*w);
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
     return guard(*home, *post, *record, variables());

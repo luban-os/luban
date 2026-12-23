@@ -54,6 +54,7 @@ import luban.run.table;
 import luban.run.use;
 import luban.subos.core;
 import luban.xbus.node;
+import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.fs;
 import openkal.types;
@@ -230,6 +231,24 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
 
 bool only_named(const Record& r) { return r.environment.isolation != subos::Isolation::agreed; }
 
+// The directory of the environment's tools before those the person's programs are looked for in, and after them one
+// `luban` is in, where only what is named is there: its programs ask for runs by that name.
+std::vector<std::string> with_tools(std::vector<std::string> variables, const std::string& tools, bool only_named) {
+    std::vector<std::filesystem::path> all, last;
+    if (!tools.empty()) all.emplace_back(tools);
+    if (const auto loader = os::env::loader(); only_named && loader && os::env::find_executable("luban", loader->parent_path().string())) last.push_back(loader->parent_path());
+    if (all.empty() && last.empty()) return variables;
+    const auto path = std::ranges::find_if(variables, [](const std::string& v) {
+        return v.size() > 4 && v[4] == '=' && std::ranges::equal(std::string_view{v}.substr(0, 4), std::string_view{"PATH"}, {}, [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+    });
+    if (path != variables.end()) all.append_range(os::env::split_list(path->substr(5)));
+    all.append_range(last);
+    const auto value = os::env::join_list(all);
+    if (path != variables.end()) *path = path->substr(0, 5) + value;
+    else variables.push_back("PATH=" + value);
+    return variables;
+}
+
 Started start(const Home& home, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes,
               std::map<std::string, std::string>& elsewhere) {
     auto opened = open_in(record.environment, places, notes);
@@ -239,7 +258,7 @@ Started start(const Home& home, const Record& record, const Places& places, std:
         notes.push_back({at, std::format("is at {} for the run", places.where(at)), {}});
         elsewhere.emplace(at, places.where(at));
     }
-    subos::Program program {.path = record.path, .arguments = record.arguments, .variables = std::move(variables), .work = record.work};
+    subos::Program program {.path = record.path, .arguments = record.arguments, .variables = with_tools(std::move(variables), record.tools, only_named(record)), .work = record.work};
     if (only_named(record)) {
         // The luban there is the first program, and starts the run's.
         program.arguments = this_program(inside_words(record));

@@ -19,7 +19,7 @@ struct Text {
 
 // What whoever asks says of the program and of themselves.
 struct Request {
-    std::string              path;         // the program, as it is found where the run is asked for
+    std::string              path;         // the program, as it is found where the run is asked for; empty where it is not
     std::vector<std::string> arguments;    // the first is the name it is told it has
     std::string              work;         // the directory it starts in
     std::string              person;       // whose run it is; of a run asked for in another, that one's
@@ -66,6 +66,7 @@ import luban.run.project;
 import luban.run.surroundings;
 import luban.subos.core;
 import luban.subos.core.path;
+import mcpplibs.os.env;
 import openas;
 
 namespace luban::run {
@@ -166,7 +167,14 @@ public:
             std::erase_if(out_.record.environment.places, [](const auto& p) { return p.from.starts_with(kLubans); });
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
             if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door());
-            out_.record.keys = owner->keys;
+            out_.record.keys  = owner->keys;
+            out_.record.tools = owner->tools;
+            // Its tools are its own directory, and there already.
+            if (!owner->tools.empty() && !typed().contains('/')) {
+                const auto in = home_.own(owner->shares.value_or(owner->id)) / kOfTools.substr(kOwn.size()) / "bin";
+                if (mcpplibs::os::env::find_executable(typed(), in.string())) path_ = std::format("{}/{}", owner->tools, typed());
+            }
+            if (path_.empty()) wrong_.push_back({typed(), "is not on the path", {}});
             from.files.value = owner->files;
         } else if (wrong_.empty()) {
             auto definition = named(from.in.value);
@@ -188,8 +196,8 @@ public:
         r.id        = before_.id;
         r.parent    = before_.parent ? std::optional{before_.parent->id} : std::nullopt;
         r.agent     = from.agent.value;
-        r.path      = request_.path;
-        r.arguments = request_.arguments.empty() ? std::vector{request_.path} : request_.arguments;
+        r.path      = path_;
+        r.arguments = request_.arguments.empty() ? std::vector{path_} : request_.arguments;
         r.work      = request_.work;
         r.files     = from.files.value;
         r.detached  = from.detached.value;
@@ -197,6 +205,9 @@ public:
     }
 
 private:
+    // The program as it was asked for.
+    const std::string& typed() const { return request_.arguments.empty() ? request_.path : request_.arguments.front(); }
+
     std::vector<Source> sources_of() {
         std::vector<Source> sources {{"the command line", request_.line}};
         const auto read = [&](const std::string& name, std::string_view text) {
@@ -204,7 +215,7 @@ private:
             else name_the_file(wrong_, name, std::move(asked.error()));
         };
         if (request_.file) read(request_.file->name, request_.file->text);
-        const auto name = called(request_.path);
+        const auto name = called(request_.path.empty() ? typed() : request_.path);
         if (const auto text = written(home_.programs(), name); !text) wrong_.push_back(text.error());
         else if (*text) read(std::format("programs/{}.toml", name), **text);
         if (auto asked = known_of(name)) sources.push_back({std::string{kKnown}, std::move(*asked)});
@@ -265,6 +276,7 @@ private:
         std::error_code ignored;
         const Around around {
             .home    = home_.person_home,
+            .typed   = typed(),
             .program = request_.path,
             .luban   = this_program({}),
             .cache   = loaders_cache(home_.person_home),
@@ -275,8 +287,12 @@ private:
             .given   = [&](const subos::Place& p) { return !before_.parent || had(before_.parent->environment, {.places = {p}}); },
             .reached = [&](const std::string& h) {
                 return !before_.parent || had(before_.parent->environment, {.network = subos::Network::named, .hosts = {h}});
-            }};
-        complete(e, definition, from.needs, around, wrong_);
+            },
+            .package = [installed = Installed::of(home_.person_home)](const std::string& name) { return installed.package(name); },
+            .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string()};
+        auto outfit = complete(e, definition, from.needs, around, wrong_);
+        path_ = std::move(outfit.program);
+        out_.record.tools = std::move(outfit.tools);
         for (const auto& p : e.places)
             if (p.from.starts_with(kBranched)) out_.record.branches.push_back({.at = p.at, .began = {}, .changed = {}});
         // Every other branch is in there: where a name can be given to another directory, it is an empty one's.
@@ -322,6 +338,7 @@ private:
     const Request& request_;
     const Before&  before_;
     Choice         out_;
+    std::string    path_ {request_.path};
     Problems       wrong_;
     bool           in_anothers_ { false };    // it is in the environment another run has
 };

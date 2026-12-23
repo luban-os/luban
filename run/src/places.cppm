@@ -52,6 +52,9 @@ struct Opened {
 };
 std::expected<Opened, Problems> open_in(const subos::Environment& environment, const Places& places, Problems& notes);
 
+// What a plan leaves to whoever starts the environment, without what luban does: its tools and its hosts.
+Problems notes_of(const subos::Plan& plan);
+
 // What a run changed, from what the manager says of it (`changes`).
 struct Summary {
     std::uint64_t files { 0 };        // of the project, without what its repositories keep for themselves
@@ -215,6 +218,20 @@ void begin_home(const Home& home, const Record& record) {
     }
 }
 
+// The root made of its tools, once.
+void begin_tools(const Home& home, const Record& record) {
+    if (record.shares || record.tools.empty()) return;
+    const auto to = own_place(home, record, std::string{kOfTools.substr(kOwn.size())});
+    std::error_code ignored;
+    if (fs::exists(to, ignored)) return;
+    const auto installed = Installed::of(home.person_home);
+    std::vector<Package> packages;
+    for (const auto& t : record.environment.tools)
+        if (auto found = installed.package(t)) packages.push_back(std::move(*found));
+    const bool stands_in = std::ranges::any_of(record.environment.places, [](const auto& p) { return p.at == "/usr" && p.from == kOfTools; });
+    make_tools(packages, to, this_program({}).front(), stands_in ? "/" : plain(to.string()));
+}
+
 // A place within another is at a directory of that one: made where the other is the run's own. Whoever was in there
 // before may have left links: none leads out of it.
 Problems make_room(const Home& home, const Record& record) {
@@ -259,6 +276,7 @@ std::string Places::where(std::string_view name) const {
 }
 
 std::expected<Places, Problems> places_of(const Home& home, Outside& manager, const Record& record) {
+    begin_tools(home, record);
     if (record.environment.places.empty()) return Places{};
     begin_home(home, record);
     if (auto wrong = make_room(home, record); !wrong.empty()) return std::unexpected(std::move(wrong));
@@ -334,12 +352,16 @@ void forget_own(const Home& home, RunId run) {
     if (const auto above = opened(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
 }
 
+Problems notes_of(const subos::Plan& plan) {
+    return plan.notes | std::views::filter([](const auto& n) { return n.where != "hosts" && !n.where.starts_with("tools["); }) | std::ranges::to<Problems>();
+}
+
 std::expected<Opened, Problems> open_in(const subos::Environment& environment, const Places& places, Problems& notes) {
     auto plan = subos::plan(environment, subos::abilities());
     if (!plan) return std::unexpected(std::move(plan.error()));
     // What cannot be shown at its name is worked on where it lies.
     plan->elsewhere_accepted = true;
-    std::ranges::copy(plan->notes, std::back_inserter(notes));
+    notes.append_range(notes_of(*plan));
     auto running = subos::Running::open(std::move(*plan), places.given());
     if (!running) return std::unexpected(std::move(running.error()));
     auto elsewhere = running->elsewhere();

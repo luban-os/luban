@@ -38,7 +38,7 @@ openlifa.openas     = "0.2.8"
 mcpplibs.tinyhttps  = "0.3.10"
 # Environments, the versions of files, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "035205d2ac1f58b5a15447f743ea4ca44de840d9" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "e2245813be78142ec846985dfaa0d03744851b9c" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "1ba3a145603a87967fa097db183f67ab4758881f" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "bbf4ecb288c9f313ec607d523449fd2283eecb81" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "bbf4ecb288c9f313ec607d523449fd2283eecb81" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "bbf4ecb288c9f313ec607d523449fd2283eecb81" }
