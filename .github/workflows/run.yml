@@ -95,6 +95,7 @@ jobs:
           - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
     defaults:
       run:
+        shell: bash    # a job's defaults replace the workflow's: stated again
         working-directory: .
     steps:
       - uses: actions/checkout@v4
@@ -150,6 +151,7 @@ jobs:
           - { host: windows-x86_64, os: windows-2025 }
     defaults:
       run:
+        shell: bash    # a job's defaults replace the workflow's: stated again
         working-directory: .
     steps:
       - uses: actions/checkout@v4
