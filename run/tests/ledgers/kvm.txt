@@ -1,0 +1,6 @@
+# What needs the processor itself: met on a Linux with /dev/kvm, a Linux, mvm and a processors' provider
+# (tools/ci/kvm.sh), by a run that says so with MTEST_HOST=linux-kvm.
+
+# a run whose environment states another kernel runs in a machine of its own, and what its programs see and what a
+# person does with it are what they are where this system holds a program to the same definition
+RUN-MACHINE
