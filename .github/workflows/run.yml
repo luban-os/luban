@@ -103,8 +103,8 @@ jobs:
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
-  # record, the image above, luban-native and openhal-terminal (tools/ci/luban_package.sh). Nothing is
-  # published.
+  # record, the image above, luban-native, openhal-terminal and, on Linux, what makes a machine
+  # (tools/ci/luban_package.sh). Nothing is published.
   package:
     name: package (${{ matrix.host }})
     needs: images
@@ -116,13 +116,12 @@ jobs:
         include:
           - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
           - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
-          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
           - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
-    defaults:
+    defaults: &package_defaults
       run:
         shell: bash    # a job's defaults replace the workflow's: stated again
         working-directory: .
-    steps:
+    steps: &package_steps
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: run-images, path: run/out }
@@ -160,6 +159,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
 
+  # macOS in jobs of its own: a job waits for every leg of a matrix it needs, and a macOS machine can be
+  # long in coming; the other platforms' packages are installed without waiting for it.
+  package-macos:
+    name: package (${{ matrix.host }})
+    needs: images
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+    defaults: *package_defaults
+    steps: *package_steps
+
   # Each archive on a machine that built nothing, unpacked into an empty directory.
   installed:
     name: installed (${{ matrix.host }})
@@ -174,16 +187,29 @@ jobs:
         include:
           - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
           - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
-          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
           - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
-    defaults:
-      run:
-        shell: bash    # a job's defaults replace the workflow's: stated again
-        working-directory: .
-    steps:
+    defaults: *package_defaults
+    steps: &installed_steps
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package }
+      # One host runs a program in a machine: the runner's user is given /dev/kvm as GitHub documents it,
+      # and the one thing that is not the package's, the Linux, is installed with xlings.
+      - name: A Linux from xlings, and /dev/kvm (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash tools/ci/xlings_install.sh
+          for attempt in 1 2 3 4 5; do
+            if "$HOME/.xlings/subos/current/bin/xlings" install -y linux-kernel-virt@6.12.112-r3; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the kernel could not be installed"; exit 1; }
+            sleep 60
+          done
+          echo "KERNEL_HOME=$HOME/.xlings" >> "$GITHUB_ENV"
+          echo "REQUIRE_MACHINE=1" >> "$GITHUB_ENV"
+
       - run: bash tests/e2e/luban_package_test.sh package/luban-*
 
       # Then the cases of runs against it, which need what runs test images.
@@ -194,3 +220,16 @@ jobs:
         run: bash tools/ci/tools.sh okrun
       - name: The cases of runs, against the installed package
         run: bash tests/e2e/luban_package_cases.sh package/luban-* run/out/${{ matrix.arch }}/luban-e2e.oke
+
+  installed-macos:
+    name: installed (${{ matrix.host }})
+    needs: [images, package-macos]
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+    defaults: *package_defaults
+    steps: *installed_steps

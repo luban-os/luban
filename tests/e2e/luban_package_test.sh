@@ -2,9 +2,13 @@
 # The package `luban` (tools/ci/luban_package.sh), installed from an empty directory: what a person
 # gets by unpacking it, with a home of their own that holds nothing and only the system's programs on
 # the path. It answers its version, runs a program, leaves one running, lists it and stops it; and it
-# does the same started through a link to it, as a person puts a program on their path.
+# does the same started through a link to it, as a person puts a program on their path. On Linux, an
+# environment with a Linux of its own (`kernel = "linux"`) finds the package's mvm and provider.
 #
 #   tests/e2e/luban_package_test.sh <luban-<version>-<platform>.tar.gz | .zip>
+#
+# KERNEL_HOME, an xlings home with linux-kernel-virt installed, also runs a program in such an
+# environment where /dev/kvm can be used. REQUIRE_MACHINE fails where either is not there.
 set -euo pipefail
 
 fail() { echo "[luban-package] FAIL: $*" >&2; exit 1; }
@@ -40,6 +44,11 @@ top="$root/install/$name"
 for file in "bin/luban$exe" bin/luban.okrun "bin/luban-native$exe" "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
+if [[ "$(uname -s)" == Linux ]]; then
+    for file in bin/mvm.oke bin/openhal-cpu-kvm; do
+        [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
+    done
+fi
 image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
 [[ -n "$image" && -f "$top/lib/$image/luban.oke" ]] || fail "the launch record names no image of the package"
 
@@ -105,5 +114,37 @@ fi
 if [[ -z "$windows" ]]; then
     log "openhal-terminal --check"
     as_person "$top/bin/openhal-terminal" --check || fail "openhal-terminal cannot make a terminal here"
+fi
+# A Linux of its own for a run. mvm and the processors' provider are found beside the loader; a kernel
+# is what the person installs.
+if [[ "$(uname -s)" == Linux ]]; then
+    mkdir -p "$root/home/.luban/environments"
+    printf '[has]\nkernel = "linux"\n' > "$root/home/.luban/environments/box.toml"
+    log "with no kernel, a machine says that alone is missing"
+    out=$(as_person "$luban" run --in box -- true 2>&1) && fail "a machine was made with no kernel: $out"
+    echo "$out"
+    grep -q "has no Linux kernel" <<<"$out" || fail "luban does not say that a kernel is missing: $out"
+    ! grep -qE "needs mvm|needs a processors|cannot be given the loader" <<<"$out" || fail "what the package holds is not found: $out"
+
+    kvm=; [[ -r /dev/kvm && -w /dev/kvm ]] && kvm=1
+    if [[ -n "${REQUIRE_MACHINE:-}" ]]; then
+        [[ -n "${KERNEL_HOME:-}" && -n "$kvm" ]] || fail "no machine can be run here: KERNEL_HOME=${KERNEL_HOME:-unset}, /dev/kvm $(ls -l /dev/kvm 2>&1)"
+    fi
+    if [[ -n "${KERNEL_HOME:-}" ]]; then
+        status=0
+        out=$(as_person env XLINGS_HOME="$KERNEL_HOME" "$luban" run --in box -- uname -r 2>&1) || status=$?
+        echo "$out"
+        if [[ -n "$kvm" ]]; then
+            log "a program in a machine"
+            ((status == 0)) || fail "luban run --in box (exit $status): $out"
+            # The kernel that answers is the installed one, not this system's.
+            release=$(find "$KERNEL_HOME/data/xpkgs/xim-x-linux-kernel-virt" -type f -name vmlinuz -printf '%h\n' | sed 's,.*/,,')
+            grep -qxF "$release" <<<"$out" || fail "the program did not run on the installed kernel ($release): $out"
+        else
+            log "with no /dev/kvm, a machine says what is missing"
+            ((status != 0)) || fail "a machine was made with no /dev/kvm: $out"
+            grep -qiE "kvm" <<<"$out" || fail "luban does not say that KVM is missing: $out"
+        fi
+    fi
 fi
 log "PASS: $name, installed from an empty directory"
