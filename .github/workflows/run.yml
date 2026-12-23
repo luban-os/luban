@@ -228,6 +228,19 @@ jobs:
       - name: The cases of runs, against the installed package
         run: bash tests/e2e/luban_package_cases.sh package/luban-* run/out/${{ matrix.arch }}/luban-e2e.oke
 
+      # And a system made by the package, whose `luban` must start in it. The xlings that makes it is the
+      # candidate (tools/ci/xlings_candidate.sh): the released one's launcher cannot make a system.
+      - name: The xlings candidate (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/xlings_candidate.sh candidate
+      - name: A system made by the installed package (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bash tests/e2e/luban_package_system.sh package/luban-*
+
   installed-macos:
     name: installed (${{ matrix.host }})
     needs: [images, package-macos]
