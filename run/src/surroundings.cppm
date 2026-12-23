@@ -1,0 +1,205 @@
+// luban.run.surroundings: what a run finds in an environment that gives nothing but what it names: the project, what
+// the definition names, what the program needs, the directories programs of this system cannot do without and the
+// person's tools, both only read, directories of the run's own, and the way to luban. A function of its arguments:
+// which directories there are is asked of whoever calls.
+export module luban.run.surroundings;
+
+import std;
+export import luban.run.definition;
+
+export namespace luban::run {
+
+// Sources of places, in luban's words: a branch of a directory; the host's directory; the same with what is written
+// kept apart; a directory of the run's own; one with nothing in it; what is luban's.
+inline constexpr std::string_view kBranched = "xfs:", kHost = "host:", kOwn = "own:", kEmpty = "empty:", kLubans = "luban:";
+// Whether a place gives nothing that was there before the run.
+bool made_for_the_run(const subos::Place& place);
+
+// The rest of a place's source after its kind, where it is of that kind.
+std::optional<std::string> source(const subos::Place& place, std::string_view kind);
+
+struct Around {
+    std::string              home;       // the person's directory; empty where none is known
+    std::string              program;    // the run's program
+    std::vector<std::string> luban;      // the files this program is started from
+    std::string              cache;      // what the loader of images keeps of them, to start them sooner; may be empty
+    std::string              door;       // the directory of the run's name
+    std::string              own_home { "home" };    // which of luban's directories its own home is
+    std::function<bool(const std::string&)>        there;    // whether a directory is
+    std::function<std::string(const std::string&)> real;     // the file a name leads to, through every link
+    // Whether whoever asks has this place, and reaches this host. What nobody stated is given as far as they do.
+    std::function<bool(const subos::Place&)>       given;
+    std::function<bool(const std::string&)>        reached;
+};
+
+// A name with `~` as the home directory.
+std::string at_home(std::string_view name, std::string_view home);
+
+// Adds to `environment`, which has the places of the project, all the definition says; and to one that gives
+// nothing else, what the program needs and what is around it. What cannot be given is said.
+void complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong);
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.run.known;
+import luban.subos.core.path;
+
+namespace luban::run {
+
+bool made_for_the_run(const subos::Place& p) { return p.from.starts_with(kOwn) || p.from.starts_with(kEmpty) || p.from.starts_with(kLubans); }
+
+std::optional<std::string> source(const subos::Place& place, std::string_view kind) {
+    if (!place.from.starts_with(kind)) return std::nullopt;
+    return place.from.substr(kind.size());
+}
+
+std::string at_home(std::string_view name, std::string_view home) {
+    if (name == "~") return std::string{home};
+    if (name.starts_with("~/")) return std::format("{}{}", home, name.substr(1));
+    return std::string{name};
+}
+
+namespace {
+
+using subos::Place;
+
+std::string directory_of(const std::string& file) {
+    const auto slash = file.rfind('/');
+    return slash == file.npos ? std::string{} : file.substr(0, std::max(slash, subos::root_of(file)));
+}
+
+class Completing {
+public:
+    Completing(subos::Environment& e, const Around& around, Problems& wrong) : e_(e), around_(around), wrong_(wrong) {}
+
+    // A place as a person or luban's data writes it.
+    void place(Place p, std::string_view of) {
+        if (p.at == kProject) return part_of_the_project(p);
+        const auto as_written = p.at;
+        p.at = at_home(p.at, around_.home);
+        const auto colon = p.from.find(':');
+        if (p.from.empty()) p.from = std::string{kHost} + p.at;
+        else if (colon != p.from.npos) p.from = p.from.substr(0, colon + 1) + at_home(p.from.substr(colon + 1), around_.home);
+        if (p.at.starts_with('~') || p.from.contains(":~")) return say(as_written, of, "is beneath the person's home, and none is known");
+        if (subos::is_root(p.at)) return say(as_written, of, "is a root of its own, which is a system's: luban new makes one");
+        const auto kinds = {kBranched, kHost, kOwn, kApart};
+        if (std::ranges::none_of(kinds, [&](auto kind) { return p.from.starts_with(kind); }))
+            return say(as_written, of, std::format("is from `{}`, which is no source here", p.from), "host:<directory>, xfs:<directory>, own:<name>");
+        const auto directory = source(p, kHost).or_else([&] { return source(p, kApart); });
+        // What a program keeps for itself is made where it was not there yet.
+        if (directory && !around_.there(*directory) && !(p.write && of == kOfTheProgram)) {
+            if (of != kOfTheProgram) say(as_written, of, std::format("has no directory to give: {}", *directory));
+            return;
+        }
+        if (of == kOfTheProgram && !around_.given(p)) return;
+        add(std::move(p));
+    }
+
+    // Where nothing else says what is at a name.
+    void known_places(const std::vector<std::string>& names, std::string_view kind, bool write) {
+        for (const auto& name : names) {
+            const auto at = at_home(name, around_.home);
+            if (at.starts_with('~') || at.empty() || !around_.there(at)) continue;
+            Place p {.at = at, .from = std::string{kind} + at, .write = write};
+            if (around_.given(p)) add(std::move(p));
+        }
+    }
+    void own_places(const std::vector<std::string>& names) {
+        for (const auto& name : names) {
+            const auto at = at_home(name, around_.home);
+            if (at.starts_with('~') || at.empty()) continue;
+            const auto word = name == "~" ? around_.own_home : at.substr(1) | std::views::transform([](char c) { return c == '/' ? '-' : c; }) | std::ranges::to<std::string>();
+            add({.at = at, .from = std::string{kOwn} + word, .write = true});
+        }
+    }
+
+    // A file the run starts from is found by its name, and by what the name leads to.
+    void file(const std::string& name, std::string_view what) {
+        std::set<std::string> paths {name, around_.real(name)};
+        for (const auto& path : paths) {
+            if (path.empty() || std::ranges::any_of(e_.places, [&](const Place& p) { return gives(p, path); })) continue;
+            const auto directory = directory_of(path);
+            Place p {.at = directory, .from = std::string{kHost} + directory};
+            if (subos::is_root(directory) || subos::below(around_.home, directory) || !around_.given(p)) {
+                wrong_.push_back({path, std::format("is {}, and its directory is not one to give: {}", what, directory), "state one that holds it, in the environment's `files`"});
+                continue;
+            }
+            add(std::move(p));
+        }
+    }
+
+    // `stated`: by a person, to be refused where whoever asks does not reach it.
+    void hosts(const Wants& w, bool stated) {
+        if (w.every_host) e_.network = subos::Network::all;
+        for (const auto& h : w.hosts) {
+            const auto group = known().hosts.find(h);
+            const auto more  = group == known().hosts.end() ? std::vector{h} : group->second;
+            for (const auto& one : more)
+                if (!std::ranges::contains(e_.hosts, one) && (stated || around_.reached(one))) e_.hosts.push_back(one);
+        }
+        if (e_.network == subos::Network::all) e_.hosts.clear();
+        else if (!e_.hosts.empty()) e_.network = subos::Network::named;
+    }
+
+    void add(Place p) {
+        if (!std::ranges::contains(e_.places, p.at, &Place::at)) e_.places.push_back(std::move(p));
+    }
+
+    static constexpr std::string_view kOfTheProgram = "the program", kOfTheDefinition = "the environment";
+
+private:
+    // Whether the program finds the file at `path` in this place, where it does not lie in one further in.
+    bool gives(const Place& p, const std::string& path) const {
+        if (!subos::below(path, p.at) || p.from.starts_with(kOwn)) return false;
+        return std::ranges::none_of(e_.places, [&](const Place& q) { return q.at.size() > p.at.size() && subos::below(path, q.at) && made_for_the_run(q); });
+    }
+    void part_of_the_project(const Place& p) {
+        bool any = false;
+        for (auto& to : e_.places) {
+            if (!to.from.starts_with(kBranched) && !to.write) continue;
+            any = true;
+            to.hidden.append_range(p.hidden);
+            to.read_only.append_range(p.read_only);
+            break;    // the first is the project's top
+        }
+        if (!any) say(kProject, kOfTheDefinition, "is stated, and the run has none");
+    }
+    void say(std::string_view where, std::string_view of, std::string what, std::string help = {}) {
+        wrong_.push_back({std::format("files[{}] of {}", where, of), std::move(what), std::move(help)});
+    }
+
+    subos::Environment& e_;
+    const Around&       around_;
+    Problems&           wrong_;
+};
+
+}  // namespace
+
+void complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
+    Completing now {environment, around, wrong};
+    const bool only_named = environment.isolation != subos::Isolation::agreed;
+    for (const auto& p : definition.wants.places) now.place(p, Completing::kOfTheDefinition);
+    environment.tools.append_range(definition.wants.tools);
+    environment.devices.append_range(definition.wants.devices);
+    now.hosts(definition.wants, true);
+    if (!only_named) return;    // it has the rest as the host has it
+
+    for (const auto& p : needs.places) now.place(p, Completing::kOfTheProgram);
+    if (environment.network != subos::Network::all) now.hosts(needs, false);
+    environment.tools.append_range(needs.tools);
+    environment.devices.append_range(needs.devices);
+    if (definition.system) {
+        now.known_places(known().system, kHost, false);
+        now.known_places(known().tools, kHost, false);
+        now.known_places(known().apart, kApart, true);
+    }
+    now.own_places(known().own);
+    now.file(around.program, "the program of the run");
+    for (const auto& f : around.luban) now.file(f, "a file of luban's");
+    if (!around.cache.empty()) now.known_places({around.cache}, kHost, false);
+    now.add({.at = around.door, .from = std::string{kLubans} + "door"});
+}
+
+}  // namespace luban::run

@@ -11,6 +11,8 @@ export import mcpplibs.os.process;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
+import mcpplibs.os.ipc;
+import mcpplibs.os.net;
 
 export namespace testing {
 
@@ -225,9 +227,77 @@ std::string differs(const std::map<std::string, std::string>& a, const std::map<
     return out;
 }
 
+// The first line a proxy answers a wish for a tunnel to `host` with; and what came back of `text` where it is one.
+std::string sent_through(std::string proxy, const std::string& host, const std::string& text) {
+    const auto colon = proxy.rfind(':');
+    std::uint16_t port = 0;
+    if (colon != proxy.npos) std::from_chars(proxy.data() + colon + 1, proxy.data() + proxy.size(), port);
+    auto way = os::net::connect_loopback(port);
+    if (!way) return "no proxy answers";
+    static_cast<void>(way->write(std::format("CONNECT {0}:443 HTTP/1.1\r\nHost: {0}:443\r\n\r\n", host)));
+    std::string said;
+    while (!said.contains("\r\n\r\n")) {
+        const auto piece = way->read_for(20s);
+        if (!piece || !*piece || (*piece)->empty()) return said.empty() ? "nothing came" : said.substr(0, said.find("\r\n"));
+        said += **piece;
+    }
+    const auto first = said.substr(0, said.find("\r\n"));
+    if (!first.contains(" 200 ")) return first;
+    static_cast<void>(way->write(text));
+    std::string back;
+    while (back.size() < text.size()) {
+        const auto piece = way->read_for(20s);
+        if (!piece || !*piece || (*piece)->empty()) break;
+        back += **piece;
+    }
+    return back;
+}
+
+// A proxy as a person may have one: it notes whom it is asked for, and sends back what it is sent.
+class Upstream {
+public:
+    Upstream() : listener_(os::net::loopback_listener::listen().value()) {
+        accepting_ = std::thread([this] {
+            while (auto one = listener_.accept()) {
+                std::thread([this, c = std::make_shared<os::ipc::connection>(std::move(*one))] {
+                    std::string head;
+                    while (!head.contains("\r\n\r\n")) {
+                        const auto piece = c->read();
+                        if (!piece || piece->empty()) return;
+                        head += *piece;
+                    }
+                    {
+                        const std::scoped_lock held{lock_};
+                        asked_.push_back(head.substr(0, head.find(" HTTP")));
+                    }
+                    static_cast<void>(c->write("HTTP/1.1 200 yes\r\n\r\n"));
+                    while (true) {
+                        const auto piece = c->read();
+                        if (!piece || piece->empty() || !c->write(*piece)) return;
+                    }
+                }).detach();
+            }
+        });
+        accepting_.detach();
+    }
+    std::string at() const { return std::format("http://127.0.0.1:{}", listener_.port()); }
+    std::vector<std::string> asked() {
+        const std::scoped_lock held{lock_};
+        return asked_;
+    }
+
+private:
+    os::net::loopback_listener listener_;
+    std::thread                accepting_;
+    std::mutex                 lock_;
+    std::vector<std::string>   asked_;
+};
+
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`, `say <file>` (makes it),
-// `await <file>`. The status is 0, or the number of the step that was not done.
+// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `serves <file>` (one that
+// connects to the port it writes there is answered), `asks <port>` (at the loopback). The status is 0, or the number of
+// the step that was not done.
 const child kDoes{"does", [](std::vector<std::string> a) {
     int number = 0;
     for (auto from = a.begin(); from != a.end();) {
@@ -252,6 +322,21 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (const auto& n : names) std::println("{}", n);
         } else if (what == "where") std::println("{}", run::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
+        else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
+        else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
+        else if (what == "serves") {
+            auto at = os::net::loopback_listener::listen();
+            done = at.has_value();
+            if (done) std::ofstream{word(1)} << at->port();
+            if (auto one = done ? at->accept() : std::unexpected(os::error{})) static_cast<void>(one->write("served"));
+            else done = false;
+        } else if (what == "asks") {
+            std::uint16_t port = 0;
+            const auto text = word(1);
+            std::from_chars(text.data(), text.data() + text.size(), port);
+            auto one = os::net::connect_loopback(port);
+            std::println("{}", one ? one->read().value_or("") : "nobody");
+        }
         else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
         else if (what == "git" || what == "luban") {
             const auto command = what == "git" ? std::vector<std::string>{"git"} : luban_command();

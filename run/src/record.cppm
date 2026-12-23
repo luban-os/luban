@@ -64,10 +64,13 @@ struct Record {
     std::string              work;         // the directory it starts in
     std::string              files;        // `original` or `branch`
     bool                     detached { false };
+    bool                     terminal { false };    // it has one of its own, which is left and joined again
     subos::Environment       environment;
     Problems                 notes;        // what of the environment is held otherwise than it reads
     std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
-    std::optional<RunId>     shares;       // the run whose branches this one works on, where it has none of its own
+    std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
+    std::vector<std::string> copies;       // files its own home begins with
+    std::vector<std::string> keys;         // variables that hold a key and are passed all the same
     bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
     Outcome                  outcome { Outcome::undecided };
 
@@ -279,11 +282,14 @@ Json to_json(const Record& r) {
     if (!r.notes.empty()) out["notes"] = to_json(r.notes);
     if (r.state == State::lost) out["before"] = word(kStates, r.before);
     if (r.tried) out["tried"] = true;
+    if (r.terminal) out["terminal"] = true;
     if (!r.reference.empty()) out["reference"] = r.reference;
     if (!r.belonging.empty()) out["belonging"] = r.belonging;
     if (r.started) out["started"] = r.started;
     if (r.over) out["over"] = r.over;
     if (r.shares) out["shares"] = *r.shares;
+    if (!r.copies.empty()) out["copies"] = r.copies;
+    if (!r.keys.empty()) out["keys"] = r.keys;
     if (r.still) out["still"] = true;
     if (!r.branches.empty()) {
         Json branches = Json::array();
@@ -323,7 +329,10 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("asked", out.asked);
     r.take("started", out.started);
     r.take("over", out.over);
+    r.take("terminal", out.terminal);
     r.take("shares", out.shares);
+    r.take("copies", out.copies);
+    r.take("keys", out.keys);
     r.take("still", out.still);
     r.take("outcome", kOutcomes, out.outcome);
     if (const auto* branches = r.at("branches"); branches && branches->is_array())

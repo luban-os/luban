@@ -15,6 +15,7 @@ inline constexpr std::string_view kHome = "LUBAN_HOME";
 
 struct Home {
     std::filesystem::path root;
+    std::string           person_home {};    // the person's own directory, which `~` means; empty where none is known
 
     // $LUBAN_HOME, else `.luban` beneath the person's home directory.
     static std::expected<Home, std::string> of_this_person();
@@ -27,6 +28,8 @@ struct Home {
     std::filesystem::path ending(RunId id) const { return run(id) / "ending.json"; }
     // All of luban's that the run's programs are given: the name they reach it by.
     std::filesystem::path door(RunId id) const { return run(id) / "door"; }
+    // Directories only the run has: its home, its temporary files, what is kept apart for it. They go with it.
+    std::filesystem::path own(RunId id) const { return run(id) / "own"; }
     // The histories of the directories runs had branches of (luban.xfs), and what stands at that name for the
     // programs of a run that has one: an empty directory.
     std::filesystem::path versions() const { return root / "versions"; }
@@ -65,14 +68,15 @@ namespace luban::run {
 namespace os = mcpplibs::os;
 
 std::expected<Home, std::string> Home::of_this_person() {
+    const auto home   = os::dirs::home();
+    const auto person = home ? beneath(home->string(), "/") : std::string{};
     if (const auto said = os::env::get(kHome); said && !said->empty()) {
         const auto root = plain(*said);
         if (subos::root_of(root) == 0) return std::unexpected(std::format("{} is not a path from a root: {}", kHome, *said));
-        return Home{root};
+        return Home{root, person};
     }
-    const auto home = os::dirs::home();
     if (!home) return std::unexpected(std::format("no home directory is known, and {} is not set", kHome));
-    return Home{std::filesystem::path{plain(home->string())} / ".luban"};
+    return Home{std::filesystem::path{person} / ".luban", person};
 }
 
 std::string plain(std::string name) {

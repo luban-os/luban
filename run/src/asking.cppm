@@ -21,10 +21,18 @@ using Handles = std::vector<Handle>;
 using Answer  = std::expected<Json, Problems>;
 
 std::unexpected<Problems> refused(std::string where, std::string what, std::string help = {});
+// An answer with nothing in it.
+Json nothing();
+// The help beside a refusal to reach a host the environment does not name.
+inline constexpr std::string_view kNotNamed = "name it in the environment's `connect`";
 
 // The body of an answer, and back.
 std::string body_of(const Answer& answer);
 Answer      answer_of(std::string_view body);
+// What the replies to a call say and brought, together.
+Answer joined(std::vector<xbus::Reply>& replies, Handles* brought);
+// Answers a call and ends it; more handles than one message carries go over several.
+void answer_call(const xbus::Call& call, const Answer& answer, Handles handles = {});
 
 class Outside {
 public:
@@ -52,10 +60,11 @@ private:
 // The address of a name in a directory of luban's.
 xbus::Address name_in(const std::filesystem::path& directory);
 
-// Starts the manager of a home, or the one that keeps its versions, as a program of its own: no terminal, no
+// Starts the manager of a home, or one of the programs it asks, as a program of its own: no terminal, no
 // stream and no unit of the caller's. Harmless where one runs.
 std::expected<void, std::string> start_manager(const Home& home);
 std::expected<void, std::string> start_versions(const Home& home);
+std::expected<void, std::string> start_network(const Home& home);
 
 // What copies whole directories takes as long as there is to copy.
 inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
@@ -64,6 +73,11 @@ inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
 std::vector<std::string> this_program(std::vector<std::string> words);
 // What the system calls this program, to be written down for whoever looks for it.
 std::string own_number();
+
+// Where the loader of images keeps what it starts them sooner with (openkal-image, docs/snapshot.md), as it finds
+// it by these variables; empty where there is no such directory. `kLoadersCache` names it for one that would not.
+inline constexpr std::string_view kLoadersCache = "OKRUN_CACHE";
+std::string loaders_cache(const std::string& person);
 
 }  // namespace luban::run
 
@@ -98,6 +112,8 @@ std::unexpected<Problems> refused(std::string where, std::string what, std::stri
     return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}});
 }
 
+Json nothing() { return Json::object(); }
+
 std::string body_of(const Answer& answer) {
     const Json body = answer ? Json{{"said", *answer}} : Json{{"why", to_json(answer.error())}};
     return body.dump(-1, ' ', false, Json::error_handler_t::replace);
@@ -110,6 +126,27 @@ Answer answer_of(std::string_view body) {
     return refused("the answer", "does not read");
 }
 
+Answer joined(std::vector<xbus::Reply>& replies, Handles* brought) {
+    std::string all;
+    for (auto& reply : replies) {
+        all += reply.body;
+        if (brought) std::ranges::move(reply.handles, std::back_inserter(*brought));
+    }
+    return answer_of(all);
+}
+
+void answer_call(const xbus::Call& call, const Answer& answer, Handles handles) {
+    constexpr std::size_t kMost = 16;    // that every implementation of openkal carries
+    std::string body = body_of(answer);
+    do {
+        const auto n = static_cast<std::ptrdiff_t>(std::min(handles.size(), kMost));
+        Handles piece {std::make_move_iterator(handles.begin()), std::make_move_iterator(handles.begin() + n)};
+        handles.erase(handles.begin(), handles.begin() + n);
+        call.reply_with(std::exchange(body, {}), std::move(piece));
+    } while (!handles.empty());
+    call.end();
+}
+
 xbus::Address name_in(const std::filesystem::path& directory) { return {"local", (directory / kName).string()}; }
 
 std::vector<std::string> this_program(std::vector<std::string> words) {
@@ -117,6 +154,17 @@ std::vector<std::string> this_program(std::vector<std::string> words) {
     for (auto& w : command) w = plain(std::move(w));
     std::ranges::move(words, std::back_inserter(command));
     return command;
+}
+
+std::string loaders_cache(const std::string& person) {
+    const auto in = [](std::string_view name, std::string_view beneath) {
+        const auto value = os::env::get(name);
+        return value && !value->empty() ? std::format("{}{}", plain(*value), beneath) : std::string{};
+    };
+    std::error_code ignored;
+    for (const auto& at : {in(kLoadersCache, ""), in("XDG_RUNTIME_DIR", "/okrun"), in("XDG_CACHE_HOME", "/okrun"), person + "/.cache/okrun"})
+        if (!at.empty() && std::filesystem::is_directory(at, ignored)) return at;
+    return {};
 }
 
 std::string own_number() {
@@ -153,6 +201,7 @@ std::expected<void, std::string> start_own(const Home& home, std::string word) {
 
 std::expected<void, std::string> start_manager(const Home& home) { return start_own(home, "__manager"); }
 std::expected<void, std::string> start_versions(const Home& home) { return start_own(home, "__versions"); }
+std::expected<void, std::string> start_network(const Home& home) { return start_own(home, "__network"); }
 
 std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOptions options) {
     Outside out;
@@ -221,14 +270,7 @@ Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Ha
         Handles lent;
         for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
         auto said = node_->call_with(prefix_ + std::string{verb}, body, std::move(lent), most);
-        if (said) {
-            std::string all;
-            for (auto& reply : *said) {
-                all += reply.body;
-                if (brought) std::ranges::move(reply.handles, std::back_inserter(*brought));
-            }
-            return answer_of(all);
-        }
+        if (said) return joined(*said, brought);
         const auto code = said.error().code;
         const bool gone = code == openbus::ErrorCode::gone || code == openbus::ErrorCode::not_found;
         if (!gone || attempt == 2) return refused(home_ ? "the manager" : "the luban outside", said.error().message);

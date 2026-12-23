@@ -490,12 +490,8 @@ int git_of_a_run(const std::vector<std::string>& words) {
     const auto places = places_to_read(*home, *outside, of->record, words[1] == "began");
     if (!places) return say("git was not started", places.error()), 125;
 
-    auto environment = of->record.environment;
-    environment.name   = "git";
-    environment.limits = {};
-    for (auto& p : environment.places) p.write = false, p.hidden.clear(), p.read_only.clear();
     Problems notes;
-    auto opened = open_in(environment, *places, notes);
+    auto opened = open_in(to_read(of->record), *places, notes);
     if (!opened) return say("git was not started", opened.error()), 125;
     const auto program = os::env::find_executable("git");
     if (!program) return 127;

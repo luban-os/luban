@@ -23,16 +23,27 @@ public:
     Problems          notes;
 
     std::vector<subos::Given> given() const;
-    // For another program: the names, and a handle of each beside them.
+    // For another program: the name of each, and where it lies if elsewhere; and a handle of each beside them.
     Answer given_away(Handles& out) const;
     // Where the run's program finds what the run calls `name`.
     std::string where(std::string_view name) const;
 };
 
-// Those of a run's environment. A branch is asked of the manager, and made when it is asked for first.
+// Those of a run's environment. A branch is asked of the manager, and made when it is asked for first; so is what a
+// run holds that this one was asked for in, and what it shares with another. The rest is opened here.
 std::expected<Places, Problems> places_of(const Home& home, Outside& manager, const Record& record);
-// The branches of a run that has ended, to be looked at; as they were when it began, where `began` says so.
+
+// To look at what a run left: its branches and what programs of the system need, all of it only read, and no network;
+// its places as they are, or with `began` as they were when it began.
+subos::Environment              to_read(const Record& record);
 std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began);
+
+// What a run had of its own, removed.
+void forget_own(const Home& home, RunId run);
+
+// The directory `path` beneath one, `.` for that itself, by names that are directories: no link is followed, also
+// when somebody changes the names meanwhile. `make`: those that are missing are made.
+Handle beneath(const Handle& directory, std::string_view path, bool make = false);
 
 // An environment with its places. `elsewhere`: the ones that are not found at their names.
 struct Opened {
@@ -56,9 +67,14 @@ bool of_a_repository(std::string_view path);
 module :private;
 
 import luban.run.project;
+import luban.run.surroundings;
 import luban.subos.core.path;
+import luban.xfs.files;
 import openkal.fs;
 import openkal.types;
+
+// Resolved by a loader that has it (openkal 0.27.4): an older one gives none, and that is said.
+extern "C" [[gnu::weak]] int kal_fs_dir_apart(struct kal_dir base, struct kal_dir kept, struct kal_dir* out);
 
 namespace luban::run {
 
@@ -75,10 +91,11 @@ Handle opened(const std::string& path) {
 
 kal_dir directory_of(const Handle& handle) { return kal_dir{static_cast<std::uintptr_t>(handle.value())}; }
 
-// The rest of a place's source after `kind:`, where it is of that kind.
-std::optional<std::string> source(const subos::Place& place, std::string_view kind) {
-    if (!place.from.starts_with(kind)) return std::nullopt;
-    return place.from.substr(kind.size());
+// What a name in a directory is, itself.
+std::optional<kal_node_info> node_at(kal_dir directory, std::string_view name) {
+    kal_node_info info = kal::fs::info_for_caller();
+    const int e = kal_fs_info(directory, name.data(), name.size(), kal::fs::no_resolve, kal::fs::field::kind | kal::fs::field::identity, &info);
+    return e == kal_ok ? std::optional{info} : std::nullopt;
 }
 
 void replace_line(const std::string& file, std::string_view key, const std::string& value) {
@@ -118,7 +135,30 @@ void meet_each_other(const Places& places, const std::vector<std::string>& elsew
     }
 }
 
-std::expected<Places, Problems> placed(const Home& home, const subos::Environment& environment, const Answer& told, Handles& brought) {
+std::string made(const fs::path& directory) {
+    std::error_code ignored;
+    fs::create_directories(directory, ignored);
+    return directory.string();
+}
+
+// A directory of the run's own, or of the agent whose home it is: `own:tmp`, `own:agents/dev/home`.
+fs::path own_place(const Home& home, const Record& record, const std::string& word) {
+    return word.starts_with("agents/") ? home.root / word : home.own(record.shares.value_or(record.id)) / word;
+}
+
+// The host's directory as it is, with what is written there kept in one of the run's own.
+Handle apart(const Home& home, const Record& record, const std::string& directory) {
+    if (kal_fs_dir_apart == nullptr) return {};
+    std::string name = directory;
+    std::ranges::replace_if(name, [](char c) { return c == '/' || c == ':'; }, '-');
+    const auto base = opened(directory), kept = opened(made(home.own(record.shares.value_or(record.id)) / "apart" / name));
+    kal_dir out {};
+    if (!base.valid() || !kept.valid() || kal_fs_dir_apart(directory_of(base), directory_of(kept), &out) != kal_ok) return {};
+    return Handle(static_cast<std::intptr_t>(out.h), kal::kind::dir);
+}
+
+// What the manager gave, by its names.
+std::expected<Places, Problems> given_by(const Answer& told, Handles& brought) {
     if (!told) return std::unexpected(told.error());
     Places out;
     for (std::size_t i = 0; i < told->size() && i < brought.size(); ++i) {
@@ -127,17 +167,67 @@ std::expected<Places, Problems> placed(const Home& home, const subos::Environmen
         for (const auto& note : one.value("notes", Json::array()))
             out.notes.push_back({note.value("path", std::string{}), note.value("what", std::string{}), {}});
     }
-    for (const auto& p : environment.places) {
-        if (!source(p, "empty:")) continue;
-        std::error_code ignored;
-        fs::create_directories(home.empty(), ignored);
-        fs::create_directories(home.versions(), ignored);
-        out.held.push_back({p.at, opened(home.empty().string()), {}});
-    }
-    for (const auto& p : environment.places)
-        if (const auto it = std::ranges::find(out.held, p.at, &Places::Held::at); it == out.held.end() || !it->directory.valid())
-            return refused(p.at, "cannot be given to the run: its directory did not come");
     return out;
+}
+
+bool has(const Places& places, const std::string& at) {
+    const auto it = std::ranges::find(places.held, at, &Places::Held::at);
+    return it != places.held.end() && it->directory.valid();
+}
+
+// One that was not brought.
+Handle open_here(const Home& home, const Record& record, const subos::Place& place, Problems& notes) {
+    if (source(place, kEmpty)) {
+        static_cast<void>(made(home.versions()));
+        return opened(made(home.empty()));
+    }
+    if (source(place, kLubans)) return opened(made(home.door(record.id)));
+    if (const auto word = source(place, kOwn)) return opened(made(own_place(home, record, *word)));
+    if (const auto directory = source(place, kHost)) return opened(place.write ? made(*directory) : *directory);
+    if (const auto directory = source(place, kApart)) {
+        if (auto kept = apart(home, record, *directory); kept.valid()) return kept;
+        notes.push_back({place.at, "cannot have what is written there kept apart, and can only be read", {}});
+        kal_dir_rights only_read {.self_size = sizeof(kal_dir_rights), .flags = kal::fs::dir_read_only.bits};
+        const auto base = opened(*directory);
+        kal_dir    held {};
+        if (base.valid() && kal_fs_dir_attenuate(directory_of(base), &only_read, &held) == kal_ok) return Handle(static_cast<std::intptr_t>(held.h), kal::kind::dir);
+    }
+    return {};
+}
+
+// A home of a run's own begins with files of the person's: once, before anybody was in it.
+void begin_home(const Home& home, const Record& record) {
+    if (record.shares) return;
+    for (const auto& p : record.environment.places) {
+        const auto word = source(p, kOwn);
+        if (!word || p.at != home.person_home) continue;
+        const auto to = own_place(home, record, *word);
+        std::error_code ignored;
+        if (fs::exists(to, ignored)) continue;
+        fs::create_directories(to, ignored);
+        for (const auto& file : record.copies) {
+            const auto name = file.starts_with("~/") ? file.substr(2) : file;
+            const auto from = fs::path{home.person_home} / name;
+            if (!fs::is_regular_file(from, ignored)) continue;
+            fs::create_directories((to / name).parent_path(), ignored);
+            fs::copy_file(from, to / name, fs::copy_options::skip_existing, ignored);
+        }
+    }
+}
+
+// A place within another is at a directory of that one: made where the other is the run's own. Whoever was in there
+// before may have left links: none leads out of it.
+Problems make_room(const Home& home, const Record& record) {
+    Problems wrong;
+    for (const auto& p : record.environment.places) {
+        const subos::Place* above = nullptr;
+        for (const auto& q : record.environment.places)
+            if (const auto rest = subos::below(p.at, q.at); rest && !rest->empty() && (!above || q.at.size() > above->at.size())) above = &q;
+        const auto word = above ? source(*above, kOwn) : std::nullopt;
+        if (word && !beneath(opened(made(own_place(home, record, *word))), *subos::below(p.at, above->at), true).valid())
+            wrong.push_back({p.at, "has no place in the directory the run has of its own there: something else stands in the way", {}});
+    }
+    return wrong;
 }
 
 }  // namespace
@@ -152,7 +242,9 @@ Answer Places::given_away(Handles& out) const {
         kal_dir again {};
         if (kal_fs_open_dir(directory_of(h.directory), ".", 1, &again) != kal_ok) continue;
         out.emplace_back(static_cast<std::intptr_t>(again.h), kal::kind::dir);
-        names.push_back(h.at);
+        Json one {{"at", h.at}};
+        if (!h.lies.empty()) one["path"] = h.lies;
+        names.push_back(std::move(one));
     }
     return names;
 }
@@ -168,15 +260,78 @@ std::string Places::where(std::string_view name) const {
 
 std::expected<Places, Problems> places_of(const Home& home, Outside& manager, const Record& record) {
     if (record.environment.places.empty()) return Places{};
+    begin_home(home, record);
+    if (auto wrong = make_room(home, record); !wrong.empty()) return std::unexpected(std::move(wrong));
     Handles brought;
-    const auto told = manager.ask("files", {{"run", record.id}}, {}, &brought, kLong);
-    return placed(home, record.environment, told, brought);
+    auto places = given_by(manager.ask("files", {{"run", record.id}}, {}, &brought, kLong), brought);
+    if (!places) return places;
+    // Of another's, what this run has as well.
+    std::erase_if(places->held, [&](const Places::Held& h) { return !std::ranges::contains(record.environment.places, h.at, &subos::Place::at); });
+    Problems wrong;
+    for (const auto& p : record.environment.places) {
+        if (has(*places, p.at)) continue;
+        auto directory = open_here(home, record, p, places->notes);
+        if (directory.valid()) places->held.push_back({p.at, std::move(directory), {}});
+        else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
+    }
+    if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    return places;
+}
+
+subos::Environment to_read(const Record& record) {
+    auto e = record.environment;
+    e.name   = "git";
+    e.limits = {};
+    const bool only_named = e.isolation != subos::Isolation::agreed;
+    std::erase_if(e.places, [&](const auto& p) {
+        if (p.from.starts_with(kBranched) || (!only_named && p.from.starts_with(kEmpty))) return false;
+        return !only_named || !p.from.starts_with(kHost) || p.write;
+    });
+    for (auto& p : e.places) p.write = false, p.hidden.clear(), p.read_only.clear();
+    if (only_named) e.network = subos::Network::none, e.hosts.clear();
+    return e;
 }
 
 std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began) {
     Handles brought;
-    const auto told = manager.ask("open", {{"run", record.id}, {"began", began}}, {}, &brought, kLong);
-    return placed(home, record.environment, told, brought);
+    auto places = given_by(manager.ask("open", {{"run", record.id}, {"began", began}}, {}, &brought, kLong), brought);
+    if (!places) return places;
+    for (const auto& p : to_read(record).places) {
+        if (has(*places, p.at)) continue;
+        auto directory = open_here(home, record, p, places->notes);
+        if (!directory.valid()) return refused(p.at, "cannot be looked at: its directory cannot be opened");
+        places->held.push_back({p.at, std::move(directory), {}});
+    }
+    return places;
+}
+
+Handle beneath(const Handle& directory, std::string_view path, bool make) {
+    if (!directory.valid()) return {};
+    kal_dir at {};
+    if (kal_fs_open_dir(directory_of(directory), ".", 1, &at) != kal_ok) return {};
+    Handle here(static_cast<std::intptr_t>(at.h), kal::kind::dir);
+    if (path == ".") return here;
+    for (const auto part : path | std::views::split('/')) {
+        const std::string_view name {part};
+        auto node = node_at(directory_of(here), name);
+        if (make && (!node || node->kind == kal_node_absent)) {
+            static_cast<void>(kal_fs_mkdir(directory_of(here), name.data(), name.size()));
+            node = node_at(directory_of(here), name);
+        }
+        kal_dir next {};
+        if (!node || node->kind != kal_node_directory || kal_fs_open_dir(directory_of(here), name.data(), name.size(), &next) != kal_ok) return {};
+        Handle further(static_cast<std::intptr_t>(next.h), kal::kind::dir);
+        // The one that was looked at, not what somebody put at its name since.
+        const auto found = node_at(next, ".");
+        if (!found || !std::ranges::equal(found->identity, node->identity)) return {};
+        here = std::move(further);
+    }
+    return here;
+}
+
+void forget_own(const Home& home, RunId run) {
+    const auto at = home.run(run).string();
+    if (const auto above = opened(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
 }
 
 std::expected<Opened, Problems> open_in(const subos::Environment& environment, const Places& places, Problems& notes) {

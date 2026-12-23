@@ -5,6 +5,7 @@ import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
 using namespace luban::run;
+using namespace std::chrono_literals;
 
 UTest Description__AFileSaysWhatItSays{"Description.AFileSaysWhatItSays", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
     const auto asked = read_asked("program = [\"omp\", \"-p\", \"a b\"]\nin = \"agent\"\nfiles = \"branch\"\nas = \"dev\"\ndetached = true\n");
@@ -18,13 +19,27 @@ UTest Description__AFileSaysWhatItSays{"Description.AFileSaysWhatItSays", tag{"r
 }};
 
 UTest Description__AWordItDoesNotKnowIsRefused{"Description.AWordItDoesNotKnowIsRefused", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
-    for (const auto& [text, said] : {std::pair{"progam = [\"omp\"]", "`progam`"}, {"in = 3", "`in`"}, {"in = \"\"", "`in`"},
-                                     {"program = \"omp\"", "`program`"}, {"program = [\"omp\", 1]", "`program`"},
-                                     {"agent = \"yes\"", "`agent`"}, {"a = [", "line 1"}}) {
+    for (const auto& [text, where] : {std::pair{"progam = [\"omp\"]", "progam (line 1)"}, {"in = 3", "in (line 1)"}, {"\nin = \"\"", "in (line 2)"},
+                                      {"program = \"omp\"", "program (line 1)"}, {"program = [\"omp\", 1]", "program (line 1)"},
+                                      {"agent = \"yes\"", "agent (line 1)"}, {"memory = \"8 G\"", "memory (line 1)"}, {"time = \"2\"", "time (line 1)"},
+                                      {"needs = { file = [] }", "needs.file (line 1)"}, {"needs = { files = [{ to = \"~/x\" }] }", "needs.files[1].at (line 1)"}, {"a = [", "line 1"}}) {
         const auto asked = read_asked(text);
         expect(fatal(!asked.has_value())) << text;
-        expect(asked.error().contains(said)) << text << ": " << asked.error();
+        expect(eq(asked.error().front().where, where)) << text << ": " << asked.error().front().what;
     }
+    // All of it is said, not the first alone.
+    expect(eq(read_asked("in = 3\nas = 4\nis = 5\n").error().size(), 3uz));
+}};
+
+UTest Description__WhatAProgramNeedsIsAddedUp{"Description.WhatAProgramNeedsIsAddedUp", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
+    const auto known = read_asked("agent = true\nmemory = \"8G\"\n[needs]\nfiles = [{ at = \"~/.omp\", write = true }, { at = \"~/notes\" }]\nconnect = [\"models\"]\n");
+    const auto mine  = read_asked("time = \"90m\"\nmemory = 1024\n[needs]\nfiles = [{ at = \"~/notes\", write = true, hide = [\"private/\"] }]\nconnect = \"all\"\nvariables = [\"A_KEY\"]\n");
+    expect(fatal(known.has_value() && mine.has_value()));
+    const auto d = described(std::vector<Source>{{"mine", *mine}, {"known", *known}});
+    expect(eq(d.memory->value, 1024u) && eq(d.memory->by, "mine") && eq(d.time->value, 90min));
+    expect(fatal(eq(d.needs.places.size(), 2uz)));
+    expect(eq(d.needs.places[0].at, "~/notes") && d.needs.places[0].write && eq(d.needs.places[0].hidden, (std::vector<std::string>{"private"})));
+    expect(eq(d.needs.places[1].at, "~/.omp") && d.needs.every_host && eq(d.needs.hosts, (std::vector<std::string>{"models"})) && eq(d.needs.variables, (std::vector<std::string>{"A_KEY"})));
 }};
 
 UTest Description__TheFirstSourceThatSaysItDecides{"Description.TheFirstSourceThatSaysItDecides", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {

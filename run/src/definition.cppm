@@ -1,0 +1,132 @@
+// luban.run.definition: an environment as a person defines it, and what a program needs of one, read from a file and
+// not looked at yet: a directory may be named from the person's home (`~/notes`), as the project of the run
+// (`project`), and hosts by what they are for (`models`). What the names are here is settled when a run is chosen.
+export module luban.run.definition;
+
+import std;
+export import luban.run.record;
+export import luban.run.written;
+
+export namespace luban::run {
+
+// The project of the run, as the name of a place.
+inline constexpr std::string_view kProject = "project";
+// A place whose source begins so is read as the host has it, and what is written there goes with the run.
+inline constexpr std::string_view kApart = "apart:";
+
+struct Wants {
+    std::vector<subos::Place> places;          // without a source: the host's directory of the same name
+    std::vector<std::string>  hosts;
+    bool                      every_host { false };
+    std::vector<std::string>  tools, devices;
+    std::vector<std::string>  variables;       // that hold a key and are passed all the same
+    std::vector<std::string>  copies;          // files a home of the run's own begins with
+    bool operator==(const Wants&) const = default;
+};
+// `more` after what is there; of two places of one name the first stays.
+void add(Wants& to, const Wants& more);
+
+struct Definition {
+    subos::Environment environment;    // without places
+    Wants              wants;
+    bool               system { true };    // the directories programs of the host need, and the person's tools
+};
+
+// `files`, `connect`, `tools`, `devices`, `variables` and `copies` of a table.
+Wants read_wants(Written& table);
+std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name);
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.subos.core.preset;
+
+namespace luban::run {
+
+void add(Wants& to, const Wants& more) {
+    for (const auto& p : more.places)
+        if (!std::ranges::contains(to.places, p.at, &subos::Place::at)) to.places.push_back(p);
+    const auto join = [](std::vector<std::string>& a, const std::vector<std::string>& b) {
+        for (const auto& one : b)
+            if (!std::ranges::contains(a, one)) a.push_back(one);
+    };
+    join(to.hosts, more.hosts);
+    join(to.tools, more.tools);
+    join(to.devices, more.devices);
+    join(to.variables, more.variables);
+    join(to.copies, more.copies);
+    to.every_host = to.every_host || more.every_host;
+}
+
+Wants read_wants(Written& table) {
+    Wants out;
+    for (auto& one : table.tables("files")) {
+        subos::Place p {.at = one.word("at").value_or(""), .from = one.word("from").value_or("")};
+        if (p.at.empty() && !one.has("at")) one.say("at", "is not stated");
+        p.write     = one.yes("write").value_or(false);
+        p.hidden    = one.words("hide").value_or(std::vector<std::string>{});
+        p.read_only = one.words("read_only").value_or(std::vector<std::string>{});
+        // A directory is written with a slash at its end or without.
+        for (auto* list : {&p.hidden, &p.read_only})
+            for (auto& path : *list)
+                if (path.size() > 1 && path.ends_with('/')) path.pop_back();
+        if (one.yes("apart").value_or(false)) {
+            if (one.has("from")) one.say("apart", "is stated together with a source");
+            p.from  = std::string{kApart} + p.at;
+            p.write = true;
+        }
+        if (p.at == kProject && !p.from.empty()) one.say("from", "is stated, and the project is the run's own");
+        out.places.push_back(std::move(p));
+    }
+    if (table.has("connect")) {
+        // A list of hosts, or every one there is.
+        auto hosts     = table.words_or_word("connect").value_or(std::vector<std::string>{});
+        out.every_host = std::erase(hosts, "all") != 0;
+        out.hosts      = std::move(hosts);
+    }
+    out.tools     = table.words("tools").value_or(std::vector<std::string>{});
+    out.devices   = table.words("devices").value_or(std::vector<std::string>{});
+    out.variables = table.words("variables").value_or(std::vector<std::string>{});
+    out.copies    = table.words("copies").value_or(std::vector<std::string>{});
+    return out;
+}
+
+std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name) {
+    using namespace subos;
+    Written    file {toml};
+    Definition out;
+
+    const auto like = file.word("like").value_or("confined");
+    if (auto known = preset(like)) out.environment = std::move(*known);
+    else file.say("like", std::format("is `{}`, which is no environment to begin with", like), "confined, branch, direct, system, machine");
+    auto& e = out.environment;
+    e.name  = file.word("name").value_or(std::string{name});
+    {
+        auto has = file.table("has");
+        out.wants = read_wants(has);
+        static constexpr std::string_view kernels[] = {"outer", "linux"}, bases[] = {"host", "none"};
+        if (const auto k = has.one_of("kernel", kernels)) e.kernel = *k == 0 ? Kernel::outer : Kernel::own_linux;
+        if (const auto b = has.one_of("base", bases)) out.system = *b == 0;
+    }
+    {
+        auto bounds = file.table("bounds");
+        static constexpr std::string_view strengths[] = {"agreed", "kernel", "separate"};
+        if (const auto i = bounds.one_of("isolation", strengths)) e.isolation = static_cast<Isolation>(*i);
+        else if (e.kernel != Kernel::outer) e.isolation = Isolation::separate;
+        e.limits.memory_bytes = bounds.bytes("memory");
+        if (const auto n = bounds.number("processors")) e.limits.processors = static_cast<std::uint32_t>(std::min<std::uint64_t>(*n, 1u << 20));
+        e.limits.time = bounds.time("time");
+    }
+    {
+        auto keeps = file.table("keeps");
+        static constexpr std::string_view changes[] = {"discard", "branch", "keep"}, lives[] = {"run", "task", "agent"};
+        if (const auto c = keeps.one_of("changes", changes)) e.changes = static_cast<Changes>(*c);
+        if (const auto l = keeps.one_of("life", lives)) e.life = static_cast<Life>(*l);
+    }
+    auto wrong = file.problems();
+    if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    return out;
+}
+
+}  // namespace luban::run

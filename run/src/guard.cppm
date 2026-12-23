@@ -46,8 +46,10 @@ void say(std::string_view what, const Problems& problems);
 
 module :private;
 
+import luban.run.inside;
 import luban.run.kind;
 import luban.run.places;
+import luban.run.proxy;
 import luban.run.table;
 import luban.run.use;
 import luban.subos.core;
@@ -64,7 +66,8 @@ namespace {
 namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 
-constexpr auto kGrace = 5s;    // from the request to end this program to ending the run
+constexpr auto kGrace  = 5s;       // from the request to end this program to ending the run
+constexpr auto kMoment = 300ms;    // what a program's own children take to end once it has
 constexpr std::uint64_t kMuch = 512u << 20;    // bytes nobody copies unnoticed
 
 }  // namespace
@@ -199,17 +202,56 @@ struct Refusal {
 
 using Started = std::expected<subos::Unit, Refusal>;
 
-Started start(const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes) {
+// Whether a variable is called as those are that hold a key.
+bool holds_a_key(std::string_view variable) {
+    const auto name = variable.substr(0, variable.find('=')) | std::views::transform([](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - ('a' - 'A')) : c; })
+                    | std::ranges::to<std::string>();
+    return std::ranges::any_of(std::initializer_list<std::string_view>{"TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "APIKEY", "ACCESS_KEY", "PRIVATE_KEY"},
+                               [&](std::string_view part) { return name.contains(part); });
+}
+
+// What a program in an environment that gives only what it names is told by variables: no key it was not said to
+// need, no name of a place that is not there, and where its temporary files go.
+std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes) {
+    std::vector<std::string> kept_back;
+    if (record.environment.network != subos::Network::all) variables = without_proxies(std::move(variables));
+    std::erase_if(variables, [&](const std::string& v) {
+        const auto name = v.substr(0, v.find('='));
+        if (std::ranges::contains(std::initializer_list<std::string_view>{"TMPDIR", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "DBUS_SESSION_BUS_ADDRESS"}, name)) return true;
+        if (!holds_a_key(v) || std::ranges::contains(record.keys, name)) return false;
+        kept_back.push_back(name);
+        return true;
+    });
+    if (!kept_back.empty())
+        notes.push_back({"variables", std::format("{} hold a key by their names, and were not passed", kept_back | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()),
+                         "name them in `needs.variables` of the program, or in the environment's"});
+    return variables;
+}
+
+bool only_named(const Record& r) { return r.environment.isolation != subos::Isolation::agreed; }
+
+Started start(const Home& home, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes) {
     auto opened = open_in(record.environment, places, notes);
     if (!opened) return std::unexpected(Refusal{kFailed, std::move(opened.error())});
     for (const auto& at : opened->elsewhere) {
         std::println(std::cerr, "luban: run {} works on {} at {}: this system shows a directory at no other name than its own", record.id, at, places.where(at));
         notes.push_back({at, std::format("is at {} for the run", places.where(at)), {}});
     }
-    auto* const running = &opened->running;
-    auto unit = running->start({.path = record.path, .arguments = record.arguments, .variables = std::move(variables), .work = record.work});
+    subos::Program program {.path = record.path, .arguments = record.arguments, .variables = std::move(variables), .work = record.work};
+    if (only_named(record)) {
+        // The luban there is the first program, and starts the run's.
+        program.arguments = this_program(inside_words(record));
+        program.path      = program.arguments.front();
+        program.variables = told(record, std::move(program.variables), notes);
+        if (const auto cache = loaders_cache(home.person_home); std::ranges::contains(record.environment.places, cache, &subos::Place::at))
+            program.variables.push_back(std::format("{}={}", kLoadersCache, cache));
+    }
+    auto unit = opened->running.start(program);
     if (unit) return std::move(*unit);
     const auto& failure = unit.error();
+    if (only_named(record) && (failure.cause == subos::Cause::not_found || failure.cause == subos::Cause::not_program))
+        return std::unexpected(Refusal{kFailed, {{program.path, "loads luban, and does not start where only what the environment names is there: it needs files beside it",
+                                                  "luban as it is released has a loader that is one file"}}});
     switch (failure.cause) {
         case subos::Cause::not_program: return std::unexpected(Refusal{kNotStarted, {what_it_is(record.path)}});
         case subos::Cause::not_found: return std::unexpected(Refusal{kNotFound, {{record.path, failure.what, {}}}});
@@ -245,6 +287,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         return over({{How::refused, kFailed, may.error()}, now(), false});
     }
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
+    const auto proxies = proxies_of(variables);
     variables.push_back(std::format("{}={}", kOutside, home.door(record.id).string()));
     const auto refuse = [&](int status, const Problems& why) {
         say("nothing was started", why);
@@ -257,11 +300,18 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
                 if (!one.value("known", true) && one.value("bytes", std::uint64_t{0}) > kMuch)
                     std::println(std::cerr, "luban: {} is recorded for the first time: {} files, {:.1f} GB", one.value("at", std::string{}),
                                  one.value("files", std::uint64_t{0}), static_cast<double>(one.value("bytes", std::uint64_t{0})) / 1e9);
+    // Such a variable leads git past the branch, to the repository it names.
+    if (!record.branches.empty())
+        for (const std::string_view name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"})
+            if (std::ranges::any_of(variables, [&](const std::string& v) { return v.size() > name.size() + 1 && v.starts_with(name) && v[name.size()] == '='; }))
+                return refuse(kFailed, {{std::string{name}, "is set, and leads git to that place from any directory: the branch would not keep it apart", std::format("unset {}", name)}});
+    // What was settled otherwise than whoever asked may expect.
+    for (const auto& n : record.notes) std::println(std::cerr, "luban: {} {}{}", n.where, n.what, n.help.empty() ? "" : std::format("; {}", n.help));
     const auto places = places_of(home, manager, record);
     if (!places) return refuse(kFailed, places.error());
     if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
-    Problems notes;
-    auto unit = start(record, *places, std::move(variables), notes);
+    Problems notes = record.notes;
+    auto unit = start(home, record, *places, std::move(variables), notes);
     if (!unit) return refuse(unit.error().status, unit.error().why);
     std::ranges::copy(places->notes, std::back_inserter(notes));
 
@@ -271,6 +321,8 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         out["started"]   = now();
         out["belonging"] = unit->belonging() == subos::Belonging::held ? "held" : given ? "kept" : "grouped";
         out["notes"]     = to_json(notes);
+        if (record.environment.network == subos::Network::named)
+            out["proxies"] = {{"https", proxies.https}, {"http", proxies.http}, {"all", proxies.all}, {"none", proxies.none}};
         if (const auto reference = unit->reference()) out["reference"] = *reference;
         return out;
     }();
@@ -281,13 +333,29 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         // Asked to end before it had started: it does now.
         if (told && told->value("state", std::string{}) == name_of(State::stopping)) static_cast<void>(unit->stop());
     };
-    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places](xbus::Call call) mutable {
+    // The first program where only what is named is given is luban's own: it is asked by the bus, and passes on
+    // what it is asked for to the run's.
+    auto ask_to_end = [unit = *unit, node = manager.node(), inside = only_named(record) ? std::format("run/{}/{}", record.id, kInsideAsk) : std::string{}]() mutable
+        -> std::expected<void, subos::Failure> {
+        if (!inside.empty())
+            if (const auto said = node->call(inside, "{}", 2s); said) return {};
+        return unit.ask_stop();
+    };
+    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places, ask_to_end](xbus::Call call) mutable {
         const auto json = Json::parse(call.body(), nullptr, false);
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
+        if (what == "ask") {
+            // On a thread of its own: it asks by the node this is called on.
+            std::thread([call, ask_to_end]() mutable {
+                const auto done = ask_to_end();
+                answer_call(call, done ? Answer{nothing()} : Answer{refused("the run", done.error().what)});
+            }).detach();
+            return;
+        }
         std::expected<void, subos::Failure> done;
         Handles out;
         Answer said = Json::object();
-        if (what == "ask") done = unit.ask_stop();
+        if (what == "limit") done = unit.limit_memory(json.value("memory", std::uint64_t{0}));
         else if (what == "pause") done = unit.pause();
         else if (what == "resume") done = unit.resume();
         else if (what == "end") done = unit.stop();
@@ -295,8 +363,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         else if (what == "files") said = places->given_away(out);
         else said = refused("the guard", std::format("does not know `{}`", what));
         if (!done) said = refused("the run", done.error().what);
-        call.reply_with(body_of(said), std::move(out));
-        call.end();
+        answer_call(call, said, std::move(out));
     }));
     hold();
     post.on_another(hold);
@@ -308,8 +375,8 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     std::thread             ending;
     const auto exit = [&] {
         const std::stop_callback ask {asked, [&] {
-            ending = std::thread([&] {
-                static_cast<void>(unit->ask_stop());
+            ending = std::thread([&, ask_to_end]() mutable {
+                static_cast<void>(ask_to_end());
                 std::unique_lock held{lock};
                 if (!changed.wait_for(held, kGrace, [&] { return ended; })) static_cast<void>(unit->stop());
             });
@@ -323,10 +390,16 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     }
     if (ending.joinable()) ending.join();
 
-    // What it started and left goes on where the manager has it in its hand, and ends where nobody would.
-    bool left = !unit->empty() && kal::process::has(kal::process::job_members);
+    // What it started and left goes on where the manager has it in its hand, and ends where nobody would. What is
+    // about to end by itself was not left.
+    const bool told_of = kal::process::has(kal::process::job_members);
+    for (const auto until = std::chrono::steady_clock::now() + kMoment; told_of && !unit->empty() && std::chrono::steady_clock::now() < until;) std::this_thread::sleep_for(2ms);
+    bool left = told_of && !unit->empty();
     if (left && !given) {
-        std::println(std::cerr, "luban: what run {} left running was ended: nothing here can keep it", record.id);
+        std::string names;
+        if (const auto members = unit->members())
+            for (const auto& m : members->programs) names += std::format("{}{}", names.empty() ? "" : ", ", m.name.value_or(std::to_string(m.id)));
+        std::println(std::cerr, "luban: what run {} left running was ended, for nothing here can keep it: {}", record.id, names);
         static_cast<void>(unit->stop());
         left = false;
     }
@@ -343,7 +416,14 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         }
     }
     post.on_another({});
-    const int status = over({exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}}, now(), left});
+    auto end = exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}};
+    // One the luban in the environment could not start was not started.
+    if (only_named(record) && end.how == How::returned && (end.status == kNotStarted || end.status == kNotFound))
+        if (const auto why = manager.ask("refused", which); why && !why->empty()) {
+            end = {How::refused, end.status, end.status == kNotFound ? read_problems(*why) : Problems{what_it_is(record.path)}};
+            say("the program was not started", end.why);
+        }
+    const int status = over({end, now(), left});
     manager.node()->withdraw(std::format("guard/{}", record.id));
     return status;
 }

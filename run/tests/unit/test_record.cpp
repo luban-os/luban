@@ -11,14 +11,15 @@ namespace {
 
 Record full() {
     Record r {.id = 7, .parent = 3, .actor = "agent:omp-7;via=person:me", .agent = true, .path = "/usr/bin/omp",
-              .arguments = {"omp", "-p", "ä\n"}, .work = "/work", .files = "original", .detached = true,
+              .arguments = {"omp", "-p", "ä\n"}, .work = "/work", .files = "original", .detached = true, .terminal = true,
               .environment = {.name = "agent", .places = {{.at = "/work", .from = "xfs:app", .write = true, .hidden = {".env"}, .read_only = {"tests"}},
                                                           {.at = "/usr", .from = "host:/usr"}},
                               .tools = {"xim:git"}, .devices = {"gpu"}, .network = subos::Network::named, .hosts = {"example.org"},
                               .isolation = subos::Isolation::kernel, .limits = {8ull << 30, 4, std::chrono::hours{2}},
                               .changes = subos::Changes::branch, .life = subos::Life::agent},
               .notes = {{"unit", "may be incomplete", ""}},
-              .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .outcome = Outcome::dropped, .shares = 2, .still = true,
+              .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .shares = 2, .copies = {".gitconfig"},
+              .keys = {"KEY"}, .still = true, .outcome = Outcome::dropped,
               .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
               .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};
@@ -50,6 +51,8 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
     expect(eq(back->environment.limits.time->count(), 7200));
     expect(eq(back->environment.places.front().hidden, (std::vector<std::string>{".env"})));
     expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still);
+    expect(back->environment == full().environment && back->terminal && back->detached);
+    expect(eq(back->copies, full().copies) && eq(back->keys, full().keys));
 }};
 
 UTest Record__ItWaitsForAWordOnItsChanges{"Record.ItWaitsForAWordOnItsChanges", tag{"run"}, clause{"RUN-RECORD"}, [] {

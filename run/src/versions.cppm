@@ -578,8 +578,7 @@ void Versions::attend(xbus::Call call, Verb verb) {
         } catch (const Json::exception& e) {
             said = refused("the question", e.what());
         }
-        call.reply_with(body_of(said), std::move(out));
-        call.end();
+        answer_call(call, said, std::move(out));
         asked_ = Clock::now().time_since_epoch().count();
         --attending_;
     }).detach();

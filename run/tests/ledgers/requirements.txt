@@ -75,3 +75,29 @@ RUN-SUB-AGENT
 
 # the program that keeps the versions may end at any time, and a taking that was ended is taken up
 RUN-VERSIONS
+
+# what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
+RUN-KNOWN
+
+# a confined run has what its environment names and nothing else of the person's: no other file, no key, no program, no
+# way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
+RUN-CONFINED
+
+# an environment is written by a person as a file; every word is understood or refused, and all that is wrong is said at
+# once with its line
+RUN-DEFINITION
+
+# a run reaches the hosts its environment names, by name and through the person's own proxies, and no other address
+RUN-NETWORK
+
+# a program is started in the environment of a run that goes on, beside its programs
+RUN-JOIN
+
+# what a run asks for is held against what it has: files, hosts, strength and limits, by whatever name and through no link
+RUN-NEVER-MORE
+
+# a run is held to the memory and the time stated for it, and what it asks for shares them
+RUN-LIMITS
+
+# a person says what programs in runs may ask of luban; what is refused is said with the line that would let it
+RUN-MAY
