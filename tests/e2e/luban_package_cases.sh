@@ -2,7 +2,7 @@
 # The cases of runs (run/apps/luban/tests/e2e) against an installed package: the luban they start is the
 # package's loader under its name with the package's image, so what a run needs beside them is what
 # the package holds. A case of a terminal that is skipped is a failure here: the package holds what
-# makes one.
+# makes one. On Linux so is a skipped case of confinement. What another system cannot do may skip there.
 #
 #   tests/e2e/luban_package_cases.sh <luban-<version>-<platform>.tar.gz | .zip> <luban-e2e.oke>
 #
@@ -58,5 +58,12 @@ status=0
 okrun "$cases" 2>&1 | tee "$root/cases.log" || status=$?
 if grep -qE 'skip[^A-Za-z]*Terminal\.' "$root/cases.log"; then fail "a case of a terminal was skipped"; fi
 grep -qF 'Terminal.' "$root/cases.log" || fail "no case of a terminal was run"
+# Linux holds a program to what it is given, so every case of that runs there; only the one that needs
+# a package from xlings may find none.
+if [[ "$(uname -s)" == Linux ]]; then
+    skipped=$(grep -E 'skip[^A-Za-z]*Confined\.' "$root/cases.log" | grep -vF 'Confined.ToolsAreThePackagesNamed' || true)
+    [[ -z "$skipped" ]] || fail "a case of confinement was skipped on Linux: $skipped"
+    grep -qF 'Confined.' "$root/cases.log" || fail "no case of confinement was run"
+fi
 ((status == 0)) || fail "the cases ended with $status"
 log "PASS: $name"
