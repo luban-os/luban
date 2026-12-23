@@ -7,6 +7,11 @@
 #   bin/luban-native      Luban OS's own program (tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #
+# A run whose environment is another kernel's needs, beside the loader (run/src/kit.cppm), on Linux:
+#   bin/mvm.oke           the machine's program (run/tools/ci/mvm.sh), taken from beside <luban.oke>
+#   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal), static
+# Another system has no provider in ohal, and its package neither of the two.
+#
 #   tools/ci/luban_package.sh <out-dir> <luban.oke> <loader>
 #
 # <loader> is the okrun program of this platform, or a directory holding its package. OHAL_DIR is a checkout of luban-os/ohal to build
@@ -23,6 +28,11 @@ loader=${3:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 
 fail() { echo "[luban-package] $*" >&2; exit 1; }
 [[ -f "$image" ]] || fail "no image at $image"
+mvm=
+if [[ "$(uname -s)" == Linux ]]; then
+    mvm="$(dirname "$image")/mvm.oke"
+    [[ -f "$mvm" ]] || fail "no mvm.oke beside $image"
+fi
 # A packed okrun holds the program as bin/okrun (bin/okrun.exe, or okrun.exe alone on Windows), with a
 # launcher script beside bin/ that is not the loader.
 if [[ -d "$loader" ]]; then
@@ -35,6 +45,7 @@ fi
 [[ "$(head -c 2 "$loader")" != "#!" ]] || fail "$loader is a script, not the loader"
 absolute() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 image=$(absolute "$image"); loader=$(absolute "$loader")
+[[ -z "$mvm" ]] || mvm=$(absolute "$mvm")
 mkdir -p "$outdir"; outdir=$(cd "$outdir" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -80,17 +91,23 @@ if [[ -z "$ohal" ]]; then
         done
     fi
 fi
-args=(build -p openhal-terminal --profile dist)
-[[ -z "$target" ]] || args+=(--target "$target")
-(cd "$ohal" && mcpp "${args[@]}") || fail "mcpp build -p openhal-terminal failed"
-# This target's build, the newest.
-terminal=$(find "$ohal/target/${target:-}" -path '*/bin/*' -name "openhal-terminal$exe" -type f -exec ls -t {} + | head -n 1)
-[[ -f "$terminal" ]] || fail "openhal-terminal$exe not found under $ohal/target"
+programs=(openhal-terminal)
+[[ -z "$mvm" ]] || programs+=(openhal-cpu-kvm)
+built=()
+for program in "${programs[@]}"; do
+    args=(build -p "$program" --profile dist)
+    [[ -z "$target" ]] || args+=(--target "$target")
+    (cd "$ohal" && mcpp "${args[@]}") || fail "mcpp build -p $program failed"
+    # This target's build, the newest.
+    file=$(find "$ohal/target/${target:-}" -path '*/bin/*' -name "$program$exe" -type f -exec ls -t {} + | head -n 1)
+    [[ -f "$file" ]] || fail "$program$exe not found under $ohal/target"
+    built+=("$file")
+done
 
-"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$terminal" <<'PY'
+"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
-outdir, top, arch, exe, loader, image, native, terminal = sys.argv[1:]
+outdir, top, arch, exe, loader, image, native, mvm, terminal, *provider = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 files = [
     (f"bin/luban{exe}", 0o755, pathlib.Path(loader).read_bytes()),
@@ -99,6 +116,9 @@ files = [
     (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
     (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
 ]
+if mvm:
+    files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))
+    files.append(("bin/openhal-cpu-kvm", 0o755, pathlib.Path(provider[0]).read_bytes()))
 if exe:
     out = pathlib.Path(outdir) / f"{top}.zip"
     with zipfile.ZipFile(out, "w") as z:
