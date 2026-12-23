@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The package `luban` (tools/ci/luban_package.sh), installed from an empty directory: what a person
 # gets by unpacking it, with a home of their own that holds nothing and only the system's programs on
-# the path. It answers its version, runs a program and lists what runs.
+# the path. It answers its version, runs a program, leaves one running, lists it and stops it; and it
+# does the same started through a link to it, as a person puts a program on their path.
 #
 #   tests/e2e/luban_package_test.sh <luban-<version>-<platform>.tar.gz | .zip>
 set -euo pipefail
@@ -63,9 +64,40 @@ log "luban run -- true"
 out=$(as_person "$luban" run -- true 2>&1) || fail "luban run -- true (exit $?): $out"
 echo "$out"
 
+# A run that outlives the command: its manager and its guard are this program started by itself.
+log "luban run --detach -- sleep 300"
+out=$(as_person "$luban" run --detach -- sleep 300 2>&1) || fail "luban run --detach (exit $?): $out"
+echo "$out"
+run=$(tr -d '\r' <<<"$out" | tail -n 1)
+[[ "$run" =~ ^[0-9]+$ ]] || fail "luban run --detach does not say the run's number: $out"
+
 log "luban ps"
 out=$(as_person "$luban" ps 2>&1) || fail "luban ps (exit $?): $out"
 echo "$out"
+grep -q "sleep 300" <<<"$out" || fail "luban ps does not list the run it was left with: $out"
+
+log "luban stop $run"
+out=$(as_person "$luban" stop "$run" 2>&1) || fail "luban stop $run (exit $?): $out"
+echo "$out"
+for ((i = 0; ; i++)); do
+    out=$(as_person "$luban" ps 2>&1) || fail "luban ps after stop (exit $?): $out"
+    grep -q "sleep 300" <<<"$out" || break
+    ((i < 30)) || fail "luban stop $run left it running: $out"
+    sleep 1
+done
+
+# A link from somewhere on a person's path to the package's program (Windows gives an ordinary user none).
+if [[ -z "$windows" ]]; then
+    log "started through a link"
+    mkdir -p "$root/home/bin"
+    ln -s "$luban" "$root/home/bin/luban"
+    out=$(as_person "$root/home/bin/luban" --version 2>&1) || fail "through a link, luban --version: $out"
+    grep -qF "$version" <<<"$out" || fail "through a link, luban --version does not say $version: $out"
+    out=$(as_person "$root/home/bin/luban" run -- true 2>&1) || fail "through a link, luban run -- true: $out"
+    out=$(as_person "$root/home/bin/luban" run --detach -- sleep 300 2>&1) || fail "through a link, luban run --detach: $out"
+    run=$(tr -d '\r' <<<"$out" | tail -n 1)
+    out=$(as_person "$root/home/bin/luban" stop "$run" 2>&1) || fail "through a link, luban stop $run: $out"
+fi
 
 if [[ -z "$windows" ]]; then
     log "openhal-terminal --check"
