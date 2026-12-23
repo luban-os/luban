@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The cases of runs (run/apps/luban/tests/e2e) against an installed package: the luban they start is the
-# package's loader under its name with the package's image, so what a run needs beside them is what
-# the package holds. A case of a terminal that is skipped is a failure here: the package holds what
-# makes one. On Linux so is a skipped case of confinement. What another system cannot do may skip there.
+# package's loader with the package's image, so what a run needs beside them is what the package holds.
+# A case of a terminal that is skipped is a failure here: the package holds what makes one. On Linux so
+# is a skipped case of confinement. What another system cannot do may skip there.
 #
 #   tests/e2e/luban_package_cases.sh <luban-<version>-<platform>.tar.gz | .zip> <luban-e2e.oke>
 #
@@ -45,9 +45,11 @@ chmod +x "$cases"
 if [[ -n "$windows" ]]; then
     MCPP_BIN_LUBAN=$(cygpath -m "$image"); RUN_TEST_LOADER=$(cygpath -m "$top/bin/luban$exe")
 else
-    MCPP_BIN_LUBAN=$image; RUN_TEST_LOADER=$top/bin/luban
+    MCPP_BIN_LUBAN=$image; RUN_TEST_LOADER=$top/bin/okrun
 fi
 export MCPP_BIN_LUBAN RUN_TEST_LOADER
+# The test image is started by the runner's okrun, not by the one the package holds.
+runner=$(command -v okrun) || fail "no okrun on the path"
 unset LUBAN_HOME LUBAN_NATIVE LUBAN_OUTSIDE
 # The package's programs on the path, as a person who installed it has them: the cases make the
 # person's own terminal themselves, with the package's openhal-terminal.
@@ -55,7 +57,7 @@ export PATH="$top/bin:$PATH"
 
 log "the cases of runs against $name"
 status=0
-okrun "$cases" 2>&1 | tee "$root/cases.log" || status=$?
+"$runner" "$cases" 2>&1 | tee "$root/cases.log" || status=$?
 if grep -qE 'skip[^A-Za-z]*Terminal\.' "$root/cases.log"; then fail "a case of a terminal was skipped"; fi
 grep -qF 'Terminal.' "$root/cases.log" || fail "no case of a terminal was run"
 # Linux holds a program to what it is given, so every case of that runs there; only the one that needs

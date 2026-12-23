@@ -44,6 +44,11 @@ top="$root/install/$name"
 for file in "bin/luban$exe" bin/luban.okrun "bin/luban-native$exe" "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
+# The loader goes by its own name, and `luban` is a link to it that holds wherever the package is put.
+if [[ -z "$windows" ]]; then
+    [[ -f "$top/bin/okrun" && ! -L "$top/bin/okrun" ]] || fail "the package has no bin/okrun"
+    [[ -L "$top/bin/luban" && "$(readlink "$top/bin/luban")" == okrun ]] || fail "bin/luban is no link to okrun beside it"
+fi
 if [[ "$(uname -s)" == Linux ]]; then
     for file in bin/mvm.oke bin/openhal-cpu-kvm; do
         [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
@@ -98,7 +103,8 @@ for ((i = 0; ; i++)); do
     sleep 1
 done
 
-# A link from somewhere on a person's path to the package's program (Windows gives an ordinary user none).
+# A link from somewhere on a person's path to the package's program (Windows gives an ordinary user none):
+# a link to a link, since bin/luban is one, and the record is beside the second.
 if [[ -z "$windows" ]]; then
     log "started through a link"
     mkdir -p "$root/home/bin"

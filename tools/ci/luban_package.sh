@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The package `luban` of one platform, built on it: one archive that a person unpacks anywhere.
 #
-#   bin/luban             the openkal loader (okrun) under luban's name
-#   bin/luban.okrun       its launch record: the image is ../lib/<arch>/luban.oke
+#   bin/okrun             the openkal loader, under its own name: an image that starts another has its loader
+#                         started by this name, as has a system asked to start images as programs
+#   bin/luban             a link to it, relative (Windows: bin/luban.exe, a copy of it)
+#   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
 #   lib/<arch>/luban.oke  the program `luban` (run/), the same bytes on every system
 #   bin/luban-native      Luban OS's own program (tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
@@ -115,8 +117,11 @@ import gzip, io, pathlib, sys, tarfile, zipfile
 
 outdir, top, arch, exe, loader, image, native, mvm, terminal, *provider = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
+loader = pathlib.Path(loader).read_bytes()
+# Windows gives an ordinary user no link: there the name is a copy of the loader.
+links = [] if exe else [("bin/luban", "okrun")]
 files = [
-    (f"bin/luban{exe}", 0o755, pathlib.Path(loader).read_bytes()),
+    ("bin/luban.exe" if exe else "bin/okrun", 0o755, loader),
     ("bin/luban.okrun", 0o644, record.encode()),
     (f"lib/{arch}/luban.oke", 0o755, pathlib.Path(image).read_bytes()),
     (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
@@ -139,5 +144,9 @@ else:
             info = tarfile.TarInfo(f"{top}/{name}")
             info.mode, info.uid, info.gid, info.mtime, info.size = mode, 0, 0, 0, len(data)
             t.addfile(info, io.BytesIO(data))
+        for name, to in links:
+            info = tarfile.TarInfo(f"{top}/{name}")
+            info.type, info.linkname, info.mode, info.uid, info.gid, info.mtime = tarfile.SYMTYPE, to, 0o777, 0, 0, 0
+            t.addfile(info)
 print(f"[luban-package] {out}")
 PY
