@@ -9,7 +9,8 @@
 #
 # A run whose environment is another kernel's needs, beside the loader (run/src/kit.cppm), on Linux:
 #   bin/mvm.oke           the machine's program (run/tools/ci/mvm.sh), taken from beside <luban.oke>
-#   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal), static
+#   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal), static. Linked with glibc: it includes
+#                         linux/landlock.h, which the musl toolchain's kernel headers (4.19) do not have.
 # Another system has no provider in ohal, and its package neither of the two.
 #
 #   tools/ci/luban_package.sh <out-dir> <luban.oke> <loader>
@@ -91,18 +92,23 @@ if [[ -z "$ohal" ]]; then
         done
     fi
 fi
-programs=(openhal-terminal)
-[[ -z "$mvm" ]] || programs+=(openhal-cpu-kvm)
 built=()
-for program in "${programs[@]}"; do
-    args=(build -p "$program" --profile dist)
-    [[ -z "$target" ]] || args+=(--target "$target")
-    (cd "$ohal" && mcpp "${args[@]}") || fail "mcpp build -p $program failed"
+ohal_program() {    # name, the target's directory under target/, mcpp's options for it
+    local program=$1 under=$2 file
+    shift 2
+    (cd "$ohal" && mcpp build -p "$program" --profile dist "$@") || fail "mcpp build -p $program failed"
     # This target's build, the newest.
-    file=$(find "$ohal/target/${target:-}" -path '*/bin/*' -name "$program$exe" -type f -exec ls -t {} + | head -n 1)
-    [[ -f "$file" ]] || fail "$program$exe not found under $ohal/target"
+    file=$(find "$ohal/target/$under" -path '*/bin/*' -name "$program$exe" -type f -exec ls -t {} + | head -n 1)
+    [[ -f "$file" ]] || fail "$program$exe not found under $ohal/target/$under"
+    # On Linux they are to run on a system that has nothing of what built them.
+    if [[ "$plat" == linux-* ]] && command -v file >/dev/null; then
+        command file "$file" | grep -qE "statically linked|static-pie linked" || fail "$file is not statically linked"
+    fi
     built+=("$file")
-done
+}
+if [[ -n "$target" ]]; then ohal_program openhal-terminal "$target" --target "$target"
+else ohal_program openhal-terminal ""; fi
+[[ -z "$mvm" ]] || ohal_program openhal-cpu-kvm "$arch-linux-gnu" --static
 
 "$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
