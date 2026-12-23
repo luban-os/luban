@@ -21,9 +21,15 @@ void repository(const fs::path& at) {
     fs::create_directories(at / "refs");
 }
 
+// In no repository: the directory a test runner gives may lie in this one.
 struct Place {
-    fs::path top {plain(fs::canonical(temp_dir()).string())};
+    fs::path top {plain((fs::canonical(fs::temp_directory_path()) / std::format("luban-{:08x}{:08x}", std::random_device{}(), std::random_device{}())).string())};
     Home     home {top / "home/.luban"};
+    Place() { fs::create_directories(top); }
+    ~Place() {
+        std::error_code ignored;
+        fs::remove_all(top, ignored);
+    }
     std::string at(std::string_view name) const { return plain((top / name).string()); }
     std::vector<std::string> of(std::string_view name) const {
         const auto found = project_of(at(name), home);

@@ -13,11 +13,12 @@ import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
 import mcpplibs.os.net;
+import openkal.process;
 
 export namespace testing {
 
 using mcpplibs::mtest::child, mcpplibs::mtest::child_command, mcpplibs::mtest::skip;
-using mcpplibs::mtest::eq, mcpplibs::mtest::expect, mcpplibs::mtest::fatal, mcpplibs::mtest::temp_dir;
+using mcpplibs::mtest::eq, mcpplibs::mtest::expect, mcpplibs::mtest::fatal;
 using std::chrono_literals::operator""s, std::chrono_literals::operator""ms;
 using luban::run::Json, luban::run::Record, luban::run::RunId, luban::run::State, luban::run::How;
 namespace os  = mcpplibs::os;
@@ -29,6 +30,13 @@ bool eventually(const std::function<bool()>& holds, std::chrono::milliseconds mo
     for (const auto end = std::chrono::steady_clock::now() + most; !holds(); std::this_thread::sleep_for(10ms))
         if (std::chrono::steady_clock::now() > end) return false;
     return true;
+}
+
+// Ends one program, which was started in a unit of its own, as nobody asks to be ended; what it started in others goes
+// on. Where units are one within another, ending the program's would end those as well.
+void kill(process& program) {
+    if (kal::process::has(kal::process::terminate_asks)) program.kill();
+    else program.terminate();
 }
 
 std::string read(const fs::path& file) {
@@ -164,11 +172,24 @@ std::vector<std::string> agent(std::string_view name, std::vector<std::string> w
 
 // ── projects ─────────────────────────────────────────────────────────
 
+// A directory that goes with the case, in no repository: the one a test runner gives may lie in this one, and a project
+// begins at the first repository above.
+struct Scratch {
+    fs::path at {fs::path{run::plain(fs::canonical(fs::temp_directory_path()).string())}
+                 / std::format("luban-{:08x}{:08x}", std::random_device{}(), std::random_device{}())};
+    Scratch() { fs::create_directories(at); }
+    Scratch(const Scratch&) = delete;
+    ~Scratch() {
+        std::error_code ignored;
+        fs::remove_all(at, ignored);
+    }
+};
+
 // git as these cases use it: with the settings of nobody.
 const std::vector<std::pair<std::string, std::string>>& of_nobody() {
     static const std::vector<std::pair<std::string, std::string>> all {
         {"GIT_AUTHOR_NAME", "a"}, {"GIT_AUTHOR_EMAIL", "a@example.org"}, {"GIT_COMMITTER_NAME", "a"}, {"GIT_COMMITTER_EMAIL", "a@example.org"},
-        {"GIT_CONFIG_NOSYSTEM", "1"}, {"GIT_CONFIG_GLOBAL", (fs::path{run::plain(temp_dir().string())} / "no-settings").string()},
+        {"GIT_CONFIG_NOSYSTEM", "1"}, {"GIT_CONFIG_GLOBAL", (fs::temp_directory_path() / "no-settings-of-luban").string()},
         {"GIT_CONFIG_COUNT", "2"}, {"GIT_CONFIG_KEY_0", "init.defaultBranch"}, {"GIT_CONFIG_VALUE_0", "main"},
         {"GIT_CONFIG_KEY_1", "protocol.file.allow"}, {"GIT_CONFIG_VALUE_1", "always"}};
     return all;
@@ -362,8 +383,9 @@ struct Said {
 
 class Luban {
 public:
-    run::Home home {run::plain(temp_dir().string()) + "/home"};
-    fs::path  here {run::plain(temp_dir().string()) + "/work"};    // where its commands are given
+    std::shared_ptr<const Scratch> scratch {std::make_shared<Scratch>()};
+    run::Home home {scratch->at / "home"};
+    fs::path  here {scratch->at / "work"};    // where its commands are given
 
     Luban() {
         fs::create_directories(home.root);

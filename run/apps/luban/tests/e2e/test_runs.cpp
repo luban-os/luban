@@ -145,7 +145,7 @@ UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}
     RunId one = 0, two = 0;
     auto first  = luban.start({}, agent("count", {a.string()}), one);
     auto second = luban.start({"--agent", "--in", "direct"}, agent("count", {b.string()}), two);
-    manager.kill();
+    kill(manager);
     expect(counts(a) && counts(b)) << "nothing of it is the runs'";
     // The first ends while there is no manager, or while a guard starts one: its status is not lost.
     std::ofstream{a.string() + std::string{kEnough}} << ".";
@@ -166,7 +166,7 @@ UTest Run__ARunWithoutItsGuardIsStillStopped{"Run.ARunWithoutItsGuardIsStillStop
     auto works = luban.start({}, agent("count", {counter.string()}), id);
     expect(fatal(counts(counter)));
     const bool kept = whole(luban.of(id));
-    works.kill();
+    kill(works);
     if (kept) {
         expect(counts(counter)) << "the run goes on";
         expect(eq(luban.of(id).state, State::running));
@@ -189,8 +189,8 @@ UTest Run__BothMayBeGoneAndNothingIsClaimed{"Run.BothMayBeGoneAndNothingIsClaime
     RunId id = 0;
     auto works = luban.start({}, agent("count", {counter.string()}), id);
     expect(fatal(counts(counter)));
-    manager.kill();
-    works.kill();
+    kill(manager);
+    kill(works);
     expect(counts(counter));
     // Whoever manages now has only the reference: it says that a program runs, or that this cannot be told.
     const bool told = eventually([&] { return luban.listed(false).size() == 1; });

@@ -15,7 +15,7 @@ namespace {
 using Words = std::vector<std::string>;
 
 struct Person : Luban {
-    fs::path itself = fs::path{run::plain(temp_dir().string())} / "person";
+    fs::path itself = scratch->at / "person";
     fs::path project = here / "app";
 
     Person() {

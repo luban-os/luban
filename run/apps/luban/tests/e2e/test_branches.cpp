@@ -329,7 +329,7 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     expect(fatal(eventually([&] { return fs::exists(ready); })));
     luban.end("versions");
     expect(eq(changed(luban, 1), Words{"added made"})) << "asked while the run goes on, of another program that keeps them";
-    manager.kill();
+    kill(manager);
     expect(eq(changed(luban, 1), Words{"added made"}));
     write(enough, ".");
     expect(eq(works->wait()->shell_code(), 0) && shape(p.at) == before);
