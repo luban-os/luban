@@ -46,6 +46,30 @@ jobs:
         if: always()
         run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
 
+  # The cases of a run in a machine, on a runner with KVM, where none of them is skipped.
+  machine:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # GitHub's documented rule for hardware acceleration on its Linux runners.
+      - name: Let this user use /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: bash tools/ci/tools.sh mcpp mtest okrun
+      - name: A Linux, mvm, the processors' provider and the maker of terminals
+        run: bash tools/ci/kvm.sh
+      - name: Test
+        run: mtest run --set full --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
+      - name: Gate (failures and requirements, those of a machine too)
+        run: mtest gate --set full --group "$GITHUB_RUN_ID"
+      - name: Report
+        if: always()
+        run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
   images:
     name: images (built once)
     needs: lint
