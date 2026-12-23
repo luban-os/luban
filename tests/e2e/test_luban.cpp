@@ -66,6 +66,11 @@ end
 )LUA", program.dump());
 }
 
+// The program in a test home's bin/, as a release names it.
+std::string native_(const tk::Home& home) {
+    return (home.dir() / "bin" / (tk::is_windows ? "luban-native.exe" : "luban-native")).string();
+}
+
 // A home with a fixture index (one template that declares a root and one
 // package), xlings and luban (as a release lays it out) in its bin/, and a bwrap of its own that
 // says yes.
@@ -207,7 +212,7 @@ end
         {"index_repos", Json::array({{{"name", "xim"}, {"url", primary.generic_string()}, {"source", "git"}},
                                     {{"name", "fixture"}, {"url", repo.generic_string()}, {"source", "git"}}})}};
     tk::write_file(home.dir() / ".xlings.json", config.dump());
-    fs::create_directories(home.dir() / "bin");
+    luban_e2e::place_xlings(home.dir());
     // Linked where the file system allows (a sanitizer build is hundreds of
     // megabytes, and every test here makes a home), else copied.
     const auto place = [](const fs::path& from, const fs::path& to) {
@@ -215,9 +220,7 @@ end
         fs::create_hard_link(from, to, ec);
         if (ec) fs::copy_file(from, to);
     };
-    place(tk::xlings_binary(), home.dir() / "bin/xlings");
-    const std::string exe = tk::is_windows ? ".exe" : "";
-    place(luban, home.dir() / "bin" / ("luban-native" + exe));
+    place(luban, native_(home));
     if constexpr (tk::is_windows) place(luban, home.dir() / "bin/luban.exe");
     else fs::create_symlink("luban-native", home.dir() / "bin/luban");
     const auto bwrap = home.dir() / "data/xpkgs/xim-x-bwrap/0.11.2/bin/bwrap";
@@ -233,7 +236,7 @@ std::string svc_settings_desktop(const tk::Home& home, std::string_view name);
 
 tk::RunResult run_luban(const tk::Home& home, std::vector<std::string> args, bool pty = false) {
     tk::RunOptions o;
-    o.argv = {(home.dir() / "bin/luban-native").string()};
+    o.argv = {native_(home)};
     o.argv.insert(o.argv.end(), args.begin(), args.end());
     o.env = home.env();
     o.env["XLINGS_TOOLS_SEARCH"] = "home";
@@ -339,7 +342,7 @@ E2E Luban__AProgramDescribesTheVerbsRunsOneAndTheJournalSaysWhoAndWhy{"Luban.APr
 
     // Who: the agent that runs it says so through XLINGS_ACTOR.
     tk::RunOptions o;
-    o.argv = {(home.dir() / "bin/luban-native").string(), "interface", "status", "--args", "{}"};
+    o.argv = {native_(home), "interface", "status", "--args", "{}"};
     o.env = home.env();
     o.env["XLINGS_TOOLS_SEARCH"] = "home";
     o.env["XLINGS_ACTOR"] = "agent:tester;via=person:dev";
@@ -404,7 +407,7 @@ E2E Luban__TheJournalSaysWhoRanItAndHowItKnows{"Luban.TheJournalSaysWhoRanItAndH
     int runs = 0;
     const auto first_line = [&](std::vector<std::string> args, std::map<std::string, std::string> env) {
         tk::RunOptions o;
-        o.argv = {(home.dir() / "bin/luban-native").string()};
+        o.argv = {native_(home)};
         o.argv.insert(o.argv.end(), args.begin(), args.end());
         o.env = home.env();
         o.env["XLINGS_TOOLS_SEARCH"] = "home";
@@ -601,7 +604,7 @@ E2E Luban__TheRunningPhaseLineFitsTheTerminal{"Luban.TheRunningPhaseLineFitsTheT
     if (!bin) skip((std::ostringstream{} << "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)").str());
     auto home = luban_home("luban-progress-width", *bin);
     tk::RunOptions o;
-    o.argv = {(home.dir() / "bin/luban-native").string(), "new", "box-with-a-rather-long-name", "--xpkg",
+    o.argv = {native_(home), "new", "box-with-a-rather-long-name", "--xpkg",
               "fixture:my-os@1.0.0", "-y"};
     o.env = home.env();
     o.env["XLINGS_TOOLS_SEARCH"] = "home";
@@ -858,7 +861,7 @@ E2E Luban__WhatASystemNeedsThatThisLubanLacksIsSaid{"Luban.WhatASystemNeedsThatT
     expect(ne(plain.out.find("network   like the host"), std::string::npos)) << plain.out;
     expect(fatal(eq(run_luban(home, {"config", "plain", "--mode", "machine"}).exit_code, 0)));
     tk::RunOptions o;
-    o.argv = {(home.dir() / "bin/luban-native").string(), "status", "plain"};
+    o.argv = {native_(home), "status", "plain"};
     o.env = home.env();
     o.env["XLINGS_TOOLS_SEARCH"] = "home";
     o.env["HTTPS_PROXY"] = "http://127.0.0.1:7890";
@@ -1076,7 +1079,7 @@ E2E Luban__AnArchiveIsImportedWithoutTheNetworkFromWhatItCarries{"Luban.AnArchiv
     for (const auto* gone : {"index", "primary"}) fs::remove_all(home.root() / gone, ec);
     for (const auto& d : fs::directory_iterator(home.dir() / "domains", ec)) fs::remove_all(d.path() / "private/data/xpkgs", ec);
     tk::RunOptions o;
-    o.argv = {"unshare", "-rn", (home.dir() / "bin/luban-native").string(), "import", file.string()};
+    o.argv = {"unshare", "-rn", native_(home), "import", file.string()};
     o.env = home.env();
     o.env["XLINGS_TOOLS_SEARCH"] = "home";
     o.env.erase("XLINGS_SUBOS_MODE");
@@ -1092,7 +1095,7 @@ E2E Luban__AnArchiveIsImportedWithoutTheNetworkFromWhatItCarries{"Luban.AnArchiv
     // §9.3 -- the no-network cases run in a network namespace; entering one,
     // which needs the release client, is the fresh suite's).
     tk::RunOptions n = o;
-    n.argv = {"unshare", "-rn", (home.dir() / "bin/luban-native").string(), "new", "box2", "--xpkg", "fixture:my-os@1.0.0", "-y"};
+    n.argv = {"unshare", "-rn", native_(home), "new", "box2", "--xpkg", "fixture:my-os@1.0.0", "-y"};
     const auto made = tk::run(n);
     expect(eq(made.exit_code, 0)) << made.transcript();
 }};
@@ -1249,7 +1252,7 @@ E2E Luban__AMoveThisHostCannotMakeCarriesNothingAway{"Luban.AMoveThisHostCannotM
     fs::permissions(no_bwrap, fs::perms::owner_all, fs::perm_options::add);
     const auto run_luban = [&](std::vector<std::string> args) {
         tk::RunOptions o;
-        o.argv = {(home.dir() / "bin/luban-native").string()};
+        o.argv = {native_(home)};
         o.argv.insert(o.argv.end(), args.begin(), args.end());
         o.env = home.env();
         o.env["XLINGS_TOOLS_SEARCH"] = "home";
@@ -1455,7 +1458,7 @@ E2E Luban__TheSelfCheckAnswersOnlyInsideASystem{"Luban.TheSelfCheckAnswersOnlyIn
     expect(ne(outside.err.find("not a Luban system"), std::string::npos)) << outside.transcript();
     expect(ne(outside.err.find("luban status <name> --check"), std::string::npos)) << outside.transcript();
     tk::RunOptions o;
-    o.argv = {(home.dir() / "bin/luban-native").string(), "__check", "--json", "--fast"};
+    o.argv = {native_(home), "__check", "--json", "--fast"};
     o.env = home.env();
     o.env["XLINGS_ROOT_INSTANCE"] = "box";
     auto inside = tk::run(o);

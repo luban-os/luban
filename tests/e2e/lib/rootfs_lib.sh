@@ -12,8 +12,7 @@ rootfs_home() {
     # The caller creates a new private test home; never empty an existing home.
     [[ ! -e "$dir" ]] || fail "test home already exists: $dir"
     mkdir -p "$dir"
-    mkdir -p "$dir/bin"
-    cp "$BIN" "$dir/bin/xlings"
+    place_xlings "$dir" "$BIN"
     # luban beside it, as a release of Luban lays it out: luban-native, luban-init (a root's
     # /usr/bin/luban-init is what a Luban edition's init restarts into) and `luban`.
     local luban; luban="$(find_luban_bin)"
@@ -22,6 +21,7 @@ rootfs_home() {
     # XLINGS_TEST_INDEX: an index to use instead of the published one (a
     # local checkout while its PR is open); in CI, the index under test that
     # tools/ci/xlings_tools.sh checked out, when there is one.
+    # XLINGS_TEST_MIRROR: GLOBAL, or CN where GLOBAL's endpoints only time out.
     local index="${XLINGS_TEST_INDEX:-}"
     [[ -z "$index" && -d "${XLINGS_TOOLS_HOME:-}/index-under-test" ]] && index="$XLINGS_TOOLS_HOME/index-under-test"
     if [[ -n "$index" ]]; then

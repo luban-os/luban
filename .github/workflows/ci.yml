@@ -44,7 +44,7 @@ jobs:
       - name: Install xlings (Unix)
         if: runner.os != 'Windows'
         run: |
-          curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+          bash tools/ci/xlings_install.sh
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
 
       - name: Install xlings (Windows)
@@ -79,9 +79,9 @@ jobs:
       # release archive with this luban, and the ledger, are the integration workflow's.
       - name: Test
         run: |
-          if [ -z "${XLINGS_BIN:-}" ]; then
-            XLINGS_BIN="$HOME/.xlings/bin/xlings"; [ -f "$XLINGS_BIN" ] || XLINGS_BIN="$HOME/.xlings/bin/xlings.exe"
-          fi
+          # An xlings that runs in a test's home: the candidate as it is, the installed release laid
+          # out (the default where there is no candidate).
+          XLINGS_BIN="$(bash tools/ci/xlings_root.sh "$RUNNER_TEMP/xlings-root" ${XLINGS_BIN:+"$XLINGS_BIN"})"
           export XLINGS_BIN
           mtest run --set ci --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH" \
             --report-json target/mtest/report.json --md target/mtest/report.md

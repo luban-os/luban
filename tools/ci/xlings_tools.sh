@@ -19,19 +19,8 @@ home="${XLINGS_TOOLS_HOME:-${RUNNER_TEMP:-/tmp}/xlings-tools}"
 export XLINGS_HOME="$home" XLINGS_NON_INTERACTIVE=1
 X="$home/bin/xlings"
 if [[ ! -x "$X" ]]; then
-  arch="$(uname -m)"
-  # The newest release from the releases/latest redirect: the API's anonymous
-  # limit is shared by a runner's IP and answers 403 when spent.
-  tag="$(curl -fsSIL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/openxlings/xlings/releases/latest | sed -n 's|.*/releases/tag/||p')"
-  [[ -n "$tag" ]] || tag="$(curl -fsSL https://api.github.com/repos/openxlings/xlings/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
-  [[ -n "$tag" ]] || { echo "cannot tell the newest xlings release" >&2; exit 1; }
-  v="${tag#v}"
-  w="$(mktemp -d)"
-  curl -fsSL --retry 3 -o "$w/x.tar.gz" "https://github.com/openxlings/xlings/releases/download/$tag/xlings-$v-linux-$arch.tar.gz"
-  curl -fsSL --retry 3 -o "$w/x.tar.gz.sha256" "https://github.com/openxlings/xlings/releases/download/$tag/xlings-$v-linux-$arch.tar.gz.sha256"
-  [[ "$(sha256sum "$w/x.tar.gz" | cut -d' ' -f1)" == "$(cut -d' ' -f1 "$w/x.tar.gz.sha256")" ]] || { echo "xlings $v: digest mismatch" >&2; exit 1; }
-  tar -xzf "$w/x.tar.gz" -C "$w"
-  (cd "$w"/xlings-*/ && ./bin/xlings self install </dev/null >/dev/null)
+  log="$(mktemp)"
+  bash "$(dirname "$0")/xlings_install.sh" "$home" </dev/null >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
   if [[ -n "${XLINGS_TOOLS_INDEX_REF:-}" ]]; then
     git clone -q --depth 1 --branch "$XLINGS_TOOLS_INDEX_REF" https://github.com/openxlings/xim-pkgindex.git "$home/index-under-test"
     python3 - "$home/.xlings.json" "$home/index-under-test" <<'PY2'

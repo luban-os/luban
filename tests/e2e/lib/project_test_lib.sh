@@ -3,7 +3,8 @@ set -euo pipefail
 
 # What Luban's shell scenarios share (from xlings' tests/e2e/project_test_lib.sh, kept here: luban
 # depends on no xlings code, D72). The xlings under test is a program: XLINGS_BIN, or the bin/xlings
-# of XLINGS_TARBALL (an xlings release archive). The luban under test is this repository's build:
+# of XLINGS_TARBALL (an xlings release archive), made to run in a home of its own
+# (tools/ci/xlings_root.sh). The luban under test is this repository's build:
 # LUBAN_BIN, or the newest target/*/bin/luban-tool/luban-native.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
@@ -17,20 +18,35 @@ fail() { echo "[luban-e2e] FAIL: $*" >&2; exit 1; }
 
 find_xlings_bin() {
   local candidate="${XLINGS_BIN:-}"
-  if [[ -n "$candidate" && -f "$candidate" && -x "$candidate" ]]; then
-    printf '%s\n' "$candidate"
-    return 0
-  fi
-  if [[ -n "${XLINGS_TARBALL:-}" && -f "$XLINGS_TARBALL" ]]; then
-    local dir="${E2E_RUNTIME_ROOT:-${TMPDIR:-/tmp}/xlings-e2e-$(id -u)}/xlings-under-test"
+  if [[ -z "$candidate" || ! -f "$candidate" || ! -x "$candidate" ]]; then
+    [[ -n "${XLINGS_TARBALL:-}" && -f "$XLINGS_TARBALL" ]] || fail "no xlings under test: set XLINGS_BIN or XLINGS_TARBALL"
+    local dir="$E2E_RUNTIME_ROOT/xlings-under-test"
     if [[ ! -x "$dir/bin/xlings" ]]; then
       rm -rf "$dir"; mkdir -p "$dir"
       tar -xzf "$XLINGS_TARBALL" -C "$dir" --strip-components=1 || fail "cannot unpack $XLINGS_TARBALL"
     fi
-    printf '%s\n' "$dir/bin/xlings"
-    return 0
+    candidate="$dir/bin/xlings"
   fi
-  fail "no xlings under test: set XLINGS_BIN or XLINGS_TARBALL"
+  "$ROOT_DIR/tools/ci/xlings_root.sh" "$E2E_RUNTIME_ROOT/xlings-root" "$candidate" || fail "no runnable xlings at $candidate"
+}
+
+# <xlings> (find_xlings_bin's) as <home>'s bin/xlings, with what a release holds beside it: the
+# images (lib/<arch>/xlings.oke) and the doors (libexec/), where there are any.
+place_xlings() {
+  local home_dir="$1" bin="$2" root image arch
+  root="$(dirname "$(dirname "$bin")")"
+  mkdir -p "$home_dir/bin"
+  cp "$bin" "$home_dir/bin/xlings"
+  for image in "$root"/lib/*/xlings.oke; do
+    [[ -f "$image" ]] || continue
+    arch="$(basename "$(dirname "$image")")"
+    mkdir -p "$home_dir/lib/$arch"
+    cp "$image" "$home_dir/lib/$arch/"
+  done
+  if [[ -d "$root/libexec/xlings" ]]; then
+    mkdir -p "$home_dir/libexec"
+    cp -R "$root/libexec/xlings" "$home_dir/libexec/"
+  fi
 }
 
 find_luban_bin() {
@@ -119,39 +135,6 @@ restore_scenario() {
     cp "$backup_file" "$scenario_dir/.xlings.json"
     rm -f "$backup_file"
   fi
-}
-
-# An isolated home defaults to the GLOBAL mirror, and from inside China every
-# index sync then sits on an unreachable host until it times out — which does
-# not look like a network problem, it looks like the command under test
-# hanging. Measured on this suite: subos_events 817s, subos_profile_upgrade
-# 650s, cli_short_alias_removal 406s, all of it waiting on GLOBAL endpoints.
-#
-# So the default stays GLOBAL (CI runs on github.com and cannot reach the CN
-# endpoints, which need auth), and the knob is an env var:
-#
-#     XLINGS_TEST_MIRROR=CN bash tests/e2e/run_all.sh <tarball>
-#
-# Set it for every local run. A caller passing $2 explicitly still wins.
-write_home_config() {
-  local home_dir="$1"
-  local mirror="${2:-${XLINGS_TEST_MIRROR:-GLOBAL}}"
-  local index_dir="${3:-$FIXTURE_INDEX_DIR}"
-  local index_name="${4:-xim}"
-  mkdir -p "$home_dir"
-  mkdir -p "$home_dir/subos/default/bin"
-  cp "$(find_xlings_bin)" "$home_dir/xlings"
-  cat > "$home_dir/.xlings.json" <<EOF
-{
-  "mirror": "$mirror",
-  "index_repos": [
-    {
-      "name": "$index_name",
-      "url": "$index_dir"
-    }
-  ]
-}
-EOF
 }
 
 run_xlings() {

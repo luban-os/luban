@@ -2,8 +2,14 @@
 
 `tests/unit` and `tests/e2e` are mcpplibs.mtest programs (`luban.testkit` from base); every case
 covers a requirement of `tests/ledgers/luban.txt` with `clause{"ID"}`. The e2e cases drive an xlings
-program (`$XLINGS_BIN`, the latest release in CI) and this repository's `luban-native` (`$LUBAN_BIN`)
-and `luban-os`.
+program (`$XLINGS_BIN`) and this repository's `luban-native` (`$LUBAN_BIN`) and `luban-os`. An
+installed xlings runs only in its own home, so `$XLINGS_BIN` is that release laid out beside its
+image (in CI, the latest release; on Linux, xlings' candidate):
+
+```bash
+export XLINGS_BIN="$(bash tools/ci/xlings_root.sh target/xlings-root)"   # from ~/.xlings
+mtest run --set ci
+```
 
 ## A window (the Luban OS app)
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The xlings a Linux job builds with: the latest release (its quick installer), on PATH for this and the
+# The xlings a Linux job builds with: the latest release (xlings_install.sh), on PATH for this and the
 # later steps, and the tools .xlings.json names, installed with retries (a mirror may rate-limit).
 #
 #   tools/ci/xlings_setup.sh
 set -euo pipefail
-curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+bash "$(dirname "$0")/xlings_install.sh"
 export PATH="$HOME/.xlings/subos/current/bin:$PATH"
 [[ -z "${GITHUB_PATH:-}" ]] || echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
 for attempt in 1 2 3 4 5; do

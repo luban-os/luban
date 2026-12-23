@@ -2,7 +2,7 @@
 // is built here; the xlings it runs is $XLINGS_BIN and carries no luban): LUBAN_BIN / LUBAN_OS_BIN
 // when set, else the newest build of the package under this checkout's target/ (mcpp build -p
 // luban-tool, -p luban-os); xdesk is XDESK_BIN (luban-os/xdesk's build). Never a program beside the
-// xlings: that would be a released one.
+// xlings: that would be a released one. A test home's xlings is place_xlings'.
 export module luban.test.support.programs;
 
 import std;
@@ -49,5 +49,26 @@ std::optional<fs::path> app_binary() { return built("LUBAN_OS_BIN", "luban-os", 
 std::optional<fs::path> xdesk_binary() {
     if (const char* forced = std::getenv("XDESK_BIN"); forced && *forced) return fs::path(forced);
     return std::nullopt;
+}
+
+// The xlings under test as `home`'s bin/xlings, as a release lays it out: a package as testkit
+// places one, else the program with the images beside it (lib/<arch>/xlings.oke), which is what an
+// installed xlings' root holds (tools/ci/xlings_root.sh).
+void place_xlings(const fs::path& home) {
+    const auto xlings = luban::testkit::xlings_binary();
+    const auto entry = home / "bin" / (luban::testkit::is_windows ? "xlings.exe" : "xlings");
+    if (luban::testkit::xlings_is_package()) return luban::testkit::place_entry(entry);
+    // Linked where the file system allows (every test makes a home), else copied.
+    const auto place = [](const fs::path& from, const fs::path& to) {
+        fs::create_directories(to.parent_path());
+        std::error_code ec;
+        fs::create_hard_link(from, to, ec);
+        if (ec) fs::copy_file(from, to);
+    };
+    place(xlings, entry);
+    for (const auto* arch : {"x86_64", "aarch64"}) {
+        const auto image = fs::path("lib") / arch / "xlings.oke";
+        if (const auto from = xlings.parent_path().parent_path() / image; fs::is_regular_file(from)) place(from, home / image);
+    }
 }
 }  // namespace luban_e2e
