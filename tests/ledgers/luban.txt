@@ -563,6 +563,9 @@ LUBAN-MACHINE-FILES
 # qemu that does not start leaves the machine in software; the machine's kernel has DRM and
 # virtio-gpu built in, its render node is its users'
 LUBAN-MACHINE-GPU
+# a system in its own userland has the luban that made it, whole: where `luban` is an image, its loader, the record of
+# its name and what it starts beside it; a file that is the same stays, another is replaced in one step
+LUBAN-PLACED
 # a name being made is held until its making ends: another process, or another of the window's
 # tasks in the same process, is told it is being made; a reservation whose process is gone (the
 # old format: a process id alone) is taken over

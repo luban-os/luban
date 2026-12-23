@@ -21,6 +21,7 @@ import luban.subos.rootfs;
 import luban.subos.session;
 import luban.subos.service.root;
 import luban.service.content_port;
+import luban.service.placed;
 import luban.service.archive;
 import luban.service.session;
 
@@ -357,13 +358,8 @@ std::expected<std::vector<Environment>, std::string> list(const Context& c) {
 
 namespace {
 
-// An edition's declared login shell, set when the root has it; said, and
-// left to the root's best, when it does not.
-// A system in its own userland (the /xlings domain) runs this luban. Beside the domain's entry:
-// luban-native, luban-init (the same program, a machine's first process) and `luban` (what a person
-// there types: the one beside the program, else the program), replaced whole when they differ. The
-// program is this process when it is that one (the CLI), else the one beside the Luban OS app.
-// Until editions carry `luban:luban` (design 2026-12-11 §12.1).
+// A system in its own userland (the /xlings domain) runs this luban. The program is this process when it is luban-native
+// (the CLI), else the one beside the Luban OS app. Until editions carry `luban:luban` (design 2026-12-11 §12.1).
 std::optional<std::string> place_self_(const Context& c, std::string_view name) {
     const auto at = luban::subos::locate(HomeView{c.home}, name);
     if (!at.domain) return std::nullopt;
@@ -372,28 +368,12 @@ std::optional<std::string> place_self_(const Context& c, std::string_view name) 
     const auto file = self.filename().string();
     const auto native = file.starts_with("luban") && !file.starts_with("luban-os") ? self : self.parent_path() / "luban-native";
     if (!fs::is_regular_file(native, ec)) return std::nullopt;
-    const auto here = native.parent_path();
-    for (const auto* tool : {"luban-native", "luban-init", "luban"}) {
-        const auto source = fs::is_regular_file(here / tool, ec) ? here / tool : native;
-        const auto target = at.home.home / "bin" / tool;
-        if (fs::is_regular_file(target, ec) && fs::file_size(source, ec) == fs::file_size(target, ec)
-            && luban::platform::read_file_to_string(source.string()) == luban::platform::read_file_to_string(target.string()))
-            continue;
-        const auto staged = fs::path(target.string() + ".luban.new");
-        fs::remove(staged, ec);
-        if (!fs::copy_file(source, staged, ec) || ec)
-            return std::format("{} could not be placed: {}", target.string(), ec.message());
-        fs::permissions(staged, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec
-                                | fs::perms::others_read | fs::perms::others_exec, ec);
-        fs::rename(staged, target, ec);
-        if (ec) {
-            fs::remove(staged, ec);
-            return std::format("{} could not be placed: {}", target.string(), ec.message());
-        }
-    }
+    if (const auto placed = place_luban(native, at.home.home / "bin"); !placed) return placed.error();
     return std::nullopt;
 }
 
+// An edition's declared login shell, set when the root has it; said, and
+// left to the root's best, when it does not.
 void preset_login_shell_(const Context& c, std::string_view name, std::string shell = {}) {
     const auto usr = usr_of(c.home, name);
     const auto root = root_of(c.home, name);
