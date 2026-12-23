@@ -3,6 +3,7 @@
 # fetched (agent mode: exit 2 and the command), each edition the index has is
 # made and entered, and luban reports them.
 source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/luban-layout.sh"
 has() { X info "subos:$1" >/dev/null 2>&1; }   # search echoes the query: not a test
 first=tiny; has luban-nano && first=nano
 if [[ -z "${HM_SETUP_DONE:-}" ]] && ! X self doctor --isolation >/dev/null 2>&1; then

@@ -2,10 +2,11 @@
 # At a terminal, making an environment finishes (a nested install once
 # stopped on SIGTTOU and waited forever).
 source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/luban-layout.sh"
 command -v script >/dev/null || skip "no script(1) for a terminal"
 require_isolation
 edition=tiny; X info subos:luban-nano >/dev/null 2>&1 && edition=nano
-step "luban new at a terminal finishes ($edition)" ok -- timeout 900 script -qec "$XLINGS_HOME/bin/luban new hmtt --edition $edition" /dev/null
+step "luban new at a terminal finishes ($edition)" ok -- timeout 900 script -qec "$XLINGS_HOME/bin/luban-native new hmtt --edition $edition" /dev/null
 # What making it says reaches the terminal (L §5): the downloads and the
 # installs, under the "making" line, rewritten in place -- with a share when
 # something is fetched (a host that fetched it all before fetches nothing).
@@ -23,7 +24,7 @@ absent() { ! grep -Eqi -- "$1" <<<"$LAST_OUT"; }
 # are read by the terminal queries of the commands starting up (the colour
 # probe), as they would be on any terminal.
 step "luban enter: the prompt, job control, and an install inside finishes" ok "luban\\].*@$shelled:" -- \
-    bash -c "( sleep 10; printf 'echo PROMPT=\$PS1\n'; sleep 2; printf 'tty; sleep 30 & jobs; kill %%1; echo JOBS=\$?\n'; sleep 3; printf 'cd /usr/bin; echo USRBIN=\$(pwd -P); cd /lib; echo LIB=\$(pwd -P); cd\n'; sleep 2; printf 'xlings install -y ninja; echo INSTALL=\$?\n'; sleep 240 ) | timeout 600 script -qec '$XLINGS_HOME/bin/luban enter $shelled' /dev/null"
+    bash -c "( sleep 10; printf 'echo PROMPT=\$PS1\n'; sleep 2; printf 'tty; sleep 30 & jobs; kill %%1; echo JOBS=\$?\n'; sleep 3; printf 'cd /usr/bin; echo USRBIN=\$(pwd -P); cd /lib; echo LIB=\$(pwd -P); cd\n'; sleep 2; printf 'xlings install -y ninja; echo INSTALL=\$?\n'; sleep 240 ) | timeout 600 script -qec '$XLINGS_HOME/bin/luban-native enter $shelled' /dev/null"
 check "the install inside ended" -- grep -q 'INSTALL=0' <<<"$LAST_OUT"
 # The shell has its own terminal and job control (L §4): no warning from sh,
 # bash or fish, a terminal name, and a background job it can list and end.

@@ -188,7 +188,7 @@ public:
     static std::unique_ptr<Display> machine(const fs::path& home, const std::string& name, const std::string& session,
                                             opensal::Size size, ClipboardGrant clip, bool sound, std::function<void()> wake,
                                             std::string& error);
-    // In a sandbox: `xlings subos use <name> --cmd 'luban __desktop <session>'`,
+    // In a sandbox: `xlings subos use <name> --cmd 'luban-native __desktop <session>'`,
     // opensal.wire on its standard input and output.
     static std::unique_ptr<Display> sandbox(const fs::path& xlings, const fs::path& luban, const fs::path& home,
                                             const std::string& name, const std::string& session, const std::string& persist,

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # luban's release payload: luban-<version>-<platform>.tar.gz (.zip on Windows), built here -- the
-# Luban OS tool and stage-0 in one binary (static on Linux), shipped as bin/luban and, on Linux,
-# bin/luban-init (a machine's init=, which an export copies from beside the entry). xim:luban
-# installs it beside the xlings it runs (design 2026-12-11 supplement three: xlings' archive carries
-# xlings alone).
+# Luban OS tool and stage-0 in one binary (static on Linux), shipped as bin/luban-native and, on
+# Linux, bin/luban-init (a machine's init=, which an export copies from beside the entry), with
+# bin/luban the same program. xim:luban installs it beside the xlings it runs (design 2026-12-11
+# supplement three: xlings' release carries none of it).
 #
 #   tools/luban_release.sh <out-dir>
 #
 # The version is luban's (`luban --version`: luban::service::kVersion, os/service/src/service.cppm).
 # MCPP_TARGET picks the target (Linux default: <arch>-linux-musl, the static build); the platform
-# name is the one xlings' archives use (linux-x86_64, linux-aarch64, macosx-arm64, windows-x86_64).
+# name is <os>-<arch> (linux-x86_64, linux-aarch64, macosx-arm64, windows-x86_64).
 set -euo pipefail
 
 outdir=${1:?usage: luban_release.sh <out-dir>}
@@ -31,7 +31,7 @@ esac
 args=(build -p luban-tool --profile dist)
 [[ -n "$target" ]] && args+=(--target "$target")
 mcpp "${args[@]}" || fail "mcpp build -p luban-tool failed"
-exe=luban; [[ "$plat" == windows-* ]] && exe=luban.exe
+exe=luban-native; [[ "$plat" == windows-* ]] && exe=luban-native.exe
 bin="$(find "target/${target:-}" -path "*/bin/luban-tool/$exe" -type f -exec ls -t {} + | head -1)"   # this target's build
 [[ -f "$bin" ]] || fail "$exe not found under target/*/bin/luban-tool"
 if [[ "$plat" == linux-* ]] && command -v file >/dev/null; then
@@ -46,19 +46,24 @@ windows = plat.startswith("windows")
 top = f"luban-{version}-{plat}"
 data = src.read_bytes()
 provenance = f"luban {version} ({plat}): built from luban-os/luban by tools/luban_release.sh\n".encode()
-names = ["luban.exe"] if windows else (["luban", "luban-init"] if plat.startswith("linux") else ["luban"])
+# The program is bin/luban-native (luban-init, on Linux, is a copy of it). bin/luban, what a person
+# types, is the same program: a link to it, a copy on Windows. It is laid out here and nowhere else;
+# the luban image takes its place.
+suffix = ".exe" if windows else ""
+native, front = f"luban-native{suffix}", f"luban{suffix}"
+names = [native] + (["luban-init"] if plat.startswith("linux") else [])
 
 if windows:
     out = outdir / f"{top}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for n in names:
+        for n in names + [front]:
             z.writestr(zipfile.ZipInfo(f"{top}/bin/{n}", (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
         z.writestr(zipfile.ZipInfo(f"{top}/README.provenance", (2026, 1, 1, 0, 0, 0)), provenance, zipfile.ZIP_DEFLATED)
 else:
     out = outdir / f"{top}.tar.gz"
     # gzip's header carries a time; 0, so the same binary gives the same archive.
     entries = [(f"{top}/bin", 0o755, None)] + [(f"{top}/bin/{n}", 0o755, data) for n in names] \
-            + [(f"{top}/README.provenance", 0o644, provenance)]
+            + [(f"{top}/bin/{front}", 0o777, native), (f"{top}/README.provenance", 0o644, provenance)]
     with open(out, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz, \
             tarfile.open(fileobj=gz, mode="w") as t:
         for name, mode, payload in entries:
@@ -66,6 +71,9 @@ else:
             info.mode, info.uid, info.gid, info.mtime = mode, 0, 0, 0
             if payload is None:
                 info.type = tarfile.DIRTYPE
+                t.addfile(info)
+            elif isinstance(payload, str):
+                info.type, info.linkname = tarfile.SYMTYPE, payload
                 t.addfile(info)
             else:
                 info.size = len(payload)

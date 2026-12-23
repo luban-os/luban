@@ -139,22 +139,22 @@ std::optional<Session> piped_(const Json& open, const std::vector<int>& inherite
     if (!in || !out || !err) return std::nullopt;
     const auto who = login_(open);
     const auto shell = luban::subos::root_etc::login_shell("/", who.name);
-    // A desktop it may start (luban __desktop) writes its frames in the region: its user's.
+    // A desktop it may start (luban-native __desktop) writes its frames in the region: its user's.
     if (const auto region = frames_region_(); region && who.uid != 0) (void)luban::platform::give_to(region->first, who.uid, who.gid);
     std::vector<std::string> argv;
     for (const auto& w : open.value("argv", Json::array()))
         if (w.is_string()) argv.push_back(w.get<std::string>());
     if (argv.empty()) return std::nullopt;
-    // `luban` is this program (the window's sound relay, design 2026-10-20 §20.1;
-    // a desktop's display, 2026-10-24 §4.2) -- by a name that is luban's (run
-    // as /init it would be the machine's init again), and a copy any user may
-    // run: the initramfs it came from is gone after switch_root, and a root
+    // `luban-native` is this program (the window's sound relay, design 2026-10-20
+    // §20.1; a desktop's display, 2026-10-24 §4.2) -- by a name that is luban's
+    // (run as /init it would be the machine's init again), and a copy any user
+    // may run: the initramfs it came from is gone after switch_root, and a root
     // process's /proc/<pid>/exe is not another user's to open.
-    if (argv.front() == "luban")
+    if (argv.front() == "luban-native")
         if (const auto self = luban::platform::get_executable_path(); !self.empty()) {
             argv.front() = self.string();
             if (!self.filename().string().starts_with("luban")) {
-                const std::filesystem::path named = "/run/luban/bin/luban";
+                const std::filesystem::path named = "/run/luban/bin/luban-native";
                 std::error_code ec;
                 std::filesystem::create_directories(named.parent_path(), ec);
                 if (!std::filesystem::exists(named, ec)) {
@@ -664,7 +664,7 @@ Json hello_() { return Json{{"agent", 1}, {"provides", Json{{"agent-display", 1}
 
 // The Luban host machine's first process, after /dev, /proc and /sys: its
 // tree from the share, the granted directories at /grant, and the agent as
-// PID 1 -- it runs what the host asks (`luban __vm exec`), nothing else.
+// PID 1 -- it runs what the host asks (`luban-native __vm exec`), nothing else.
 [[noreturn]] void host_machine_(const std::function<bool(std::string_view, const fs::path&, bool)>& share) {
     if (!share("root", "/newroot", false)) give_up_("the host machine's tree (tag root) did not mount");
     if (!luban::platform::mount_tmpfs("/newroot/run", 0755)) console_("cannot mount /run");

@@ -73,7 +73,7 @@ std::string trim_(std::string s) {
 fs::path home_dir_() {
     if (const char* h = std::getenv("XLINGS_HOME"); h && *h) return h;
     // The home it was installed into, as the xlings beside it finds its own:
-    // <home>/bin/luban beside <home>/bin/xlings, with <home>/.xlings.json. A
+    // <home>/bin/luban-native beside <home>/bin/xlings, with <home>/.xlings.json. A
     // carrier's machine (/xlings) and a portable home are such homes.
     std::error_code ec;
     if (const auto bin = luban::platform::get_executable_path().parent_path();
@@ -823,7 +823,7 @@ int cmd_status(const svc::Context& c, const Parsed& p, const Globals& g, Rendere
     // the xlings of its session -- from the host through `subos exec`.
     if (p.flag("--check")) {
         if (p.words.empty()) return check_here_(c, g.json);
-        std::vector<std::string> inside{"/usr/bin/luban", "__check"};
+        std::vector<std::string> inside{"/usr/bin/luban-native", "__check"};
         if (g.json) inside.push_back("--json");
         return svc::run_command(c, p.words[0], inside);
     }
@@ -1639,7 +1639,7 @@ std::expected<int, std::string> bus_display_(const std::string& path, const std:
     return (*pair)[0];
 }
 
-// `luban __desktop <session | -> [--size WxH] [--socket PATH] [--display BUS-PATH [--role ROLE]]`:
+// `luban-native __desktop <session | -> [--size WxH] [--socket PATH] [--display BUS-PATH [--role ROLE]]`:
 // a desktop session headless (or a compositor already running at PATH),
 // bridged by opensal-wlr with opensal.wire on stdin and stdout -- what a
 // sandbox runs for the Luban OS window -- or on a display of the bus
@@ -1708,7 +1708,7 @@ int desktop_(const std::vector<std::string>& rest) {
     return wlr::run_session(*session, o);
 }
 
-// `luban __audio [FIFO]`: a system's sound, out to the window that shows it
+// `luban-native __audio [FIFO]`: a system's sound, out to the window that shows it
 // (design 2026-10-20 §20.1): the PCM its sound server writes into FIFO
 // (luban:audio's `luban` sink: /tmp/luban-audio.pcm, 48 kHz stereo, signed
 // 16-bit), as openhal.audio on standard output -- one output stream. Ends

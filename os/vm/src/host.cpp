@@ -87,16 +87,16 @@ void copy_tree_(const fs::path& from, const fs::path& to, const std::set<std::st
     }
 }
 
-// The static luban a machine runs from (its /init, its supervisor, its proxy
-// relay): this binary when it is luban, else the luban beside it (the Luban OS
-// app), else the home's.
+// The static luban-native a machine runs from (its /init, its supervisor, its
+// proxy relay): this binary when it is that program, else the one beside it (the
+// Luban OS app), else the home's.
 fs::path luban_(const fs::path& home) {
     if (const char* forced = std::getenv("LUBAN_BIN"); forced && *forced) return forced;
     const auto self = luban::platform::get_executable_path();
     std::error_code ec;
     if (self.filename().string().starts_with("luban") && !self.filename().string().starts_with("luban-os")) return self;
     const auto exe = std::string(luban::platform::exe_suffix());
-    for (const auto& candidate : {self.parent_path() / ("luban" + exe), home / "bin" / ("luban" + exe)})
+    for (const auto& candidate : {self.parent_path() / ("luban-native" + exe), home / "bin" / ("luban-native" + exe)})
         if (fs::is_regular_file(candidate, ec)) return candidate;
     return self;
 }
@@ -849,7 +849,7 @@ int start_in_carrier_(const service::Context& c, std::string_view name, const En
         return 1;
     }
     auto argv = at->launcher;
-    argv.insert(argv.end(), {"/xlings/bin/luban", "--json", "__machine-start", std::string(name)});
+    argv.insert(argv.end(), {std::string(service::kGuestProgram), "--json", "__machine-start", std::string(name)});
     if (o.temp) argv.push_back("--temp");
     std::string pending;
     const int rc = luban::platform::stream::run(argv, [&](std::string_view stream, std::string_view bytes) {
@@ -932,7 +932,7 @@ std::expected<Client, std::string> Client::connect(const fs::path& home, std::st
         auto at = carrier ? carrier->ensure(luban::subos::HomeView{home}) : std::unexpected(std::string("no wsl2 carrier"));
         if (!at) return std::unexpected(at.error());
         auto argv = at->launcher;
-        argv.insert(argv.end(), {"/xlings/bin/luban", "__pipe-unix", std::format("/xlings/run/machines/{}/luban.sock", name)});
+        argv.insert(argv.end(), {std::string(service::kGuestProgram), "__pipe-unix", std::format("/xlings/run/machines/{}/luban.sock", name)});
         auto c = through(argv, log_dir(home, name) / "relay.log");
         if (!c) return c;
         // Up when the supervisor there answers.
@@ -1002,7 +1002,7 @@ std::expected<Client, std::string> host_machine_agent(const fs::path& home) {
     auto at = carrier ? carrier->ensure(luban::subos::HomeView{home}) : std::unexpected(std::string("no wsl2 carrier"));
     if (!at) return std::unexpected(at.error());
     auto argv = at->launcher;
-    argv.insert(argv.end(), {"/xlings/bin/luban", "__agent-stdio"});
+    argv.insert(argv.end(), {std::string(service::kGuestProgram), "__agent-stdio"});
     auto c = Client::through(argv, home / "logs" / "luban-os-relay.log");
     if (!c) return c;
     // The agent there says hello first.
@@ -1129,7 +1129,7 @@ int enter_in_carrier_(const service::Context& c, std::string_view name, const En
         return luban::platform::run_argv({app->string(), "--attach", std::string(name)});
     }
     std::vector<std::string> argv = at->launcher;
-    argv.insert(argv.end(), {"/xlings/bin/luban", "enter", std::string(name), "--mode", "machine"});
+    argv.insert(argv.end(), {std::string(service::kGuestProgram), "enter", std::string(name), "--mode", "machine"});
     if (o.temp) argv.push_back("--temp");
     // wsl.exe carries only the variables WSLENV names: the operation's trace
     // and actor, and the terminal's type.
@@ -1159,7 +1159,7 @@ int start_vz_(const service::Context& c, std::string_view name, const EnterOptio
         return 2;
     }
     const auto kernel = tree / "boot" / "vmlinuz";
-    const auto luban = guest_home / "bin" / "luban";
+    const auto luban = guest_home / "bin" / fs::path(service::kGuestProgram).filename();
     if (!fs::exists(kernel, ec) || !is_static_elf(luban)) {
         say_(c, service::error("the Luban host machine's tree has no machine kernel or no Linux luban", "luban status"));
         return 1;

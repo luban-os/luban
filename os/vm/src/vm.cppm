@@ -75,10 +75,10 @@ int run(const service::Context& c, std::string_view name, std::span<const std::s
 class Client {
 public:
     // The machine's supervisor. On a PC the machine is in the Luban host
-    // machine: reached through `wsl.exe ... luban __pipe-unix <its socket>`.
+    // machine: reached through `wsl.exe ... luban-native __pipe-unix <its socket>`.
     static std::expected<Client, std::string> connect(const fs::path& home, std::string_view name);
     // A relay that speaks the protocol on its input and output: on a PC the
-    // host machine's agent (`wsl.exe ... luban __agent-stdio`), where a
+    // host machine's agent (`wsl.exe ... luban-native __agent-stdio`), where a
     // sandbox's console and desktop run as commands (open_command).
     static std::expected<Client, std::string> through(const std::vector<std::string>& argv, const fs::path& log = {});
     Client(Client&& other) noexcept
@@ -129,10 +129,10 @@ nlohmann::json session_env(const fs::path& home, std::string_view name);
 // Power it off (the guest shuts down; after a while it is stopped).
 service::Outcome stop(const service::Context& c, std::string_view name);
 
-// Plumbing: `luban __vm-supervise <home> <name>` (the supervisor), and the
+// Plumbing: `luban-native __vm-supervise <home> <name>` (the supervisor), and the
 // guest's first process (the initramfs's /init).
 int supervise(const fs::path& home, std::string_view name);
-// `luban __vm <verb>`: the Luban host machine on a Mac -- the vz carrier's
+// `luban-native __vm <verb>`: the Luban host machine on a Mac -- the vz carrier's
 // helper (hostvm.cpp). Elsewhere `probe` says why not and the rest refuse.
 int host_machine(const fs::path& home, std::span<const std::string> args);
 int guest_init(int argc, char* argv[]);
@@ -192,7 +192,7 @@ bool users_of_their_own(const fs::path& etc);
 
 // The host's openbus router (design 2026-10-22 §6.5): one per home, at
 // bus_socket(home), its log under <home>/logs/openbus/; started by the first
-// that needs it (`luban __bus-router <home>`), gone after ten minutes with
+// that needs it (`luban-native __bus-router <home>`), gone after ten minutes with
 // nobody and no machine on it. A machine's router is linked to it through
 // its supervisor (the agent's L frames, luban.vm.protocol).
 fs::path bus_socket(const fs::path& home);
@@ -200,7 +200,7 @@ fs::path bus_socket(const fs::path& home);
 std::string bus_actor();
 // A byte stream to it, started when nothing answers; why not.
 std::expected<int, std::string> connect_bus(const fs::path& home);
-// `luban __bus-router <home>`: the router, until it is idle.
+// `luban-native __bus-router <home>`: the router, until it is idle.
 int serve_bus(const fs::path& home);
 // Where a system's bus is under this host's: host/<id>/system/<name>.
 std::string system_bus_root(std::string_view name);
@@ -230,7 +230,7 @@ std::set<std::string> kernel_caps(std::string_view config);
 bool unprivileged_userns();
 
 // A desktop that runs by itself (design 2026-10-24 §4, §6.2): its supervisor
-// (`luban __desktop-session`, detached) starts the system's desktop on a
+// (`luban-native __desktop-session`, detached) starts the system's desktop on a
 // virtual display of its own and serves host/<id>/system/<bus>/service/desktop
 // (luban.desktop@1): {"op": "status"}, {"op": "attach", "path": <a display on
 // the bus>, "role": "primary"|"mirror <n>"|"extend <n> <side>"}, {"op":
@@ -246,7 +246,7 @@ struct DesktopOptions {
 std::expected<nlohmann::json, std::string> desktop(const fs::path& home, std::string_view name, const nlohmann::json& request);
 // Started when it is not running; its status.
 std::expected<nlohmann::json, std::string> desktop_start(const fs::path& home, std::string_view name, const DesktopOptions& o);
-// `luban __desktop-session <home> <name> [--mode M] [--session S] [--persist P]`: the supervisor, until the desktop ends.
+// `luban-native __desktop-session <home> <name> [--mode M] [--session S] [--persist P]`: the supervisor, until the desktop ends.
 int desktop_supervise(const fs::path& home, std::string_view name, std::span<const std::string> args);
 
 // Whether `file` is an ELF that needs no loader (what an initramfs can run).

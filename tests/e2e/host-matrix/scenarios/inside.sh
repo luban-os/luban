@@ -5,6 +5,7 @@
 # package manager (L4). Parameters: HM_INSIDE_EDITION (tiny), HM_INSIDE_USER
 # (root | a name), HM_INSIDE_PERSIST (all | home | none).
 source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/luban-layout.sh"
 command -v python3 >/dev/null || skip "no python3 for the terminal driver"
 require_isolation
 edition="${HM_INSIDE_EDITION:-tiny}"
@@ -34,7 +35,7 @@ step "L1: a terminal, job control, the window's size" ok -- \
         --step "JOBS=[0-9] ::: exit\\r" \
         --expect 'TTY=/dev/pts/[0-9]+' --expect 'SIZE=40 120' --expect 'JOBS=0' \
         --reject "can't access tty|job control turned off|tcgetpgrp|Inappropriate ioctl|cannot set terminal process group" \
-        -- "$XLINGS_HOME/bin/luban" enter "$name"
+        -- "$XLINGS_HOME/bin/luban-native" enter "$name"
 # Every shell the system lists starts at its terminal without a word.
 shells="$(L run "$name" -- /bin/sh -c 'for s in $(grep "^/" /etc/shells 2>/dev/null); do [ -x "$s" ] && echo "$s"; done' 2>/dev/null | sort -u)"
 for sh in $shells; do
@@ -43,7 +44,7 @@ for sh in $shells; do
             --step "$prompt ::: exec $sh\\r" --step "$prompt ::: echo SHELL  OK\\r" --step "SHELL OK ::: exit\\r" \
             --expect 'SHELL OK' \
             --reject "can't access tty|job control turned off|tcgetpgrp|Inappropriate ioctl|cannot set terminal process group" \
-            -- "$XLINGS_HOME/bin/luban" enter "$name"
+            -- "$XLINGS_HOME/bin/luban-native" enter "$name"
 done
 # L1t: the terminal is described where the system has descriptions.
 step "L1t: the terminal is described, or there are none to have" ok 'TERMINFO=(ok|none)' -- \
@@ -74,7 +75,7 @@ if [[ -n "$absent" ]]; then
             --step '\[[Yy]/[Nn]\] ?$ ::: n\r' \
             --step "INSTALL=[0-9] ::: exit\\r" \
             --expect '\[[Yy]/[Nn]\]' \
-            -- "$XLINGS_HOME/bin/luban" enter "$name"
+            -- "$XLINGS_HOME/bin/luban-native" enter "$name"
     check "L4: n installed nothing ($absent)" -- test ! -d "$XLINGS_HOME/data/xpkgs/xim-x-$absent"
 fi
 if [[ "$user" != root ]]; then

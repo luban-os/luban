@@ -45,7 +45,7 @@ done
 sh_target="$(readlink "$S/root/usr/bin/sh")"
 [[ "$sh_target" == "$SEEN/data/xpkgs/xim-x-busybox/"*"/bin/sh" ]] \
   || fail "/usr/bin/sh is not a direct link into busybox: $sh_target"
-[[ -L "$S/root/usr/bin/luban" ]] || fail "the presenter is not in the root's /usr/bin"
+[[ -L "$S/root/usr/bin/luban-native" ]] || fail "the presenter is not in the root's /usr/bin"
 # An edition does not carry a kernel (Luban design §A6): an image's comes with
 # its boot profile, installed when the image is made.
 [[ -z "$(root_kernel "$S")" ]] || fail "the edition put a kernel into the root"

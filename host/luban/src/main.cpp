@@ -1,4 +1,4 @@
-// luban: one binary, two names (Luban design §A1.1).
+// luban-native: one binary, two names (Luban design §A1.1).
 //
 //   luban-init   stage-0 of a machine whose root is a SubOS (SubOS design part
 //                2 §8.2, part 3 §8). It imports only luban.stage0 -- which the
@@ -6,7 +6,8 @@
 //                stage-0's path reads a home's Config" is what the build
 //                allows. A machine boots it as `init=<home>/boot/luban-init`;
 //                the older `init=<home>/boot/xlings-init` still works.
-//   luban        the Luban OS management tool (luban.cli).
+//   otherwise    the Luban OS management tool (luban.cli): `luban` to the person
+//                who types it, the name its usage and messages say.
 import std;
 import luban.stage0;
 import luban.cli;

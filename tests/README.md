@@ -2,7 +2,8 @@
 
 `tests/unit` and `tests/e2e` are mcpplibs.mtest programs (`luban.testkit` from base); every case
 covers a requirement of `tests/ledgers/luban.txt` with `clause{"ID"}`. The e2e cases drive an xlings
-program (`$XLINGS_BIN`, the latest release in CI) and this repository's `luban` and `luban-os`.
+program (`$XLINGS_BIN`, the latest release in CI) and this repository's `luban-native` (`$LUBAN_BIN`)
+and `luban-os`.
 
 ## A window (the Luban OS app)
 
@@ -63,7 +64,7 @@ every release, daily, and on dispatch (`index_ref` to try an unmerged index):
 | `luban-upgrade` | ubuntu-24.04 | an environment made by the release before, used after `xlings self update` |
 | `luban-host` | macOS, Windows | what a computer that cannot run Luban systems says |
 
-Run one locally against a build of your own (a static xlings, luban and
-luban-init in a throwaway home's `bin/`): source `lib.sh` and `luban.sh` and
+Run one locally against a build of your own (a static xlings, luban-native,
+luban-init and `luban`, a link to luban-native, in a throwaway home's `bin/`): source `lib.sh` and `luban.sh` and
 call the suite. They check what is said and what happens, not internals.
 

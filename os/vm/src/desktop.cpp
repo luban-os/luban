@@ -1,5 +1,5 @@
 // A desktop that runs by itself (vm.cppm; design 2026-10-24 §4, §6.2): one
-// supervisor a running desktop -- `luban __desktop-session <home> <name>`,
+// supervisor a running desktop -- `luban-native __desktop-session <home> <name>`,
 // detached, as a machine's supervisor is -- that starts the system's desktop
 // on a virtual display of its own and lets other displays come and go:
 //
@@ -14,7 +14,7 @@
 //                                            display-detach, ended (with why)
 //
 // The desktop itself reaches each display through its system's socket on the
-// bus (`luban __desktop <session> --display <path>`, run in the system): the
+// bus (`luban-native __desktop <session> --display <path>`, run in the system): the
 // first is the virtual display; a window attached later asks to be the
 // primary, and when it goes the desktop goes on on the virtual display.
 module luban.vm;
@@ -317,16 +317,16 @@ std::optional<int> spawn_(const std::vector<std::string>& argv, const std::map<s
 }
 
 // The luban a system runs (as the Luban OS window's sandbox desktop did): a
-// system on a carrier has /xlings/bin/luban; a domain's, its own home's (seen
+// system on a carrier has the guest's program; a domain's, its own home's (seen
 // as its /xlings); else this home's.
 fs::path system_luban_(const fs::path& home, std::string_view name) {
     std::error_code ec;
     if (std::ifstream in(luban::subos::HomeView{home}.instance_file(name)); in) {
         const auto doc = Json::parse(in, nullptr, false);
-        if (doc.is_object() && doc.value("carrier", std::string("local")) != "local") return "/xlings/bin/luban";
+        if (doc.is_object() && doc.value("carrier", std::string("local")) != "local") return std::string(service::kGuestProgram);
     }
-    if (const auto at = luban::subos::locate(luban::subos::HomeView{home}, name); at.domain && fs::is_regular_file(at.home.home / "bin" / "luban", ec))
-        return at.logical / "bin" / "luban";
+    if (const auto at = luban::subos::locate(luban::subos::HomeView{home}, name); at.domain && fs::is_regular_file(at.home.home / "bin" / "luban-native", ec))
+        return at.logical / "bin" / "luban-native";
     return luban_binary(home);
 }
 
@@ -437,12 +437,12 @@ int desktop_supervise(const fs::path& home, std::string_view name, std::span<con
     std::atomic<bool> stop{false};
     const auto when = luban::journal::utc_now();
     const auto log = desktop_log_(home, name) / "session.log";
-    // A display of the system's desktop: `luban __desktop <session> --display
+    // A display of the system's desktop: `luban-native __desktop <session> --display
     // <path>` in the system, through its socket. The first starts the desktop;
     // the others join it (its displays socket, opensal-wlr).
     std::uint32_t next_channel = 10;
     std::vector<std::shared_ptr<InMachine>> machine_runs;
-    // In a machine: `luban __desktop` there, on a channel of its supervisor.
+    // In a machine: `luban-native __desktop` there, on a channel of its supervisor.
     const auto start_in_machine = [&](const std::string& display, const std::string& role) -> std::expected<std::shared_ptr<InMachine>, std::string> {
         auto run = std::make_shared<InMachine>();
         auto client = Client::connect(home, name);
@@ -454,7 +454,7 @@ int desktop_supervise(const fs::path& home, std::string_view name, std::span<con
             ch = next_channel++;
         }
         run->channel = ch;
-        if (!run->client->open_command(ch, {"luban", "__desktop", session, "--size", std::format("{}x{}", mode.width, mode.height), "--display",
+        if (!run->client->open_command(ch, {"luban-native", "__desktop", session, "--size", std::format("{}x{}", mode.width, mode.height), "--display",
                                             display, "--role", role}, 0, 0, Json::object(), true))
             return std::unexpected(std::string("the machine did not take the command"));
         // The run outlives its thread (its destructor waits for it).

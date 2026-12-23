@@ -12,7 +12,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$tarball" -C "$work"
 pkg="$(find "$work" -maxdepth 1 -type d -name 'xlings-*-linux-*' | head -1)"
-[[ -x "$pkg/bin/xlings" && -x "$pkg/bin/luban" ]] || { echo "FAIL: the release has no bin/xlings and bin/luban"; exit 1; }
+[[ -x "$pkg/bin/xlings" && -x "$pkg/bin/luban-native" ]] || { echo "FAIL: the release has no bin/xlings and bin/luban-native"; exit 1; }
 mkdir -p "$work/wsl"
 run() {
   env -u XLINGS_ACTIVE_SUBOS -u XLINGS_SUBOS_MODE -u XLINGS_TRACE_ID \
@@ -22,14 +22,14 @@ run() {
 fail() { echo "FAIL: $*"; exit 1; }
 run "$pkg/bin/xlings" self init >/dev/null
 
-out="$(run "$pkg/bin/luban" new cbox --edition tiny --carrier wsl2 -y 2>&1)" || fail "luban new on the carrier: $out"
+out="$(run "$pkg/bin/luban-native" new cbox --edition tiny --carrier wsl2 -y 2>&1)" || fail "luban new on the carrier: $out"
 [[ "$out" == *"cbox is ready"* ]] || fail "no creation report: $out"
 distro="$(ls "$work/wsl/distros" | head -1)"
 [[ -d "$work/wsl/distros/$distro/xlings/subos/cbox" ]] || fail "cbox is not in the carrier's machine"
 [[ -x "$work/wsl/distros/$distro/xlings/bin/luban" ]] || fail "the carrier's machine has no luban"
 
 # What it is, from the luban there.
-st="$(run "$pkg/bin/luban" status cbox --json)"
+st="$(run "$pkg/bin/luban-native" status cbox --json)"
 python3 - "$st" <<'PY' || fail "status through the carrier: $st"
 import json, sys
 line = [l for l in sys.argv[1].splitlines() if l.strip()][-1]
@@ -44,7 +44,7 @@ PY
 
 # Every system at once: one question to the luban there, not one per system.
 before=$(wc -l < "$work/wsl/calls.log")
-ls_json="$(run "$pkg/bin/luban" ls --json)" || fail "luban ls through the carrier"
+ls_json="$(run "$pkg/bin/luban-native" ls --json)" || fail "luban ls through the carrier"
 asked="$(tail -n +$((before + 1)) "$work/wsl/calls.log")"
 [[ $(grep -c '/xlings/bin/luban ls' <<<"$asked") -eq 1 ]] || fail "luban ls did not ask the carrier once: $asked"
 ! grep -q '/xlings/bin/luban status' <<<"$asked" || fail "luban ls asked the carrier per system: $asked"
@@ -56,13 +56,13 @@ assert box["carrier"] == "wsl2" and box["kind"] == "root" and box["packages"] > 
 PY
 
 # A command in it, there.
-got="$(run "$pkg/bin/luban" run cbox -- uname -s 2>&1)" || fail "luban run through the carrier: $got"
+got="$(run "$pkg/bin/luban-native" run cbox -- uname -s 2>&1)" || fail "luban run through the carrier: $got"
 [[ "$got" == *Linux* ]] || fail "uname in the system said: $got"
 
 # The machine's probe was kept for luban status.
 python3 -c "import json,sys; j=json.load(open(sys.argv[1])); assert isinstance(j['kvm'], bool)" \
   "$pkg/carriers/wsl2/probe.json" || fail "no probe.json for the carrier"
 
-run "$pkg/bin/luban" rm cbox -y >/dev/null 2>&1 || fail "luban rm through the carrier"
+run "$pkg/bin/luban-native" rm cbox -y >/dev/null 2>&1 || fail "luban rm through the carrier"
 [[ ! -e "$work/wsl/distros/$distro/xlings/subos/cbox" ]] || fail "cbox is still in the carrier's machine"
 echo "PASS: a Luban system in a carrier's machine -- made, described by the luban there, used, removed"

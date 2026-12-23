@@ -14,10 +14,11 @@ rootfs_home() {
     mkdir -p "$dir"
     mkdir -p "$dir/bin"
     cp "$BIN" "$dir/bin/xlings"
-    # luban and luban-init beside it, as an install of Luban has them: a root's
-    # /usr/bin/luban-init (what a Luban edition's init restarts into) is one.
+    # luban beside it, as a release of Luban lays it out: luban-native, luban-init (a root's
+    # /usr/bin/luban-init is what a Luban edition's init restarts into) and `luban`.
     local luban; luban="$(find_luban_bin)"
-    cp "$luban" "$dir/bin/luban"; cp "$luban" "$dir/bin/luban-init"
+    cp "$luban" "$dir/bin/luban-native"; cp "$luban" "$dir/bin/luban-init"
+    ln -s luban-native "$dir/bin/luban"
     # XLINGS_TEST_INDEX: an index to use instead of the published one (a
     # local checkout while its PR is open); in CI, the index under test that
     # tools/ci/xlings_tools.sh checked out, when there is one.
@@ -59,11 +60,11 @@ retry() {
     done
 }
 
-# luban against $RH, as X is xlings.
+# luban-native against $RH, as X is xlings.
 L() {
     ( cd /tmp && env -u XLINGS_ACTIVE_SUBOS -u XLINGS_PROJECT_DIR -u XLINGS_SUBOS_MODE \
         -u XLINGS_BROKER_SOCKET -u XLINGS_SESSION_FD XLINGS_HOME="$RH" DISPLAY= WAYLAND_DISPLAY= \
-        "$RH/bin/luban" "$@" )
+        "$RH/bin/luban-native" "$@" )
 }
 
 # Where a Luban system's own files are: in the system domain's private home

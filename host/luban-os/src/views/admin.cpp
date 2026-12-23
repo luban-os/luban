@@ -312,7 +312,7 @@ void check_system_(App& a, const std::string& name) {
     auto* app = &a;
     auto* w = a.window.get();
     a.check_jobs.push_back(std::make_unique<std::jthread>([app, w, name, port = a.ctx.port] {
-        auto report = port.json({"subos", "exec", name, "--", "/usr/bin/luban", "__check", "--json"});
+        auto report = port.json({"subos", "exec", name, "--", "/usr/bin/luban-native", "__check", "--json"});
         {
             std::lock_guard l(app->check_m);
             app->checks[name] = report ? *report : Json(report.error());

@@ -22,7 +22,7 @@ fs::path luban_binary(const fs::path& home) {
     std::error_code ec;
     if (self.filename().string().starts_with("luban") && !self.filename().string().starts_with("luban-os")) return self;
     const auto exe = std::string(luban::platform::exe_suffix());
-    for (const auto& candidate : {self.parent_path() / ("luban" + exe), home / "bin" / ("luban" + exe)})
+    for (const auto& candidate : {self.parent_path() / ("luban-native" + exe), home / "bin" / ("luban-native" + exe)})
         if (fs::is_regular_file(candidate, ec)) return candidate;
     return self;
 }

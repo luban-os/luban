@@ -53,11 +53,11 @@ std::unique_ptr<Display> Display::machine(const fs::path& home, const std::strin
     if (const auto frames = vm::started_frames(home, name); frames && frames->second > 0)
         region = luban::platform::map_shared_file(frames->first, frames->second);
     // Its sound, granted (design 2026-10-20 §20.1): the system's `luban`
-    // sink, relayed by `luban __audio` there, played here.
+    // sink, relayed by `luban-native __audio` there, played here.
     auto d = over_(std::move(*client), name, true, size, clip, std::move(wake), error,
                  [session, size, sound](vm::Client& cl) {
                      if (!cl.open_display(kDisplayChannel, session, int(size.width), int(size.height))) return false;
-                     if (sound) (void)cl.open_command(kSoundChannel, {"luban", "__audio"}, 0, 0, nlohmann::json::object(), true);
+                     if (sound) (void)cl.open_command(kSoundChannel, {"luban-native", "__audio"}, 0, 0, nlohmann::json::object(), true);
                      return true;
                  },
                  {}, session, std::move(region));
@@ -125,7 +125,7 @@ std::unique_ptr<Display> Display::sandbox(const fs::path& xlings, const fs::path
         if (!agent) { error = agent.error(); return nullptr; }
         std::vector<std::string> argv{"/xlings/bin/xlings", "subos", "use", name};
         if (!persist.empty() && persist != "all") argv.insert(argv.end(), {"--persist", persist});
-        argv.insert(argv.end(), {"--cmd", std::format("exec /xlings/bin/luban __desktop '{}' --size {}x{}",
+        argv.insert(argv.end(), {"--cmd", std::format("exec {} __desktop '{}' --size {}x{}", service::kGuestProgram,
                                                       session.empty() ? "-" : session, size.width, size.height)});
         return over_(std::move(*agent), name, false, size, clip, std::move(wake), error,
                      [argv](vm::Client& cl) { return cl.open_command(kDisplayChannel, argv, 0, 0, nlohmann::json::object(), true); },

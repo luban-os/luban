@@ -225,7 +225,7 @@ int enter(const fs::path& home_dir, const Port& port, std::string_view name_view
 
     // A system in a prefix domain: the luban placed in that domain enters it.
     if (const auto at = luban::subos::locate(home, name); at.domain)
-        return port.terminal({"subos", "__owner-run", name, "--", "luban", "__root-session", name, to_json(r).dump()});
+        return port.terminal({"subos", "__owner-run", name, "--", "luban-native", "__root-session", name, to_json(r).dump()});
 
     const auto kind = luban::subos::root::read_kind(home_dir, name);
     if (!kind) return failed_(sink, kind.error());

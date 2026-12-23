@@ -43,7 +43,7 @@ std::optional<fs::path> built(std::string_view env, std::string_view package, st
 }  // namespace
 
 export namespace luban_e2e {
-std::optional<fs::path> luban_binary() { return built("LUBAN_BIN", "luban-tool", "luban"); }
+std::optional<fs::path> luban_binary() { return built("LUBAN_BIN", "luban-tool", "luban-native"); }
 std::optional<fs::path> app_binary() { return built("LUBAN_OS_BIN", "luban-os", "luban-os"); }
 // xdesk is luban-os/xdesk's: the integration workflow builds it and names it.
 std::optional<fs::path> xdesk_binary() {

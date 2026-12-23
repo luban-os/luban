@@ -1,4 +1,4 @@
-// The Luban host machine on a Mac (part 4 §6.2): `luban __vm <verb>`, the
+// The Luban host machine on a Mac (part 4 §6.2): `luban-native __vm <verb>`, the
 // vz carrier's helper -- the contract luban-os/base/subos/src/carrier/vz.cppm names:
 //
 //   probe                                   0: this Mac can run it (stdout: what)
@@ -171,7 +171,7 @@ int start_(const fs::path& home, const Args& a) {
     const auto tree = tree_(home);
     std::error_code ec;
     const auto kernel = tree / "boot" / "vmlinuz";
-    const auto guest_luban = tree / "xlings" / "bin" / "luban";
+    const auto guest_luban = tree / fs::path(service::kGuestProgram).relative_path();
     if (!fs::exists(kernel, ec) || !is_static_elf(guest_luban)) {
         std::println(std::cerr, "luban __vm: the host machine's tree has no kernel (boot/vmlinuz) or no static Linux luban");
         return 1;

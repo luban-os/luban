@@ -187,7 +187,7 @@ L export t "$RUNTIME_DIR/t.qcow2" --size 1G "${BOOT[@]}" > "$RUNTIME_DIR/qcow2.l
 boot qcow2-uefi "${UEFI[@]}" -drive "file=$RUNTIME_DIR/t.qcow2,format=qcow2,if=virtio"
 
 log "luban __pipe: a private machine's connection reaches its proxy, both ways"
-relayed="$(python3 - "$H/bin/luban" <<'PY'
+relayed="$(python3 - "$H/bin/luban-native" <<'PY'
 import socket, subprocess, sys, threading
 srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
 def echo():
@@ -206,7 +206,7 @@ PY
 [[ "$relayed" == "THROUGH THE PROXY 0" ]] || fail "the relay: '$relayed'"
 
 log "luban enter t.iso: an image boots as it is, its console on the terminal"
-until_console "$RUNTIME_DIR/image.log" env XLINGS_HOME="$H" DISPLAY= WAYLAND_DISPLAY= "$H/bin/luban" enter "$RUNTIME_DIR/t.iso"
+until_console "$RUNTIME_DIR/image.log" env XLINGS_HOME="$H" DISPLAY= WAYLAND_DISPLAY= "$H/bin/luban-native" enter "$RUNTIME_DIR/t.iso"
 out="$(tr -d '\r' < "$RUNTIME_DIR/image.log")"
 grep -aq "luban-init: booting" <<<"$out" || fail "enter t.iso: did not boot: $(tail -10 <<<"$out")"
 grep -aq "qemu" <<<"$(grep -a "booting t.iso" <<<"$out")" && fail "enter t.iso names its monitor: $(grep -a booting <<<"$out")"
@@ -219,7 +219,7 @@ L config t --proxy socks5h://127.0.0.1:9 >/dev/null 2>&1 || fail "config --proxy
 keep_machine_logs() { for f in "$H"/logs/machines/t/*.log; do [[ -f "$f" ]] && cp "$f" "$RUNTIME_DIR/machine-$(basename "$f")"; done; true; }
 trap keep_machine_logs EXIT
 machine="$( { (sleep 120; printf 'echo MACHINE-$(uname -r) > /root/machine.txt; cat /root/machine.txt; echo HOST-$(hostname); echo NS-$(grep -c nameserver /etc/resolv.conf); exit\n'; sleep 10) 2>/dev/null || true; } \
-  | timeout 600 script -qfec "env XLINGS_HOME=$H DISPLAY= WAYLAND_DISPLAY= $H/bin/luban enter t --mode machine --temp" /dev/null 2>&1 | tr -d '\r' || true)"
+  | timeout 600 script -qfec "env XLINGS_HOME=$H DISPLAY= WAYLAND_DISPLAY= $H/bin/luban-native enter t --mode machine --temp" /dev/null 2>&1 | tr -d '\r' || true)"
 printf '%s\n' "$machine" > "$RUNTIME_DIR/machine-session.log"
 grep -q "t is up" <<<"$machine" || fail "machine: did not come up: $(tail -20 <<<"$machine"; tail -20 "$H"/logs/machines/t/console.log 2>/dev/null)"
 grep -q "only its proxy" <<<"$machine" || fail "machine: its network is not only the proxy: $(grep -a starting <<<"$machine")"
@@ -269,7 +269,7 @@ grep -q "/run/luban/root tmpfs" <<<"$mounts" || fail "sudo: no tmpfs of its own 
 ! grep " /run/luban/root " <<<"$mounts" | grep -q nosuid || fail "sudo: its tmpfs is nosuid (set-user-ID ignored): $mounts"
 log "poweroff inside t: the session ends with it, nothing asked"
 off="$( { (sleep 120; printf 'poweroff\n'; sleep 60) 2>/dev/null || true; } \
-  | timeout 600 script -qfec "env XLINGS_HOME=$H DISPLAY= WAYLAND_DISPLAY= $H/bin/luban enter t" /dev/null 2>&1 | tr -d '\r' || true)"
+  | timeout 600 script -qfec "env XLINGS_HOME=$H DISPLAY= WAYLAND_DISPLAY= $H/bin/luban-native enter t" /dev/null 2>&1 | tr -d '\r' || true)"
 printf '%s\n' "$off" > "$RUNTIME_DIR/machine-poweroff.log"
 grep -q "t is off" <<<"$off" || fail "poweroff inside: not said off: $(tail -10 <<<"$off")"
 grep -q "still running" <<<"$off" && fail "poweroff inside: asked whether to keep what is stopping: $(tail -5 <<<"$off")"
@@ -279,7 +279,7 @@ retry X install -y --subos t xim:labwc-desktop >"$RUNTIME_DIR/labwc.log" 2>&1 \
   || { tail -20 "$RUNTIME_DIR/labwc.log"; fail "install labwc-desktop into t"; }
 L config t --mode machine --on-close background >/dev/null 2>&1 || fail "config t --mode machine --on-close background"
 { (sleep 120; printf 'exit\n'; sleep 5) 2>/dev/null || true; } \
-  | timeout 300 script -qfec "env XLINGS_HOME=$H DISPLAY= WAYLAND_DISPLAY= $H/bin/luban enter t" /dev/null >"$RUNTIME_DIR/desktop-boot.log" 2>&1 || true
+  | timeout 300 script -qfec "env XLINGS_HOME=$H DISPLAY= WAYLAND_DISPLAY= $H/bin/luban-native enter t" /dev/null >"$RUNTIME_DIR/desktop-boot.log" 2>&1 || true
 [[ -S "$H/run/machines/t/luban.sock" ]] || fail "desktop: t is not running: $(tail -10 "$RUNTIME_DIR/desktop-boot.log")"
 desk="$(timeout 300 python3 "$CLIENT" "$H/run/machines/t" \
   '{Alt+Return}echo DESKTOP-$(uname -m) > /root/desktop.txt\n' "$RUNTIME_DIR/desktop.ppm" || true)"
@@ -293,11 +293,11 @@ log "the same desktop in a sandbox: luban __desktop in the system's session, as 
 L config t --mode sandbox >/dev/null 2>&1 || fail "config t --mode sandbox"
 # The luban the sandbox sees: a system in the prefix domain sees its own
 # home (/xlings) and the luban that domain carries, not this home's.
-inner_luban="$H/bin/luban"
-[[ -d "$H/domains/xlings/private/subos/t" ]] && inner_luban=/xlings/bin/luban
+inner_luban="$H/bin/luban-native"
+[[ -d "$H/domains/xlings/private/subos/t" ]] && inner_luban=/xlings/bin/luban-native
 sbox="$(cd /tmp && timeout 300 python3 "$CLIENT" --exec \
   '{Alt+Return}echo SANDBOX-$(uname -m) > /root/sandbox.txt\n' "$RUNTIME_DIR/sandbox.ppm" -- \
-  env -u XLINGS_ACTIVE_SUBOS -u XLINGS_SUBOS_MODE XLINGS_HOME="$H" "$H/bin/luban" run t -- \
+  env -u XLINGS_ACTIVE_SUBOS -u XLINGS_SUBOS_MODE XLINGS_HOME="$H" "$H/bin/luban-native" run t -- \
   /bin/sh -c "exec '$inner_luban' __desktop - --size 1024x640" 2>"$RUNTIME_DIR/sandbox-desktop.log" || true)"
 grep -q '"drew": true' <<<"$sbox" || fail "sandbox desktop: it never drew: $sbox $(tail -20 "$RUNTIME_DIR/sandbox-desktop.log")"
 [[ "$(cat "$(sysdir t)/rootfs/root/sandbox.txt" 2>/dev/null)" == "SANDBOX-$arch" ]] \

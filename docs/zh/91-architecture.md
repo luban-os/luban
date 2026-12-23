@@ -27,7 +27,7 @@
 | `os/window` | Luban OS 应用的窗口（SDL3）与 Dear ImGui |
 | `os/compat` | 只为已发布的旧版本保留的东西，各自写明何时删除 |
 | `modules/image` | 进程内写出的镜像：GPT、FAT、带 El Torito 的 ISO 9660、qcow2 |
-| `host/luban` | 二进制：luban，或以 `luban-init` 启动时的 stage-0 |
+| `host/luban` | 程序 `luban-native`：luban，或以 `luban-init` 启动时的 stage-0。发布布局在它旁边放 `bin/luban`（人输入的名字）：经链接即同一个程序，Windows 上是副本（`tools/luban_release.sh`） |
 | `host/luban-os` | Luban OS 应用：它的窗口，以及托盘（`luban-os __tray`） |
 | `os/service`（`luban.service.root`、`.image`） | 根的呈现者：代、布局、`/etc`、回滚、自检与镜像 |
 | xlings（`src/core/view`） | 根的内容：有哪些程序、链接与视图（内容表），一代恢复哪些包 |
@@ -39,7 +39,7 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 
 1. 读取 edition 的模板；在任何下载之前，按这台机器检查它的 ABI 和架构，并检查宿主（询问一次性设置）。
 2. 创建根：luban 把所有者文件（一个根，由 luban 呈现）交给 xlings，xlings 把 edition 的 `from` 链和它的包作为一个计划安装（进程内，同一个终端），它的策略被选定并锁定。edition 的第一个包是 luban，它声明自己呈现根。
-3. 根的包每变一次就呈现一次：xlings 写出内容表（`content/next.json`：程序、链接、视图、工作区）并运行 `luban __present <实例>`，由它提交 /usr 的代、布置目录树、填充 `/etc` 与用户并刷新库缓存；某一步失败时根停在原来的代。回滚切换代，并让 xlings 恢复该代记录的包（`subos __restore`）。
+3. 根的包每变一次就呈现一次：xlings 写出内容表（`content/next.json`：程序、链接、视图、工作区）并运行 `luban-native __present <实例>`，由它提交 /usr 的代、布置目录树、填充 `/etc` 与用户并刷新库缓存；某一步失败时根停在原来的代。回滚切换代，并让 xlings 恢复该代记录的包（`subos __restore`）。
 4. `instance.json` 记录 edition：引用、链、每个包的安装版本、策略。`luban upgrade` 根据这份记录做计划：edition 带来且你没动过的会更新，你动过的保持不变。
 
 ## 镜像
@@ -52,9 +52,9 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 
 ## 桌面的显示器
 
-运行中的桌面有一个监督进程 `luban __desktop-session <home> <名字>`，和 machine 的监督进程一样在后台。它在总线上提供系统的虚拟
+运行中的桌面有一个监督进程 `luban-native __desktop-session <home> <名字>`，和 machine 的监督进程一样在后台。它在总线上提供系统的虚拟
 显示器（`host/<宿主>/system/<名字>/device/display/<n>`，openhal 0.3）与桌面自己的服务（`.../service/desktop`：状态、接入、断开、
-结束），并在系统里以 `luban __desktop <会话> --display <路径>` 启动桌面：这个命令经系统在宿主路由上的 socket（sandbox）或 machine
+结束），并在系统里以 `luban-native __desktop <会话> --display <路径>` 启动桌面：这个命令经系统在宿主路由上的 socket（sandbox）或 machine
 的 agent（machine）打开显示器的流，像窗口的标准输入输出那样交给会话（opensal.wire）。所有显示器都这样接入——Luban OS 窗口要求做
 主屏（桌面采用它的大小），另一块虚拟显示器镜像或扩展它（xdesk 在主屏旁边的独立输出）。两边映射同一块区域时帧按引用传递（opensal
 0.7）：sandbox 绑进去的帧文件，machine 的 ivshmem 内存（客户机映射 PCI 设备的 BAR）；流上只走行在哪里。操作桌面的事——输入、

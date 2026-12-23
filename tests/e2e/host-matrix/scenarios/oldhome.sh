@@ -7,6 +7,7 @@
 # The older client is the upgrade's starting point, pinned on purpose (as
 # fresh-install pins MCPP_OLD): it is not the version under test.
 source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/luban-layout.sh"
 require_isolation
 command -v curl >/dev/null || skip "no curl to fetch the older client"
 OLD="${HM_OLD_XLINGS:-2026.10.9.2}"
@@ -30,7 +31,7 @@ while IFS= read -r cache; do mv "$cache" "$cache.shipped"; done \
     < <(find "$old/data" -name .xlings-index-cache.json 2>/dev/null)
 O() { PATH="$old/subos/default/bin:$old/bin:$PATH" XLINGS_HOME="$old" "$oldbin" "$@"; }
 N() { XLINGS_HOME="$old" "$XLINGS_HOME/bin/xlings" "$@"; }
-NL() { XLINGS_HOME="$old" "$XLINGS_HOME/bin/luban" "$@"; }
+NL() { XLINGS_HOME="$old" "$XLINGS_HOME/bin/luban-native" "$@"; }
 O config --mirror "${HM_MIRROR:-GLOBAL}" >/dev/null 2>&1
 # patchelf on its own first: that client could not relocate a payload with a
 # patchelf of the same plan (fixed in 2026.10.12.1).

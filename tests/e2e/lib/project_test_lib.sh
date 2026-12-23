@@ -4,7 +4,7 @@ set -euo pipefail
 # What Luban's shell scenarios share (from xlings' tests/e2e/project_test_lib.sh, kept here: luban
 # depends on no xlings code, D72). The xlings under test is a program: XLINGS_BIN, or the bin/xlings
 # of XLINGS_TARBALL (an xlings release archive). The luban under test is this repository's build:
-# LUBAN_BIN, or the newest target/*/bin/luban-tool/luban.
+# LUBAN_BIN, or the newest target/*/bin/luban-tool/luban-native.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 
@@ -40,7 +40,7 @@ find_luban_bin() {
     return 0
   fi
   # Newest, not first: target/ holds a directory per build configuration.
-  candidate="$(find "$ROOT_DIR/target" -path '*/bin/luban-tool/luban' -type f -exec ls -t {} + 2>/dev/null | head -1)"
+  candidate="$(find "$ROOT_DIR/target" -path '*/bin/luban-tool/luban-native' -type f -exec ls -t {} + 2>/dev/null | head -1)"
   [[ -n "$candidate" && -x "$candidate" ]] || fail "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)"
   printf '%s\n' "$candidate"
 }

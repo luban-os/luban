@@ -10,4 +10,5 @@ bash <xlings checkout>/tests/e2e/host-matrix/run.sh --tarball <xlings release .t
     --scenarios "luban edition agent upgrade terminal inside oldhome"
 ```
 
-Each scenario sources the harness's `lib.sh` (`X` runs xlings, `L` runs luban).
+Each scenario sources the harness's `lib.sh` and then `scenarios/luban-layout.sh`, which gives the
+program the name a release gives it (`X` runs xlings, `L` runs luban-native).

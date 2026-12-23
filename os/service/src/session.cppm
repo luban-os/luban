@@ -37,7 +37,7 @@ int enter(const fs::path& home, const Port& port, std::string_view name, const R
 // Asks its running session to end; false when none runs.
 bool stop(const fs::path& home, std::string_view name);
 
-// `luban __session-supervise`: a detached session's supervisor, the root view taken over.
+// `luban-native __session-supervise`: a detached session's supervisor, the root view taken over.
 int supervise_detached(const fs::path& home);
 
 }  // namespace luban::service::session

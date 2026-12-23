@@ -107,7 +107,7 @@ jobs:
         run: |
           bash tools/luban_release.sh target/release
           mkdir -p target/release/x && tar -xzf target/release/luban-*-linux-x86_64.tar.gz -C target/release/x
-          echo "LUBAN_STATIC=$(find "$PWD/target/release/x" -path '*/bin/luban' -type f | head -1)" >> "$GITHUB_ENV"
+          echo "LUBAN_STATIC=$(find "$PWD/target/release/x" -path '*/bin/luban-native' -type f | head -1)" >> "$GITHUB_ENV"
 
       - name: Luban's scenarios
         run: |
@@ -150,7 +150,7 @@ jobs:
         run: |
           bash tools/luban_release.sh target/release
           mkdir -p target/release/x && tar -xzf target/release/luban-*-linux-x86_64.tar.gz -C target/release/x
-          echo "LUBAN_BIN=$(find "$PWD/target/release/x" -path '*/bin/luban' -type f | head -1)" >> "$GITHUB_ENV"
+          echo "LUBAN_BIN=$(find "$PWD/target/release/x" -path '*/bin/luban-native' -type f | head -1)" >> "$GITHUB_ENV"
           echo "LUBAN_TARBALL=$(ls "$PWD"/target/release/luban-*-linux-x86_64.tar.gz)" >> "$GITHUB_ENV"
 
       - name: The systems' tools (bwrap, qemu, kvm)

@@ -97,7 +97,7 @@ E2E LubanOsLatency__InteractionsStayWithinTheirBudgets{"LubanOsLatency.Interacti
                                  << lat.dump();
     }
     // luban search, from the local index.
-    if (const auto luban = beside_xlings_({"luban", "luban-tool"})) {
+    if (const auto luban = beside_xlings_({"luban-native", "luban-tool"})) {
         std::vector<double> searches;
         for (int k = 0; k < 5; ++k) {
             tk::RunOptions s;

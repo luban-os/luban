@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # An environment made from an older edition moves to the newest, and back.
 source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/luban-layout.sh"
 require_isolation
 out="$(L new hmu --edition tiny@0.1.0 2>&1)"; rc=$?
 if [[ $rc -ne 0 && ! -e "$XLINGS_HOME/subos/hmu" ]]; then

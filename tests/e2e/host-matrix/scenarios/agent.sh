@@ -2,6 +2,7 @@
 # agent-private on this host: a persona of its own (stable, not the host's),
 # the proxy as the only network, no nested user namespaces.
 source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/luban-layout.sh"
 py="${HM_PYTHON:-python3}"
 command -v "$py" >/dev/null || skip "no python3 for the proxy fixture"
 X info xim:agent-private 2>/dev/null | grep -q '2026\.' || skip "the index has no date-versioned agent-private yet"

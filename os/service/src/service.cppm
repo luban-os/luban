@@ -26,6 +26,11 @@ inline constexpr std::string_view kVersion = "2026.12.5.3";
 
 namespace fs = std::filesystem;
 
+// The program in a carrier's machine: base's adoption puts it there under this
+// name (carrier::guest_adopt), the one name a guest is sure to have current. A
+// release's `luban` is luban-native by a link, so it is the same program.
+inline constexpr std::string_view kGuestProgram = "/xlings/bin/luban";
+
 struct Context {
     fs::path home;
     Port port;

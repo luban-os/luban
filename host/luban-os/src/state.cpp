@@ -236,11 +236,11 @@ fs::path App::luban_binary(const std::string& name) const {
     std::error_code ec;
     if (std::ifstream in(luban::subos::HomeView{home}.instance_file(name)); in) {
         const auto doc = nlohmann::json::parse(in, nullptr, false);
-        if (doc.is_object() && doc.value("carrier", std::string("local")) != "local") return fs::path("/xlings/bin/luban");
+        if (doc.is_object() && doc.value("carrier", std::string("local")) != "local") return fs::path(service::kGuestProgram);
     }
     if (const auto at = luban::subos::locate(luban::subos::HomeView{home}, name); at.domain)
-        return fs::is_regular_file(at.home.home / "bin" / "luban", ec) ? at.logical / "bin" / "luban" : fs::path{};
-    for (const auto& p : {luban::platform::get_executable_path().parent_path() / "luban", home / "bin" / "luban"})
+        return fs::is_regular_file(at.home.home / "bin" / "luban-native", ec) ? at.logical / "bin" / "luban-native" : fs::path{};
+    for (const auto& p : {luban::platform::get_executable_path().parent_path() / "luban-native", home / "bin" / "luban-native"})
         if (fs::is_regular_file(p, ec)) return p;
     return {};
 }

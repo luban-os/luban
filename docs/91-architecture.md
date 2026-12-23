@@ -28,7 +28,7 @@ small on purpose.
 | `os/window` | the Luban OS app's window (SDL3) and Dear ImGui |
 | `os/compat` | what is kept only for a released older part, with when it goes |
 | `modules/image` | images, in-process: GPT, FAT, ISO 9660 with El Torito, qcow2 |
-| `host/luban` | the binary: luban, or stage-0 when started as `luban-init` |
+| `host/luban` | the program `luban-native`: luban, or stage-0 when started as `luban-init`. A release lays `bin/luban`, what a person types, beside it: the same program by a link, a copy on Windows (`tools/luban_release.sh`) |
 | `host/luban-os` | the Luban OS app: its windows, and its tray (`luban-os __tray`) |
 | `os/service` (`luban.service.root`, `.image`) | a root's presenter: its generations, layout, `/etc`, rollback, self-check and image |
 | xlings (`src/core/view`) | a root's content: which programs, links and view it has (the content table), what packages a generation restores |
@@ -49,7 +49,7 @@ Config). `tools/lint_layer_deps.sh` checks each rule.
    first package is luban, which declares that it presents a root.
 3. Each change of the root's packages is presented: xlings writes the content
    table (`content/next.json`: programs, links, view, workspace) and runs
-   `luban __present <instance>`, which commits /usr's generation, lays the tree
+   `luban-native __present <instance>`, which commits /usr's generation, lays the tree
    out, fills `/etc` and its users and refreshes the library cache; a step that
    fails leaves the generation the root had. A rollback switches the generation
    and has xlings restore the packages it recorded (`subos __restore`).
@@ -72,11 +72,11 @@ Config). `tools/lint_layer_deps.sh` checks each rule.
 
 ## A desktop's displays
 
-A running desktop has one supervisor, `luban __desktop-session <home> <name>`,
+A running desktop has one supervisor, `luban-native __desktop-session <home> <name>`,
 detached like a machine's. It offers the system's virtual display on the bus
 (`host/<host>/system/<name>/device/display/<n>`, openhal 0.3) and the
 desktop's own service (`.../service/desktop`: status, attach, detach, end),
-and starts the desktop in the system as `luban __desktop <session> --display
+and starts the desktop in the system as `luban-native __desktop <session> --display
 <path>`: through the system's socket on the host's router (a sandbox) or the
 machine's agent (a machine), that command opens the display's stream and gives
 it to the session as a window's stdin and stdout would be (opensal.wire).

@@ -73,14 +73,14 @@ int step_(const Context& c, std::string phase_name, std::string text, std::span<
 }
 
 // The self-check (design 2026-10-16 L §11), asked inside the system of the
-// luban there (`luban __check`): nullopt when it is usable, otherwise what failed. A
+// luban there (`luban-native __check`): nullopt when it is usable, otherwise what failed. A
 // check that cannot be asked is said and does not hold anything up.
 std::optional<std::string> unusable_(const Context& c, std::string_view name, std::string_view phase_name,
                                      const std::string& ready) {
     if (c.sink) c.sink(phase(std::string(phase_name), "begin", std::format("checking {}", name)));
     // Asked of this luban's session of it, its answer read from its output.
     const auto report = [&]() -> std::expected<Json, std::string> {
-        const auto request = session::to_json(session::Request{.argv = {"/usr/bin/luban", "__check", "--json"}});
+        const auto request = session::to_json(session::Request{.argv = {"/usr/bin/luban-native", "__check", "--json"}});
         std::string out, err;
         const int rc = luban::platform::stream::run(
             {luban::platform::get_executable_path().string(), "__root-session", std::string(name), request.dump()},
@@ -201,14 +201,14 @@ void apply_guest_(Environment& e, const nlohmann::json& j) {
     }
 }
 
-// `/xlings/bin/luban <args> --json` in the carrier's machine: its JSON lines.
+// `kGuestProgram <args> --json` in the carrier's machine: its JSON lines.
 std::vector<nlohmann::json> ask_guest_luban_(const Context& c, std::string_view carrier_name, std::vector<std::string> args) {
     const auto* carrier = luban::subos::carrier::find(carrier_name);
     if (!carrier) return {};
     auto at = carrier->ensure(HomeView{c.home});
     if (!at || at->launcher.empty()) return {};
     std::vector<std::string> argv = at->launcher;
-    argv.push_back("/xlings/bin/luban");
+    argv.emplace_back(kGuestProgram);
     argv.insert(argv.end(), args.begin(), args.end());
     argv.push_back("--json");
     std::string out;
@@ -359,19 +359,22 @@ namespace {
 
 // An edition's declared login shell, set when the root has it; said, and
 // left to the root's best, when it does not.
-// A system in its own userland (the /xlings domain) runs this luban: luban and luban-init (the
-// same program by another name, a machine's first process) beside the domain's entry, replaced
-// whole when they differ. The program is the one beside this process (the luban CLI itself, or
-// the one beside the Luban OS app). Until editions carry `luban:luban` (design 2026-12-11 §12.1).
+// A system in its own userland (the /xlings domain) runs this luban. Beside the domain's entry:
+// luban-native, luban-init (the same program, a machine's first process) and `luban` (what a person
+// there types: the one beside the program, else the program), replaced whole when they differ. The
+// program is this process when it is that one (the CLI), else the one beside the Luban OS app.
+// Until editions carry `luban:luban` (design 2026-12-11 §12.1).
 std::optional<std::string> place_self_(const Context& c, std::string_view name) {
     const auto at = luban::subos::locate(HomeView{c.home}, name);
     if (!at.domain) return std::nullopt;
     std::error_code ec;
-    const auto here = luban::platform::get_executable_path().parent_path();
-    const auto luban = here / "luban";
-    if (!fs::is_regular_file(luban, ec)) return std::nullopt;
-    for (const auto* tool : {"luban", "luban-init"}) {
-        const auto source = fs::is_regular_file(here / tool, ec) ? here / tool : luban;
+    const auto self = luban::platform::get_executable_path();
+    const auto file = self.filename().string();
+    const auto native = file.starts_with("luban") && !file.starts_with("luban-os") ? self : self.parent_path() / "luban-native";
+    if (!fs::is_regular_file(native, ec)) return std::nullopt;
+    const auto here = native.parent_path();
+    for (const auto* tool : {"luban-native", "luban-init", "luban"}) {
+        const auto source = fs::is_regular_file(here / tool, ec) ? here / tool : native;
         const auto target = at.home.home / "bin" / tool;
         if (fs::is_regular_file(target, ec) && fs::file_size(source, ec) == fs::file_size(target, ec)
             && luban::platform::read_file_to_string(source.string()) == luban::platform::read_file_to_string(target.string()))
@@ -1119,7 +1122,7 @@ Outcome rollback(const Context& c, std::string_view name, std::string_view to) {
     }
     // Where it lives: a system in its own userland is rolled back there, by this luban run inside it.
     if (luban::subos::locate(luban::subos::HomeView{c.home}, name).domain) {
-        auto args = argv_({"__owner-run", name, "--", "luban", "__rollback", name});
+        auto args = argv_({"__owner-run", name, "--", "luban-native", "__rollback", name});
         if (generation) args.insert(args.end(), {"--to", std::to_string(*generation)});
         return {.code = step_(c, "rollback", std::format("going back a generation of {}", name), args)};
     }
@@ -1218,7 +1221,7 @@ Outcome stop(const Context& c, std::string_view name) {
     if (!exists_(c, name)) return missing_(c, name);
     // One in a prefix domain is stopped by the luban placed there.
     if (luban::subos::locate(HomeView{c.home}, name).domain)
-        return {.code = c.port.terminal({"subos", "__owner-run", std::string(name), "--", "luban", "stop", std::string(name)})};
+        return {.code = c.port.terminal({"subos", "__owner-run", std::string(name), "--", "luban-native", "stop", std::string(name)})};
     if (c.sink) c.sink(phase("stop", "begin", std::format("stopping {}", name)));
     const bool stopped = session::stop(c.home, name);
     if (c.sink) c.sink(phase("stop", "done", stopped ? std::format("{} stopped", name) : std::format("{} was not running", name)));
