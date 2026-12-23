@@ -463,6 +463,11 @@ UTest Run__AnyServiceMayEndAndIsThereAgain{"Run.AnyServiceMayEndAndIsThereAgain"
 UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;
     expect(luban.runs(true).empty());
+    // A run that goes on keeps the services for as long as this looks at them.
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
     const auto init = read(luban.home.bus() / "init");
     expect(!init.empty() && ne(luban.service("bus"), std::uint64_t{0}) && ne(luban.service("runs"), std::uint64_t{0}));
     // A second one at the same home goes at once; the first goes on.
@@ -470,7 +475,9 @@ UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns"
     another.back() = run::plain((directories().back() / "luban-init.oke").string());
     const auto two = os::process::run(luban.how({"services"}, another), os::process::bounds{.hard = 60s});
     expect(fatal(two.has_value()));
-    expect(eq(two->status.shell_code(), 0) && eq(read(luban.home.bus() / "init"), init));
+    expect(eq(two->status.shell_code(), 0) && eq(read(luban.home.bus() / "init"), init)) << two->err;
+    std::ofstream{counter.string() + std::string{kEnough}} << ".";
+    expect(eq(works.wait()->shell_code(), 0) && ended(luban, id));
     expect(eventually([&] { return luban({"services"}).out.contains("none runs"); }, 30s)) << luban({"services"}).out;
-    expect(luban.runs(true).empty()) << "and they are there again for whoever asks";
+    expect(eq(luban.of(id).state, State::ended)) << "and they are there again for whoever asks";
 }};
