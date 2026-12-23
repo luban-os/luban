@@ -23,6 +23,7 @@ import luban.run.home;
 import luban.run.inside;
 import luban.run.manager;
 import luban.run.network;
+import luban.run.packages;
 import luban.run.places;
 import luban.run.record;
 import luban.run.table;
@@ -31,6 +32,7 @@ import luban.run.versions;
 import luban.subos.core;
 import luban.subos.core.path;
 import openas;
+import openbus;
 import openkal.types;
 import openkal.process;
 import openkal.stream;
@@ -342,10 +344,20 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
         with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
         if (auto entered = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true})) raw.emplace(std::move(*entered));
     }
-    Handles streams;
-    for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
-    auto& node = *manager.node();
-    auto  said = node.call_with(at(kInsideStart), with.dump(-1, ' ', false, Json::error_handler_t::replace), std::move(streams), std::chrono::seconds{30});
+    auto&      node = *manager.node();
+    const auto what = with.dump(-1, ' ', false, Json::error_handler_t::replace);
+    const auto ask_it = [&] {
+        Handles streams;
+        for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
+        return node.call_with(at(kInsideStart), what, std::move(streams), std::chrono::seconds{30});
+    };
+    auto said = ask_it();
+    // The luban there answers a moment after its run has begun.
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{5}; !said && said.error().code == openbus::ErrorCode::not_found && std::chrono::steady_clock::now() < until; said = ask_it()) {
+        const auto now = manager.ask("show", {{"run", *run}});
+        if (!now || now->value("state", std::string{}) == name_of(State::ended)) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
     if (!said) return refuse("nothing was started", {{std::format("run {}", *run), "has no luban in its environment that answers", {}}}, json), kFailed;
     const auto started = joined(*said, nullptr);
     if (!started) return refuse("nothing was started", started.error(), json), kNotStarted;
@@ -363,18 +375,20 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
                 static_cast<void>(node.call(at(kInsideResize), Json{{"number", number}, {"columns", now->columns}, {"rows", now->rows}}.dump()));
             }
         });
+    const auto went = [&] { return refuse("the program was ended", {{std::format("run {}", *run), "has ended, and what was started beside its program with it", {}}}, json), kWentWithTheRun; };
     for (;;) {
         auto told = node.call_with(at(kInsideWait), which, {}, std::chrono::seconds{30});
         if (!told) {
             // The run has ended, or whoever carries this between the two has, and comes again.
             const auto now = manager.ask("show", {{"run", *run}});
-            if (!now || now->value("state", std::string{}) == name_of(State::ended)) return refuse("how it ended is not known", {{std::format("run {}", *run), "has ended", {}}}, json), kFailed;
+            if (!now || now->value("state", std::string{}) == name_of(State::ended)) return went();
             std::this_thread::sleep_for(std::chrono::milliseconds{100});
             continue;
         }
         const auto ended = joined(*told, nullptr);
         if (!ended) return refuse("how it ended is not known", ended.error(), json), kFailed;
         if (ended->contains("status")) return (*ended)["status"].get<int>();
+        if (ended->contains("went")) return went();
     }
 }
 
@@ -737,6 +751,18 @@ int help(const spec::CommandSpec* command) {
     return hand_on({"--help"});
 }
 
+// Of the commands both have, whether this is the other's: `luban stop <name>` ends the sessions of a system, where
+// `luban stop <number>` ends a run, and `luban run <name> [options] -- <command>` runs one in a system. Where a program
+// has the name too, it is the system's if there is that system; `luban run -- <name>` always means the program.
+bool of_a_system(std::string_view command, std::span<const std::string> rest) {
+    if (command == "stop") return std::ranges::none_of(rest, [](const auto& w) { return number(w).has_value() || w == "--help" || w == "-h"; });
+    if (command != "run" || !std::ranges::contains(rest, "--")) return false;
+    const auto& first = rest.front();
+    if (first.starts_with('-') || plain(first).contains('/')) return false;
+    const auto home = Home::of_this_person();
+    return (home && Installed::of(home->person_home).system(first)) || !program_file(first);
+}
+
 }  // namespace
 
 int luban(std::vector<std::string> words) {
@@ -770,11 +796,7 @@ int luban(std::vector<std::string> words) {
     }
     const auto name = words[at];
     const auto command = std::ranges::find(tree().children, name, &spec::CommandSpec::name);
-    // `luban stop <name>` ends an environment's sessions, `luban stop <number>` a run.
-    const bool other = name == "stop" && std::ranges::none_of(words | std::views::drop(at + 1), [](const auto& w) {
-        return number(w).has_value() || w == "--help" || w == "-h";
-    });
-    if (command == tree().children.end() || other) return hand_on(words);
+    if (command == tree().children.end() || of_a_system(name, std::span{words}.subspan(at + 1))) return hand_on(words);
 
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at) + 1, words.end()};
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin(), "--json");

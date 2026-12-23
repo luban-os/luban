@@ -32,6 +32,10 @@ enum class How : std::uint8_t {
     not_known      // it has ended, and whoever waited for its program is gone
 };
 
+// What whoever waits for a run is told where it has no status of its own: nothing was started, or how it ended is
+// not known; the file cannot be started; there is none; it was ended with the run it was started in.
+inline constexpr int kFailed = 125, kNotStarted = 126, kNotFound = 127, kWentWithTheRun = 137;
+
 struct Ending {
     How      how { How::not_known };
     int      status { 0 };

@@ -11,7 +11,7 @@ license     = "Apache-2.0"
 kind = "lib"
 
 [build]
-sources = ["support.cppm"]
+sources = ["*.cppm"]
 
 [dependencies]
 luban.run      = { path = "../../../.." }

@@ -949,7 +949,7 @@ Answer Manager::git(RunId id, const Json& with, Handles streams) {
     auto started = own_program(std::move(words), streams, std::move(variables));
     if (!started) return refused("git", started.error());
     const auto ended = started->wait();
-    return Json{{"status", ended ? ended->shell_code() : 125}};
+    return Json{{"status", ended ? ended->shell_code() : kFailed}};
 }
 
 // A connection to a host for a run whose environment names it, made by the program that has the network.

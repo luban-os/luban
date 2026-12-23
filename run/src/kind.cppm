@@ -24,6 +24,9 @@ struct Kind {
 // `head`: the first bytes of the file, 4096 or all there are.
 Kind recognize(std::span<const std::byte> head);
 
+// The same of the file at a path; nothing where it cannot be read.
+std::optional<Kind> kind_of(const std::string& file);
+
 // What the file is, for a person: `a program for Windows (x86_64)`.
 std::string name_of(const Kind& kind);
 
@@ -132,6 +135,15 @@ std::string name_of(const Kind& kind) {
         case Form::unknown: break;
     }
     return "no program that is known here";
+}
+
+std::optional<Kind> kind_of(const std::string& file) {
+    std::ifstream in {file, std::ios::binary};
+    if (!in) return std::nullopt;
+    std::string head(4096, '\0');
+    in.read(head.data(), static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<std::size_t>(in.gcount()));
+    return recognize(std::as_bytes(std::span{head}));
 }
 
 }  // namespace luban::run

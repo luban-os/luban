@@ -98,3 +98,17 @@ UTest Kind__AnyBytesHaveAnAnswer{"Kind.AnyBytesHaveAnAnswer", tag{"run"}, clause
     }
     expect(eq(name_of(of("some text")), "no program that is known here"));
 }};
+
+UTest Kind__AFileIsToldByItsFirstBytesHoweverLargeItIs{"Kind.AFileIsToldByItsFirstBytesHoweverLargeItIs", tag{"run"}, clause{"RUN-KIND"}, [] {
+    const auto file = std::filesystem::temp_directory_path() / std::format("luban-kind-{:08x}", std::random_device{}());
+    for (const std::size_t size : {std::size_t{200}, std::size_t{4096}, std::size_t{100'000}}) {
+        auto bytes = pe(0xaa64);
+        bytes.resize(size, '\1');
+        std::ofstream{file, std::ios::binary} << bytes;
+        expect(kind_of(file.string()) == Kind{Form::native, "Windows", "aarch64", {}}) << size;
+    }
+    std::ofstream{file, std::ios::binary | std::ios::trunc};
+    expect(kind_of(file.string()) == Kind{});
+    std::filesystem::remove(file);
+    expect(!kind_of(file.string()));
+}};

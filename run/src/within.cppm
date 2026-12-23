@@ -133,14 +133,6 @@ std::expected<Side, std::pair<int, std::string>> asked_of_the_guard(xbus::Node& 
 
 // ── the programs ─────────────────────────────────────────────────────
 
-bool is_an_image(const std::string& file) {
-    std::ifstream in {file, std::ios::binary};
-    std::string head(4096, '\0');
-    in.read(head.data(), static_cast<std::streamsize>(head.size()));
-    head.resize(static_cast<std::size_t>(in.gcount()));
-    return recognize(std::as_bytes(std::span{head})).form == Form::image;
-}
-
 void set_variables(os::process::spawn_options& how, const std::vector<std::string>& variables) {
     how.clear_env = true;
     for (const auto& v : variables)
@@ -265,7 +257,7 @@ private:
                                         .args    = {"--bus", (dir_ / "luban.sock").string(), "--as", one->terminal, "--size", std::format("{}x{}", columns, rows)}};
         if (!work.empty()) how.args.append_range(std::vector<std::string>{"--cwd", work});
         how.args.push_back("--");
-        if (const auto loader = os::env::loader(); loader && is_an_image(path)) how.args.push_back(loader->string());
+        if (const auto loader = os::env::loader(); loader && kind_of(path).value_or(Kind{}).form == Form::image) how.args.push_back(loader->string());
         how.args.push_back(path);
         if (!words.empty()) how.args.append_range(words | std::views::drop(1));
         how.cwd = work;
@@ -308,7 +300,7 @@ private:
             one->over = true;
             for (auto& thread : carrying) thread.join();
             const std::scoped_lock held{lock_};
-            one->status = ended ? ended->shell_code() : 125;
+            one->status = ended ? ended->shell_code() : kFailed;
             changed_.notify_all();
         }).detach();
     }
@@ -353,7 +345,7 @@ int within(std::vector<std::string> words) {
     fs::create_directories(dir, ignored);
     const auto lost = [](std::string_view why) {
         std::println(std::cerr, "luban: {}", why);
-        return 125;
+        return kFailed;
     };
     if (const auto carried = carry_port(dir); !carried) return lost(std::format("there is no way out of this machine: {}", carried.error()));
 

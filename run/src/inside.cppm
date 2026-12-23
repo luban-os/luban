@@ -22,6 +22,10 @@ std::vector<std::string> inside_words(const Record& record);
 inline constexpr std::string_view kInsideStart = "inside/start", kInsideWait = "inside/wait", kInsideAsk = "inside/ask-stop",
                                   kInsideResize = "inside/resize";
 
+// A program started beside the first ends with it. One that ends by itself in this time after it is told as it ended,
+// any other as one that went with the run; then this long is given for whoever waits to have the answer.
+inline constexpr std::chrono::milliseconds kInsideEnds {250}, kInsideTold {500};
+
 }  // namespace luban::run
 
 module :private;
@@ -94,7 +98,7 @@ public:
         std::thread([this, one] {
             const auto ended = one->program.wait();
             const std::scoped_lock held{lock_};
-            one->status = ended ? ended->shell_code() : 125;
+            one->status = ended ? ended->shell_code() : kFailed;
             changed_.notify_all();
         }).detach();
         return Json{{"number", number}};
@@ -106,10 +110,25 @@ public:
         const auto it = all_.find(number);
         if (it == all_.end()) return refused("the program", "is not one that was started here");
         const auto one = it->second;
-        changed_.wait_for(held, 20s, [&] { return one->status.has_value(); });
-        if (!one->status) return Json::object();
-        all_.erase(number);
-        return Json{{"status", *one->status}};
+        changed_.wait_for(held, 20s, [&] { return one->status || over_; });
+        if (one->status) return Json{{"status", *one->status}};
+        return over_ ? Json{{"went", true}} : Json::object();
+    }
+    // It has been told how the program ended, which is all that is kept of it.
+    void told(std::uint64_t number) {
+        const std::scoped_lock held{lock_};
+        const auto it = all_.find(number);
+        if (it == all_.end() || !(it->second->status || over_)) return;
+        all_.erase(it);
+        changed_.notify_all();
+    }
+    // The first program has ended.
+    void finish() {
+        std::unique_lock held{lock_};
+        changed_.wait_for(held, kInsideEnds, [&] { return std::ranges::all_of(all_ | std::views::values, [](const auto& one) { return one->status.has_value(); }); });
+        over_ = true;
+        changed_.notify_all();
+        changed_.wait_for(held, kInsideTold, [&] { return all_.empty(); });
     }
 
     Answer ask(std::uint64_t number) {
@@ -130,16 +149,20 @@ private:
     std::condition_variable                       changed_;
     std::map<std::uint64_t, std::shared_ptr<One>> all_;
     std::uint64_t                                 last_ { 0 };
+    bool                                          over_ { false };
 };
 
-void offer(xbus::Node& node, std::string_view name, std::function<Answer(const Json&, Handles)> answer) {
-    static_cast<void>(node.offer(std::string{name}, {}, [answer = std::move(answer)](xbus::Call call) {
-        std::thread([answer, call = std::move(call)] {
+void offer(xbus::Node& node, std::string_view name, std::function<Answer(const Json&, Handles)> answer, std::function<void(const Json&)> then = {}) {
+    static_cast<void>(node.offer(std::string{name}, {}, [answer = std::move(answer), then = std::move(then)](xbus::Call call) {
+        std::thread([answer, then, call = std::move(call)] {
             auto streams = call.take_handles();
             answer_call(call, answered(call.body(), [&](const Json& with) { return answer(with, std::move(streams)); }));
+            if (then) then(Json::parse(call.body(), nullptr, false));
         }).detach();
     }));
 }
+
+std::uint64_t number_in(const Json& with) { return with.is_object() ? with.value("number", std::uint64_t{0}) : 0; }
 
 }  // namespace
 
@@ -178,24 +201,29 @@ int inside(std::vector<std::string> words) {
     if (!started) {
         // Said outside, where it is written down; whoever waits is told by the guard.
         if (outside) static_cast<void>(outside->ask("not-started", {{"why", started.error().message()}, {"found", started.error().code != os::errc::not_found}}));
-        return started.error().code == os::errc::not_found ? 127 : 126;
+        return started.error().code == os::errc::not_found ? kNotFound : kNotStarted;
     }
     static auto program = std::move(*started);
+    static std::optional<Beside> beside;
     if (outside) {
-        static Beside beside {std::move(variables)};
+        beside.emplace(std::move(variables));
         auto& node = *outside->node();
-        offer(node, kInsideStart, [](const Json& with, Handles streams) { return beside.start(with, std::move(streams)); });
-        offer(node, kInsideWait, [](const Json& with, Handles) { return beside.wait(with.value("number", std::uint64_t{0})); });
+        offer(node, kInsideStart, [](const Json& with, Handles streams) { return beside->start(with, std::move(streams)); });
+        offer(node, kInsideWait, [](const Json& with, Handles) { return beside->wait(number_in(with)); }, [](const Json& with) { beside->told(number_in(with)); });
         offer(node, kInsideAsk, [](const Json& with, Handles) -> Answer {
-            if (with.contains("number")) return beside.ask(with.value("number", std::uint64_t{0}));
+            if (with.contains("number")) return beside->ask(number_in(with));
             program.terminate();
             return Json::object();
         });
     }
     const auto ended = program.wait();
     std::cout.flush();
+    if (beside) {
+        beside->finish();
+        outside->node()->close();    // what was answered is on its way
+    }
     // Nothing that serves is waited for: it goes with this program.
-    std::_Exit(ended ? ended->shell_code() : 125);
+    std::_Exit(ended ? ended->shell_code() : kFailed);
 }
 
 }  // namespace luban::run

@@ -14,6 +14,7 @@ import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
 import mcpplibs.os.net;
 import mcpplibs.os.terminal;
+import luban.subos.core;
 
 export namespace testing {
 
@@ -318,15 +319,18 @@ private:
     std::vector<std::string>   asked_;
 };
 
-// A luban as the person who has this home starts it, with the streams of whoever starts this: `person <home> <words>`.
+// A luban as the person who has this home starts it there, with the streams of whoever starts this:
+// `person <home> <directory> <words>`.
 const child kPerson{"person", [](std::vector<std::string> a) {
+    std::error_code why;
+    fs::current_path(a.at(1), why);
     auto command = luban_command();
     spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.args.append_range(a | std::views::drop(1));
+    how.args.append_range(a | std::views::drop(2));
     how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}};
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
-    if (!started) return 99;
+    if (why || !started) return 99;
     const auto ended = started->wait();
     return ended ? ended->shell_code() : 98;
 }};
@@ -502,5 +506,45 @@ public:
 
 bool ended(const Luban& luban, RunId id) { return eventually([&] { return luban.of(id).state == State::ended; }); }
 bool whole(const Record& r) { return r.belonging != "grouped"; }
+
+std::vector<std::string> lines(const std::string& text) {
+    return text | std::views::split('\n') | std::views::transform([](auto part) { return std::string{std::string_view{part}}; })
+         | std::views::filter([](const auto& l) { return !l.empty(); }) | std::ranges::to<std::vector<std::string>>();
+}
+
+// A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where nothing
+// holds a program to that.
+struct Person : Luban {
+    fs::path itself  = scratch->at / "person";
+    fs::path project = here / "app";
+
+    Person() {
+        const auto can = luban::subos::abilities();
+        if (!can.names || !can.confines || !can.holds_off_programs || !can.own_network) skip("nothing here holds a program to what it is given");
+        write(itself / "notes/one", "a note\n");
+        write(itself / ".ssh/id", "a key\n");
+        write(itself / ".gitconfig", "[user]\n\tname = me\n");
+        write(project / "file", "original\n");
+        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}};
+        // The loader's cache is found by the home directory where nothing else says where it is.
+        if (const auto cache = run::loaders_cache(run::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(run::kLoadersCache, cache);
+    }
+    // An environment the person has written.
+    void defines(std::string_view name, std::string_view text) const { write(home.environments() / std::format("{}.toml", name), text); }
+
+    // An agent that does these steps in the project, and what it said.
+    Said does(std::vector<std::string> options, std::vector<std::string> steps) const {
+        auto words = agent("does", std::move(steps));
+        options.insert(options.begin(), "run");
+        options.push_back("--");
+        words.insert_range(words.begin(), options);
+        auto o = how(words);
+        o.cwd = project;
+        const auto done = os::process::run(o, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        return {done->status.shell_code(), done->out, done->err};
+    }
+    RunId last() const { return runs(true).rbegin()->first; }
+};
 
 }  // namespace testing

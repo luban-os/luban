@@ -44,6 +44,7 @@ private:
 module :private;
 
 import luban.mvm.files;
+import luban.run.door;
 import luban.run.hypervisor;
 import luban.run.inside;
 import luban.run.kit;
@@ -74,7 +75,6 @@ constexpr std::uint64_t    kMemory = 2ull << 30;    // of a machine whose enviro
 constexpr std::uint32_t    kProcessors = 4;         // the same, at most
 constexpr std::string_view kCommandLine = "console=hvc0 reboot=k panic=-1 quiet";
 constexpr std::string_view kShared = "/.shares";    // where the outer environment has what the machine shares
-constexpr int              kDidNotStart = 126, kWasNotThere = 127;    // as luban.run.guard has them
 constexpr auto             kBoot = 60s;
 
 // ── what is shared ───────────────────────────────────────────────────
@@ -195,113 +195,6 @@ std::expected<void, Problems> write_initial(const std::string& loader, const fs:
     return {};
 }
 
-// ── the run's door ───────────────────────────────────────────────────
-
-std::optional<kal_conn> reach(const fs::path& directory) {
-    const auto text = directory.string();
-    const auto name = kal::fs::locate(text.data(), text.size());
-    kal_dir in {};
-    if (name.base.h == 0 || kal_fs_open_dir(name.base, text.data() + name.rest, text.size() - name.rest, &in) != kal_ok) return std::nullopt;
-    const kal_place at {sizeof(kal_place), in, kName.data(), kName.size(), nullptr};
-    kal_conn out {};
-    const int e = kal_conn_open(kal::conn::messages_with_handles.bits, &at, &out);
-    kal::fs::close(in);
-    return e == kal_ok ? std::optional{out} : std::nullopt;
-}
-
-// The run's door as the luban in the machine reaches it, by the pieces that come over the control port: one
-// connection at a time, from its first piece to the empty one that says it is gone.
-class Door {
-public:
-    Door(fs::path directory, std::function<void(std::string)> tell) : directory_(std::move(directory)), tell_(std::move(tell)) {
-        passing_ = std::thread([this] { pass(); });
-    }
-    ~Door() {
-        {
-            const std::scoped_lock held{lock_};
-            over_ = true;
-        }
-        changed_.notify_all();
-        passing_.join();
-        drop();
-    }
-    // What the control port said; it is not waited on.
-    void hear(std::string_view bytes) {
-        {
-            const std::scoped_lock held{lock_};
-            heard_ += bytes;
-        }
-        changed_.notify_all();
-    }
-
-private:
-    void pass() {
-        Frames frames;
-        for (;;) {
-            std::string bytes;
-            {
-                std::unique_lock held{lock_};
-                changed_.wait(held, [&] { return over_ || !heard_.empty(); });
-                if (over_) return;
-                bytes = std::exchange(heard_, {});
-            }
-            frames.feed(bytes);
-            while (const auto piece = frames.next()) {
-                if (piece->empty()) drop();
-                else send(*piece);
-            }
-        }
-    }
-
-    void send(std::string_view bytes) {
-        if (!link_ && !open()) return tell_(framed({}));
-        constexpr std::size_t kMessage = 4096;    // what every message connection carries at once
-        for (std::size_t at = 0; at < bytes.size(); at += kMessage) {
-            const auto part = bytes.substr(at, kMessage);
-            const kal_message out {sizeof(kal_message), const_cast<char*>(part.data()), part.size(), nullptr, 0};
-            kal_uintptr sent = 0;
-            if (kal_conn_send(*link_, &out, &sent) != kal_ok) return;
-        }
-    }
-
-    bool open() {
-        link_ = reach(directory_);
-        if (!link_) return false;
-        const std::uint64_t mine = ++number_;
-        hearing_ = std::thread([this, link = *link_, mine] {
-            std::vector<char> bytes(1u << 16);
-            std::array<kal_handle, 64> handles;
-            for (;;) {
-                kal_message in {sizeof(kal_message), bytes.data(), bytes.size(), handles.data(), handles.size()};
-                if (kal_conn_recv(link, &in) != kal_ok || in.len == 0) break;
-                for (std::size_t i = 0; i < in.count; ++i) kal_close(handles[i]);    // the machine takes none
-                tell_(framed({bytes.data(), in.len}));
-            }
-            if (number_ == mine) tell_(framed({}));    // it ended by itself: whoever offers it is gone
-        });
-        return true;
-    }
-
-    void drop() {
-        if (!link_) return;
-        ++number_;
-        static_cast<void>(kal::conn::shutdown(*link_, kal::conn::shut::both));
-        hearing_.join();
-        kal_close(kal_handle{kal::kind::conn, link_->h});
-        link_.reset();
-    }
-
-    fs::path                         directory_;
-    std::function<void(std::string)> tell_;
-    std::mutex                       lock_;
-    std::condition_variable          changed_;
-    std::string                      heard_;
-    bool                             over_ { false };
-    std::thread                      passing_, hearing_;
-    std::optional<kal_conn>          link_;    // the passing thread's
-    std::atomic<std::uint64_t>       number_ { 0 };
-};
-
 // One program the guard has had started in the machine.
 struct Program {
     std::uint64_t              number { 0 };
@@ -314,6 +207,7 @@ struct Program {
     int                        drained { 0 };
     std::optional<int>         status;
     bool                       done { false };    // there is nothing more to wait for
+    bool                       told { false };    // and whoever waits has it
 };
 
 }  // namespace
@@ -493,7 +387,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             if (!said) ending = Ending{How::not_known, 0, {{"the program", said.error(), saying()}}};
             else {
                 const bool found = said->value("found", true);
-                ending = Ending{How::refused, found ? kDidNotStart : kWasNotThere, {{path, said->value("not_started", std::string{}), {}}}};
+                ending = Ending{How::refused, found ? kNotStarted : kNotFound, {{path, said->value("not_started", std::string{}), {}}}};
             }
         } else {
             bool stop = false;
@@ -517,10 +411,18 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             follow(one);
             if (resizing.joinable()) resizing.join();
             raw.reset();
-            const std::scoped_lock held{lock};
+            std::unique_lock held{lock};
             if (one->status) ending = Ending{How::returned, *one->status, {}};
+            changed.wait_for(held, kInsideEnds, [&] { return over || beside(&Program::done); });
         }
         finish();
+        std::unique_lock held{lock};
+        changed.wait_for(held, kInsideTold, [&] { return beside(&Program::told); });
+    }
+
+    // Whether this is so of every program but the first.
+    bool beside(bool Program::* is) const {
+        return std::ranges::all_of(programs | std::views::values, [&](const auto& one) { return one->number == 1 || (*one).*is; });
     }
 
     std::string saying() const { return std::format("{} says more", (directory / "log").string()); }
@@ -544,12 +446,13 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
 
     // ── what is offered ──
 
-    void offer_call(std::string_view name, std::function<Answer(const Json&, Handles)> answer) {
+    void offer_call(std::string_view name, std::function<Answer(const Json&, Handles)> answer, std::function<void(const Json&)> then = {}) {
         offered.push_back(at(name));
-        static_cast<void>(node->offer(offered.back(), {}, [self = shared_from_this(), answer = std::move(answer)](xbus::Call call) {
-            std::thread([self, answer, call = std::move(call)] {
+        static_cast<void>(node->offer(offered.back(), {}, [self = shared_from_this(), answer = std::move(answer), then = std::move(then)](xbus::Call call) {
+            std::thread([self, answer, then, call = std::move(call)] {
                 auto streams = call.take_handles();
                 answer_call(call, answered(call.body(), [&](const Json& with) { return answer(with, std::move(streams)); }));
+                if (const auto with = Json::parse(call.body(), nullptr, false); then && with.is_object()) then(with);
             }).detach();
         }));
     }
@@ -575,7 +478,8 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             if (streams.size() != 3) return refused("the program", "was given no streams");
             auto one = std::make_shared<Program>();
             {
-                const std::scoped_lock held{lock};
+                std::unique_lock held{lock};
+                changed.wait_for(held, 20s, [&] { return started || over; });    // the machine may be starting
                 if (!started || over) return refused("the run", "has no program that others are started beside");
                 one->number = ++last;
             }
@@ -598,8 +502,14 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             std::unique_lock held{lock};
             changed.wait_for(held, 20s, [&] { return one->done; });
             if (!one->done) return Json::object();
-            if (!one->status) return refused("the program", "went with the machine");
+            if (!one->status) return Json{{"went", true}};
             return Json{{"status", *one->status}};
+        }, [this](const Json& with) {
+            const std::scoped_lock held{lock};
+            const auto it = programs.find(with.value("number", std::uint64_t{0}));
+            if (it == programs.end() || !it->second->done) return;
+            it->second->told = true;
+            changed.notify_all();
         });
         offer_call(kInsideAsk, [this](const Json& with, Handles) -> Answer {
             const auto said = ask(kWithinStop, {{"number", with.value("number", std::uint64_t{1})}});
@@ -630,7 +540,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     auto found = kit(record.parent ? std::vector<std::string>{} : variables, home.person_home);
     if (!found) return std::unexpected(std::move(found.error()));
     const auto& of = *found;
-    if (of.terminal.empty()) notes.push_back({"terminal", "openhal-terminal is not here, so programs in the machine have no terminal of their own", {}});
+    if (of.terminal.empty()) notes.push_back({"terminal", "openhal-terminal, as one file that needs no other, is not here, so programs in the machine have no terminal of their own", {}});
 
     auto planned = subos::plan(record.environment, subos::abilities());
     if (!planned) return std::unexpected(std::move(planned.error()));
@@ -722,8 +632,8 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
         kal_close(kal_handle{kal::kind::conn, providers.h});
         return refused("a machine", "no connection can be made");
     }
+    // An image is started by its path as any program is: the loader of this one runs it (openkal-image).
     subos::Program program {.path = of.mvm, .arguments = {of.mvm, "serve"}, .variables = {}, .work = program_directory};
-    if (of.mvm_is_an_image) program.path = of.loader, program.arguments = {of.loader, of.mvm, "serve"};
     if (!cache.empty()) program.variables.push_back(std::format("{}={}", kLoadersCache, cache));
     const kal_spawn_streams streams {kal_stream_of(kal_handle{kal::kind::conn, theirs.h}), state->logged(), state->logged()};
     auto unit = state->running->start(program, streams);

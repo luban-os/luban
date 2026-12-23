@@ -4,6 +4,10 @@
 # ends with
 RUN-START
 
+# a command that is not of runs is luban-native's as it was typed, with its status; a system named in `run` and `stop`
+# is one of those, before a program of the same name
+RUN-NATIVE
+
 # what a program runs is told from its first bytes, for any bytes, and what this host cannot start is refused with
 # what would start it
 RUN-KIND

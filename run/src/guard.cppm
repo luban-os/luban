@@ -30,8 +30,6 @@ private:
     std::unique_ptr<State> state_;
 };
 
-// The statuses of a `luban` that started nothing, as other programs that start one use them.
-inline constexpr int kFailed = 125, kNotStarted = 126, kNotFound = 127;
 // What a shell would say of a program that ended so.
 int status_of(const Ending& ending);
 
@@ -184,9 +182,9 @@ void note(const subos::Problem& p) { std::println(std::cerr, "luban: {} {}{}", p
 
 // Why the system did not start the file, once it has said that it is no program of its own.
 subos::Problem what_it_is(const std::string& path) {
-    const auto head = os::fs::read(path, 4096);
-    if (!head) return {path, "is not a program this system starts, and cannot be read", {}};
-    const auto k = recognize(std::as_bytes(std::span{*head}));
+    const auto kind = kind_of(path);
+    if (!kind) return {path, "is not a program this system starts, and cannot be read", {}};
+    const auto& k = *kind;
     switch (k.form) {
         case Form::native:
             return {path, std::format("is {}, which this system does not start", name_of(k)),

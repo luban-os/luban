@@ -479,30 +479,30 @@ int git_of_a_run(const std::vector<std::string>& words) {
     if (words.size() < 4 || std::from_chars(words[0].data(), words[0].data() + words[0].size(), run).ec != std::errc{}) return 2;
     if (auto outside = Outside::of_this_run()) {
         // From in a run, whoever is outside starts it.
-        if (!*outside) return 125;
+        if (!*outside) return kFailed;
         Handles streams;
         for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
         std::vector<std::string> rest {words.begin() + 1, words.end()};
         Json ask {{"run", run}, {"words", rest}};
         if (const auto protocol = os::env::get("GIT_PROTOCOL")) ask["protocol"] = *protocol;
         const auto said = (*outside)->ask("git", ask, std::move(streams), nullptr, kLong);
-        if (!said) return say("git was not started", said.error()), 125;
-        return said->value("status", 125);
+        if (!said) return say("git was not started", said.error()), kFailed;
+        return said->value("status", kFailed);
     }
     const auto home = Home::of_this_person();
-    if (!home) return 125;
+    if (!home) return kFailed;
     auto outside = Outside::manager(*home);
-    if (!outside) return say("git was not started", outside.error()), 125;
+    if (!outside) return say("git was not started", outside.error()), kFailed;
     const auto of = subject(*outside, run);
-    if (!of) return say("git was not started", of.error()), 125;
+    if (!of) return say("git was not started", of.error()), kFailed;
     const auto places = places_to_read(*home, *outside, of->record, words[1] == "began");
-    if (!places) return say("git was not started", places.error()), 125;
+    if (!places) return say("git was not started", places.error()), kFailed;
 
     Problems notes;
     auto opened = open_in(to_read(of->record), *places, notes);
-    if (!opened) return say("git was not started", opened.error()), 125;
+    if (!opened) return say("git was not started", opened.error()), kFailed;
     const auto program = os::env::find_executable("git");
-    if (!program) return 127;
+    if (!program) return kNotFound;
     std::vector<std::string> arguments {"git", "-c", "core.fsmonitor=false"};
     arguments.append_range(words | std::views::drop(3));
     // Whoever asked for the other side names the repository last; it is the one this starts in.
@@ -510,9 +510,9 @@ int git_of_a_run(const std::vector<std::string>& words) {
     auto variables = os::env::variables();
     variables.push_back("GIT_OPTIONAL_LOCKS=0");
     auto unit = opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = std::move(variables), .work = words[2]});
-    if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), 126;
+    if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), kNotStarted;
     const auto ended = unit->wait();
-    return ended && ended->how == subos::Exit::How::returned ? ended->status : 125;
+    return ended && ended->how == subos::Exit::How::returned ? ended->status : kFailed;
 }
 
 }  // namespace luban::run

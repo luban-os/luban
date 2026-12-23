@@ -14,44 +14,6 @@ namespace {
 
 using Words = std::vector<std::string>;
 
-struct Person : Luban {
-    fs::path itself = scratch->at / "person";
-    fs::path project = here / "app";
-
-    Person() {
-        const auto can = luban::subos::abilities();
-        if (!can.names || !can.confines || !can.holds_off_programs || !can.own_network) skip("nothing here holds a program to what it is given");
-        write(itself / "notes/one", "a note\n");
-        write(itself / ".ssh/id", "a key\n");
-        write(itself / ".gitconfig", "[user]\n\tname = me\n");
-        write(project / "file", "original\n");
-        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}};
-        // The loader's cache is found by the home directory where nothing else says where it is.
-        if (const auto cache = run::loaders_cache(run::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(run::kLoadersCache, cache);
-    }
-    // An environment the person has written.
-    void defines(std::string_view name, std::string_view text) const { write(home.environments() / (std::string{name} + ".toml"), text); }
-
-    // An agent that does these steps in the project, and what it said.
-    Said does(Words options, Words steps) const {
-        auto words = agent("does", std::move(steps));
-        options.insert(options.begin(), "run");
-        options.push_back("--");
-        words.insert_range(words.begin(), options);
-        auto o = how(words);
-        o.cwd = project;
-        const auto done = os::process::run(o, os::process::bounds{.hard = 60s});
-        expect(fatal(done.has_value()));
-        return {done->status.shell_code(), done->out, done->err};
-    }
-    RunId last() const { return runs(true).rbegin()->first; }
-};
-
-Words lines(const std::string& text) {
-    return text | std::views::split('\n') | std::views::transform([](auto part) { return std::string{std::string_view{part}}; })
-         | std::views::filter([](const auto& l) { return !l.empty(); }) | std::ranges::to<Words>();
-}
-
 }  // namespace
 
 UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
@@ -210,6 +172,17 @@ UTest Confined__MoreProgramsAreStartedBesideIt{"Confined.MoreProgramsAreStartedB
     const auto said = me.does(in, {"read", "made", ";", "asks", port, ";", "say", "enough"});
     expect(eq(said.status, 0) && eq(lines(said.out), (Words{"by it", "served"}))) << said.out << said.err;
     expect(eq(first.wait()->shell_code(), 0) && eq(me.runs(true).size(), 1uz)) << "it is no run of its own";
+    // One that would go on ends with the run, and that is said.
+    RunId other = 0;
+    auto  second = there.start(options, agent("does", {"await", "again"}), other);
+    const auto with = Words{"--in", std::to_string(other)};
+    std::jthread ends {[&] {
+        static_cast<void>(eventually([&] { return me.does(with, {"read", "begun"}).out == "."; }));
+        static_cast<void>(me.does(with, {"say", "again"}));
+    }};
+    const auto went = me.does(with, {"say", "begun", ";", "await", "never"});
+    expect(eq(went.status, 137) && went.err.contains(std::format("run {}", other)) && went.err.contains("has ended")) << went.err;
+    expect(eq(second.wait()->shell_code(), 0));
     // Once the run has ended there is nothing to start beside.
     const auto late = me.does(in, {"where"});
     expect(eq(late.status, 125) && late.err.contains("has ended")) << late.err;

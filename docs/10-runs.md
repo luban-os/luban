@@ -34,6 +34,10 @@ gives luban no way to keep it, it ends with the program, and that is said.
 where nothing was started, 126 where the file cannot be started, 127 where there is none. `--detach` starts a run that
 goes on by itself, on a terminal of its own: `luban attach <run>` comes to it, <kbd>Ctrl</kbd>+<kbd>\\</kbd> leaves it.
 
+A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
+box` ends it ([Environments](03-environments.md)). Where a program has the name of a system, `luban run -- <name>` means
+the program.
+
 ## Where it runs
 
 `--in` names the environment. Three are there from the start:
@@ -44,9 +48,9 @@ goes on by itself, on a terminal of its own: `luban attach <run>` comes to it, <
 | `branch` | a branch of the project, found at the project's path | as for any program |
 | `confined` | a branch of the project | nothing but what is named |
 
-A command runs `direct` and an agent on a `branch`, unless something says otherwise; `--branch` is short for
-`--in branch`. `luban run --in 3 -- git status` runs beside the programs of run 3, on its files. `luban run --explain`
-says what would run and what decided each part of it, and runs nothing.
+A command runs `direct` and an agent on a `branch`, unless something says otherwise; `--branch` is short for `--in
+branch`. `luban run --in 3 -- git status` runs beside the programs of run 3, on its files, and is ended with it (137).
+`luban run --explain` says what would run and what decided each part of it, and runs nothing.
 
 The project is the top of the git working tree the run is asked for in, or that directory where there is none.
 
@@ -86,6 +90,15 @@ time   = "2h"
 
 `luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
 at once, each with its line.
+
+### Another kernel
+
+`kernel = "linux"` beneath `[has]` gives the run a Linux of its own: a machine, with the places of the environment shared
+into it. What the run finds, changes and answers is the same; it is kept from this system by a second kernel, and what
+goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
+`xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
+`[bounds]` states nothing, and its first program starts about half a second after it was asked for. It ends with that
+program, and starts no runs of its own yet.
 
 ## What a program needs
 
@@ -144,6 +157,7 @@ grants = ["agent:omp=external@run.start",             # who, up to which effect,
 |---|---|---|---|
 | a branch at the project's own path | after `luban setup` on systems that restrict user namespaces | at another path | at another path |
 | `confined` | the same | refused; agents run on a `branch` | refused; agents run on a `branch` |
+| another kernel | on x86_64, with `/dev/kvm` | not yet | not yet |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 
 ## Files

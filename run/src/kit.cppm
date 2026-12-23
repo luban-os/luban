@@ -12,7 +12,7 @@ struct Kit {
     std::string loader, image;       // okrun, and this program's image
     std::string kernel;              // $LUBAN_KERNEL, else the newest installed package linux-kernel-virt
     std::string mvm, provider;       // $LUBAN_MVM and $LUBAN_PROVIDER, else beside the loader, installed, or on PATH
-    std::string terminal;            // $LUBAN_TERMINAL, else found so; empty: none, and programs have pipes
+    std::string terminal;            // $LUBAN_TERMINAL, else found so, one file that needs no other; empty: none, and programs have pipes
     bool        mvm_is_an_image { true };
 };
 
@@ -34,7 +34,7 @@ namespace {
 namespace os = mcpplibs::os;
 namespace fs = std::filesystem;
 
-constexpr std::string_view kKernelPackage = "linux-kernel-virt", kKernelVersion = "6.12.112-r3";
+constexpr std::string_view kKernelPackage = "linux-kernel-virt";
 
 // The numbers in a version, in their order: what one is compared by.
 std::vector<std::uint64_t> numbers(std::string_view version) {
@@ -120,14 +120,6 @@ bool stands_alone(const std::string& program) {
     return true;
 }
 
-bool is_an_image(const std::string& file) {
-    std::ifstream in {file, std::ios::binary};
-    std::string head(4096, '\0');
-    in.read(head.data(), static_cast<std::streamsize>(head.size()));
-    head.resize(static_cast<std::size_t>(in.gcount()));
-    return recognize(std::as_bytes(std::span{head})).form == Form::image;
-}
-
 }  // namespace
 
 std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std::string& person) {
@@ -152,7 +144,7 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
         }
     if (!there(out.kernel))
         missing.push_back({"a machine", out.kernel.empty() ? "has no Linux kernel here" : std::format("has no Linux kernel: {} is not there", out.kernel),
-                           std::format("xlings install {}@{}", kKernelPackage, kKernelVersion)});
+                           std::format("xlings install {}", kKernelPackage)});
 
     const auto program = [&](std::string_view variable, std::string_view package, std::initializer_list<std::string_view> names) {
         if (const auto named = find.set(variable)) return plain(*named);
@@ -161,13 +153,14 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     out.mvm = program("LUBAN_MVM", "mvm", {"mvm.oke", "mvm"});
     if (!there(out.mvm))
         missing.push_back({"a machine", "needs mvm, which is not here", "put it beside the loader, or name it in LUBAN_MVM"});
-    else out.mvm_is_an_image = is_an_image(out.mvm);
+    else out.mvm_is_an_image = kind_of(out.mvm).value_or(Kind{}).form == Form::image;
     out.provider = program("LUBAN_PROVIDER", "openhal-cpu-kvm", {"openhal-cpu-kvm"});
     if (!there(out.provider))
         missing.push_back({"a machine", "needs a processors' provider (openhal-cpu-kvm), which is not here",
                            "put it beside the loader, or name it in LUBAN_PROVIDER"});
     out.terminal = program("LUBAN_TERMINAL", "openhal-terminal", {"openhal-terminal"});
-    if (!there(out.terminal)) out.terminal.clear();
+    // In the machine it has no other program to load it.
+    if (!there(out.terminal) || !stands_alone(out.terminal)) out.terminal.clear();
     if (!missing.empty()) return std::unexpected(std::move(missing));
     return out;
 }
