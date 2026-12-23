@@ -1,0 +1,116 @@
+// luban.run.home: where luban keeps what it keeps: one directory for each person, beneath which each run has
+// one of its own. It is as private as the person's home directory is.
+export module luban.run.home;
+
+import std;
+import luban.run.record;
+
+export namespace luban::run {
+
+// The name a connection is reached at, in the manager's directory and in each run's.
+inline constexpr std::string_view kName = "luban";
+// The variable by which a program in a run finds the directory of its run's name.
+inline constexpr std::string_view kOutside = "LUBAN_OUTSIDE";
+inline constexpr std::string_view kHome = "LUBAN_HOME";
+
+struct Home {
+    std::filesystem::path root;
+
+    // $LUBAN_HOME, else `.luban` beneath the person's home directory.
+    static std::expected<Home, std::string> of_this_person();
+
+    std::filesystem::path manager() const { return root / "manager"; }        // the manager's name and log
+    std::filesystem::path journal() const { return root / "journal.ndjson"; }  // who did what, and when
+    std::filesystem::path runs() const { return root / "runs"; }
+    std::filesystem::path run(RunId id) const { return runs() / std::to_string(id); }
+    std::filesystem::path record(RunId id) const { return run(id) / "run.json"; }
+    std::filesystem::path ending(RunId id) const { return run(id) / "ending.json"; }
+    // All of luban's that the run's programs are given: the name they reach it by.
+    std::filesystem::path door(RunId id) const { return run(id) / "door"; }
+    // What a person writes: environments, programs, agents, each a file or directory by its name.
+    std::filesystem::path environments() const { return root / "environments"; }
+    std::filesystem::path programs() const { return root / "programs"; }
+    std::filesystem::path agents() const { return root / "agents"; }
+};
+
+// The name a system gave this program, with `/` between its parts: beneath a volume (`C:\work`) it is given
+// with the other separator.
+std::string plain(std::string name);
+// `name` from a root, taken to be beneath `directory` where it is not.
+std::string beneath(std::string name, std::string_view directory);
+
+// A file whole, or what kept it from being read; nothing where there is none.
+std::expected<std::optional<std::string>, std::string> read_file(const std::filesystem::path& file);
+// Replaces it as a whole: a reader finds the old text or the new, whenever the writer ends. `lasting`: it is on
+// the disk when this returns, and outlasts the loss of power as well.
+std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text, bool lasting = false);
+
+std::int64_t now();    // milliseconds since 1970
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.subos.core.path;
+import mcpplibs.os.dirs;
+import mcpplibs.os.env;
+import mcpplibs.os.fs;
+
+namespace luban::run {
+
+namespace os = mcpplibs::os;
+
+std::expected<Home, std::string> Home::of_this_person() {
+    if (const auto said = os::env::get(kHome); said && !said->empty()) {
+        const auto root = plain(*said);
+        if (subos::root_of(root) == 0) return std::unexpected(std::format("{} is not a path from a root: {}", kHome, *said));
+        return Home{root};
+    }
+    const auto home = os::dirs::home();
+    if (!home) return std::unexpected(std::format("no home directory is known, and {} is not set", kHome));
+    return Home{std::filesystem::path{plain(home->string())} / ".luban"};
+}
+
+std::string plain(std::string name) {
+    if (name.size() > 1 && name[1] == ':') std::ranges::replace(name, '\\', '/');
+    return name;
+}
+
+std::string beneath(std::string name, std::string_view directory) {
+    name = plain(std::move(name));
+    std::string all = subos::root_of(name) != 0 ? std::move(name) : std::format("{}/{}", directory, name);
+    const auto root = subos::root_of(all);
+    std::vector<std::string_view> parts;
+    for (const auto part : std::string_view{all}.substr(root) | std::views::split('/')) {
+        const std::string_view text {part};
+        if (text.empty() || text == ".") continue;
+        if (text != "..") parts.push_back(text);
+        else if (!parts.empty()) parts.pop_back();
+    }
+    return all.substr(0, root) + (parts | std::views::join_with('/') | std::ranges::to<std::string>());
+}
+
+std::expected<std::optional<std::string>, std::string> read_file(const std::filesystem::path& file) {
+    auto text = os::fs::read(file);
+    if (text) return std::move(*text);
+    if (text.error().code == os::errc::not_found || text.error().code == os::errc::not_directory) return std::nullopt;
+    return std::unexpected(text.error().message());
+}
+
+std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text, bool lasting) {
+    if (lasting) {
+        if (const auto written = os::fs::write_atomic(file, text); !written) return std::unexpected(written.error().message());
+        return {};
+    }
+    const std::filesystem::path beside {file.string() + ".new"};
+    auto done = os::fs::write(beside, text);
+    if (done) done = os::fs::rename(beside, file);
+    if (!done) return std::unexpected(done.error().message());
+    return {};
+}
+
+std::int64_t now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace luban::run

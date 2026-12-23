@@ -1,0 +1,55 @@
+// What a run is asked for: read from a file, and decided by the first source that says it.
+import std;
+import luban.run.description;
+import mcpplibs.mtest;
+
+using namespace mcpplibs::mtest;
+using namespace luban::run;
+
+UTest Description__AFileSaysWhatItSays{"Description.AFileSaysWhatItSays", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
+    const auto asked = read_asked("program = [\"omp\", \"-p\", \"a b\"]\nin = \"agent\"\nfiles = \"branch\"\nas = \"dev\"\ndetached = true\n");
+    expect(fatal(asked.has_value()));
+    expect(eq(asked->program, (std::vector<std::string>{"omp", "-p", "a b"})));
+    expect(eq(*asked->in, "agent"));
+    expect(eq(*asked->files, "branch"));
+    expect(eq(*asked->as, "dev"));
+    expect(*asked->detached && !asked->agent);
+    expect(read_asked("").value() == Asked{});
+}};
+
+UTest Description__AWordItDoesNotKnowIsRefused{"Description.AWordItDoesNotKnowIsRefused", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
+    for (const auto& [text, said] : {std::pair{"progam = [\"omp\"]", "`progam`"}, {"in = 3", "`in`"}, {"in = \"\"", "`in`"},
+                                     {"program = \"omp\"", "`program`"}, {"program = [\"omp\", 1]", "`program`"},
+                                     {"agent = \"yes\"", "`agent`"}, {"a = [", "line 1"}}) {
+        const auto asked = read_asked(text);
+        expect(fatal(!asked.has_value())) << text;
+        expect(asked.error().contains(said)) << text << ": " << asked.error();
+    }
+}};
+
+UTest Description__TheFirstSourceThatSaysItDecides{"Description.TheFirstSourceThatSaysItDecides", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
+    const std::vector<Source> sources {
+        {"the command line", {.program = {"omp"}, .files = "original"}},
+        {"run.toml", {.program = {"other"}, .in = "confined", .files = "branch"}},
+        {"programs/omp.toml", {.in = "branch", .agent = true}},
+    };
+    const auto d = described(sources);
+    expect(eq(d.program, (std::vector<std::string>{"omp"})));
+    expect(eq(d.in.value, "confined") && eq(d.in.by, "run.toml"));
+    expect(eq(d.files.value, "original") && eq(d.files.by, "the command line"));
+    expect(d.agent.value && eq(d.agent.by, "programs/omp.toml"));
+    expect(!d.detached.value && eq(d.detached.by, "the default"));
+
+    const auto nothing = described({});
+    expect(eq(nothing.in.value, "direct") && eq(nothing.files.value, "original") && !nothing.agent.value && !nothing.as);
+}};
+
+UTest Description__ANameIsAnAgents{"Description.ANameIsAnAgents", tag{"run"}, clause{"RUN-IDENTITY"}, [] {
+    const auto named = described(std::vector<Source>{{"a", {.as = "dev"}}, {"b", {.agent = false}}});
+    expect(named.agent.value && eq(named.agent.by, "a") && eq(named.as->value, "dev"));
+    // Asked for none, a later source's name is none either.
+    const auto none = described(std::vector<Source>{{"a", {.agent = false}}, {"b", {.as = "dev"}}});
+    expect(!none.agent.value && !none.as);
+    const auto fresh = described(std::vector<Source>{{"a", {.agent = true}}, {"b", {.as = "dev"}}});
+    expect(fresh.agent.value && !fresh.as);
+}};

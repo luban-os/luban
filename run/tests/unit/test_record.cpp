@@ -1,0 +1,91 @@
+// The record of a run: what is written is what is read, and its state changes only as it may.
+import std;
+import luban.run.record;
+import mcpplibs.mtest;
+
+using namespace mcpplibs::mtest;
+using namespace luban::run;
+namespace subos = luban::subos;
+
+namespace {
+
+Record full() {
+    Record r {.id = 7, .parent = 3, .actor = "agent:omp-7;via=person:me", .agent = true, .path = "/usr/bin/omp",
+              .arguments = {"omp", "-p", "ä\n"}, .work = "/work", .files = "original", .detached = true,
+              .environment = {.name = "agent", .places = {{.at = "/work", .from = "xfs:app", .write = true, .hidden = {".env"}, .read_only = {"tests"}},
+                                                          {.at = "/usr", .from = "host:/usr"}},
+                              .tools = {"xim:git"}, .devices = {"gpu"}, .network = subos::Network::named, .hosts = {"example.org"},
+                              .isolation = subos::Isolation::kernel, .limits = {8ull << 30, 4, std::chrono::hours{2}},
+                              .changes = subos::Changes::branch, .life = subos::Life::agent},
+              .notes = {{"unit", "may be incomplete", ""}}, .state = State::lost, .before = State::paused, .tried = true,
+              .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
+              .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};
+    return r;
+}
+
+const std::map<State, std::set<Happened>>& may() {
+    using enum Happened;
+    static const std::map<State, std::set<Happened>> all {
+        {State::preparing, {started, found, stop_asked, ended, not_told}},
+        {State::running, {started, found, paused, stop_asked, ended, not_told}},
+        {State::paused, {started, found, resumed, stop_asked, ended, not_told}},
+        {State::stopping, {started, found, stop_asked, ended, not_told}},
+        {State::ended, {}},
+    };
+    return all;
+}
+
+constexpr Happened kAll[] = {Happened::started, Happened::paused, Happened::resumed, Happened::stop_asked,
+                             Happened::ended, Happened::not_told, Happened::found};
+
+}  // namespace
+
+UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    const auto json = to_json(full());
+    const auto back = read_record(Json::parse(json.dump()));
+    expect(fatal(back.has_value())) << (back ? "" : back.error());
+    expect(eq(to_json(*back), json));
+    expect(eq(back->environment.limits.time->count(), 7200));
+    expect(eq(back->environment.places.front().hidden, (std::vector<std::string>{".env"})));
+}};
+
+UTest Record__WhatDoesNotReadIsSaid{"Record.WhatDoesNotReadIsSaid", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    const auto good = to_json(full());
+    expect(!read_record(Json::array()).has_value());
+    for (const auto& [name, value] : {std::pair<std::string, Json>{"run", "x"}, {"state", "asleep"}, {"environment", {{"network", 4}}},
+                                      {"environment", {{"places", {{{"at", 1}}}}}}, {"arguments", "omp"}, {"ending", {{"how", "?"}}}}) {
+        auto bad = good;
+        bad[name] = value;
+        const auto read = read_record(bad);
+        expect(fatal(!read.has_value())) << name;
+        expect(read.error().contains(name)) << read.error();
+    }
+    auto none = good;
+    none.erase("run");
+    expect(!read_record(none).has_value());
+}};
+
+UTest Record__AStateChangesOnlyAsItMay{"Record.AStateChangesOnlyAsItMay", tag{"run"}, clause{"RUN-STATES"}, [] {
+    for (const auto& [state, allowed] : may())
+        for (const auto what : kAll) {
+            Record r {.id = 1, .state = state};
+            expect(eq(r.happen(what), allowed.contains(what))) << name_of(state) << " and " << static_cast<int>(what);
+            if (!allowed.contains(what)) expect(eq(r.state, state)) << name_of(state);
+        }
+}};
+
+UTest Record__ALostRunIsWhatItWasOnceFound{"Record.ALostRunIsWhatItWasOnceFound", tag{"run"}, clause{"RUN-STATES"}, [] {
+    for (const auto state : {State::preparing, State::running, State::paused, State::stopping}) {
+        Record r {.id = 1, .state = state};
+        expect(r.happen(Happened::not_told) && r.happen(Happened::not_told));
+        expect(eq(r.state, State::lost)) << "it is not taken for ended";
+        expect(r.active());
+        expect(r.happen(Happened::found));
+        expect(eq(r.state, state));
+    }
+    // One that is asked to end stays asked, whatever is said of it meanwhile.
+    Record r {.id = 1, .state = State::running};
+    expect(r.happen(Happened::stop_asked) && r.happen(Happened::not_told) && r.happen(Happened::started));
+    expect(eq(r.state, State::stopping));
+    expect(r.happen(Happened::ended) && !r.happen(Happened::found) && !r.active());
+}};
