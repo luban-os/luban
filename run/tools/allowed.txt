@@ -1,4 +1,4 @@
-# What the image `luban` may import and depend on (tools/lint.py, the rule of luban-os/subos, xfs and mvm): the
+# What the images luban consists of may import and depend on (tools/lint.py, the rule of luban-os/subos, xfs and mvm): the
 # standards and general libraries, base's services and the subsystems it puts together. Never openhal, ohal or a system.
 import std
 import std.*

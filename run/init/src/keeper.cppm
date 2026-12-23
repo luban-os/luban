@@ -1,0 +1,291 @@
+// luban.run.keeper: luban-init as whoever sees to luban's services: it starts them by the table (luban.run.services),
+// starts again what fails, ends them, and says which there are. What they do is nothing to it. It is there for as long
+// as one of them has something to do.
+//
+// A service reads its input, which this program holds: it is asked to end by closing it, and so ends as well when this
+// program is gone, however it went. What it writes goes to a file of its own; what it does it tells whoever asks on the
+// bus (openbus.telemetry).
+export module luban.run.keeper;
+
+import std;
+
+export namespace luban::run {
+
+// 0 as well where another one sees to them.
+int keep_services();
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.run.asking;
+import luban.run.home;
+import luban.run.programs;
+import luban.run.services;
+import luban.journal;
+import luban.xbus.node;
+import luban.xbus.raw;
+import mcpplibs.os.channel;
+import mcpplibs.os.file;
+import mcpplibs.os.fs;
+import mcpplibs.os.process;
+import openkal.process;
+import openkal.types;
+
+namespace luban::run {
+
+namespace {
+
+namespace os = mcpplibs::os;
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+
+constexpr auto kTick   = 100ms;
+constexpr auto kIdle   = 1s;     // without one that has something to do, and without a question
+constexpr auto kGoing  = 10s;    // what a service is given to end
+constexpr auto kStart  = 2s;     // one that does not answer after it is not starting any more, but ending
+constexpr auto kRecent = 15s;
+constexpr std::uintmax_t kLog = 1u << 20;    // a log that is longer is put aside at the next start, and the one before it goes
+constexpr std::size_t kFailures = 5;    // within kRecent, and it is not started again
+
+class Keeper {
+public:
+    explicit Keeper(Home home) : home_(std::move(home)) {
+        for (const auto& s : kServices) kept_.push_back({.service = &s});
+    }
+    std::expected<void, std::string> run();
+
+private:
+    struct Kept {
+        const Service*                      service;
+        std::optional<os::process::process> program {};
+        std::int64_t                        since { 0 };
+        int                                 again { 0 };      // how often it was started after it failed
+        std::vector<Clock::time_point>      failed {};
+        bool                                wanted { false }; // asked for at its end
+        std::optional<Clock::time_point>    going {};         // since it was asked to end
+        std::vector<xbus::Call>             waiting {};       // whoever asked for another in its place
+    };
+
+    os::file log_of(const Kept& one) const;
+    std::expected<void, std::string> start(Kept& one);
+    void end(Kept& one);
+    void ended(Kept& one, int status);
+    void look();
+    bool idle() const;
+    void note(const Kept& one, std::string_view what, Json more = Json::object()) const;
+    void offer(std::string_view verb, std::function<std::optional<Answer>(xbus::Call&, const Json&)> answer);
+    Kept* named(const Json& with);
+    Json  list() const;
+
+    Home                        home_;
+    std::shared_ptr<xbus::Node> node_;
+    std::mutex                  lock_;    // of what follows
+    std::condition_variable     changed_;
+    std::vector<Kept>           kept_;
+    Clock::time_point           asked_ { Clock::now() };
+    bool                        over_ { false };
+};
+
+void Keeper::note(const Kept& one, std::string_view what, Json more) const {
+    more["service"] = one.service->name;
+    more["what"]    = what;
+    luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = std::move(more)});
+}
+
+// Closed where there is none: a service serves without it.
+os::file Keeper::log_of(const Kept& one) const {
+    const auto at = home_.log(one.service->name);
+    std::error_code ignored;
+    std::filesystem::create_directories(at.parent_path(), ignored);
+    if (const auto n = std::filesystem::file_size(at, ignored); !ignored && n > kLog) std::filesystem::rename(at, at.string() + ".1", ignored);
+    return os::file::open(at, {.write = true, .create = true, .append = true}).value_or(os::file{});
+}
+
+std::expected<void, std::string> Keeper::start(Kept& one) {
+    const auto command = command_of(Part::service, {std::string{one.service->name}});
+    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.cwd = home_.root;
+    how.in  = os::process::stdio::pipe;
+    how.out = how.err = os::process::stdio::null;
+    const auto log    = log_of(one);
+    const auto stream = log.stream();
+    if (log) how.out_stream = how.err_stream = &stream;
+    auto started = os::process::process::spawn(how);
+    one.wanted = false;
+    one.going.reset();
+    if (!started) {
+        note(one, "was not started", {{"why", started.error().message()}});
+        return std::unexpected(started.error().message());
+    }
+    one.program = std::move(*started);
+    one.since   = now();
+    return {};
+}
+
+void Keeper::end(Kept& one) {
+    if (!one.program || one.going) return;
+    one.program->close_input();
+    one.going = Clock::now();
+}
+
+void Keeper::ended(Kept& one, int status) {
+    const bool well = status == 0 || one.going;
+    one.program.reset();
+    one.going.reset();
+    if (!well) {
+        note(one, "failed", {{"status", status}, {"log", home_.log(one.service->name).string()}});
+        std::erase_if(one.failed, [](auto at) { return Clock::now() - at > kRecent; });
+        one.failed.push_back(Clock::now());
+    }
+    const bool fails = one.failed.size() >= kFailures;
+    if (fails) note(one, "is not started again: it failed too often");
+    if (!over_ && !fails && (!one.waiting.empty() || one.wanted || (!well && one.service->when != When::asked))) {
+        if (!well) ++one.again;
+        static_cast<void>(start(one));
+    }
+    for (auto& call : std::exchange(one.waiting, {}))
+        answer_call(call, one.program ? Answer{nothing()} : refused(std::string{one.service->called}, "was not started again"));
+}
+
+// What has ended, and what was to and has not.
+void Keeper::look() {
+    for (auto& one : kept_) {
+        if (!one.program) continue;
+        const auto status = one.program->try_wait();
+        if (!status || *status) ended(one, status ? (*status)->shell_code() : -1);
+        else if (one.going && Clock::now() - *one.going > kGoing) {
+            note(one, "did not end when it was asked to");
+            one.program->kill();
+        }
+    }
+}
+
+bool Keeper::idle() const {
+    return Clock::now() - asked_ > kIdle && std::ranges::none_of(kept_, [](const Kept& k) { return k.program && k.service->when != When::first; });
+}
+
+Json Keeper::list() const {
+    Json out = Json::array();
+    for (const auto& one : kept_) {
+        Json row {{"name", one.service->name}, {"called", one.service->called}, {"running", one.program.has_value()}, {"again", one.again}};
+        if (one.program) row.update({{"program", one.program->id()}, {"since", one.since}});
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
+Keeper::Kept* Keeper::named(const Json& with) {
+    const auto one = std::ranges::find_if(kept_, [name = with.value("name", std::string{})](const Kept& k) { return k.service->name == name; });
+    return one == kept_.end() ? nullptr : &*one;
+}
+
+// Answers on the bus's thread; nothing where the answer comes later.
+void Keeper::offer(std::string_view verb, std::function<std::optional<Answer>(xbus::Call&, const Json&)> answer) {
+    static_cast<void>(node_->offer(std::format("init/{}", verb), {}, [this, answer = std::move(answer)](xbus::Call call) {
+        std::optional<Answer> said;
+        {
+            const std::scoped_lock held{lock_};
+            asked_ = Clock::now();
+            const auto done = answered(call.body(), [&](const Json& with) -> Answer {
+                said = answer(call, with);
+                return said ? *said : nothing();
+            });
+            if (!done && !said) said = done;
+        }
+        if (said) answer_call(call, *said);
+        changed_.notify_all();
+    }));
+}
+
+std::expected<void, std::string> Keeper::run() {
+    auto& first = *std::ranges::find_if(kept_, [](const Kept& k) { return k.service->when == When::first; });
+    if (const auto s = start(first); !s) return s;
+    const auto at = name_in(home_.bus());
+    for (const auto until = Clock::now() + 10s; !xbus::RawConnection::connect(at); std::this_thread::sleep_for(2ms)) {
+        const auto gone = first.program->try_wait();
+        if (!gone || *gone) return std::unexpected("the bus ended before anybody met it");
+        if (Clock::now() > until) return std::unexpected("the bus does not answer");
+    }
+    auto node = xbus::Node::connect({.name = "luban-init", .router = at, .patient = true});
+    if (!node) return std::unexpected(node.error());
+    node_ = std::move(*node);
+    const auto unknown = [](const Json& with) { return refused("the question", std::format("`{}` is no service", with.value("name", std::string{}))); };
+    offer("start", [&](xbus::Call&, const Json& with) -> std::optional<Answer> {
+        auto* one = named(with);
+        if (!one) return unknown(with);
+        if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count();
+        else if (over_) return refused("luban-init", "is ending");
+        else if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
+        return nothing();
+    });
+    offer("restart", [&](xbus::Call& call, const Json& with) -> std::optional<Answer> {
+        auto* one = named(with);
+        if (!one) return unknown(with);
+        if (!one->program) return refused(std::string{one->service->called}, "does not run: it is started where it is needed");
+        one->waiting.push_back(call);
+        end(*one);
+        return std::nullopt;
+    });
+    offer("list", [&](xbus::Call&, const Json&) -> std::optional<Answer> { return list(); });
+    offer("leave", [&](xbus::Call&, const Json&) -> std::optional<Answer> {
+        over_ = true;
+        return nothing();
+    });
+    offer("hello", [](xbus::Call&, const Json&) -> std::optional<Answer> { return nothing(); });
+
+    // For whoever looks for this program: a person, a test.
+    kal_process itself {};
+    kal_program_info self {.self_size = sizeof(kal_program_info)};
+    if (kal_process_self(&itself) == kal_ok && kal_process_info(itself, kal::process::info::id, &self) == kal_ok)
+        static_cast<void>(write_file(home_.bus() / "init", std::to_string(self.id)));
+
+    std::unique_lock held{lock_};
+    for (auto& one : kept_)
+        if (one.service->when == When::with && !one.program) static_cast<void>(start(one));
+    while (!over_ && !idle()) {
+        changed_.wait_for(held, kTick);
+        look();
+        if (!first.program) return std::unexpected("there is no bus");
+    }
+    over_ = true;
+    // The bus last: the others say on it that they go.
+    for (const bool last : {false, true}) {
+        const auto of_these = [&](const Kept& k) { return k.program && (k.service->when == When::first) == last; };
+        for (auto& one : kept_)
+            if (of_these(one)) end(one);
+        if (last) {
+            held.unlock();
+            node_->close();
+            held.lock();
+        }
+        for (; std::ranges::any_of(kept_, of_these); changed_.wait_for(held, 5ms)) look();
+    }
+    return {};
+}
+
+}  // namespace
+
+int keep_services() {
+    const auto home = Home::of_this_person();
+    if (!home) return 1;
+    std::error_code ignored;
+    std::filesystem::create_directories(home->bus(), ignored);
+    const auto file = home->bus() / "init.lock";
+    using os::fs::lock;
+    auto alone = lock::acquire(file, lock::kind::exclusive, false);
+    // Another that is ending makes room for this one; one that goes on is enough.
+    for (const auto until = Clock::now() + 15s; !alone && Clock::now() < until;) {
+        auto node = xbus::Node::connect({.name = "luban-init", .router = name_in(home->bus()), .telemetry = false});
+        if (node && (*node)->call("init/hello", "{}", 1s)) return 0;
+        std::this_thread::sleep_for(10ms);
+        alone = lock::acquire(file, lock::kind::exclusive, false);
+    }
+    if (!alone) return 0;
+    const auto kept = Keeper{*home}.run();
+    if (!kept)
+        luban::journal::append(home->journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "luban-init ended"}, {"why", kept.error()}}});
+    return kept ? 0 : 1;
+}
+
+}  // namespace luban::run

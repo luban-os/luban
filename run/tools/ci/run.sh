@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs every test image of a directory with okrun: tools/ci/run.sh <directory>. One that fails does not keep
-# the others from running. The program `luban` beside them (programs/) is the one the tests start.
+# the others from running. The programs beside them (programs/) are the ones the tests start.
 set -uo pipefail
 MCPP_BIN_LUBAN="$(cd "${1:?usage: run.sh <directory>}" && pwd)/programs/luban.oke"; export MCPP_BIN_LUBAN
 # What carried them here keeps no permissions, and a program may start an image by its name.

@@ -48,8 +48,8 @@ the program.
 | `branch` | a branch of the project, found at the project's path | as for any program |
 | `confined` | a branch of the project | nothing but what is named |
 
-A command runs `direct` and an agent on a `branch`, unless something says otherwise; `--branch` is short for `--in
-branch`. `luban run --in 3 -- git status` runs beside the programs of run 3, on its files, and is ended with it (137).
+A command runs `direct` and an agent on a `branch`, unless something says otherwise; the agents luban knows run
+`confined` where the system can hold them to it. `--branch` is short for `--in branch`. `luban run --in 3 -- git status` runs beside the programs of run 3, on its files, and is ended with it (137).
 `luban run --explain` says what would run and what decided each part of it, and runs nothing.
 
 The project is the top of the git working tree the run is asked for in, or that directory where there is none.
@@ -116,6 +116,27 @@ files   = [{ at = "~/.config/tool", write = true }]
 connect = ["models"]
 ```
 
+### A program of another system
+
+`luban run app.exe` starts a program that was written for another system as it starts any other: through what runs such
+programs here. Which that is follows from the file; the run is the program's, with its number, its files and its status.
+`luban run --explain app.exe` and `luban show <run>` name what it goes through, and where there is nothing, what would.
+
+| A program for | on Linux | on macOS | on Windows |
+|---|---|---|---|
+| openkal (`.oke`) | the loader | the loader | the loader |
+| Linux | the system; on x86_64 that of another processor by `qemu` | not yet | not yet |
+| Windows | `wine`, on x86_64 | not yet | the system |
+
+`~/.luban/runners/<name>.toml` states one of one's own:
+
+```toml
+runs    = ["windows-x86_64"]    # the formats it starts
+on      = "linux-x86_64"        # and the one it is of itself
+program = "wine"                # found as any program is; `kernel = "linux"` instead: a machine
+package = "xim:wine"            # what is said to be missing where it is not found
+```
+
 ## What it changed
 
 A run on a branch works on the project as it is at that moment, uncommitted changes included, and the project stays as
@@ -160,8 +181,20 @@ grants = ["agent:omp=external@run.start",             # who, up to which effect,
 | another kernel | on x86_64, with `/dev/kvm` | not yet | not yet |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 
+## Luban's own services
+
+Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network. They
+are started where they are needed and end when nothing is asked of them, so there is nothing to start or to stop. One
+that fails is started again, and what runs goes on meanwhile.
+
+```bash
+luban services                     # which run
+luban services show runs           # what one does, how long its answers take, and the end of its log
+luban services restart runs        # another in its place
+```
+
 ## Files
 
-Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `agents/`, `may.toml`; `runs/<number>/`
-with the description and the end of each run; `versions/`, the histories branches are made from; `journal.ndjson`, what
-was asked for and by whom. It is as private as the person's home directory.
+Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`;
+`runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are made from;
+`journal.ndjson`, what was asked for and by whom; `log/`, what luban's services write. It is as private as the person's home directory.

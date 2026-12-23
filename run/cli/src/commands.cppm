@@ -25,6 +25,7 @@ import luban.run.packages;
 import luban.run.places;
 import luban.run.programs;
 import luban.run.record;
+import luban.run.services;
 import luban.run.table;
 import luban.run.take;
 import luban.run.through;
@@ -97,6 +98,8 @@ const spec::CommandSpec& tree() {
              .options = {{"--check", "Only say it"}}, .level = spec::Level::More, .effect = "external"},
             {.name = "agent", .description = "The agents that have a name: list them, make one, remove one",
              .arguments = {{"what", "ls (default), new or rm"}, {"name", "Its name"}}, .level = spec::Level::More, .effect = "reversible"},
+            {.name = "services", .description = "Luban's own services: which run; what one does and says; or start one again",
+             .arguments = {{"what", "ls (default), show or restart"}, {"name", "Its name"}}, .level = spec::Level::More, .effect = "reversible"},
         }};
     return all;
 }
@@ -544,6 +547,77 @@ int ps(const Typed& t) {
     return 0;
 }
 
+// What a service tells of itself, and the end of what it wrote.
+int show_service(const Home& home, xbus::Node* node, const Service& service, bool json) {
+    constexpr std::size_t kLast = 20;
+    Json out {{"name", service.name}, {"called", service.called}, {"answers_at", std::string{service.path} + "/"}, {"log", plain(home.log(service.name).string())}};
+    if (node)
+        for (const auto& one : node->resolve("node/*/telemetry", "openbus.telemetry@0.1").value_or(std::vector<xbus::Resolved>{}))
+            if (one.name == std::format("luban-{}", service.name))
+                if (const auto said = node->call(one.path, "dump", std::chrono::seconds{10})) out["telemetry"] = Json::parse(*said | std::views::join | std::ranges::to<std::string>(), nullptr, false);
+    std::deque<std::string> last;
+    std::ifstream log {home.log(service.name)};
+    for (std::string line; std::getline(log, line);) {
+        last.push_back(std::move(line));
+        if (last.size() > kLast) last.pop_front();
+    }
+    out["said"] = last;
+    if (json) return std::println("{}", out.dump(-1, ' ', false, Json::error_handler_t::replace)), 0;
+    const auto told = out.value("telemetry", Json::object());
+    std::vector<std::vector<std::string>> rows {{"service", std::string{service.called}}, {"answers at", out["answers_at"]}, {"log", out["log"]}};
+    rows.push_back({"running", told.is_object() && told.contains("uptime_ns") ? since(0, static_cast<std::int64_t>(told["uptime_ns"].get<double>() / 1e6)) : "not needed now"});
+    const auto metrics = told.is_object() ? told.value("metrics", Json::object()) : Json::object();
+    for (const auto& [name, n] : metrics.value("counters", Json::object()).get<std::map<std::string, Json>>())
+        if (n != 0) rows.push_back({name, n.dump()});
+    for (const auto& [name, h] : metrics.value("histograms", Json::object()).get<std::map<std::string, Json>>())
+        if (h.is_object() && h.value("count", 0) != 0) rows.push_back({name, std::format("{}: half within {:.3f} ms, 99 of 100 within {:.3f} ms", h["count"].dump(), h.value("p50", 0.0) / 1e6, h.value("p99", 0.0) / 1e6)});
+    table(rows);
+    for (const auto& line : last) std::println("  {}", line);
+    return 0;
+}
+
+// Of luban-init, which sees to them; it is not started for the question.
+int services(const Typed& t) {
+    if (os::env::get(kOutside)) return refuse("luban's services", {{"they", "are a person's to see to, and this is in a run", {}}}, t.has("--json"));
+    const auto what = t.words.empty() ? std::string{"ls"} : t.words[0];
+    const bool of_one = what == "show" || what == "restart";
+    if ((!of_one && what != "ls") || t.words.size() != (of_one ? 2 : std::min<std::size_t>(t.words.size(), 1)))
+        return misunderstood("`luban services`, `luban services show <name>` or `luban services restart <name>`", "services");
+    if (of_one && !service(t.words[1])) return misunderstood(std::format("`{}` is none of luban's services: `luban services` lists them", t.words[1]), "services");
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("luban's services", {{"luban's directory", home.error(), {}}}, t.has("--json"));
+    const auto node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
+    const auto ask  = [&](std::string_view verb, const Json& with) {
+        const auto said = (*node)->call(std::format("init/{}", verb), with.dump(), std::chrono::seconds{30});
+        // The bus itself goes with the question.
+        if (!said && said.error().code == openbus::ErrorCode::gone && with.value("name", std::string{}) == "bus") return Answer{nothing()};
+        return said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : Answer{refused("luban-init", said.error().message)};
+    };
+    if (what == "show") return show_service(*home, node ? node->get() : nullptr, *service(t.words[1]), t.has("--json"));
+    if (what == "restart") {
+        const auto done = node ? ask("restart", {{"name", t.words[1]}}) : Answer{refused("luban's services", "do not run: they are started where they are needed")};
+        return done ? 0 : refuse(std::format("{} was not started again", t.words[1]), done.error(), t.has("--json"));
+    }
+    const auto listed = node ? ask("list", Json::object()) : Answer{Json::array()};
+    if (!listed) return refuse("which run is not known", listed.error(), t.has("--json"));
+    if (t.has("--json")) {
+        std::println("{}", listed->dump());
+        return 0;
+    }
+    if (listed->empty()) {
+        std::println("none runs: they are started where they are needed, and end when nothing is asked of them");
+        return 0;
+    }
+    std::vector<std::vector<std::string>> rows {{"SERVICE", "STATE", "SINCE", "PROGRAM", "STARTED AGAIN", "WHAT"}};
+    for (const auto& one : *listed) {
+        const bool runs = one.value("running", false);
+        rows.push_back({one.value("name", std::string{}), runs ? "running" : "not needed", runs ? since(one.value("since", std::int64_t{0}), now()) : "",
+                        runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", std::to_string(one.value("again", 0)), one.value("called", std::string{})});
+    }
+    table(rows);
+    return 0;
+}
+
 std::optional<RunId> number(std::string_view text) {
     RunId id = 0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
@@ -809,6 +883,7 @@ int luban(std::vector<std::string> words) {
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
     if (name == "agent") return agent(*t);
+    if (name == "services") return services(*t);
     if (name == "setup") return setup(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     return act(*t);

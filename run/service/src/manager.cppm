@@ -1,19 +1,20 @@
-// luban.run.manager: the one program that knows every run of a home. It is started by the first command that
-// needs it and ends when nothing is left to watch. It runs no program itself: each run has a guard, which starts
+// luban.run.manager: the one program that knows every run of a home. It is there while there is something to
+// watch. It runs no program itself: each run has a guard, which starts
 // the program and waits for it, and which goes on when the manager ends. A manager started later reads the table,
 // is found by the guards again, and is told what happened meanwhile.
 //
-// It answers at its own name for the person, and at a name of each run's for the programs in it. Which run is
-// asking is which name it came by; what it asks for is held against its own run and those asked for beneath it.
+// It answers at `runs/` for the person, and beneath `run/<n>/outside/` for the programs in each run, which reach
+// nothing else by the door their run has. Which run is asking is which name it was asked by; what it asks for is held against its own run and those asked for beneath it.
 export module luban.run.manager;
 
 import std;
 import luban.run.home;
+import luban.run.serving;
 
 export namespace luban::run {
 
-// Until there is nothing to do. 0 as well where another one answers already; else why it cannot.
-std::expected<void, std::string> manage(const Home& home);
+// Until there is nothing to do, or it is over; else why it cannot.
+std::expected<void, std::string> manage(const Home& home, Over& over);
 
 }  // namespace luban::run
 
@@ -27,6 +28,7 @@ import luban.run.places;
 import luban.run.programs;
 import luban.run.proxy;
 import luban.run.record;
+import luban.run.services;
 import luban.run.surroundings;
 import luban.run.table;
 import luban.run.terminal;
@@ -35,8 +37,6 @@ import luban.journal;
 import luban.subos.core;
 import luban.subos.core.path;
 import luban.xbus.node;
-import luban.xbus.raw;
-import luban.xbus.router;
 import openas;
 import openbus;
 import openkal.types;
@@ -74,14 +74,9 @@ constexpr Does kDoes[] = {{"start", "run.start", openas::Effect::external},    {
 class Manager {
 public:
     Manager(Home home, Table table)
-        : home_(std::move(home)), table_(std::move(table)),
-          router_({.root = xbus::host_root(), .listen = {name_in(home_.manager()), stream_in(home_.manager())}, .log = {},
-                   .allow = [](const xbus::PeerInfo& peer, std::string_view, std::string_view path) {
-                       // A program in a run reaches what is offered to that run, and nothing else.
-                       return peer.scope.empty() || (path.starts_with(peer.scope) && path.substr(peer.scope.size()).starts_with('/'));
-                   }}) {}
+        : home_(std::move(home)), table_(std::move(table)) {}
 
-    std::expected<void, std::string> run();
+    std::expected<void, std::string> run(Over& over);
 
 private:
     // What this program has of a run beside its record.
@@ -110,12 +105,7 @@ private:
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
 
-    // The programs of luban's this one alone asks.
-    struct Own {
-        std::string_view name, called;
-        std::expected<void, std::string> (*start)(const Home&);
-    };
-    Answer ask_own(const Own& own, std::string_view verb, const Json& with, Handles handles, Handles* brought);
+    Answer ask_service(std::string_view name, std::string_view verb, const Json& with, Handles handles, Handles* brought);
     Answer connect(RunId id, const Json& with, Handles& out);
 
     // Of the files of runs.
@@ -142,7 +132,8 @@ private:
     Json use_of(RunId id);
 
     void later(std::function<void()> what);
-    void open_door(RunId id);
+    bool open_door(RunId id);
+    void open_doors();
     void look();
     void settle(RunId id, bool by_its_guard = false);
     void change(RunId id, const std::function<void(Record&)>& what);
@@ -154,9 +145,8 @@ private:
     mutable std::mutex lock_;    // of the table and what is held; not held while a run is acted on
     Table        table_;
     std::map<RunId, Held> held_;
-    xbus::Router router_;
     std::shared_ptr<xbus::Node> node_;
-    std::atomic<bool>  over_ { false };
+    std::atomic<int>   met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     std::atomic<int>   attending_ { 0 };
     std::atomic<RunId> attending_still_ { 0 };    // the run held for a moment now
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
@@ -237,9 +227,11 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     const auto& r = *table_.find(id);
     note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
-    router_.forget(name_in(home_.door(id)));
-    std::error_code ignored;
-    std::filesystem::remove_all(home_.door(id), ignored);
+    later([this, id] {
+        static_cast<void>(node_->call("doors/close", Json{{"run", id}}.dump(), 5s));
+        std::error_code ignored;
+        std::filesystem::remove_all(home_.door(id), ignored);
+    });
     // What an environment had of its own goes with the last run in it, and what the run was given of its parent's
     // limit is the parent's again.
     const auto owner = r.shares.value_or(id);
@@ -264,14 +256,32 @@ void Manager::later(std::function<void()> what) {
     }).detach();
 }
 
-void Manager::open_door(RunId id) {
+// The name by which the programs of a run reach luban, and what is answered there.
+bool Manager::open_door(RunId id) {
     std::error_code ignored;
     std::filesystem::create_directories(home_.door(id), ignored);
-    const auto place = std::format("run/{}", id);
-    if (const auto open = router_.listen(name_in(home_.door(id)), place); !open)
+    offer(std::format("run/{}/outside/", id), id);
+    const auto said = node_->call("doors/open", Json{{"run", id}}.dump(), 5s);
+    const auto open = said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : Answer{refused("the bus", said.error().message)};
+    if (!open)
         luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
-                                                 .fields = {{"run", id}, {"what", "no name"}, {"why", open.error()}}});
-    offer(place + "/outside/", id);
+                                                 .fields = {{"run", id}, {"what", "no door"}, {"why", text_of(open.error())}}});
+    return open.has_value();
+}
+
+// Of every run, for a bus that has none yet: the first this one meets, and each that comes after.
+void Manager::open_doors() {
+    const int met = met_;
+    if (met == opened_) return;
+    std::vector<RunId> active;
+    {
+        const std::scoped_lock held{lock_};
+        for (const auto& [id, record] : table_.all())
+            if (record.active()) active.push_back(id);
+    }
+    bool all = true;
+    for (const auto id : active) all = open_door(id) && all;
+    if (all) opened_ = met;
 }
 
 // One whose guard does not answer, or says it is over: what is left of it is told by its unit, by the unit's
@@ -725,9 +735,10 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
 
 // ── the files ────────────────────────────────────────────────────────
 
-// One of the programs this one asks: started when nobody answers, and again when one has gone.
-Answer Manager::ask_own(const Own& own, std::string_view verb, const Json& with, Handles handles, Handles* brought) {
-    const auto name = std::format("{}/{}", own.name, verb), hello = std::format("{}/hello", own.name);
+// Another service: luban-init is asked for it when nobody answers, and again when it has gone.
+Answer Manager::ask_service(std::string_view service, std::string_view verb, const Json& with, Handles handles, Handles* brought) {
+    const auto name = std::format("{}/{}", service, verb);
+    const std::string called {run::service(service)->called};
     const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
     for (int attempt = 0;; ++attempt) {
         Handles lent;
@@ -736,14 +747,13 @@ Answer Manager::ask_own(const Own& own, std::string_view verb, const Json& with,
         if (said) return joined(*said, brought);
         const auto code = said.error().code;
         if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || attempt == 3)
-            return refused(std::string{own.called}, said.error().message, std::format("see the end of {}", home_.journal().string()));
-        if (const auto s = own.start(home_); !s) return refused(std::string{own.called}, std::format("cannot be had: {}", s.error()));
-        for (const auto until = Clock::now() + 10s; Clock::now() < until && !node_->call(hello, "{}", 2s);) std::this_thread::sleep_for(5ms);
+            return refused(called, said.error().message, std::format("see the end of {}", home_.journal().string()));
+        if (const auto s = have_service(*node_, service, 10s); !s) return refused(called, std::format("cannot be had: {}", s.error()));
     }
 }
 
 Answer Manager::versions(std::string_view verb, const Json& with, Handles handles, Handles* brought) {
-    return ask_own({"versions", "the versions of files", &start_versions}, verb, with, std::move(handles), brought);
+    return ask_service("versions", verb, with, std::move(handles), brought);
 }
 
 namespace {
@@ -969,7 +979,7 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
         if (!may) return refused(host, std::format("is not a host run {} may reach", id), std::string{kNotNamed});
         proxy = proxy_for(h.proxies, host, with.value("tunnel", true));
     }
-    return ask_own({"network", "the network", &start_network}, "connect", {{"host", host}, {"port", port}, {"proxy", proxy}}, {}, &out);
+    return ask_service("network", "connect", {{"host", host}, {"port", port}, {"proxy", proxy}}, {}, &out);
 }
 
 // Why a run may not have what it asks for, by the word of a person; most write none.
@@ -989,10 +999,6 @@ std::optional<subos::Problem> Manager::may_not(std::string_view asked, const Jso
 
 Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
     if (verb == "hello") return Json{{"protocol", kProtocol}};
-    if (verb == "leave") {
-        over_ = true;
-        return nothing();
-    }
     if (from)
         if (const auto no = may_not(verb, with, *from)) return std::unexpected(Problems{*no});
     if (verb == "begin") return begin(with, from);
@@ -1074,35 +1080,28 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 }
 
 void Manager::offer(const std::string& prefix, From from) {
-    constexpr std::string_view everybody[] = {"hello", "start", "list", "show", "pause", "resume", "stop", "wait",
+    constexpr std::string_view everybody[] = {"start", "list", "show", "pause", "resume", "stop", "wait",
                                               "changes", "texts", "meet", "merge", "write", "decide", "git", "connect", "not-started"};
-    constexpr std::string_view persons[]   = {"leave", "begin", "take", "try", "hold", "over", "refused", "look", "files", "open"};
+    constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open"};
     const auto add = [&](std::string_view verb) {
         static_cast<void>(node_->offer(prefix + std::string{verb}, {}, [this, verb, from](xbus::Call c) { attend(std::move(c), verb, from); }));
     };
     for (const auto verb : everybody) add(verb);
     if (!from)
         for (const auto verb : persons) add(verb);
+    add("hello");    // last: who hears this may ask for the rest
 }
 
-std::expected<void, std::string> Manager::run() {
-    std::error_code ignored;
-    std::filesystem::create_directories(home_.manager(), ignored);
-    if (const auto heard = router_.listen(); !heard) return std::unexpected(heard.error());
-    std::atomic<bool> stop {false};
-    std::thread routing {[&] { router_.run(stop); }};
-    auto node = xbus::Node::connect({.name = "luban-manager", .router = name_in(home_.manager()), .telemetry = false, .patient = true});
+std::expected<void, std::string> Manager::run(Over& over) {
+    auto node = xbus::Node::connect({.name = "luban-runs", .router = name_in(home_.bus()), .patient = true, .welcomed = [this] { ++met_; }});
+    if (!node) return std::unexpected(node.error());
     node_ = std::move(*node);
-    std::vector<RunId> active;
     {
         const std::scoped_lock held{lock_};
         for (const auto& [id, record] : table_.all())
-            if (record.active()) {
-                held_[id].patience = Clock::now() + 2s;
-                active.push_back(id);
-            }
+            if (record.active()) held_[id].patience = Clock::now() + 2s;
     }
-    for (const auto id : active) open_door(id);
+    if (have_service(*node_, "bus", 10s)) open_doors();
     {
         // Those that ended long ago are not told of any more, unless something of them waits for a decision.
         const std::scoped_lock held{lock_};
@@ -1112,32 +1111,25 @@ std::expected<void, std::string> Manager::run() {
         for (std::size_t i = 0; i + kEnded < ended.size(); ++i) table_.forget(ended[i]);
     }
     offer("runs/", std::nullopt);
-    // For whoever looks for this program: a person, a test.
-    static_cast<void>(write_file(home_.manager() / "program", own_number()));
-    while (!over_ && !idle()) {
+    // The guards of what runs tell each manager what they hold.
+    node_->publish(std::string{kAnother}, "{}");
+    do {
+        open_doors();
         look();
-        std::this_thread::sleep_for(kTick);
-    }
+    } while (!over.within(kTick) && !idle());
     // What was asked is answered before this program goes.
     for (const auto until = Clock::now() + 2s; attending_ > 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
     std::this_thread::sleep_for(50ms);
     node_->close();
-    stop = true;
-    routing.join();
     return {};
 }
 
 }  // namespace
 
-std::expected<void, std::string> manage(const Home& home) {
+std::expected<void, std::string> manage(const Home& home, Over& over) {
     auto table = Table::open(home);
-    const auto ended = table ? std::make_unique<Manager>(home, std::move(*table))->run()
-                             : std::expected<void, std::string>{std::unexpected(table.error())};
-    // Nobody reads this program's streams. One that found another at the name has nothing to report.
-    if (!ended && !xbus::RawConnection::connect(name_in(home.manager())))
-        luban::journal::append(home.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
-                                                .fields = {{"what", "the manager did not start"}, {"why", ended.error()}}});
-    return ended;
+    if (!table) return std::unexpected(table.error());
+    return std::make_unique<Manager>(home, std::move(*table))->run(over);
 }
 
 }  // namespace luban::run

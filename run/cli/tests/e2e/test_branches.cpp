@@ -351,7 +351,6 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     const Luban luban;
     const Project p{luban.here / "app"};
     const auto before = shape(p.at);
-    auto manager = luban.manager();
     const auto ready = luban.home.root / "ready", enough = luban.home.root / "enough";
     auto words = agent("does", {"write", "made", "before\n", ";", "say", run::plain(ready.string()), ";", "await", run::plain(enough.string()), ";", "add", "made", "after\n"});
     words.insert(words.begin(), {"run", "--branch", "--"});
@@ -363,7 +362,7 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     expect(fatal(eventually([&] { return fs::exists(ready); })));
     luban.end("versions");
     expect(eq(changed(luban, 1), Words{"added made"})) << "asked while the run goes on, of another program that keeps them";
-    kill(manager);
+    luban.end("runs");
     expect(eq(changed(luban, 1), Words{"added made"}));
     write(enough, ".");
     expect(eq(works->wait()->shell_code(), 0) && shape(p.at) == before);
@@ -385,7 +384,7 @@ UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", 
         expect(fatal(takes.has_value()));
         std::this_thread::sleep_for(std::chrono::milliseconds{random() % 160});
         if (round % 3 == 0) takes->kill();
-        else luban.end(round % 3 == 1 ? "versions" : "program");
+        else if (const auto name = round % 3 == 1 ? "versions" : "runs"; luban.service(name) != 0) luban.end(name);    // the first may be done already
         static_cast<void>(takes->wait());
         if (outcome(luban, run) == "undecided") {
             const auto again = decide(luban, "take", run);

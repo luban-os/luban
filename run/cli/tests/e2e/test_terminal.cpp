@@ -35,8 +35,11 @@ UTest Terminal__APersonComesToARunAndLeavesIt{"Terminal.APersonComesToARunAndLea
         expect(screen.shows("<one> 70x20")) << screen.shown();
         screen.types("two\r");
         expect(screen.shows("<two> 81x25")) << screen.shown();
-        // Whoever manages the runs ends, and the way is taken again.
-        me.end("program");
+        // Whoever manages the runs is not on the way; the bus is, and the way is taken again.
+        me.end("runs");
+        screen.types("between\r");
+        expect(screen.shows("<between> 81x25") && !screen.is_cut()) << screen.shown();
+        me.end("bus");
         expect(screen.is_cut());
         screen.types("three\r");
         expect(screen.shows("<three> 81x25")) << screen.shown();

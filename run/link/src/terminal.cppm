@@ -54,7 +54,7 @@ start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::v
     const auto program = maker();
     if (!program) return std::unexpected(std::format("{} is not here, which makes terminals", kMaker));
     os::process::spawn_options how {.program = *program,
-                                    .args    = {"--bus", stream_in(home.manager()).where, "--as", terminal_of(run), "--size",
+                                    .args    = {"--bus", stream_in(home.bus()).where, "--as", terminal_of(run), "--size",
                                                 std::format("{}x{}", size.columns, size.rows), "--"}};
     how.args.append_range(command);
     how.cwd      = home.root;

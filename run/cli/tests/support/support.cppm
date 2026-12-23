@@ -20,7 +20,7 @@ import luban.subos.core;
 export namespace testing {
 
 using mcpplibs::mtest::child, mcpplibs::mtest::child_command, mcpplibs::mtest::skip;
-using mcpplibs::mtest::eq, mcpplibs::mtest::expect, mcpplibs::mtest::fatal;
+using mcpplibs::mtest::eq, mcpplibs::mtest::ne, mcpplibs::mtest::expect, mcpplibs::mtest::fatal;
 using std::chrono_literals::operator""s, std::chrono_literals::operator""ms;
 using luban::run::Json, luban::run::Record, luban::run::RunId, luban::run::State, luban::run::How;
 namespace os  = mcpplibs::os;
@@ -72,7 +72,7 @@ std::vector<fs::path> directories() {
     const auto here = fs::path{luban_command().back()}.parent_path();
     std::error_code none;
     if (fs::exists(here / "luban-init.oke", none)) return {here};
-    return {here, here.parent_path() / "init"};
+    return {here, here.parent_path() / "service", here.parent_path() / "init"};
 }
 std::string programs() { return os::env::join_list(directories()); }
 
@@ -495,27 +495,26 @@ public:
         expect(fatal(all.contains(id))) << id;
         return all.at(id);
     }
-    // One of luban's services in the hand of this case, which can end it as nobody asks to be ended.
-    spawn_options service(std::string name) const {
-        auto command = luban_command();
-        command.back() = run::plain((directories().back() / "luban-init.oke").string());
-        return how({"service", std::move(name)}, std::move(command));
+    // The number of the program that is one of luban's services, as luban-init tells it; 0 where none runs.
+    std::uint64_t service(std::string_view name) const {
+        const auto said = (*this)({"services", "--json"});
+        const auto all  = Json::parse(said.out, nullptr, false);
+        for (const auto& one : all.is_array() ? all : Json::array())
+            if (one.value("name", std::string{}) == name && one.value("running", false)) return one.value("program", std::uint64_t{0});
+        return 0;
     }
-    process own(std::string name, std::string_view says) const {
-        std::error_code ignored;
-        fs::remove(home.manager() / says, ignored);
-        auto o = service(std::move(name));
-        o.in = o.out = o.err = stdio::null;
-        o.own_unit = true;
-        auto started = process::spawn(o);
-        expect(fatal(started.has_value()));
-        expect(fatal(eventually([&] { return fs::exists(home.manager() / says); }))) << says;
-        return std::move(*started);
+    // Ends it as nobody asks to be ended.
+    std::uint64_t end(std::string_view name) const {
+        const auto number = service(name);
+        expect(fatal(ne(number, std::uint64_t{0}))) << name;
+        end_abruptly(std::to_string(number));
+        return number;
     }
-    process manager() const { return own("manager", "program"); }
-    // Ends the one that runs, by the number it has written down, as nobody asks to be ended.
-    void end(std::string_view says) const {
-        if (const auto number = read(home.manager() / says); !number.empty()) end_abruptly(number);
+    // Ends luban-init itself, and with it every service.
+    void end_services() const {
+        const auto text = read(home.bus() / "init");
+        expect(fatal(!text.empty()));
+        end_abruptly(text);
     }
 
     std::vector<std::pair<std::string, std::string>> more;

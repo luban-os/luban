@@ -1,7 +1,7 @@
 name: run
 
-# The image `luban` (run/): one for each processor, built once on Linux; the same bytes are tested on every
-# system. A workspace of its own, laid out as luban-os/subos, xfs and mvm are.
+# The images luban consists of (run/): one of each for each processor, built once on Linux; the same bytes are tested
+# on every system. A workspace of its own, laid out as luban-os/subos, xfs and mvm are.
 
 on:
   push:
@@ -37,6 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/ci/tools.sh mcpp mtest okrun
+      # `mcpp test` builds the programs of the packages it tests; luban starts the others.
+      - run: mcpp build --workspace --target x86_64-openkal
       - name: Test
         # A confined run loads luban by a loader that is one file, as it is released; mcpp's own build of it is not.
         run: RUN_TEST_LOADER="$(command -v okrun)" mtest run --set full --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
@@ -62,6 +64,7 @@ jobs:
       - run: bash tools/ci/tools.sh mcpp mtest okrun
       - name: A Linux, mvm, the processors' provider and the maker of terminals
         run: bash tools/ci/kvm.sh
+      - run: mcpp build --workspace --target x86_64-openkal
       - name: Test
         run: mtest run --set full --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
       - name: Gate (failures and requirements, those of a machine too)
@@ -103,7 +106,7 @@ jobs:
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
-  # record, the image above, luban-native, openhal-terminal and, on Linux, what makes a machine
+  # record, the images above, luban-native, openhal-terminal and, on Linux, what makes a machine
   # (tools/ci/luban_package.sh). Nothing is published.
   package:
     name: package (${{ matrix.host }})
@@ -226,7 +229,7 @@ jobs:
         working-directory: run
         run: bash tools/ci/tools.sh okrun
       - name: The cases of runs, against the installed package
-        run: bash tests/e2e/luban_package_cases.sh package/luban-* run/out/${{ matrix.arch }}/luban-e2e.oke
+        run: bash tests/e2e/luban_package_cases.sh package/luban-* run/out/${{ matrix.arch }}/cli-e2e.oke
 
       # And a system made by the package, whose `luban` must start in it. The xlings that makes it is the
       # candidate (tools/ci/xlings_candidate.sh): the released one's launcher cannot make a system.

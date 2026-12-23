@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The cases of runs (run/apps/luban/tests/e2e) against an installed package: the luban they start is the
+# The cases of runs (run/cli/tests/e2e) against an installed package: the luban they start is the
 # package's loader with the package's image, so what a run needs beside them is what the package holds.
 # A case of a terminal that is skipped is a failure here: the package holds what makes one. On Linux so
 # is a skipped case of confinement. What another system cannot do may skip there.
 #
-#   tests/e2e/luban_package_cases.sh <luban-<version>-<platform>.tar.gz | .zip> <luban-e2e.oke>
+#   tests/e2e/luban_package_cases.sh <luban-<version>-<platform>.tar.gz | .zip> <cli-e2e.oke>
 #
 # okrun, which starts the test image, is on the path (run/tools/ci/tools.sh okrun).
 set -euo pipefail
@@ -12,8 +12,8 @@ set -euo pipefail
 fail() { echo "[luban-package-cases] FAIL: $*" >&2; exit 1; }
 log() { echo "[luban-package-cases] $*"; }
 
-archive=${1:?usage: luban_package_cases.sh <archive> <luban-e2e.oke>}
-cases=${2:?usage: luban_package_cases.sh <archive> <luban-e2e.oke>}
+archive=${1:?usage: luban_package_cases.sh <archive> <cli-e2e.oke>}
+cases=${2:?usage: luban_package_cases.sh <archive> <cli-e2e.oke>}
 [[ -f "$archive" ]] || fail "no archive at $archive"
 [[ -f "$cases" ]] || fail "no test image at $cases"
 archive=$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")

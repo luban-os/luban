@@ -140,20 +140,20 @@ UTest Run__PausedProgramsStandStill{"Run.PausedProgramsStandStill", tag{"run"}, 
 
 UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-MANAGER"}, clause{"RUN-ENDING"}, [] {
     const Luban luban;
-    auto manager = luban.manager();
     const auto a = luban.here / "a", b = luban.here / "b";
     RunId one = 0, two = 0;
     auto first  = luban.start({}, agent("count", {a.string()}), one);
     auto second = luban.start({"--agent", "--in", "direct"}, agent("count", {b.string()}), two);
-    kill(manager);
+    const auto before = luban.end("runs");
     expect(counts(a) && counts(b)) << "nothing of it is the runs'";
-    // The first ends while there is no manager, or while a guard starts one: its status is not lost.
+    // The first ends while there is no manager, or while luban-init starts one: its status is not lost.
     std::ofstream{a.string() + std::string{kEnough}} << ".";
     expect(eq(first.wait()->shell_code(), 0));
     expect(fatal(ended(luban, one)));
     expect(eq(luban.of(one).ending->how, How::returned) && eq(luban.of(one).ending->status, 0));
     // The other is held again by whoever manages now.
     expect(eventually([&] { return luban.of(two).state == State::running; }));
+    expect(ne(luban.service("runs"), before) && ne(luban.service("runs"), std::uint64_t{0})) << "it was started again";
     expect(eq(luban({"pause", std::to_string(two)}).status, 0) && stays(b));
     expect(eq(luban({"stop", std::to_string(two)}).status, 0) && stays(b));
     expect(eq(luban.of(two).state, State::ended));
@@ -184,12 +184,11 @@ UTest Run__ARunWithoutItsGuardIsStillStopped{"Run.ARunWithoutItsGuardIsStillStop
 
 UTest Run__BothMayBeGoneAndNothingIsClaimed{"Run.BothMayBeGoneAndNothingIsClaimed", tag{"run"}, clause{"RUN-LOST"}, [] {
     const Luban luban;
-    auto manager = luban.manager();
     const auto counter = luban.here / "counter";
     RunId id = 0;
     auto works = luban.start({}, agent("count", {counter.string()}), id);
     expect(fatal(counts(counter)));
-    kill(manager);
+    luban.end_services();
     kill(works);
     expect(counts(counter));
     // Whoever manages now has only the reference: it says that a program runs, or that this cannot be told.
@@ -401,17 +400,56 @@ UTest Run__AProgramOfAnotherSystemIsStartedByItsRunner{"Run.AProgramOfAnotherSys
     expect(eq(wrong.status, 2) && wrong.err.contains("runners/mine.toml: programme (line 2)") && wrong.err.contains(": on")) << wrong.err;
 }};
 
-UTest Run__AManagerEndsWhenNothingIsLeft{"Run.AManagerEndsWhenNothingIsLeft", tag{"run"}, clause{"RUN-MANAGER"}, [] {
+// Whichever of luban's services goes, and however, the next question is answered and nothing that runs has lost anything.
+UTest Run__AnyServiceMayEndAndIsThereAgain{"Run.AnyServiceMayEndAndIsThereAgain", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;
-    auto manager = luban.manager();
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    const auto answers = [&](std::string_view after) {
+        expect(eventually([&] { return luban.of(id).state == State::running; })) << after;
+        expect(eq(luban({"pause", std::to_string(id)}).status, 0) && stays(counter)) << after;
+        expect(eq(luban({"resume", std::to_string(id)}).status, 0) && counts(counter)) << after;
+    };
+    luban.end("bus");
+    answers("the bus went");
+    luban.end("runs");
+    answers("the manager went");
+    luban.end_services();
+    answers("luban-init went, and every service with it");
+    // Asked for, another is there when the command returns; one that is not needed is not started for it.
+    for (const auto* name : {"runs", "bus"}) {
+        const auto before = luban.service(name);
+        const auto done   = luban({"services", "restart", name});
+        expect(eq(done.status, 0)) << name << done.err;
+        expect(eventually([&] { const auto now = luban.service(name); return now != 0 && now != before; })) << name;
+        answers(name);
+    }
+    expect(ne(luban({"services", "restart", "network"}).status, 0) && ne(luban({"services", "restart", "nothing"}).status, 0));
+    const auto listed = luban({"services"});
+    expect(listed.out.contains("runs") && listed.out.contains("running") && listed.out.contains("not needed")) << listed.out;
+    for (const auto* name : {"runs", "bus"}) {
+        const auto one = Json::parse(luban({"services", "show", name, "--json"}).out, nullptr, false);
+        expect(one.is_object() && one["telemetry"].is_object() && one["telemetry"].contains("metrics") && fs::exists(one.value("log", std::string{}))) << name << one.dump();
+        expect(luban({"services", "show", name}).out.contains("answers at"));
+    }
+    std::ofstream{counter.string() + std::string{kEnough}} << ".";
+    expect(eq(works.wait()->shell_code(), 0) && ended(luban, id));
+    expect(eq(luban.of(id).ending->how, How::returned)) << "what it ended with is known through all of it";
+}};
+
+UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
     expect(luban.runs(true).empty());
-    const auto over = manager.wait_for(20s);
-    expect(fatal(over.has_value() && over->has_value())) << "it still waits";
-    expect(eq((*over)->shell_code(), 0));
-    // A second one at the same name goes at once; the first goes on.
-    auto one = luban.manager();
-    const auto two = os::process::run(luban.service("manager"), os::process::bounds{.hard = 60s});
+    const auto init = read(luban.home.bus() / "init");
+    expect(!init.empty() && ne(luban.service("bus"), std::uint64_t{0}) && ne(luban.service("runs"), std::uint64_t{0}));
+    // A second one at the same home goes at once; the first goes on.
+    auto another = luban_command();
+    another.back() = run::plain((directories().back() / "luban-init.oke").string());
+    const auto two = os::process::run(luban.how({"services"}, another), os::process::bounds{.hard = 60s});
     expect(fatal(two.has_value()));
-    expect(eq(two->status.shell_code(), 1));
-    expect(luban.runs(true).empty());
+    expect(eq(two->status.shell_code(), 0) && eq(read(luban.home.bus() / "init"), init));
+    expect(eventually([&] { return luban({"services"}).out.contains("none runs"); }, 30s)) << luban({"services"}).out;
+    expect(luban.runs(true).empty()) << "and they are there again for whoever asks";
 }};

@@ -8,7 +8,7 @@ export namespace luban::service {
 
 // Beside `native`, the program luban-native, into `bin`: luban-native; luban-init, the same program, which is a
 // machine's first process; and `luban`, what a person types. As it is released `luban` is an image: its loader, the
-// launch record of its name and the programs it finds beside its loader come with it. Elsewhere it is what lies beside
+// launch record of its name, the images it starts and the programs it finds beside its loader come with it. Elsewhere it is what lies beside
 // luban-native, or that program again. A file that is the same stays; another is replaced whole. What could not be
 // placed is said.
 std::expected<void, std::string> place_luban(const std::filesystem::path& native, const std::filesystem::path& bin);
@@ -54,12 +54,16 @@ std::expected<void, std::string> put(const fs::path& from, const fs::path& to) {
     });
 }
 
-// The image the release has beside its `bin`, one for each processor's architecture.
-std::optional<fs::path> image_of(const fs::path& bin) {
+// Luban's images: what is typed last, for it starts the others.
+constexpr std::string_view kImages[] = {"luban-service.oke", "luban-init.oke", "luban.oke"};
+
+// Where they lie: beside the `bin` of a release, in a directory for each processor's architecture.
+std::optional<fs::path> images_of(const fs::path& bin) {
     std::error_code ec;
+    const auto whole = [&](const fs::path& at) { return std::ranges::all_of(kImages, [&](auto name) { return fs::is_regular_file(at / name, ec); }); };
     for (const auto& one : fs::directory_iterator{bin.parent_path() / "lib", ec})
-        if (const auto image = one.path() / "luban.oke"; fs::is_regular_file(image, ec)) return image;
-    if (fs::is_regular_file(bin / "luban.oke", ec)) return bin / "luban.oke";    // this one was placed so itself
+        if (whole(one.path())) return one.path();
+    if (whole(bin)) return bin;    // this one was placed so itself
     return std::nullopt;
 }
 
@@ -76,13 +80,14 @@ std::expected<void, std::string> place_luban(const fs::path& native, const fs::p
         if (auto placed = put(beside(name).value_or(native), bin / name); !placed) return placed;
 
     const auto loader = beside("okrun"), record = beside("luban.okrun");
-    const auto image  = image_of(here);
-    if (!loader || !record || !image) return put(beside("luban").value_or(native), bin / "luban");
+    const auto images = images_of(here);
+    if (!loader || !record || !images) return put(beside("luban").value_or(native), bin / "luban");
     // What starts the others comes last, so `luban` is never a name with something missing behind it.
     for (const auto name : {"mvm.oke", "openhal-cpu-kvm", "openhal-terminal"})
         if (const auto file = beside(name))
             if (auto placed = put(*file, bin / name); !placed) return placed;
-    if (auto placed = put(*image, bin / "luban.oke"); !placed) return placed;
+    for (const auto name : kImages)
+        if (auto placed = put(*images / name, bin / name); !placed) return placed;
     if (auto placed = put(*loader, bin / "okrun"); !placed) return placed;
     const auto name = bin / "luban.okrun";
     if (!fs::is_regular_file(name, ec) || luban::platform::read_file_to_string(name.string()) != kRecord)

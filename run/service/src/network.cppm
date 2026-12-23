@@ -6,10 +6,11 @@ export module luban.run.network;
 
 import std;
 import luban.run.home;
+import luban.run.serving;
 
 export namespace luban::run {
 
-std::expected<void, std::string> serve_network(const Home& home);
+std::expected<void, std::string> serve_network(const Home& home, Over& over);
 
 }  // namespace luban::run
 
@@ -81,8 +82,8 @@ struct Counting {
 
 }  // namespace
 
-std::expected<void, std::string> serve_network(const Home& home) {
-    auto met = xbus::Node::connect({.name = "luban-network", .router = name_in(home.manager()), .telemetry = false, .patient = true});
+std::expected<void, std::string> serve_network(const Home& home, Over& over) {
+    auto met = xbus::Node::connect({.name = "luban-network", .router = name_in(home.bus()), .patient = true});
     if (!met) return std::unexpected(met.error());
     const auto node = std::move(*met);
     std::atomic<int>        carrying {0};
@@ -115,7 +116,7 @@ std::expected<void, std::string> serve_network(const Home& home) {
         call.end();
     }));
     // Without a manager for a while there is nobody to connect for.
-    for (auto seen = Clock::now(); Clock::now() - seen < kIdle || carrying > 0; std::this_thread::sleep_for(200ms))
+    for (auto seen = Clock::now(); (Clock::now() - seen < kIdle || carrying > 0) && !over.within(200ms);)
         if (node->connected() && Clock::now().time_since_epoch().count() - last < std::chrono::duration_cast<Clock::duration>(kIdle).count()) seen = Clock::now();
     node->close();
     return {};

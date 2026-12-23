@@ -7,7 +7,7 @@ import luban.run.record;
 
 export namespace luban::run {
 
-// The name a connection is reached at, in the manager's directory and in each run's.
+// The name a connection is reached at, in the bus's directory and in each run's.
 inline constexpr std::string_view kName = "luban";
 // The variable by which a program in a run finds the directory of its run's name.
 inline constexpr std::string_view kOutside = "LUBAN_OUTSIDE";
@@ -20,7 +20,8 @@ struct Home {
     // $LUBAN_HOME, else `.luban` beneath the person's home directory.
     static std::expected<Home, std::string> of_this_person();
 
-    std::filesystem::path manager() const { return root / "manager"; }        // the manager's name and log
+    std::filesystem::path bus() const { return root / "bus"; }                 // where the bus is met
+    std::filesystem::path log(std::string_view service) const { return root / "log" / (std::string{service} + ".log"); }  // what it says to nobody
     std::filesystem::path journal() const { return root / "journal.ndjson"; }  // who did what, and when
     std::filesystem::path runs() const { return root / "runs"; }
     std::filesystem::path run(RunId id) const { return runs() / std::to_string(id); }

@@ -7,11 +7,12 @@ export module luban.run.versions;
 
 import std;
 import luban.run.home;
+import luban.run.serving;
 
 export namespace luban::run {
 
 // Until nobody has asked for a while. 0 as well where another keeps them already; else why it cannot.
-std::expected<void, std::string> keep_versions(const Home& home);
+std::expected<void, std::string> keep_versions(const Home& home, Over& over);
 
 }  // namespace luban::run
 
@@ -76,7 +77,7 @@ Json to_json(const std::vector<xfs::Note>& notes) {
 class Versions {
 public:
     Versions(Home home, xfs::Store store) : home_(std::move(home)), store_(std::move(store)) {}
-    void run();
+    void run(Over& over);
 
 private:
     struct Place {
@@ -602,8 +603,8 @@ void Versions::attend(xbus::Call call, Verb verb) {
     }).detach();
 }
 
-void Versions::run() {
-    auto node = xbus::Node::connect({.name = "luban-versions", .router = name_in(home_.manager()), .telemetry = false, .patient = true});
+void Versions::run(Over& over) {
+    auto node = xbus::Node::connect({.name = "luban-versions", .router = name_in(home_.bus()), .patient = true});
     if (!node) return;
     node_ = std::move(*node);
     constexpr std::pair<std::string_view, Verb> verbs[] = {
@@ -617,9 +618,8 @@ void Versions::run() {
         c.reply(body_of(Json{{"protocol", kProtocol}}));
         c.end();
     }));
-    static_cast<void>(write_file(home_.manager() / "versions", own_number()));
     const auto since = [&] { return Clock::now().time_since_epoch() - Clock::duration{asked_.load()}; };
-    while (attending_ > 0 || since() < kIdle) std::this_thread::sleep_for(100ms);
+    while ((attending_ > 0 || since() < kIdle) && !over.within(100ms)) {}
     for (const auto& [name, verb] : verbs) node_->withdraw(std::format("versions/{}", name));
     node_->withdraw("versions/hello");
     // What was asked before the names went is answered.
@@ -636,27 +636,16 @@ void Versions::run() {
 
 }  // namespace
 
-std::expected<void, std::string> keep_versions(const Home& home) {
+std::expected<void, std::string> keep_versions(const Home& home, Over& over) {
     const auto at = home.versions().string();
     std::error_code ec;
     std::filesystem::create_directories(home.versions(), ec);
     const auto name = kal::fs::locate(at.data(), at.size());
     auto directory  = xfs::open_directory(name.base, std::string_view{at}.substr(name.rest));
     if (!directory) return std::unexpected(directory.error().what);
-    // One that ends still has the store while it clears away what is not wanted any more.
     auto store = xfs::Store::open(directory->get());
-    for (const auto until = Clock::now() + 60s; !store && store.error().cause == xfs::Cause::busy && Clock::now() < until;) {
-        auto node = xbus::Node::connect({.name = "luban-versions", .router = name_in(home.manager()), .telemetry = false, .patient = true});
-        if (node && (*node)->call("versions/hello", "{}", 1s)) return {};
-        std::this_thread::sleep_for(100ms);
-        store = xfs::Store::open(directory->get());
-    }
-    if (!store) {
-        luban::journal::append(home.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
-                                                .fields = {{"what", "the versions cannot be opened"}, {"why", store.error().what}}});
-        return std::unexpected(store.error().what);
-    }
-    Versions{home, std::move(*store)}.run();
+    if (!store) return std::unexpected(std::format("the versions cannot be opened: {}", store.error().what));
+    Versions{home, std::move(*store)}.run(over);
     return {};
 }
 

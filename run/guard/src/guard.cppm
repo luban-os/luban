@@ -11,7 +11,7 @@ export import luban.run.record;
 
 export namespace luban::run {
 
-// The manager as a guard has it: one that goes is noticed, and started again.
+// The manager as a guard has it: each that comes after is noticed, and the services are started again where they have gone.
 class Post {
 public:
     static std::expected<Post, Problems> open(const Home& home);
@@ -104,7 +104,7 @@ struct Post::State {
             held.unlock();
             // Gone for two looks in a row: nobody else may be there to start the next one.
             const bool gone = !manager->node()->connected();
-            if (gone && std::exchange(away, true)) static_cast<void>(start_manager(home));
+            if (gone && std::exchange(away, true)) static_cast<void>(start_services(home));
             away = gone;
             held.lock();
         }
@@ -131,6 +131,7 @@ std::expected<Post, Problems> Post::open(const Home& home) {
     auto met    = Outside::manager(home, {.name = "luban-guard", .welcomed = [s = state.get()] { s->welcomed(); }});
     if (!met) return std::unexpected(std::move(met.error()));
     state->manager.emplace(std::move(*met));
+    state->manager->node()->subscribe(std::string{kAnother}, [s = state.get()](const xbus::Message&) { s->welcomed(); });
     {
         const std::scoped_lock held{state->lock};
         state->known = state->welcomes;

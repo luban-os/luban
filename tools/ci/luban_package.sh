@@ -5,11 +5,13 @@
 #                         started by this name, as has a system asked to start images as programs
 #   bin/luban             a link to it, relative (Windows: bin/luban.exe, a copy of it)
 #   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
-#   lib/<arch>/luban.oke  the program `luban` (run/), the same bytes on every system
+#   lib/<arch>/luban.oke  the program `luban` (run/), the same bytes on every system; beside it, and started by it,
+#                         luban-init.oke, the first program in an environment and in a machine and what sees to the
+#                         services, and luban-service.oke, the services
 #   bin/luban-native      Luban OS's own program (tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #
-# A run whose environment is another kernel's needs, beside the loader (run/src/kit.cppm), on Linux:
+# A run whose environment is another kernel's needs, beside the loader (run/guard/src/kit.cppm), on Linux:
 #   bin/mvm.oke           the machine's program (run/tools/ci/mvm.sh), taken from beside <luban.oke>
 #   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal), static. Linked with glibc: it includes
 #                         linux/landlock.h, which the musl toolchain's kernel headers (4.19) do not have.
@@ -28,6 +30,7 @@ loader=${3:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 
 fail() { echo "[luban-package] $*" >&2; exit 1; }
 [[ -f "$image" ]] || fail "no image at $image"
+for other in luban-init luban-service; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
 mvm=
 if [[ "$(uname -s)" == Linux ]]; then
     mvm="$(dirname "$image")/mvm.oke"
@@ -121,7 +124,7 @@ links = [] if exe else [("bin/luban", "okrun")]
 files = [
     ("bin/luban.exe" if exe else "bin/okrun", 0o755, loader),
     ("bin/luban.okrun", 0o644, record.encode()),
-    (f"lib/{arch}/luban.oke", 0o755, pathlib.Path(image).read_bytes()),
+    *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service")),
     (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
     (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
 ]

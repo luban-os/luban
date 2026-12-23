@@ -1,0 +1,43 @@
+// luban.run.services: luban's services, as data. Each is a program of its own on the bus. luban-init starts them by this
+// table, sees to them and ends them, and knows nothing of what they do; none of them knows who started it.
+export module luban.run.services;
+
+import std;
+
+export namespace luban::run {
+
+enum class When : std::uint8_t {
+    first,    // before the others, and there for as long as one of them is
+    with,     // as soon as the first answers
+    asked     // when it is asked for
+};
+
+struct Service {
+    std::string_view name;
+    std::string_view path;      // what it answers at begins with it: `<path>/hello`, and what it is for
+    std::string_view called;    // where something is said of it
+    When             when;
+};
+
+// One that fails is started again, but for those started when asked for: they are asked for again.
+inline constexpr Service kServices[] = {
+    {"bus", "doors", "the bus", When::first},
+    {"runs", "runs", "the manager of runs", When::with},
+    {"versions", "versions", "the versions of files", When::asked},
+    {"network", "network", "the network", When::asked},
+};
+
+const Service* service(std::string_view name);
+
+}  // namespace luban::run
+
+module :private;
+
+namespace luban::run {
+
+const Service* service(std::string_view name) {
+    const auto one = std::ranges::find(kServices, name, &Service::name);
+    return one == std::end(kServices) ? nullptr : one;
+}
+
+}  // namespace luban::run

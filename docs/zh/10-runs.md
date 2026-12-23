@@ -44,7 +44,8 @@ luban 保留它的办法时，它随程序一起结束，并会说明。
 | `branch` | 项目的一个分支，在项目自己的路径上 | 与任何程序一样 |
 | `confined` | 项目的一个分支 | 只有写明的东西 |
 
-没有另外说明时，命令在 `direct` 里运行，agent 在 `branch` 上运行；`--branch` 是 `--in branch` 的简写。`luban run --in 3 -- git status`
+没有另外说明时，命令在 `direct` 里运行，agent 在 `branch` 上运行；luban 已知的那些 agent 在系统做得到时在 `confined` 里运行。
+`--branch` 是 `--in branch` 的简写。`luban run --in 3 -- git status`
 在运行 3 的程序旁边运行，用它的文件，并随它一起结束（状态 137）。`luban run --explain` 说明将运行什么、每一项由什么决定，并不运行。
 
 项目是发出要求时所在的 git 工作区的顶层目录；没有 git 工作区时就是那个目录。
@@ -105,6 +106,26 @@ files   = [{ at = "~/.config/tool", write = true }]
 connect = ["models"]
 ```
 
+### 其他系统的程序
+
+`luban run app.exe` 启动为另一个系统写的程序，和启动别的程序一样：经过在这里能运行它的东西。用哪一个由文件决定；运行仍是那个程序的，
+有它的编号、文件和状态。`luban run --explain app.exe` 和 `luban show <运行>` 写出经过了什么；没有合适的时，说明需要什么。
+
+| 写给谁的程序 | 在 Linux 上 | 在 macOS 上 | 在 Windows 上 |
+|---|---|---|---|
+| openkal（`.oke`） | 加载器 | 加载器 | 加载器 |
+| Linux | 系统自己；x86_64 上，另一种处理器的由 `qemu` | 还没有 | 还没有 |
+| Windows | `wine`（x86_64） | 还没有 | 系统自己 |
+
+`~/.luban/runners/<名字>.toml` 写明自己的一个：
+
+```toml
+runs    = ["windows-x86_64"]    # 它启动的格式
+on      = "linux-x86_64"        # 它自己的格式
+program = "wine"                # 像任何程序那样查找；写 `kernel = "linux"` 则是一台机器
+package = "xim:wine"            # 找不到时，说明缺的是哪个包
+```
+
 ## 它改了什么
 
 分支上的运行从项目当时的样子开始，包括没有提交的改动；项目保持原样。运行结束后，它的改动等待一句话：
@@ -143,7 +164,18 @@ grants = ["agent:omp=external@run.start",             # 谁、到哪一级效果
 | 另一个内核 | x86_64 上有 `/dev/kvm` 时 | 还没有 | 还没有 |
 | 程序离不开它的运行 | 服务管理器给出单元时 | 后台服务可能离开，`luban ps` 会标明 | 是 |
 
+## luban 自己的服务
+
+命令背后是几个小程序：总线、运行的管理者、文件的版本、网络。它们在需要时启动，没有人要时结束，所以不需要去启动或停止什么。失败的会
+重新启动，其间正在运行的程序照常继续。
+
+```bash
+luban services                     # 哪些在运行
+luban services show runs           # 其中一个在做什么、应答要多久，以及它日志的末尾
+luban services restart runs        # 换一个新的
+```
+
 ## 文件
 
-全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`programs/`、`agents/`、`may.toml`；`runs/<编号>/` 是每次运行的描述和结束；
-`versions/` 是分支所依据的历史；`journal.ndjson` 记录谁要求了什么。它的私密程度与使用者的 home 目录相同。
+全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`programs/`、`runners/`、`agents/`、`may.toml`；`runs/<编号>/` 是每次运行的描述和结束；
+`versions/` 是分支所依据的历史；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。它的私密程度与使用者的 home 目录相同。
