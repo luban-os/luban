@@ -17,22 +17,23 @@ int inside(std::vector<std::string> words);
 // What the guard starts for a program that is to run so.
 std::vector<std::string> inside_words(const Record& record);
 
-// The names it answers at, beneath those of its run.
-inline constexpr std::string_view kInsideStart = "inside/start", kInsideWait = "inside/wait", kInsideAsk = "inside/ask-stop";
+// The names it answers at, beneath those of its run. A run in a machine has them answered by its guard, which has one
+// more: the size of the terminal of a program started beside it.
+inline constexpr std::string_view kInsideStart = "inside/start", kInsideWait = "inside/wait", kInsideAsk = "inside/ask-stop",
+                                  kInsideResize = "inside/resize";
 
 }  // namespace luban::run
 
 module :private;
 
 import luban.run.asking;
-import luban.run.proxy;
-import luban.run.relay;
+import luban.run.hosts;
+import luban.run.within;
 import luban.xbus.node;
 import mcpplibs.os.channel;
 import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
-import mcpplibs.os.net;
 import mcpplibs.os.process;
 import openkal.conn;
 import openkal.stream;
@@ -44,51 +45,22 @@ namespace {
 
 namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
-using Connection = std::shared_ptr<os::ipc::connection>;
 
 // ── the hosts ────────────────────────────────────────────────────────
 
-void serve(Outside& outside, Connection near) {
-    std::string head;
-    std::size_t end = 0;
-    while ((end = head.find("\r\n\r\n")) == head.npos) {
-        if (head.size() > kLongestHead) return static_cast<void>(near->write(answer_to(431, "the head of the request is too long")));
-        const auto piece = near->read();
-        if (!piece || piece->empty()) return;
-        head += *piece;
-    }
-    const auto wanted = read_request_head(std::string_view{head}.substr(0, end + 4));
-    if (!wanted) return static_cast<void>(near->write(answer_to(wanted.error(), "this is a proxy, and the request names no host it knows how to reach")));
-
+// The connection luban outside makes, which comes as a handle.
+std::expected<Side, std::pair<int, std::string>> asked_outside(Outside& outside, const Wanted_host& wanted) {
     Handles brought;
-    const auto said = outside.ask("connect", {{"host", wanted->name}, {"port", wanted->port}, {"tunnel", wanted->tunnel}}, {}, &brought);
+    const auto said = outside.ask("connect", {{"host", wanted.name}, {"port", wanted.port}, {"tunnel", wanted.tunnel}}, {}, &brought);
     if (!said || brought.empty()) {
         const auto why = said ? std::string{"the connection did not come"} : std::format("{} {}", said.error().front().where, said.error().front().what);
         const bool may_not = !said && said.error().front().help == kNotNamed;
-        return static_cast<void>(near->write(answer_to(may_not ? 403 : 502, why)));
+        return std::unexpected(std::pair{may_not ? 403 : 502, why});
     }
     kal_conn link {};
     if (kal_conn_adopt(kal_stream{static_cast<std::uintptr_t>(brought.front().release())}, 0, &link) != kal_ok)
-        return static_cast<void>(near->write(answer_to(502, "the connection did not come whole")));
-    const auto far = std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(link.h));
-    if (wanted->tunnel ? !near->write("HTTP/1.1 200 Connection established\r\n\r\n") : !far->write(wanted->first)) return;
-    if (const auto more = std::string_view{head}.substr(end + 4); !more.empty() && !far->write(more)) return;
-    relay(side_of(near), side_of(far));
-}
-
-// The port programs here are led to. What serves it goes with this program.
-std::expected<std::uint16_t, std::string> listen(Outside& outside) {
-    auto heard = os::net::loopback_listener::listen();
-    if (!heard) return std::unexpected(heard.error().message());
-    const auto port = heard->port();
-    std::thread([&outside, at = std::move(*heard)]() mutable {
-        for (;;) {
-            auto one = at.accept();
-            if (!one) return;
-            std::thread([&outside, near = std::make_shared<os::ipc::connection>(std::move(*one))]() mutable { serve(outside, std::move(near)); }).detach();
-        }
-    }).detach();
-    return port;
+        return std::unexpected(std::pair{502, std::string{"the connection did not come whole"}});
+    return side_of(std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(link.h)));
 }
 
 // ── the programs ─────────────────────────────────────────────────────
@@ -178,6 +150,8 @@ std::vector<std::string> inside_words(const Record& r) {
 }
 
 int inside(std::vector<std::string> words) {
+    // A machine's first program is one of another kind.
+    if (!words.empty() && words.front() == "machine") return within({words.begin() + 1, words.end()});
     if (words.size() < 2) return 2;
     const bool hosts = words[0] == "hosts";
     // What is asked at the terminal is asked of the program there as well, and is its to hear; what is asked of the
@@ -190,7 +164,7 @@ int inside(std::vector<std::string> words) {
     if (auto met = Outside::of_this_run(); met && *met) outside.emplace(std::move(**met));
     else std::println(std::cerr, "luban: no luban answers outside of this environment: no host is reached, and nothing more can be started in it");
     if (hosts && outside) {
-        if (const auto port = listen(*outside)) variables = led_to(std::move(variables), *port);
+        if (const auto port = hear_hosts([](const Wanted_host& wanted) { return asked_outside(*outside, wanted); })) variables = led_to(std::move(variables), *port);
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
     }
 
