@@ -138,7 +138,7 @@ UTest Run__PausedProgramsStandStill{"Run.PausedProgramsStandStill", tag{"run"}, 
     std::ofstream{service.string() + std::string{kEnough}} << ".";
 }};
 
-UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-MANAGER"}, clause{"RUN-ENDING"}, [] {
+UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-SERVICES"}, clause{"RUN-ENDING"}, [] {
     const Luban luban;
     const auto a = luban.here / "a", b = luban.here / "b";
     RunId one = 0, two = 0;
@@ -398,6 +398,27 @@ UTest Run__AProgramOfAnotherSystemIsStartedByItsRunner{"Run.AProgramOfAnotherSys
     std::ofstream{luban.home.runners() / "mine.toml"} << "runs = [\"openbsd-x86_64\"]\nprogramme = \"x\"\n";
     const auto wrong = luban({"run", tool});
     expect(eq(wrong.status, 2) && wrong.err.contains("runners/mine.toml: programme (line 2)") && wrong.err.contains(": on")) << wrong.err;
+}};
+
+// The same file for Windows, there and here: what it says is the same, and what it goes through is this system's.
+UTest Run__AWindowsProgramRunsHere{"Run.AWindowsProgramRunsHere", tag{"run"}, clause{"RUN-RUNNER"}, [] {
+    const auto* exe = std::getenv("LUBAN_E2E_EXE");
+    if (!exe) skip("LUBAN_E2E_EXE names no program for Windows: the okrun.exe of a release of openkal-image");
+    Luban luban;
+    // Of nobody, and begun once: wine makes what its programs take for a Windows in its first minute.
+    luban.more = {{"WINEPREFIX", (luban.here / "wine").string()}, {"WINEDEBUG", "-all"}};
+    const auto file = run::plain(exe);
+    const bool here = os::env::system().value_or("") == "windows";
+    auto       how  = luban.how({"run", file, "--version"});
+    const auto said = os::process::run(how, os::process::bounds{.hard = 300s});
+    expect(fatal(said.has_value() && !said->timed_out));
+    const auto text = lines(said->out);
+    expect(fatal(eq(said->status.shell_code(), 0) && ge(text.size(), 2uz))) << said->out << said->err;
+    expect(text[0].starts_with("okrun ") && text[1].starts_with("openkal ")) << said->out;
+    const auto r = luban.runs(true).rbegin()->second;
+    expect(eq(r.path, file) && (here ? r.through.empty() : r.through.size() == 1 && r.through[0].name == "wine")) << run::to_json(r).dump();
+    // How it ends is its own as well.
+    expect(eq(luban({"run", file, "there-is-no-such.oke"}).status, 127));
 }};
 
 // Whichever of luban's services goes, and however, the next question is answered and nothing that runs has lost anything.

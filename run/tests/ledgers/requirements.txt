@@ -40,9 +40,10 @@ RUN-LEFT
 # a run goes on without the terminal it was asked for in
 RUN-DETACHED
 
-# the program that keeps the records may end at any time and the runs go on; without the program that holds a run, it is
-# still found, paused and stopped; where both are gone nothing is claimed
-RUN-MANAGER
+# any of luban's services may end at any time: the runs go on, and it is there again for the next question; none is left
+# where nothing runs. Without the program that holds a run, it is still found, paused and stopped; where both are gone
+# nothing is claimed
+RUN-SERVICES
 RUN-GUARD
 RUN-LOST
 

@@ -103,6 +103,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: run-images, path: run/out }
       - run: bash tools/ci/tools.sh okrun
+      # One program for Windows, a released one: started as it is there, and through wine on Linux.
+      - name: A program for Windows, and wine where that is not the system (x86_64)
+        if: matrix.arch == 'x86_64'
+        run: |
+          mkdir -p .cache/exe && cd .cache/exe
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.9.0/okrun-0.9.0-windows-x86_64.zip
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          "$python" -I -m zipfile -e okrun.zip .
+          exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")
+          echo "LUBAN_E2E_EXE=$exe" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Linux ]; then
+            for attempt in 1 2 3; do if xlings install -y wine; then break; fi; sleep 30; done
+            WINEPREFIX="$RUNNER_TEMP/wine" WINEDEBUG=-all wine "$exe" --version
+          fi
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
