@@ -60,6 +60,12 @@ step() {
 line() { grep -qxE -- "$2" <<<"$out" || fail "$1: no line '$2' in the output above"; }
 
 step "xlings self init" "$xh/bin/xlings" self init
+# The index, fetched here so that a fetch that fails says so: a network's bad minute is not the code's.
+for attempt in 1 2 3; do
+    if as_person "$xh/bin/xlings" update; then break; fi
+    [[ "$attempt" != 3 ]] || fail "the package index could not be fetched"
+    sleep 30
+done
 step "luban new box --edition tiny" timeout 1500 luban new box --edition tiny -y
 
 step "in the system: luban --version" timeout 300 luban run box -- luban --version
