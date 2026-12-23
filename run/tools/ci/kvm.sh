@@ -7,10 +7,7 @@ set -euo pipefail
 work="$(mktemp -d)"
 kernel=6.12.112-r3
 
-rev=$(sed -n 's/^luban\.mvm *=.*rev *= *"\([0-9a-f]*\)".*/\1/p' mcpp.toml)
-git clone -q https://github.com/luban-os/mvm.git "$work/mvm"
-git -C "$work/mvm" checkout -q "$rev"
-(cd "$work/mvm/apps/mvm" && mcpp build --target x86_64-openkal --profile dist)
+bash tools/ci/mvm.sh "$work/images" x86_64
 
 git clone -q --depth 1 --branch eco/split https://github.com/luban-os/ohal.git "$work/ohal"
 (cd "$work/ohal" && mcpp build -p openhal-cpu-kvm --profile dist)
@@ -34,7 +31,7 @@ found() {   # what, directory, find's expression
 terminal=$(found "maker of terminals" "$work/ohal/target" -type f -name openhal-terminal -path '*musl*/bin/*')
 {
   echo "LUBAN_KERNEL=$(found kernel "$HOME/.xlings/data/xpkgs/xim-x-linux-kernel-virt/$kernel" -type f -name vmlinuz)"
-  echo "LUBAN_MVM=$(found mvm "$work/mvm" -type f -path '*/x86_64-openkal/*/bin/*' -name mvm.oke)"
+  echo "LUBAN_MVM=$work/images/x86_64/programs/mvm.oke"
   echo "LUBAN_PROVIDER=$(found provider "$work/ohal/target" -type f -name openhal-cpu-kvm -path '*/bin/*')"
   echo "LUBAN_TERMINAL=$terminal"
   echo "RUN_TEST_LOADER=$(found okrun "$okrun" -type f -path '*/bin/okrun')"
