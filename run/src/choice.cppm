@@ -133,6 +133,13 @@ std::expected<std::vector<std::string>, subos::Problem> directories_of(const Hom
     return project_of(work, home).transform([](auto project) { return std::move(project.directories); });
 }
 
+// What a program in a run says of a place it finds at another path is said of the place.
+std::string at_its_name(const Record& run, std::string path) {
+    for (const auto& [at, where] : run.elsewhere)
+        if (const auto rest = subos::below(path, where)) return rest->empty() ? at : std::format("{}/{}", at, *rest);
+    return path;
+}
+
 // Whether a program in `outer` could have this place, or reach this host, already.
 bool had(const subos::Environment& outer, subos::Environment inner) {
     inner.name      = "one";
@@ -352,7 +359,10 @@ std::optional<RunId> number_of(std::string_view name) {
 }
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before) {
-    return Choosing{home, request, before}.done();
+    if (!before.parent) return Choosing{home, request, before}.done();
+    auto named = request;
+    for (auto* path : {&named.path, &named.work}) *path = at_its_name(*before.parent, std::move(*path));
+    return Choosing{home, named, before}.done();
 }
 
 std::string actor_of(const Choice& choice, const Request& request, const Record* parent) {

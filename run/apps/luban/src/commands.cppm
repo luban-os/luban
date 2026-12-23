@@ -15,6 +15,7 @@ module :private;
 
 import luban.climodel;
 import luban.run.asking;
+import luban.run.attach;
 import luban.run.choice;
 import luban.run.description;
 import luban.run.guard;
@@ -77,6 +78,8 @@ const spec::CommandSpec& tree() {
             {.name = "stop", .description = "Ask a run to end, and end it: every program of it and of those it asked for",
              .arguments = {{"run", "Its number", true}},
              .options = {{"--now", "Without asking first"}}, .effect = "irreversible"},
+            {.name = "attach", .description = "Come to the terminal of a run that goes on by itself; Ctrl-\\ leaves it",
+             .arguments = {{"run", "Its number", true}}, .effect = "external"},
             {.name = "diff", .description = "What a run changed on its branch: its commits, and its files",
              .arguments = {{"run", "Its number", true}}, .options = {{"--names", "The files without their text"}}, .effect = "read"},
             {.name = "take", .description = "Take what a run changed into the project: its commits by git, the rest by file",
@@ -247,6 +250,7 @@ std::vector<std::string> variables() { return os::env::variables(); }
 int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     auto with = to_json(w.request);
     with["variables"] = variables();
+    if (const auto size = w.detached ? os::terminal::size() : std::nullopt) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
     Handles streams;
     if (!w.detached)
         for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()})
@@ -257,6 +261,7 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (w.detached) {
         if (json) std::println("{}", started->dump());
         else std::println("{}", id);
+        if (!json && os::terminal::interactive(os::terminal::stream::err)) std::println(std::cerr, "luban: run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
         return 0;
     }
     // A request to end this program is one to end the run.
@@ -515,6 +520,7 @@ int show(const Typed& t) {
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     for (std::string_view head = "branch of"; const auto& b : r->branches) rows.push_back({std::string{std::exchange(head, "")}, b.at});
     if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
+    if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
         rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? std::format("{} files, ", *r->branches.front().changed) : "", r->id)
                                               : std::string{name_of(r->outcome)}});
@@ -544,6 +550,15 @@ int changes(const Typed& t) {
     if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.has("--json"));
     if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.has("--json"));
     return take(*outside, *id, {.yes = t.has("--yes"), .json = t.has("--json"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs")});
+}
+
+int come_to(const Typed& t) {
+    const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
+    if (!id) return misunderstood("`luban attach <run>`: its number, as `luban ps` lists it", "attach");
+    if (Outside::of_this_run()) return refuse("this is not at its terminal", {{std::format("run {}", *id), "has a terminal for a person, and this is asked in a run", {}}}, t.has("--json"));
+    auto outside = luban_outside();
+    if (!outside) return refuse("the run is not known", outside.error(), t.has("--json"));
+    return attach(*outside, *id, t.has("--json"));
 }
 
 int act(const Typed& t) {
@@ -746,6 +761,7 @@ int luban(std::vector<std::string> words) {
     if (name == "run") return run(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
+    if (name == "attach") return come_to(*t);
     if (name == "agent") return agent(*t);
     if (name == "setup") return setup(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);

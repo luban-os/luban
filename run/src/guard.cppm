@@ -230,12 +230,14 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
 
 bool only_named(const Record& r) { return r.environment.isolation != subos::Isolation::agreed; }
 
-Started start(const Home& home, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes) {
+Started start(const Home& home, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes,
+              std::map<std::string, std::string>& elsewhere) {
     auto opened = open_in(record.environment, places, notes);
     if (!opened) return std::unexpected(Refusal{kFailed, std::move(opened.error())});
     for (const auto& at : opened->elsewhere) {
         std::println(std::cerr, "luban: run {} works on {} at {}: this system shows a directory at no other name than its own", record.id, at, places.where(at));
         notes.push_back({at, std::format("is at {} for the run", places.where(at)), {}});
+        elsewhere.emplace(at, places.where(at));
     }
     subos::Program program {.path = record.path, .arguments = record.arguments, .variables = std::move(variables), .work = record.work};
     if (only_named(record)) {
@@ -311,7 +313,8 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     if (!places) return refuse(kFailed, places.error());
     if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     Problems notes = record.notes;
-    auto unit = start(home, record, *places, std::move(variables), notes);
+    std::map<std::string, std::string> elsewhere;
+    auto unit = start(home, record, *places, std::move(variables), notes, elsewhere);
     if (!unit) return refuse(unit.error().status, unit.error().why);
     std::ranges::copy(places->notes, std::back_inserter(notes));
 
@@ -321,6 +324,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         out["started"]   = now();
         out["belonging"] = unit->belonging() == subos::Belonging::held ? "held" : given ? "kept" : "grouped";
         out["notes"]     = to_json(notes);
+        out["elsewhere"] = elsewhere;
         if (record.environment.network == subos::Network::named)
             out["proxies"] = {{"https", proxies.https}, {"http", proxies.http}, {"all", proxies.all}, {"none", proxies.none}};
         if (const auto reference = unit->reference()) out["reference"] = *reference;

@@ -28,6 +28,7 @@ import luban.run.proxy;
 import luban.run.record;
 import luban.run.surroundings;
 import luban.run.table;
+import luban.run.terminal;
 import luban.run.use;
 import luban.journal;
 import luban.subos.core;
@@ -73,7 +74,7 @@ class Manager {
 public:
     Manager(Home home, Table table)
         : home_(std::move(home)), table_(std::move(table)),
-          router_({.root = xbus::host_root(), .listen = {name_in(home_.manager())}, .log = {},
+          router_({.root = xbus::host_root(), .listen = {name_in(home_.manager()), stream_in(home_.manager())}, .log = {},
                    .allow = [](const xbus::PeerInfo& peer, std::string_view, std::string_view path) {
                        // A program in a run reaches what is offered to that run, and nothing else.
                        return peer.scope.empty() || (path.starts_with(peer.scope) && path.substr(peer.scope.size()).starts_with('/'));
@@ -472,7 +473,21 @@ std::expected<os::process::process, std::string> Manager::own_program(std::vecto
     return std::move(*started);
 }
 
-// A run whose guard is started here: one asked for in another run, or one that goes on without a terminal.
+// The size of the terminal a run is asked for at, which one of its own begins with.
+TerminalSize size_in(const Json& with) {
+    TerminalSize out;
+    const auto side = [&](const char* name, std::uint16_t& into) {
+        const auto of = with.find("terminal");
+        if (of == with.end() || !of->is_object()) return;
+        if (const auto n = of->value(name, std::int64_t{0}); n > 0 && n < 10'000) into = static_cast<std::uint16_t>(n);
+    };
+    side("columns", out.columns);
+    side("rows", out.rows);
+    return out;
+}
+
+// A run whose guard is started here: one asked for in another run, or one that goes on by itself, which has a
+// terminal where one can be made.
 Answer Manager::start(const Json& with, From from, Handles streams) {
     auto run = begin(with, from);
     if (!run) return run;
@@ -481,7 +496,28 @@ Answer Manager::start(const Json& with, From from, Handles streams) {
         const std::scoped_lock held{lock_};
         held_[id].variables = with.value("variables", std::vector<std::string>{});
     }
-    auto started = own_program({"__guard", std::to_string(id)}, streams);
+    const std::vector<std::string> guard {"__guard", std::to_string(id)};
+    std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
+    if (run->value("detached", false)) {
+        started = start_on_a_terminal(home_, id, size_in(with), this_program(guard));
+        const std::scoped_lock held{lock_};
+        held_[id].patience = Clock::now() + kUnspoken;
+        if (started) {
+            change(id, [](Record& r) { r.terminal = true; });
+            // Whoever comes to it later has a terminal of its own kind; one that says nothing of it is one of these.
+            auto& v = held_[id].variables;
+            if (std::ranges::none_of(v, [](const std::string& one) { return one.starts_with("TERM=") && one != "TERM=dumb" && one != "TERM="; })) {
+                std::erase_if(v, [](const std::string& one) { return one.starts_with("TERM="); });
+                v.push_back("TERM=xterm-256color");
+            }
+        } else if (table_.find(id)->tried) {
+            // Its guard had begun, and is told of no other.
+            return refused("its terminal", started.error());
+        } else {
+            change(id, [&](Record& r) { r.notes.push_back({"the terminal", std::format("is none: {}; what the run writes is not kept", started.error()), {}}); });
+        }
+    }
+    if (!started) started = own_program(guard, streams);
     if (!started) {
         const std::scoped_lock held{lock_};
         finish(id, {How::refused, 0, {{"its guard", std::format("cannot be started: {}", started.error()), {}}}});
@@ -509,6 +545,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
         r.belonging = with.value("belonging", std::string{});
         r.started   = with.value("started", std::int64_t{0});
         if (with.contains("notes")) r.notes = read_problems(with["notes"]);
+        r.elsewhere = with.value("elsewhere", r.elsewhere);
     });
     auto& h   = held_[*id];
     h.guarded = true;
@@ -1018,13 +1055,10 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
     ++attending_;
     asked_ = Clock::now().time_since_epoch().count();
     std::thread([this, call = std::move(call), verb = std::string{verb}, from]() mutable {
-        const auto with = Json::parse(call.body().empty() ? "{}" : call.body(), nullptr, false);
         bool    later = false;
         Handles out;
-        const Answer said = with.is_object() ? answer(verb, with, from, call, later, out) : refused("the question", "does not read");
-        if (!later) {
-            answer_call(call, said, std::move(out));
-        }
+        const auto said = answered(call.body(), [&](const Json& with) { return answer(verb, with, from, call, later, out); });
+        if (!later) answer_call(call, said, std::move(out));
         asked_ = Clock::now().time_since_epoch().count();
         --attending_;
     }).detach();

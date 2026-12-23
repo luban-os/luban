@@ -12,14 +12,16 @@ export namespace luban::run {
 // Until the run has ended, and then its status; or until the person leaves, and then 0.
 int attach(Outside& manager, RunId run, bool json);
 
-// Where the terminal of a run is offered.
-std::string terminal_of(RunId run);
+// Where a person's keys ask to leave: the place of Ctrl-\ in them, as a terminal sends it or as it does once a program
+// has asked it to tell keys apart; nothing where they do not.
+std::optional<std::size_t> leaves(std::string_view keys);
 
 }  // namespace luban::run
 
 module :private;
 
 import luban.run.guard;
+import luban.run.terminal;
 import luban.xbus.node;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.terminal;
@@ -33,8 +35,6 @@ namespace {
 namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 
-constexpr char kLeave = '\x1c';    // Ctrl-\, which a terminal otherwise ends a program with
-
 void show(std::string_view bytes) {
     while (!bytes.empty()) {
         const auto n = kal_stream_write(kal_stdout(), bytes.data(), bytes.size());
@@ -44,10 +44,26 @@ void show(std::string_view bytes) {
 }
 
 // What is typed, read by a thread that is waited for by nobody: a read of a terminal is not taken back.
-struct Typed {
-    std::mutex                    lock;
-    std::shared_ptr<xbus::Stream> to;    // the terminal there is now
-    std::atomic<bool>             left { false };
+class Typed {
+public:
+    // The run's terminal as it is reached now, or none; what was typed meanwhile is typed there first.
+    void at(std::shared_ptr<xbus::Stream> terminal) {
+        const std::scoped_lock held{lock_};
+        to_ = std::move(terminal);
+        if (to_ && !waiting_.empty() && to_->write(waiting_)) waiting_.clear();
+    }
+    void type(std::string_view keys) {
+        const std::scoped_lock held{lock_};
+        if (keys.empty() || (to_ && to_->write(keys))) return;
+        if (waiting_.size() + keys.size() <= kMost) waiting_ += keys;
+    }
+    std::atomic<bool> left { false };
+
+private:
+    static constexpr std::size_t  kMost = 64u << 10;
+    std::mutex                    lock_;
+    std::shared_ptr<xbus::Stream> to_;
+    std::string                   waiting_;
 };
 
 void type(std::shared_ptr<Typed> typed) {
@@ -56,22 +72,50 @@ void type(std::shared_ptr<Typed> typed) {
         const auto n = kal_stream_read(kal_stdin(), piece.data(), piece.size());
         if (n <= 0) break;
         std::string_view keys {piece.data(), static_cast<std::size_t>(n)};
-        const auto leave = keys.find(kLeave);
-        keys = keys.substr(0, leave);
-        std::shared_ptr<xbus::Stream> to;
-        {
-            const std::scoped_lock held{typed->lock};
-            to = typed->to;
-        }
-        if (to && !keys.empty()) static_cast<void>(to->write(keys));
-        if (leave != keys.npos) break;
+        const auto leave = leaves(keys);
+        typed->type(keys.substr(0, leave.value_or(keys.npos)));
+        if (leave) break;
     }
     typed->left = true;
 }
 
+// What a program may have asked of a terminal, taken back: its other screen, how it tells keys, the mouse and what is
+// pasted, and how it is written on.
+constexpr std::string_view kAsItWas =
+    "\x1b[<99u\x1b[>4m\x1b[?1l\x1b>\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?2004l"
+    "\x1b[?2026l\x1b[r\x1b[?6l\x1b[?7h\x1b[4l\x1b[?1049l\x1b[?25h\x1b[0 q\x1b[0m";
+
 }  // namespace
 
-std::string terminal_of(RunId run) { return std::format("device/terminal/{}", run); }
+std::optional<std::size_t> leaves(std::string_view keys) {
+    // By itself; as `CSI 92 ; <modifiers> u` (Ctrl is 5; with it the locks, and whether it is pressed or held); and as
+    // `CSI 27 ; <modifiers> ; 92 ~`.
+    for (std::size_t at = 0; at < keys.size(); ++at) {
+        if (keys[at] == '\x1c') return at;
+        if (!keys.substr(at).starts_with("\x1b[")) continue;
+        const auto rest = keys.substr(at + 2);
+        const auto end  = rest.find_first_not_of("0123456789;:");
+        if (end == rest.npos || end == 0 || (rest[end] != 'u' && rest[end] != '~')) continue;
+        std::vector<std::vector<int>> numbers;
+        for (const auto field : rest.substr(0, end) | std::views::split(';')) {
+            auto& parts = numbers.emplace_back();
+            for (const auto part : field | std::views::split(':')) {
+                int n = 0;
+                const std::string_view text {part};
+                std::from_chars(text.data(), text.data() + text.size(), n);
+                parts.push_back(n);
+            }
+            if (parts.empty()) parts.push_back(0);
+        }
+        const bool other = rest[end] == '~' && numbers.size() == 3 && numbers[0].front() == 27;
+        const auto key   = other ? numbers[2].front() : rest[end] == 'u' ? numbers.front().front() : 0;
+        const auto with  = numbers.size() > 1 ? numbers[1] : std::vector<int>{1};
+        constexpr int kLocks = 64 | 128;
+        const bool pressed = with.size() < 2 || with[1] != 3;
+        if (key == 92 && pressed && ((with.front() - 1) & ~kLocks) == 4) return at;
+    }
+    return std::nullopt;
+}
 
 int attach(Outside& manager, RunId run, bool json) {
     const auto refuse = [&](const Problems& why) {
@@ -104,7 +148,6 @@ int attach(Outside& manager, RunId run, bool json) {
     const auto asked = os::interrupt::token();
     auto       typed = std::make_shared<Typed>();
     std::thread(type, typed).detach();
-    show(std::format("\x1b[2J\x1b[H\x1b]0;run {}\x07", run));
 
     // The way there may be cut while the run goes on: it is taken again, from a cleared screen.
     while (!typed->left && !asked.stop_requested() && record && record->active()) {
@@ -116,10 +159,7 @@ int attach(Outside& manager, RunId run, bool json) {
             continue;
         }
         const auto stream = std::make_shared<xbus::Stream>(std::move(*met));
-        {
-            const std::scoped_lock held{typed->lock};
-            typed->to = stream;
-        }
+        typed->at(stream);
         show("\x1b[2J\x1b[H");
         while (!typed->left && !asked.stop_requested()) {
             if (const auto chunk = stream->read(200ms)) {
@@ -132,17 +172,14 @@ int attach(Outside& manager, RunId run, bool json) {
                 resize();
             }
         }
-        {
-            const std::scoped_lock held{typed->lock};
-            typed->to = nullptr;
-        }
+        typed->at(nullptr);
         stream->close();
         // The terminal ends a moment before the run is known to have.
         for (int k = 0; k < 50 && !typed->left && (record = known()) && record->active() && !node.resolve(path).transform([](const auto& all) { return !all.empty(); }).value_or(false); ++k)
             std::this_thread::sleep_for(100ms);
     }
-    // What the program had asked of the terminal is taken back: its other screen, its keys, the cursor.
-    show("\x1b[?1049l\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m\r\n");
+    show(kAsItWas);
+    show("\r\n");
     raw = {};
     if (record && !record->active() && record->ending) {
         std::println(std::cerr, "luban: run {} has ended", run);

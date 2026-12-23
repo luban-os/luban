@@ -31,6 +31,9 @@ std::string body_of(const Answer& answer);
 Answer      answer_of(std::string_view body);
 // What the replies to a call say and brought, together.
 Answer joined(std::vector<xbus::Reply>& replies, Handles* brought);
+// What `answer` says to the question in `body`. Any program in a run may ask, with whatever words: a question that
+// does not read, or has a word of another kind, is answered so.
+Answer answered(std::string_view body, const std::function<Answer(const Json&)>& answer);
 // Answers a call and ends it; more handles than one message carries go over several.
 void answer_call(const xbus::Call& call, const Answer& answer, Handles handles = {});
 
@@ -57,8 +60,10 @@ private:
     std::expected<void, Problems> answers(std::chrono::milliseconds patience);
 };
 
-// The address of a name in a directory of luban's.
+// The address of a name in a directory of luban's; and beside it one for a program of the system, whose bus knows
+// streams of bytes and no handles (openhal's).
 xbus::Address name_in(const std::filesystem::path& directory);
+xbus::Address stream_in(const std::filesystem::path& directory);
 
 // Starts the manager of a home, or one of the programs it asks, as a program of its own: no terminal, no
 // stream and no unit of the caller's. Harmless where one runs.
@@ -135,6 +140,12 @@ Answer joined(std::vector<xbus::Reply>& replies, Handles* brought) {
     return answer_of(all);
 }
 
+Answer answered(std::string_view body, const std::function<Answer(const Json&)>& answer) {
+    const auto with = Json::parse(body.empty() ? std::string_view{"{}"} : body, nullptr, false);
+    if (!with.is_object()) return refused("the question", "does not read");
+    try { return answer(with); } catch (const Json::exception& e) { return refused("the question", std::format("does not read: {}", e.what())); }
+}
+
 void answer_call(const xbus::Call& call, const Answer& answer, Handles handles) {
     constexpr std::size_t kMost = 16;    // that every implementation of openkal carries
     std::string body = body_of(answer);
@@ -148,6 +159,7 @@ void answer_call(const xbus::Call& call, const Answer& answer, Handles handles) 
 }
 
 xbus::Address name_in(const std::filesystem::path& directory) { return {"local", (directory / kName).string()}; }
+xbus::Address stream_in(const std::filesystem::path& directory) { return {"unix", (directory / (std::string{kName} + ".sock")).string()}; }
 
 std::vector<std::string> this_program(std::vector<std::string> words) {
     auto command = os::env::self_command();

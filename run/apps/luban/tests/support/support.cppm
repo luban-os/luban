@@ -13,7 +13,7 @@ import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
 import mcpplibs.os.net;
-import openkal.process;
+import mcpplibs.os.terminal;
 
 export namespace testing {
 
@@ -30,13 +30,6 @@ bool eventually(const std::function<bool()>& holds, std::chrono::milliseconds mo
     for (const auto end = std::chrono::steady_clock::now() + most; !holds(); std::this_thread::sleep_for(10ms))
         if (std::chrono::steady_clock::now() > end) return false;
     return true;
-}
-
-// Ends one program, which was started in a unit of its own, as nobody asks to be ended; what it started in others goes
-// on. Where units are one within another, ending the program's would end those as well.
-void kill(process& program) {
-    if (kal::process::has(kal::process::terminate_asks)) program.kill();
-    else program.terminate();
 }
 
 std::string read(const fs::path& file) {
@@ -59,12 +52,14 @@ bool stays(const fs::path& counter) {
 // Whether it comes to stay: what ends or holds still does so within a moment.
 bool comes_to_stay(const fs::path& counter) { return eventually([&] { return stays(counter); }); }
 
-// The `luban` under test: the loader of images, and the image.
+// The `luban` under test: the loader of images, and the image. The loader is the one this program runs on, or the one
+// RUN_TEST_LOADER names: a released one, which is one file, or that of an installed luban.
 std::vector<std::string> luban_command() {
     const auto* given = std::getenv("MCPP_BIN_LUBAN");
     if (!given) skip("the program is given by `mcpp test`");
     std::vector<std::string> out;
-    if (const auto loader = os::env::loader()) out.push_back(run::plain(loader->string()));
+    if (const auto* named = std::getenv("RUN_TEST_LOADER")) out.push_back(run::plain(named));
+    else if (const auto loader = os::env::loader()) out.push_back(run::plain(loader->string()));
     out.push_back(run::plain(given));
     return out;
 }
@@ -210,6 +205,15 @@ Answer program(const std::string& name, const fs::path& at, std::vector<std::str
     return {done->status.shell_code(), done->out, done->err};
 }
 
+// Ends one program, by its number, as nobody asks to be ended; what it started goes on, also where units are one within
+// another and its own holds theirs.
+void end_abruptly(const std::string& number) {
+    const auto here = fs::temp_directory_path();
+    if (os::env::system().value_or("") == "windows") static_cast<void>(program("taskkill", here, {"/F", "/PID", number}, false));
+    else static_cast<void>(program("kill", here, {"-9", number}, false));
+}
+void kill(process& program) { end_abruptly(std::to_string(program.id())); }
+
 // What git says there; the case ends when git does not do it.
 std::string git(const fs::path& at, std::vector<std::string> words) {
     std::string said;
@@ -313,6 +317,30 @@ private:
     std::mutex                 lock_;
     std::vector<std::string>   asked_;
 };
+
+// A luban as the person who has this home starts it, with the streams of whoever starts this: `person <home> <words>`.
+const child kPerson{"person", [](std::vector<std::string> a) {
+    auto command = luban_command();
+    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.args.append_range(a | std::views::drop(1));
+    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}};
+    how.in = how.out = how.err = stdio::inherit;
+    auto started = process::spawn(how);
+    if (!started) return 99;
+    const auto ended = started->wait();
+    return ended ? ended->shell_code() : 98;
+}};
+// Says each line it is told, and how large its terminal is then; `end` ends it.
+const child kTalks{"talks", [](std::vector<std::string>) {
+    std::println("at a terminal: {}", os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out));
+    for (std::string line; std::getline(std::cin, line);) {
+        if (line.ends_with('\r')) line.pop_back();
+        const auto size = os::terminal::size().value_or(os::terminal::dimensions{});
+        std::println("<{}> {}x{}", line, size.columns, size.rows);
+        if (line == "end") return 7;
+    }
+    return 8;
+}};
 
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`, `say <file>` (makes it),
@@ -466,10 +494,7 @@ public:
     process manager() const { return own("__manager", "program"); }
     // Ends the one that runs, by the number it has written down, as nobody asks to be ended.
     void end(std::string_view says) const {
-        const auto number = read(home.manager() / says);
-        if (number.empty()) return;
-        if (os::env::system().value_or("") == "windows") static_cast<void>(program("taskkill", here, {"/F", "/PID", number}, false));
-        else static_cast<void>(program("kill", here, {"-9", number}, false));
+        if (const auto number = read(home.manager() / says); !number.empty()) end_abruptly(number);
     }
 
     std::vector<std::pair<std::string, std::string>> more;

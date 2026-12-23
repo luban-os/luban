@@ -101,3 +101,7 @@ RUN-LIMITS
 
 # a person says what programs in runs may ask of luban; what is refused is said with the line that would let it
 RUN-MAY
+
+# a run that goes on by itself has a terminal from its start to its end; a person comes to it and leaves it, sees what was
+# written, and what they type reaches its program
+RUN-TERMINAL

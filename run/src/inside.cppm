@@ -163,8 +163,8 @@ private:
 void offer(xbus::Node& node, std::string_view name, std::function<Answer(const Json&, Handles)> answer) {
     static_cast<void>(node.offer(std::string{name}, {}, [answer = std::move(answer)](xbus::Call call) {
         std::thread([answer, call = std::move(call)] {
-            const auto with = Json::parse(call.body().empty() ? "{}" : call.body(), nullptr, false);
-            answer_call(call, with.is_object() ? answer(with, call.take_handles()) : refused("the question", "does not read"));
+            auto streams = call.take_handles();
+            answer_call(call, answered(call.body(), [&](const Json& with) { return answer(with, std::move(streams)); }));
         }).detach();
     }));
 }
