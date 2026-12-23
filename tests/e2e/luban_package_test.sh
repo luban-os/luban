@@ -23,12 +23,12 @@ version=$(cut -d- -f2 <<<"$name")
 windows=; exe=; python=python3
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe; python=python ;; esac
 
-# A short path: the manager's socket is under the home, and a socket's name has a small limit (macOS's
+# A short path: the bus's socket is under the home, and a socket's name has a small limit (macOS's
 # temporary directory alone takes half of it).
 if [[ -z "$windows" ]]; then root=$(mktemp -d /tmp/lp.XXXXXX); else root=$(mktemp -d); fi
 mkdir -p "$root/install" "$root/home" "$root/runtime" "$root/work"
 chmod 700 "$root/runtime"
-# What this test started ends with it: the manager keeps running after the run it was started for.
+# What this test started ends with it: the services stay a few seconds after the run they were started for.
 cleanup() {
     if [[ -z "$windows" ]]; then pkill -f "$root" 2>/dev/null || true; fi
     rm -rf "$root" 2>/dev/null || true
@@ -41,7 +41,7 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-for file in "bin/luban$exe" bin/luban.okrun "bin/luban-native$exe" "bin/openhal-terminal$exe"; do
+for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/luban-native$exe" "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
 # The loader goes by its own name, and `luban` is a link to it that holds wherever the package is put.
@@ -56,6 +56,9 @@ if [[ "$(uname -s)" == Linux ]]; then
 fi
 image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
 [[ -n "$image" && -f "$top/lib/$image/luban.oke" ]] || fail "the launch record names no image of the package"
+for file in luban-init.oke luban-service.oke; do
+    [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
+done
 
 # A person with nothing: an empty home, and the system's own programs.
 as_person() {
@@ -78,7 +81,8 @@ log "luban run -- true"
 out=$(as_person "$luban" run -- true 2>&1) || fail "luban run -- true (exit $?): $out"
 echo "$out"
 
-# A run that outlives the command: its manager and its guard are this program started by itself.
+# A run that outlives the command: its guard is this program started by itself, and the manager of runs one of the
+# services luban-init started.
 log "luban run --detach -- sleep 300"
 out=$(as_person "$luban" run --detach -- sleep 300 2>&1) || fail "luban run --detach (exit $?): $out"
 echo "$out"
@@ -92,6 +96,11 @@ grep -q "sleep 300" <<<"$out" || fail "luban ps does not list the run it was lef
 # The person's environment names no other openhal-terminal: the run's terminal is the package's.
 out=$(as_person "$luban" ps --json 2>&1) || fail "luban ps --json (exit $?): $out"
 grep -qE '"terminal"[[:space:]]*:[[:space:]]*true' <<<"$out" || fail "the run that goes on by itself has no terminal: $out"
+
+log "luban services"
+out=$(as_person "$luban" services 2>&1) || fail "luban services (exit $?): $out"
+echo "$out"
+grep -qE '^bus +running' <<<"$out" && grep -qE '^runs +running' <<<"$out" || fail "the services of a run that goes on do not run: $out"
 
 log "luban stop $run"
 out=$(as_person "$luban" stop "$run" 2>&1) || fail "luban stop $run (exit $?): $out"

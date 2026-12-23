@@ -3,7 +3,8 @@
 #
 #   bin/okrun             the openkal loader, under its own name: an image that starts another has its loader
 #                         started by this name, as has a system asked to start images as programs
-#   bin/luban             a link to it, relative (Windows: bin/luban.exe, a copy of it)
+#   bin/luban             a link to it, relative (Windows: bin/luban.exe, a copy, for which the okrun beside it is the
+#                         loader of what it starts, as under a link)
 #   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
 #   lib/<arch>/luban.oke  the program `luban` (run/), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
@@ -122,7 +123,8 @@ loader = pathlib.Path(loader).read_bytes()
 # Windows gives an ordinary user no link: there the name is a copy of the loader.
 links = [] if exe else [("bin/luban", "okrun")]
 files = [
-    ("bin/luban.exe" if exe else "bin/okrun", 0o755, loader),
+    (f"bin/okrun{exe}", 0o755, loader),
+    *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
     *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service")),
     (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
