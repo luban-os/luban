@@ -741,6 +741,10 @@ Outcome create(const Context& given_context, const NewOptions& o, const NewPrevi
                                  std::format("luban upgrade {}", o.name)));
         return {.code = 1};
     }
+    // Where this host makes no private userland for it, the system lies in this home's own prefix, and nothing of
+    // Luban's is put there.
+    if (luban::platform::is_linux && o.carrier.empty() && !luban::subos::locate(HomeView{c.home}, o.name).domain && !root_has_(c, o.name, "luban"))
+        if (c.sink) c.sink(notice(std::format("{} has no luban of its own: this host gives it no userland of its own (bwrap makes one)", o.name)));
     if (checked) {
         if (const auto failed = unusable_(c, o.name, "verify", std::format("{} is ready", o.name))) {
             if (c.sink) c.sink(error(std::format("{} is made, and not usable: {}", o.name, *failed),

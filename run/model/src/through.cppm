@@ -15,6 +15,9 @@ std::expected<std::vector<Through>, Problems> through_here(const std::string& fi
 
 // What would start such a file, for a person who is told that nothing does.
 std::string what_would(const Kind& kind, const std::optional<Home>& home);
+// Before it is tried: that a file is of another system and nothing known here starts it. The system itself may, where
+// somebody has told it how.
+std::optional<subos::Problem> not_known_to_start(const std::string& file, const std::optional<Home>& home);
 
 }  // namespace luban::run
 
@@ -84,6 +87,14 @@ std::expected<std::vector<Through>, Problems> through_here(const std::string& fi
         out.back().command.append_range(r.program | std::views::drop(1));
     }
     return out;
+}
+
+std::optional<subos::Problem> not_known_to_start(const std::string& file, const std::optional<Home>& home) {
+    const auto kind   = kind_of(file);
+    const auto format = kind ? format_of(*kind) : std::string{};
+    if (format.empty() || format == kOk || format_here().empty() || format == format_here()) return std::nullopt;
+    if (const auto by = through_here(file, home); by && !by->empty()) return std::nullopt;
+    return subos::Problem{file, std::format("is {}, and nothing known here starts it", name_of(*kind)), what_would(*kind, home)};
 }
 
 std::string what_would(const Kind& kind, const std::optional<Home>& home) {

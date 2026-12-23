@@ -12,8 +12,12 @@ using From = std::optional<RunId>;    // the run that asks; nothing: the person
 
 // The run a question is about: one there is, and of a run that asks, itself or one beneath it.
 std::expected<RunId, Problems> meant(const Board& board, const Json& with, From from);
+struct Admitted {
+    Record record;
+    bool   again { false };    // it was asked before, and the answer did not arrive: it is this one
+};
 // The record of what is asked for, written down, or every reason against it.
-std::expected<Record, Problems> admitted(Board& board, const Request& request, From from);
+std::expected<Admitted, Problems> admitted(Board& board, const Request& request, From from);
 // Why a run may not have what it asks for, by the word of a person; most write none.
 std::optional<subos::Problem> may_not(const Board& board, std::string_view asked, const Json& with, RunId from);
 
@@ -75,8 +79,11 @@ std::expected<RunId, Problems> meant(const Board& board, const Json& with, From 
     return id;
 }
 
-std::expected<Record, Problems> admitted(Board& board, const Request& request, From from) {
+std::expected<Admitted, Problems> admitted(Board& board, const Request& request, From from) {
     const std::scoped_lock held{board.lock};
+    if (!request.once.empty())
+        for (const auto& r : board.table.all() | std::views::values)
+            if (r.once == request.once && r.parent == from) return Admitted{r, true};
     const Record* parent = from ? board.table.find(*from) : nullptr;
     if (from && (!parent || parent->state == State::stopping || !parent->active()))
         return refused(std::format("run {}", *from), "is ending, and starts nothing new");
@@ -97,12 +104,13 @@ std::expected<Record, Problems> admitted(Board& board, const Request& request, F
         if (auto more = within_its_parents(board, *parent, *choice); !more.empty()) return std::unexpected(std::move(more));
     choice->record.actor = actor_of(*choice, request, parent);
     choice->record.asked = now();
+    choice->record.once  = request.once;
     const auto added = board.table.add(std::move(choice->record));
     if (!added) return refused("the table of runs", added.error());
     board.held[*added];
     const auto record = *board.table.find(*added);
     board.note(luban::journal::Kind::Lifecycle, "asked", record, {{"program", record.arguments}, {"in", record.environment.name}});
-    return record;
+    return Admitted{record};
 }
 
 std::optional<subos::Problem> may_not(const Board& board, std::string_view asked, const Json& with, RunId from) {

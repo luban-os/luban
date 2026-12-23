@@ -31,11 +31,11 @@ mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "035205d2ac1f58b5a15447f743ea4ca44de840d9" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "1ba3a145603a87967fa097db183f67ab4758881f" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "76173685cda480ffbc64ad181c519ee155f5be91" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "0ef55dc31bdc7cf8166a7ccf967917e75dff08e9" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.4.
 [workspace.target.'cfg(os = "openkal")']

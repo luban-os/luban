@@ -76,6 +76,7 @@ struct Record {
     RunId                    id { 0 };
     std::optional<RunId>     parent;       // the run whose program asked for this one
     std::string              actor;        // who does it and for whom, as openas writes it
+    std::string              once;         // the word of whoever asked, by which the same question is known again
     bool                     agent { false };
     std::string              path;         // the program, named as its environment finds it
     std::vector<std::string> arguments;    // the first is the name it is told it has
@@ -352,6 +353,7 @@ Json to_json(const Record& r) {
     if (!r.notes.empty()) out["notes"] = to_json(r.notes);
     if (r.state == State::lost) out["before"] = word(kStates, r.before);
     if (r.tried) out["tried"] = true;
+    if (!r.once.empty()) out["once"] = r.once;
     if (r.terminal) out["terminal"] = true;
     if (!r.reference.empty()) out["reference"] = r.reference;
     if (!r.belonging.empty()) out["belonging"] = r.belonging;
@@ -397,6 +399,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("state", kStates, out.state);
     r.take("before", kStates, out.before);
     r.take("tried", out.tried);
+    r.take("once", out.once);
     r.take("reference", out.reference);
     r.take("belonging", out.belonging);
     r.take("asked", out.asked);

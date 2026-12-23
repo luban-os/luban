@@ -22,7 +22,7 @@ struct Held {
     std::optional<subos::Unit> unit;       // where a unit can be given to another program, its guard gave it
     bool                       guarded { false };
     std::chrono::steady_clock::time_point patience { std::chrono::steady_clock::now() + kUnspoken };    // until its guard is missed
-    std::vector<std::string>   variables;    // of one whose guard was started here, until it takes them
+    std::vector<std::string>   variables;    // of one whose guard was started here, until its program has started
     Proxies                    proxies;      // the person's, for a run whose environment names hosts
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it was connected to, each written down once
@@ -155,7 +155,7 @@ Answer Board::ask_service(std::string_view service, std::string_view verb, const
     const auto name = std::format("{}/{}", service, verb);
     const std::string called {run::service(service)->called};
     const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    const auto until = Clock::now() + 3s;
+    const auto until = Clock::now() + 10s;
     for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
         Handles lent;
         for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));

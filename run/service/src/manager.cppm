@@ -56,6 +56,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr auto kTick    = 500ms;    // between looks at the runs whose guard does not answer
 constexpr auto kIdle    = 5s;       // without a run and without a question
+constexpr auto kGoing   = 8s;       // for the last answers; luban-init waits a little longer
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
 constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
 
@@ -70,10 +71,11 @@ public:
 
 private:
     void offer(const std::string& prefix, From from);
+    void withdraw();
     void attend(xbus::Call call, std::string_view verb, From from);
     Answer answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out);
 
-    Answer begin(const Json& with, From from);
+    std::expected<Admitted, Problems> begin(const Json& with, From from);
     Answer start(const Json& with, From from, Handles streams);
     Answer hold(const Json& with, Handles brought);
     Answer over(RunId id, const Json& with);
@@ -98,6 +100,8 @@ private:
     Board board_;
     Files files_;
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
+    std::mutex               offering_;
+    std::vector<std::string> offered_;
     std::atomic<int>        attending_ { 0 };
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
 };
@@ -245,19 +249,20 @@ bool Manager::idle() {
 
 // ── the questions ────────────────────────────────────────────────────
 
-Answer Manager::begin(const Json& with, From from) {
+std::expected<Admitted, Problems> Manager::begin(const Json& with, From from) {
     const auto request = read_request(with);
     if (!request) return refused("the question", request.error());
-    const auto record = admitted(board_, *request, from);
-    if (!record) return std::unexpected(record.error());
-    if (from && record->environment.limits.memory_bytes)
+    auto admitted = run::admitted(board_, *request, from);
+    if (!admitted || admitted->again) return admitted;
+    const auto& record = admitted->record;
+    if (from && record.environment.limits.memory_bytes)
         if (const auto shared = board_.share_out(*from); !shared) {
             const std::scoped_lock held{board_.lock};
-            finish(record->id, {How::refused, 0, {{"limits.memory", shared.error(), {}}}});
+            finish(record.id, {How::refused, 0, {{"limits.memory", shared.error(), {}}}});
             return refused("limits.memory", shared.error());
         }
-    open_door(record->id);
-    return to_json(*record);
+    open_door(record.id);
+    return admitted;
 }
 
 // This program again, with other words and the streams of whoever asked.
@@ -294,16 +299,17 @@ TerminalSize size_in(const Json& with) {
 // A run whose guard is started here: one asked for in another run, or one that goes on by itself, which has a
 // terminal where one can be made.
 Answer Manager::start(const Json& with, From from, Handles streams) {
-    auto run = begin(with, from);
-    if (!run) return run;
-    const auto id = run->at("run").get<RunId>();
+    const auto begun = begin(with, from);
+    if (!begun) return std::unexpected(begun.error());
+    if (begun->again) return to_json(begun->record);
+    const auto id = begun->record.id;
     {
         const std::scoped_lock held{board_.lock};
         board_.held[id].variables = with.value("variables", std::vector<std::string>{});
     }
     const std::vector<std::string> guard {"__guard", std::to_string(id)};
     std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
-    if (run->value("detached", false)) {
+    if (begun->record.detached) {
         started = start_on_a_terminal(board_.home, id, size_in(with), command_of(Part::luban, guard));
         const std::scoped_lock held{board_.lock};
         board_.held[id].patience = Clock::now() + kUnspoken;
@@ -330,7 +336,8 @@ Answer Manager::start(const Json& with, From from, Handles streams) {
     }
     // Waited for so that nothing of it is left; what it has to say it says itself.
     std::thread([p = std::move(*started)]() mutable { static_cast<void>(p.wait()); }).detach();
-    return run;
+    const std::scoped_lock held{board_.lock};
+    return to_json(*board_.table.find(id));
 }
 
 // A guard says what it holds: once its program has started, and again to each manager that comes after.
@@ -354,6 +361,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
     });
     auto& h   = board_.held[*id];
     h.guarded = true;
+    h.variables.clear();
     if (unit) h.unit = std::move(unit);
     if (const auto p = with.find("proxies"); p != with.end())
         h.proxies = {p->value("https", std::string{}), p->value("http", std::string{}), p->value("all", std::string{}), p->value("none", std::string{})};
@@ -563,7 +571,7 @@ Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus:
     if (verb == "hello") return Json{{"protocol", kProtocol}};
     if (from)
         if (const auto no = may_not(board_, verb, with, *from)) return std::unexpected(Problems{*no});
-    if (verb == "begin") return begin(with, from);
+    if (verb == "begin") return begin(with, from).transform([](const Admitted& a) { return to_json(a.record); });
     if (verb == "start") return start(with, from, call.take_handles());
     if (verb == "connect") return from ? connect(*from, with, out) : refused("the network", "is a person's own to use");
     if (verb == "not-started" && from) {
@@ -579,7 +587,7 @@ Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus:
     if (verb == "take") {
         const std::scoped_lock held{board_.lock};
         auto out = to_json(*board_.table.find(*id));
-        out["variables"] = std::exchange(board_.held[*id].variables, {});
+        out["variables"] = board_.held[*id].variables;
         return out;
     }
     if (verb == "try") {
@@ -639,12 +647,22 @@ void Manager::offer(const std::string& prefix, From from) {
                                               "changes", "texts", "meet", "merge", "write", "decide", "git", "connect", "not-started"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open"};
     const auto add = [&](std::string_view verb) {
-        static_cast<void>(board_.node->offer(prefix + std::string{verb}, {}, [this, verb, from](xbus::Call c) { attend(std::move(c), verb, from); }));
+        const auto name = prefix + std::string{verb};
+        static_cast<void>(board_.node->offer(name, {}, [this, verb, from](xbus::Call c) { attend(std::move(c), verb, from); }));
+        const std::scoped_lock held{offering_};
+        offered_.push_back(name);
     };
     for (const auto verb : everybody) add(verb);
     if (!from)
         for (const auto verb : persons) add(verb);
     add("hello");    // last: who hears this may ask for the rest
+}
+
+// What is asked from now on is asked of the next one.
+void Manager::withdraw() {
+    const std::scoped_lock held{offering_};
+    for (const auto& name : offered_ | std::views::reverse) board_.node->withdraw(name);
+    offered_.clear();
 }
 
 std::expected<void, std::string> Manager::run(Over& over) {
@@ -672,9 +690,10 @@ std::expected<void, std::string> Manager::run(Over& over) {
         open_doors();
         look();
     } while (!over.within(kTick) && !idle());
-    // What was asked is answered before this program goes.
-    for (const auto until = Clock::now() + 2s; attending_ > 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
+    // What was asked before the names went is answered, but for what takes longer than whoever ends this one waits.
+    withdraw();
     std::this_thread::sleep_for(50ms);
+    for (const auto until = Clock::now() + kGoing; attending_ > 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
     board_.node->close();
     return {};
 }
@@ -684,7 +703,8 @@ std::expected<void, std::string> Manager::run(Over& over) {
 std::expected<void, std::string> manage(const Home& home, Over& over) {
     auto table = Table::open(home);
     if (!table) return std::unexpected(table.error());
-    return std::make_unique<Manager>(home, std::move(*table))->run(over);
+    auto& manager = *new Manager(home, std::move(*table));    // of threads that go with the program
+    return manager.run(over);
 }
 
 }  // namespace luban::run

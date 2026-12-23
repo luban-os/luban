@@ -460,6 +460,38 @@ UTest Run__AnyServiceMayEndAndIsThereAgain{"Run.AnyServiceMayEndAndIsThereAgain"
     expect(eq(luban.of(id).ending->how, How::returned)) << "what it ended with is known through all of it";
 }};
 
+// A question whose answer is lost with the bus is asked again, and what it asked for is done once.
+UTest Run__WhatIsAskedAgainIsDoneOnce{"Run.WhatIsAskedAgainIsDoneOnce", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    constexpr int kAsks = 12;
+    const auto marks = luban.here / "marks";
+    std::atomic<bool> asked { false };
+    std::jthread restarts {[&] {
+        while (!asked) {
+            static_cast<void>(luban({"services", "restart", "bus"}));    // which may be at it, or going itself
+            std::this_thread::sleep_for(300ms);
+        }
+    }};
+    for (int i = 0; i < kAsks; ++i) {
+        auto words = agent("mark", {marks.string()});
+        words.insert_range(words.begin(), std::vector<std::string>{"run", "--detach", "--"});
+        const auto one = luban(words);
+        expect(eq(one.status, 0)) << i << one.err;
+    }
+    asked = true;
+    restarts.join();
+    expect(eventually([&] { return size_of(marks) >= kAsks; }));
+    std::this_thread::sleep_for(500ms);
+    expect(eq(size_of(marks), static_cast<std::uintmax_t>(kAsks)));
+    expect(eq(luban.runs(true).size(), static_cast<std::size_t>(kAsks) + 1));
+    std::ofstream{counter.string() + std::string{kEnough}} << ".";
+    expect(eq(works.wait()->shell_code(), 0));
+}};
+
 UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;
     expect(luban.runs(true).empty());

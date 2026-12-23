@@ -248,6 +248,9 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         if (!by) return say("nothing was started", by.error()), std::unexpected(kWrong);
         r.through = std::move(*by);
     }
+    // Asked again after an answer that was lost, it is known by this.
+    std::random_device any;
+    r.once = std::format("{:08x}{:08x}{:08x}{:08x}", any(), any(), any(), any());
     return Wanted{std::move(r), detached};
 }
 
@@ -305,8 +308,9 @@ std::string from_where(const subos::Place& p) {
 }
 
 int explain(const Wanted& w, const Home& home, bool json) {
-    const auto choice = choose(home, w.request, {.id = 0, .parent = nullptr, .run = [](RunId) { return nullptr; }});
+    auto choice = choose(home, w.request, {.id = 0, .parent = nullptr, .run = [](RunId) { return nullptr; }});
     if (!choice) return refuse("this would not run", choice.error(), json);
+    if (auto unknown = not_known_to_start(w.request.path, home); unknown && !w.request.path.empty()) choice->record.notes.push_back(std::move(*unknown));
     const auto& d = choice->from;
     const auto& e = choice->record.environment;
     const auto  plan = subos::plan(e, subos::abilities());
@@ -334,7 +338,7 @@ int explain(const Wanted& w, const Home& home, bool json) {
     table(rows);
     if (!plan) return refuse("this would not run", plan.error(), false);
     for (const auto& notes : {choice->record.notes, notes_of(*plan)})
-        for (const auto& n : notes) std::println("note: {} {}", n.where, n.what);
+        for (const auto& n : notes) std::println("note: {} {}{}{}", n.where, n.what, n.help.empty() ? "" : ": ", n.help);
     return 0;
 }
 

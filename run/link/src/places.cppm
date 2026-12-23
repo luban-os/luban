@@ -147,7 +147,7 @@ std::string made(const fs::path& directory) {
 
 // A directory of the run's own, or of the agent whose home it is: `own:tmp`, `own:agents/dev/home`.
 fs::path own_place(const Home& home, const Record& record, const std::string& word) {
-    return word.starts_with("agents/") ? home.root / word : home.own(record.shares.value_or(record.id)) / word;
+    return word.starts_with(kAgents) ? home.root / word : home.own(record.shares.value_or(record.id)) / word;
 }
 
 // The host's directory as it is, with what is written there kept in one of the run's own.

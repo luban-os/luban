@@ -116,11 +116,13 @@ private:
     Json        named(const std::string& at, const xfs::WorkingDirectory& work) const;
     std::mutex& one_at_a_time(const std::string& at);
     void attend(xbus::Call call, Verb verb);
+    void collect();
 
     Home       home_;
     xfs::Store store_;
     std::shared_ptr<xbus::Node> node_;
     std::mutex lock_;       // of the maps
+    std::shared_mutex using_;    // of the store: every question shares it, and collecting has it alone
     std::mutex opening_;    // a branch is opened once
     std::map<std::string, std::mutex>                 looking_;
     std::map<std::pair<RunId, std::string>, Working>  open_;
@@ -593,6 +595,7 @@ void Versions::attend(xbus::Call call, Verb verb) {
             for (const auto& p : json.at("places"))
                 q.places.push_back({.at = p.at("at").get<std::string>(), .hidden = p.value("hidden", std::vector<std::string>{}),
                                     .read_only = p.value("read_only", std::vector<std::string>{}), .version = p.value("version", std::string{})});
+            const std::shared_lock use{using_};
             if (!q.places.empty()) said = (this->*verb)(q, brought, out);
         } catch (const Json::exception& e) {
             said = refused("the question", e.what());
@@ -619,19 +622,31 @@ void Versions::run(Over& over) {
         c.end();
     }));
     const auto since = [&] { return Clock::now().time_since_epoch() - Clock::duration{asked_.load()}; };
-    while ((attending_ > 0 || since() < kIdle) && !over.within(100ms)) {}
+    while (!over.within(100ms)) {
+        if (attending_ > 0 || since() < kIdle) continue;
+        if (!dropped_) break;
+        collect();    // what is asked meanwhile waits for it
+    }
     for (const auto& [name, verb] : verbs) node_->withdraw(std::format("versions/{}", name));
     node_->withdraw("versions/hello");
     // What was asked before the names went is answered.
     std::this_thread::sleep_for(50ms);
     while (attending_ > 0) std::this_thread::sleep_for(10ms);
     node_->close();
-    open_.clear();
-    laid_.clear();
-    if (dropped_)
-        if (const auto done = store_.collect(); !done)
-            luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
-                                                     .fields = {{"what", "versions not collected"}, {"why", done.error().what}}});
+}
+
+// What no version holds any more. One that ends before it was done leaves it to the next that drops something.
+void Versions::collect() {
+    const std::unique_lock alone{using_};
+    dropped_ = false;
+    {
+        const std::scoped_lock held{lock_};
+        open_.clear();
+        laid_.clear();
+    }
+    if (const auto done = store_.collect(); !done)
+        luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
+                                                 .fields = {{"what", "versions not collected"}, {"why", done.error().what}}});
 }
 
 }  // namespace

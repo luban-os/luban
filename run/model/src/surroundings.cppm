@@ -13,6 +13,8 @@ export namespace luban::run {
 // Sources of places, in luban's words: a branch of a directory; the host's directory; the same with what is written
 // kept apart; a directory of the run's own; one with nothing in it; what is luban's.
 inline constexpr std::string_view kBranched = "xfs:", kHost = "host:", kOwn = "own:", kEmpty = "empty:", kLubans = "luban:";
+// Among them an agent's, by its name, which goes from run to run.
+inline constexpr std::string_view kAgents = "agents/";
 // Of the run's own directories, the one that is made of its tools (`make_root`).
 inline constexpr std::string_view kOfTools = "own:tools";
 // Whether a place gives nothing that was there before the run.
@@ -100,6 +102,9 @@ public:
         const auto kinds = {kBranched, kHost, kOwn, kApart};
         if (std::ranges::none_of(kinds, [&](auto kind) { return p.from.starts_with(kind); }))
             return say(as_written, of, std::format("is from `{}`, which is no source here", p.from), "host:<directory>, xfs:<directory>, own:<name>");
+        // An agent's home is had by being that agent, and by no other name.
+        if (const auto own = source(p, kOwn); own && (!subos::plain_path(*own) || own->starts_with(kAgents)))
+            return say(as_written, of, std::format("is from `{}`, which names no directory of the run's own", p.from), "own:<name>");
         const auto directory = source(p, kHost).or_else([&] { return source(p, kApart); });
         // What a program keeps for itself is made where it was not there yet.
         if (directory && !around_.there(*directory) && !(p.write && of == kOfTheProgram)) {

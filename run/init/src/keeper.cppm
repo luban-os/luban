@@ -233,7 +233,8 @@ std::expected<void, std::string> Keeper::run() {
         over_ = true;
         return nothing();
     });
-    offer("hello", [](xbus::Call&, const Json&) -> std::optional<Answer> { return nothing(); });
+    // One that is ending is not enough for whoever would start another.
+    offer("hello", [&](xbus::Call&, const Json&) -> std::optional<Answer> { return over_ ? Answer{refused("luban-init", "is ending")} : nothing(); });
 
     // For whoever looks for this program: a person, a test.
     kal_process itself {};
@@ -278,7 +279,7 @@ int keep_services() {
     // Another that is ending makes room for this one; one that goes on is enough.
     for (const auto until = Clock::now() + 15s; !alone && Clock::now() < until;) {
         auto node = xbus::Node::connect({.name = "luban-init", .router = name_in(home->bus()), .telemetry = false});
-        if (node && (*node)->call("init/hello", "{}", 1s)) return 0;
+        if (const auto met = node ? (*node)->call("init/hello", "{}", 1s) : std::unexpected(xbus::CallError{}); met && answer_of(met->front())) return 0;
         std::this_thread::sleep_for(10ms);
         alone = lock::acquire(file, lock::kind::exclusive, false);
     }

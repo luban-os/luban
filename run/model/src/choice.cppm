@@ -27,6 +27,7 @@ struct Request {
     Asked                    line;         // what the command line says, without a program and without needs
     std::optional<Text>      file;         // a description it names
     std::optional<Text>      environment;  // a definition it names
+    std::string              once;         // the same where the same thing is asked again, its answer having been lost
     bool operator==(const Request&) const = default;
 };
 Json                                to_json(const Request& request);
@@ -168,7 +169,7 @@ public:
         for (const auto& one : request_.through)
             for (const auto& source : of_program(called(one.command.front()))) add(from.needs, source.asked.needs);
         // An agent that is asked for in one that is confined is confined, where nobody says another.
-        if (before_.parent && before_.parent->environment.isolation != subos::Isolation::agreed && (from.in.by == kOfAgents || from.in.by == kKnown))
+        if (held_within() && (from.in.by == kOfAgents || from.in.by == kKnown))
             from.in.value = "confined";
         if (const auto* owner = shared()) {
             in_anothers_            = true;
@@ -177,8 +178,9 @@ public:
             std::erase_if(out_.record.environment.places, [](const auto& p) { return p.from.starts_with(kLubans); });
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
             if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door());
-            out_.record.keys  = owner->keys;
-            out_.record.tools = owner->tools;
+            out_.record.keys   = owner->keys;
+            out_.record.tools  = owner->tools;
+            out_.record.copies = owner->copies;
             // Its tools are its own directory, and there already.
             if (!owner->tools.empty() && !typed().contains('/')) {
                 const auto in = home_.own(owner->shares.value_or(owner->id)) / kOfTools.substr(kOwn.size()) / "bin";
@@ -303,7 +305,7 @@ private:
             .luban   = luban_files(),
             .cache   = loaders_cache(home_.person_home),
             .door    = home_.door(before_.id).string(),
-            .own_home = from.as ? std::format("agents/{}/home", from.as->value) : std::string{"home"},
+            .own_home = from.as ? std::format("{}{}/home", kAgents, from.as->value) : std::string{"home"},
             .there   = [&](const std::string& d) { return std::filesystem::is_directory(d, ignored); },
             .real    = [&](const std::string& f) { return plain(std::filesystem::weakly_canonical(f, ignored).string()); },
             .given   = [&](const subos::Place& p) { return !before_.parent || had(before_.parent->environment, {.places = {p}}); },
@@ -321,12 +323,9 @@ private:
         const auto kept = home_.versions().string();
         if (!only_named && branched && subos::abilities().names) e.places.push_back({.at = kept, .from = std::string{kEmpty} + kept});
         if (only_named) {
-            out_.record.keys   = definition.wants.variables;
-            out_.record.copies = known().copies;
-            Wants more {.variables = from.needs.variables, .copies = from.needs.copies};
-            more.copies.append_range(definition.wants.copies);
-            out_.record.keys.append_range(more.variables);
-            out_.record.copies.append_range(more.copies);
+            out_.record.keys = definition.wants.variables;
+            out_.record.keys.append_range(from.needs.variables);
+            copies(definition.wants.copies);
         }
         weaker_where_it_must(e);
     }
@@ -345,9 +344,28 @@ private:
         out_.record.notes.push_back({"in", std::format("is `branch`, not `confined`: {}", why.what), "luban setup"});
     }
 
+    // The files its home begins with are the person's, and whoever copies them is in no environment: a run that is asked
+    // for in one that is held has those that one was given. What a person states and cannot be had is said.
+    void copies(const std::vector<std::string>& stated) {
+        const auto had = [&](const std::string& file) { return !held_within() || std::ranges::contains(before_.parent->copies, file); };
+        auto& all = out_.record.copies;
+        for (const auto& file : {std::cref(known().copies), std::cref(out_.from.needs.copies)})
+            std::ranges::copy_if(file.get(), std::back_inserter(all), had);
+        for (const auto& file : stated) {
+            const auto where = std::format("copies[{}] of the environment", file);
+            if (!file.starts_with("~/") || !subos::plain_path(std::string_view{file}.substr(2))) wrong_.push_back({where, "is no file beneath the person's home", "~/<file>"});
+            else if (!had(file)) wrong_.push_back({where, "is not in the environment outside", {}});
+            else all.push_back(file);
+        }
+    }
+
+    // Whether it is asked for in a run that has nothing but what it was given.
+    bool held_within() const { return before_.parent && before_.parent->environment.isolation != subos::Isolation::agreed; }
+
     void identity() {
         const auto& as = out_.from.as;
         if (!as) return;
+        if (held_within()) return wrong_.push_back({"as", std::format("agent {} has a home of its own, which is not in the environment outside", as->value), {}});
         out_.agent = as->value;
         std::error_code ec;
         if (!subos::plain_path(as->value) || as->value.contains('/') || !std::filesystem::exists(home_.agents() / as->value, ec))
@@ -370,6 +388,7 @@ private:
 Json to_json(const Request& r) {
     Json out {{"path", r.path}, {"arguments", r.arguments}, {"work", r.work}, {"person", r.person}, {"line", to_json(r.line)}};
     if (!r.through.empty()) out["through"] = to_json(r.through);
+    if (!r.once.empty()) out["once"] = r.once;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
     if (r.environment) out["environment"] = {{"name", r.environment->name}, {"text", r.environment->text}};
     return out;
@@ -379,7 +398,8 @@ std::expected<Request, std::string> read_request(const Json& json) {
     try {
         return Request{.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .person = json.value("person", std::string{}),
-                       .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment")};
+                       .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
+                       .once = json.value("once", std::string{})};
     } catch (const Json::exception& e) {
         return std::unexpected(std::format("what was asked does not read: {}", e.what()));
     }

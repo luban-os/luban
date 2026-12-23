@@ -255,6 +255,8 @@ jobs:
       - name: A system made by the installed package (Linux x86_64)
         if: matrix.host == 'linux-x86_64'
         run: |
+          # With bwrap a system has a userland of its own; without it xlings makes one in the home's prefix.
+          bash tools/ci/xlings_tools.sh bwrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bash tests/e2e/luban_package_system.sh package/luban-*
 

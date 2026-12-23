@@ -217,6 +217,11 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     ask("link", places("{ at = \"/linked\", from = \"host:~/shared/way\" }"));
     ask("hosts", "[has]\nconnect = [\"other.test\"]\n");
     ask("weaker", "like = \"direct\"\n");
+    ask("copied", "[has]\ncopies = [\"~/.ssh/id\"]\n");
+    ask("theirs", places("{ at = \"~/theirs\", from = \"own:agents/dev/home\" }"));
+    ask("above", places("{ at = \"~/above\", from = \"own:../../agents\" }"));
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    write(me.home.agents() / "dev/home/secret", "dev's\n");
     const auto asks = [&](std::string_view name, Words steps) {
         Words words {"luban", "run", "--in", (me.itself / "ask" / (std::string{name} + ".toml")).string(), "--"};
         words.append_range(agent("does", std::move(steps)));
@@ -225,10 +230,22 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     // A `;` between the steps of the inner one is the outer one's: it does one thing.
     const auto same = asks("same", {"read", (me.itself / "shared/file").string()});
     expect(eq(same.status, 0) && same.out.contains("shared")) << same.out << same.err;
-    for (const auto& [name, says] : {std::pair{"notes", "is not in the environment outside"}, {"link", "is not beneath a directory"}, {"hosts", "other.test"}, {"weaker", "weaker"}}) {
+    for (const auto& [name, says] : {std::pair{"notes", "is not in the environment outside"}, {"link", "is not beneath a directory"}, {"hosts", "other.test"}, {"weaker", "weaker"},
+                                     {"copied", "is not in the environment outside"}, {"theirs", "names no directory of the run's own"}, {"above", "names no directory of the run's own"}}) {
         const auto refused = asks(name, {"where"});
         expect(ne(refused.status, 0) && refused.err.contains(says)) << name << refused.out << refused.err;
     }
+    // Another agent's home is had by nobody who calls itself that agent.
+    auto as_dev = agent("does", {"read", (me.itself / "secret").string()});
+    as_dev.insert_range(as_dev.begin(), Words{"luban", "run", "--as", "dev", "--in", "confined", "--"});
+    const auto passed = me.does({"--in", "outer"}, as_dev);
+    expect(ne(passed.status, 0) && !passed.out.contains("dev's") && passed.err.contains("agent dev")) << passed.out << passed.err;
+    // What a person copies to one is had by those it asks for.
+    me.defines("copies", "[has]\nfiles = [{ at = \"~/ask\" }]\ncopies = [\"~/.ssh/id\"]\n");
+    Words again {"luban", "run", "--in", (me.itself / "ask/copied.toml").string(), "--"};
+    again.append_range(agent("does", {"read", (me.itself / ".ssh/id").string()}));
+    const auto had = me.does({"--in", "copies"}, again);
+    expect(eq(had.status, 0) && !had.out.contains("nothing")) << had.out << had.err;
     // Asked for without a word on where, it is where the one that asks is.
     auto words = agent("does", {"read", (me.itself / "notes/one").string()});
     words.insert_range(words.begin(), Words{"luban", "run", "--"});

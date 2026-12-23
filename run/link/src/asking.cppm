@@ -100,8 +100,8 @@ namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr auto kSettling = 3s;     // what met the bus again says one after the other what it answers
 constexpr auto kPatience = 10s;    // for the services to start and answer, or for the next ones to come
+constexpr auto kSettling = kPatience;    // what met the bus again says one after the other what it answers
 
 // What a service needs of its surroundings: none of the keys a person's shell may hold.
 constexpr std::string_view kKept[] = {
@@ -273,7 +273,8 @@ std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patienc
     std::string why  = "nobody answers";
     while (Clock::now() < until) {
         if (home_ && node_->connected()) {
-            const auto had = have_service(*node_, "runs", std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()));
+            // For a moment at a time: a luban-init that is ending starts nothing, and the bus goes with it.
+            const auto had = have_service(*node_, "runs", std::min(1000ms, std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now())));
             if (had) return {};
             why = had.error();
         } else if (home_ && Clock::now() - away > 300ms) {
