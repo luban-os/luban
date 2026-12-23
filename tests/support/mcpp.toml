@@ -11,6 +11,6 @@ kind = "lib"
 
 [dependencies]
 nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
-luban.testkit = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-luban.platform = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+luban.testkit = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 mcpplibs.mtest = "0.11.6"

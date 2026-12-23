@@ -40,11 +40,11 @@ discover = ["tests/**/*.cpp", "!tests/support/**", "!tests/e2e/fixtures/**"]
 
 [dev-dependencies]
 mcpplibs.mtest      = "0.11.6"
-mcpplibs.os         = "0.4.14"
-mcpplibs.mwrap.libc = "17.0.0.1"
+mcpplibs.os         = "0.4.22"
+mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libc"] }
 nlohmann.json       = "3.12.0"
 openlifa.openas     = "0.2.1"
-openlifa.openhal    = { git = "https://github.com/openlifa/openhal.git", rev = "851fe546bd1c526c3c1fea299f35e7a78c41d144" }   # 0.5.0, until it is indexed (D70)
+openlifa.openhal    = { git = "https://github.com/openlifa/openhal.git", rev = "6d2028789f0764d66e1e74a5f6ea358bd94aacc5" }   # 0.6.0, until it is indexed (D70)
 luban-test-support  = { path = "tests/support" }
 luban-system  = { path = "os/system" }
 luban-cli     = { path = "os/cli" }
@@ -55,13 +55,13 @@ opensal-wlr   = { path = "adapters/opensal-wlr" }
 tray          = { path = "libs/tray" }
 cursorkit     = { path = "libs/cursor" }
 # base and ohal, by their branches until they are released (D75)
-opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-openbus.openbus = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-luban.testkit   = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-luban.platform  = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-luban.subos     = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-luban.term      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+openbus.openbus = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.testkit   = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.platform  = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.subos     = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+luban.term      = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }   # openlifa (D83)
-luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "cfe87d20f47d580fb054acf2358047023b50fac1" }
-openhal.openhal-emu = { git = "https://github.com/luban-os/ohal.git", branch = "eco/split" }
+luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
+openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "410dc68075537a07a44838241b51988d8558195e" }

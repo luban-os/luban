@@ -17,13 +17,10 @@
 #
 #   tools/ci/luban_package.sh <out-dir> <luban.oke> <loader>
 #
-# <loader> is the okrun program of this platform, or a directory holding its package. OHAL_DIR is a checkout of luban-os/ohal to build
-# openhal-terminal from; without it, one is cloned at the branch named here. The archive is
+# <loader> is the okrun program of this platform, or a directory holding its package. OHAL_DIR is a checkout of
+# luban-os/ohal to build its programs from; without it, one is cloned at the commit luban's manifests name. The archive is
 # luban-<version>-<platform>.tar.gz (.zip on Windows); nothing is published.
 set -euo pipefail
-
-# The branch of luban-os/ohal that provides openhal/openhal-terminal, stated here alone.
-ohal_branch=eco/split
 
 outdir=${1:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 image=${2:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
@@ -84,7 +81,8 @@ version=$(cat "$work/version")
 ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
     ohal="$work/ohal"
-    git clone --quiet --depth 1 --branch "$ohal_branch" https://github.com/luban-os/ohal.git "$ohal"
+    git clone --quiet https://github.com/luban-os/ohal.git "$ohal"
+    git -C "$ohal" checkout --quiet "$(sed -n 's/^openhal\.host *=.*rev *= *"\([0-9a-f]*\)".*/\1/p' "$root/os/service/mcpp.toml")"
     # ohal states its own build tools (.xlings.json), which need not be at this repository's versions.
     if command -v xlings >/dev/null; then
         for attempt in 1 2 3; do
@@ -95,10 +93,10 @@ if [[ -z "$ohal" ]]; then
     fi
 fi
 built=()
-ohal_program() {    # name, the target's directory under target/, mcpp's options for it
-    local program=$1 under=$2 file
+ohal_program() {    # package, the target's directory under target/, mcpp's options for it
+    local package=$1 program=openhal-$1 under=$2 file
     shift 2
-    (cd "$ohal" && mcpp build -p "$program" --profile dist "$@") || fail "mcpp build -p $program failed"
+    (cd "$ohal" && mcpp build -p "$package" --profile dist "$@") || fail "mcpp build -p $package failed"
     # This target's build, the newest.
     file=$(find "$ohal/target/$under" -path '*/bin/*' -name "$program$exe" -type f -exec ls -t {} + | head -n 1)
     [[ -f "$file" ]] || fail "$program$exe not found under $ohal/target/$under"
@@ -108,9 +106,9 @@ ohal_program() {    # name, the target's directory under target/, mcpp's options
     fi
     built+=("$file")
 }
-if [[ -n "$target" ]]; then ohal_program openhal-terminal "$target" --target "$target"
-else ohal_program openhal-terminal ""; fi
-[[ -z "$mvm" ]] || ohal_program openhal-cpu-kvm "$arch-linux-gnu" --static
+if [[ -n "$target" ]]; then ohal_program terminal "$target" --target "$target"
+else ohal_program terminal ""; fi
+[[ -z "$mvm" ]] || ohal_program cpu-kvm "$arch-linux-gnu" --static
 
 "$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile

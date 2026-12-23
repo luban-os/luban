@@ -14,8 +14,8 @@
 | `openlifa.openhal`（[openlifa/openhal](https://github.com/openlifa/openhal)） | 设备：一台机器有哪些 GPU、显示器、音频端点和输入设备 |
 | `openlifa.openas`（mcpp-index） | 主体与它们做的事：主体与委托、效果类别、一次运行的信封 |
 | `luban-os/base/specs/openbus` | 总线：按路径与接口的对象，call、发布、stream、event、region，路由之间的链路 |
-| `luban-os/ohal/openhal-host` | openhal 在 Linux、macOS、Windows 上的设备源 |
-| `luban-os/ohal/openhal-emu` | 不存在的设备：虚拟显示器（没有人看的 opensal 提供方，画面可取成 PNG）、以步骤表示的输入 |
+| `luban-os/ohal/modules/host` | openhal 在 Linux、macOS、Windows 上的设备源 |
+| `luban-os/ohal/modules/emu` | 不存在的设备：虚拟显示器（没有人看的 opensal 提供方，画面可取成 PNG）、以步骤表示的输入 |
 | `adapters/opensal-wlr`、`libs/{imkit,tray,cursor}` | 把 wlroots 合成器接成 opensal 表面；控件；状态栏图标；指针 |
 | `luban-os/base/libs/telemetry` | 程序说自己：指标、飞行记录器、结构化日志、剖析、转储 |
 | `luban-os/base/services/xbus` | XBus，openbus 的实现：路由、节点库、`xbus`（服务：有自己的进程与端点，经它的库访问） |

@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # What the cases of a run in a machine need, on a Linux runner with /dev/kvm: a Linux, from xlings; `mvm` at the
 # commit the run's manifest names, as an image; the processors' provider and the maker of terminals, the latter a
-# program that needs no other, from ohal; and the loader tools.sh installed, which is the machine's first program.
-# Says where each is in GITHUB_ENV.
+# program that needs no other, from ohal at the commit luban's manifests name; and the loader tools.sh installed,
+# which is the machine's first program. Says where each is in GITHUB_ENV.
 set -euo pipefail
 work="$(mktemp -d)"
 kernel=6.12.112-r3
 
 bash tools/ci/mvm.sh "$work/images" x86_64
 
-git clone -q --depth 1 --branch eco/split https://github.com/luban-os/ohal.git "$work/ohal"
-(cd "$work/ohal" && mcpp build -p openhal-cpu-kvm --profile dist)
-(cd "$work/ohal" && mcpp build -p openhal-terminal --target x86_64-linux-musl --profile dist)
+git clone -q https://github.com/luban-os/ohal.git "$work/ohal"
+git -C "$work/ohal" checkout -q "$(sed -n 's/^openhal\.host *=.*rev *= *"\([0-9a-f]*\)".*/\1/p' ../os/service/mcpp.toml)"
+(cd "$work/ohal" && mcpp build -p cpu-kvm --profile dist)
+(cd "$work/ohal" && mcpp build -p terminal --target x86_64-linux-musl --profile dist)
 
 xlings install -y "linux-kernel-virt@$kernel"
 
