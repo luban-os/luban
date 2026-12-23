@@ -139,17 +139,19 @@ jobs:
   # Each archive on a machine that built nothing, unpacked into an empty directory.
   installed:
     name: installed (${{ matrix.host }})
-    needs: package
+    # Also when another platform's package was not built; a platform without one fails at its download.
+    needs: [images, package]
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { host: linux-x86_64,   os: ubuntu-24.04 }
-          - { host: linux-aarch64,  os: ubuntu-24.04-arm }
-          - { host: macos-aarch64,  os: macos-15 }
-          - { host: windows-x86_64, os: windows-2025 }
+          - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+          - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
     defaults:
       run:
         shell: bash    # a job's defaults replace the workflow's: stated again
@@ -159,3 +161,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package }
       - run: bash tests/e2e/luban_package_test.sh package/luban-*
+
+      # Then the cases of runs against it, which need what runs test images.
+      - uses: actions/download-artifact@v4
+        with: { name: run-images, path: run/out }
+      - name: The loader (okrun) of the test image
+        working-directory: run
+        run: bash tools/ci/tools.sh okrun
+      - name: The cases of runs, against the installed package
+        run: bash tests/e2e/luban_package_cases.sh package/luban-* run/out/${{ matrix.arch }}/luban-e2e.oke

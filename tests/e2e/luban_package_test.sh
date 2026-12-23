@@ -75,6 +75,9 @@ log "luban ps"
 out=$(as_person "$luban" ps 2>&1) || fail "luban ps (exit $?): $out"
 echo "$out"
 grep -q "sleep 300" <<<"$out" || fail "luban ps does not list the run it was left with: $out"
+# The person's environment names no other openhal-terminal: the run's terminal is the package's.
+out=$(as_person "$luban" ps --json 2>&1) || fail "luban ps --json (exit $?): $out"
+grep -qE '"terminal"[[:space:]]*:[[:space:]]*true' <<<"$out" || fail "the run that goes on by itself has no terminal: $out"
 
 log "luban stop $run"
 out=$(as_person "$luban" stop "$run" 2>&1) || fail "luban stop $run (exit $?): $out"

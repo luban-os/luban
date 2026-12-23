@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# The cases of runs (run/apps/luban/tests/e2e) against an installed package: the luban they start is the
+# package's loader under its name with the package's image, so what a run needs beside them is what
+# the package holds. A case of a terminal that is skipped is a failure here: the package holds what
+# makes one.
+#
+#   tests/e2e/luban_package_cases.sh <luban-<version>-<platform>.tar.gz | .zip> <luban-e2e.oke>
+#
+# okrun, which starts the test image, is on the path (run/tools/ci/tools.sh okrun).
+set -euo pipefail
+
+fail() { echo "[luban-package-cases] FAIL: $*" >&2; exit 1; }
+log() { echo "[luban-package-cases] $*"; }
+
+archive=${1:?usage: luban_package_cases.sh <archive> <luban-e2e.oke>}
+cases=${2:?usage: luban_package_cases.sh <archive> <luban-e2e.oke>}
+[[ -f "$archive" ]] || fail "no archive at $archive"
+[[ -f "$cases" ]] || fail "no test image at $cases"
+archive=$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")
+cases=$(cd "$(dirname "$cases")" && pwd)/$(basename "$cases")
+name=$(basename "$archive"); name=${name%.tar.gz}; name=${name%.zip}
+
+windows=; exe=
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe ;; esac
+if [[ -z "$windows" ]]; then root=$(mktemp -d /tmp/lpc.XXXXXX); else root=$(mktemp -d); fi
+cleanup() {
+    if [[ -z "$windows" ]]; then pkill -f "$root" 2>/dev/null || true; fi
+    rm -rf "$root" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+mkdir "$root/install"
+if [[ -n "$windows" ]]; then
+    python -I -m zipfile -e "$(cygpath -w "$archive")" "$(cygpath -w "$root/install")"
+else
+    tar -xzf "$archive" -C "$root/install"
+fi
+top="$root/install/$name"
+image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
+image="$top/lib/$image/luban.oke"
+[[ -f "$image" ]] || fail "the launch record names no image of the package"
+
+# What carried the test image here keeps no permissions.
+chmod +x "$cases"
+if [[ -n "$windows" ]]; then
+    MCPP_BIN_LUBAN=$(cygpath -m "$image"); RUN_TEST_LOADER=$(cygpath -m "$top/bin/luban$exe")
+else
+    MCPP_BIN_LUBAN=$image; RUN_TEST_LOADER=$top/bin/luban
+fi
+export MCPP_BIN_LUBAN RUN_TEST_LOADER
+unset LUBAN_HOME LUBAN_NATIVE LUBAN_OUTSIDE
+# The package's programs on the path, as a person who installed it has them: the cases make the
+# person's own terminal themselves, with the package's openhal-terminal.
+export PATH="$top/bin:$PATH"
+
+log "the cases of runs against $name"
+status=0
+okrun "$cases" 2>&1 | tee "$root/cases.log" || status=$?
+if grep -qE 'skip[^A-Za-z]*Terminal\.' "$root/cases.log"; then fail "a case of a terminal was skipped"; fi
+grep -qF 'Terminal.' "$root/cases.log" || fail "no case of a terminal was run"
+((status == 0)) || fail "the cases ended with $status"
+log "PASS: $name"
