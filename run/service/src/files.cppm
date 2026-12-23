@@ -1,0 +1,256 @@
+// luban.run.files: the directories runs work in, and what becomes of what they changed. The histories are the versions'
+// (luban.run.versions), which is asked here and by nobody else; here it is known whose branch is meant, and that a run
+// stands still while its files are looked at.
+export module luban.run.files;
+
+import std;
+export import luban.run.admission;
+
+export namespace luban::run {
+
+class Files {
+public:
+    explicit Files(Board& board) : board_(board) {}
+
+    // The directories a run works in that it does not open itself: a branch of each of its project's, made when they are
+    // asked for first and, asked for in a run that has one itself, of what that holds now; all of the environment it
+    // shares with another run; and whatever is given to it by a run that has no more itself.
+    Answer given(RunId id, Handles& out);
+    // How much there is to copy, before they are.
+    Answer look(RunId id);
+    // Its directories to look at, as they are or as they were when it began.
+    Answer open(RunId id, const Json& with, Handles& out);
+    // What changed, joined with what is there, and written.
+    Answer about(std::string_view verb, RunId id, const Json& with, From from, Handles brought);
+    // What becomes of a run's changes is decided once, and its branches are gone then.
+    Answer decide(RunId id, const Json& with);
+    // Whether it is this program that holds the run still for a moment.
+    bool holds_still(RunId id) const { return still_ == id; }
+
+private:
+    Answer   versions(std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
+    Answer   in_the_hands_of(RunId id, Handles& out);
+    Problems from_what_is_held(const Record& above, const Record& record, Json& told, Handles& out);
+    Answer   still(RunId id, const std::function<Answer()>& what);
+    std::expected<Record, Problems> with_branches(RunId id, bool to_change) const;
+    std::optional<RunId>            owner_of(const Record& record, const std::string& at) const;
+
+    Board&             board_;
+    std::atomic<RunId> still_ { 0 };
+};
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.run.places;
+import luban.run.surroundings;
+import luban.subos.core.path;
+
+namespace luban::run {
+
+using namespace std::chrono_literals;
+
+namespace {
+
+Json places_of(const Record& r) {
+    Json out = Json::array();
+    for (const auto& b : r.branches) {
+        Json one {{"at", b.at}};
+        const auto& places = r.environment.places;
+        if (const auto it = std::ranges::find(places, b.at, &subos::Place::at); it != places.end())
+            one.update({{"hidden", it->hidden}, {"read_only", it->read_only}});
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+}  // namespace
+
+Answer Files::versions(std::string_view verb, const Json& with, Handles handles, Handles* brought) {
+    return board_.ask_service("versions", verb, with, std::move(handles), brought);
+}
+
+// The run whose branch of `at` a run works on: its own, or that of the one it shares with.
+std::optional<RunId> Files::owner_of(const Record& record, const std::string& at) const {
+    const auto id = record.branches.empty() ? record.shares : std::optional{record.id};
+    const std::scoped_lock held{board_.lock};
+    const auto* owner = id ? board_.table.find(*id) : nullptr;
+    if (!owner || owner->outcome != Outcome::undecided || !std::ranges::contains(owner->branches, at, &Branch::at)) return std::nullopt;
+    return id;
+}
+
+// Holds the programs of a run still while `what` goes on. Whatever comes of it, one that ran runs again; if this
+// program ends meanwhile, the next one sees to that.
+Answer Files::still(RunId id, const std::function<Answer()>& what) {
+    static std::mutex one_at_a_time;
+    const std::scoped_lock one{one_at_a_time};
+    bool runs = false;
+    {
+        const std::scoped_lock held{board_.lock};
+        runs = board_.table.find(id)->state == State::running;
+        if (runs) {
+            still_ = id;
+            board_.change(id, [](Record& r) { r.still = true; });
+        }
+    }
+    const bool held_still = runs && board_.act(id, "pause").has_value();
+    auto said = what();
+    bool resume = false;
+    if (runs) {
+        const std::scoped_lock held{board_.lock};
+        resume = held_still && board_.table.find(id)->state != State::paused;    // somebody may have paused it for good
+        board_.change(id, [](Record& r) { r.still = false; });
+        still_ = 0;
+    }
+    if (resume) static_cast<void>(board_.act(id, "resume"));
+    return said;
+}
+
+Answer Files::given(RunId id, Handles& out) {
+    Record r;
+    std::optional<Record> above, shared;
+    {
+        const std::scoped_lock held{board_.lock};
+        r = *board_.table.find(id);
+        if (r.parent) if (const auto* p = board_.table.find(*r.parent)) above = *p;
+        if (r.shares) if (const auto* s = board_.table.find(*r.shares)) shared = *s;
+    }
+    if (r.shares) {
+        const auto whose = std::format("run {}", *r.shares);
+        if (!shared || (!shared->branches.empty() && shared->outcome != Outcome::undecided)) return refused(whose, "has no files any more");
+        // Its guard has every one of them in its hands; without it, the branches can be opened again.
+        if (auto all = in_the_hands_of(shared->id, out)) return all;
+        if (shared->branches.empty()) return Json::array();
+        return versions("files", {{"run", shared->id}, {"places", places_of(*shared)}}, {}, &out);
+    }
+    Json told = Json::array();
+    if (!r.branches.empty()) {
+        Json ask {{"run", id}, {"places", places_of(r)}};
+        if (const auto owner = above ? owner_of(*above, r.branches.front().at) : std::nullopt) {
+            const auto now = still(*owner, [&] {
+                return versions("commit", {{"run", *owner}, {"places", ask["places"]}, {"label", std::format("before run {}", id)}});
+            });
+            if (!now) return now;
+            ask["of"] = *owner;
+            for (std::size_t i = 0; i < now->size() && i < ask["places"].size(); ++i) ask["places"][i]["version"] = (*now)[i]["version"];
+        }
+        auto made = versions("derive", ask, {}, &out);
+        if (!made) return made;
+        const std::scoped_lock held{board_.lock};
+        board_.change(id, [&](Record& r) {
+            for (std::size_t i = 0; i < r.branches.size() && i < made->size(); ++i) r.branches[i].began = (*made)[i].value("began", std::string{});
+        });
+        told = std::move(*made);
+    }
+    if (above && above->environment.isolation != subos::Isolation::agreed)
+        if (auto wrong = from_what_is_held(*above, r, told, out); !wrong.empty()) return std::unexpected(std::move(wrong));
+    return told;
+}
+
+// Every directory a run's guard holds, by the names the run knows them by.
+Answer Files::in_the_hands_of(RunId id, Handles& out) {
+    auto said = board_.node->call_with(guard_of(id), Json{{"do", "files"}}.dump(), {}, 10s);
+    if (!said) return refused(std::format("run {}", id), "has no guard that answers");
+    return joined(*said, &out);
+}
+
+// A run that was asked for in one that has only what it was given is given its directories by that one's: each is
+// opened beneath a directory its guard holds, by names that are directories themselves, so that no link leads out.
+Problems Files::from_what_is_held(const Record& above, const Record& r, Json& told, Handles& out) {
+    Handles held;
+    const auto names = in_the_hands_of(above.id, held);
+    if (!names) return names.error();
+    Problems wrong;
+    for (const auto& p : r.environment.places) {
+        const auto kind = p.from.starts_with(kHost) ? kHost : kApart;
+        const auto path = source(p, kind);
+        if (!path) continue;
+        bool given = false;
+        for (std::size_t i = 0; i < names->size() && i < held.size() && !given; ++i) {
+            const auto& places = above.environment.places;
+            const auto  q      = std::ranges::find(places, (*names)[i].value("at", std::string{}), &subos::Place::at);
+            const auto  whole  = q == places.end() ? std::nullopt : source(*q, kind);
+            const auto  rest   = whole ? subos::below(*path, *whole) : std::nullopt;
+            if (!rest) continue;
+            auto directory = beneath(held[i], rest->empty() ? "." : *rest);
+            if (!directory.valid()) continue;
+            out.push_back(std::move(directory));
+            told.push_back({{"at", p.at}});
+            given = true;
+        }
+        if (!given) wrong.push_back({p.at, std::format("is not beneath a directory run {} has: {}", above.id, *path), {}});
+    }
+    return wrong;
+}
+
+// A run that has branches of its own, and whose changes may still be decided about.
+std::expected<Record, Problems> Files::with_branches(RunId id, bool to_change) const {
+    const auto run = std::format("run {}", id);
+    const std::scoped_lock held{board_.lock};
+    const auto& r = *board_.table.find(id);
+    if (r.shares) return refused(run, std::format("works on the files of run {}", *r.shares));
+    if (r.branches.empty()) return refused(run, "works on the original files: what it changed is changed there");
+    if (r.outcome == Outcome::none) return refused(run, "changed nothing");
+    if (r.outcome != Outcome::undecided) return refused(run, std::format("had changes, which were {}", name_of(r.outcome)));
+    if (r.branches.front().began.empty()) return refused(run, "has no files yet");
+    if (to_change) {
+        if (r.active()) return refused(run, std::format("is {}", name_of(r.state)), std::format("luban stop {}, or wait for its end", id));
+        for (const auto& other : board_.table.all() | std::views::values)
+            if (other.active() && other.shares == id) return refused(run, std::format("has files run {} still works on", other.id), std::format("luban stop {}", other.id));
+    }
+    return r;
+}
+
+Answer Files::look(RunId id) {
+    Record r;
+    {
+        const std::scoped_lock held{board_.lock};
+        r = *board_.table.find(id);
+    }
+    return versions("look", {{"run", id}, {"places", places_of(r)}});
+}
+
+Answer Files::open(RunId id, const Json& with, Handles& out) {
+    const auto r = with_branches(id, false);
+    if (!r) return std::unexpected(r.error());
+    return versions(with.value("began", false) ? "began" : "files", {{"run", id}, {"places", places_of(*r)}}, {}, &out);
+}
+
+Answer Files::about(std::string_view verb, RunId id, const Json& with, From from, Handles brought) {
+    const auto r = with_branches(id, verb != "changes" && verb != "texts");
+    if (!r) return std::unexpected(r.error());
+    Json ask {{"run", id}, {"places", places_of(*r)}};
+    for (const auto* more : {"paths", "ours", "theirs", "settled", "merged", "fresh"})
+        if (const auto it = with.find(more); it != with.end()) ask[more] = *it;
+    // They come to whoever asks: a person's directory, or the branch of the run that asks.
+    std::optional<RunId> into;
+    if (from) {
+        Record asks;
+        {
+            const std::scoped_lock held{board_.lock};
+            asks = *board_.table.find(*from);
+        }
+        into = owner_of(asks, r->branches.front().at);
+        if (into) ask["of"] = *into;
+    }
+    const auto done = [&] { return versions(verb, ask, std::move(brought)); };
+    return into && verb == "meet" ? still(*into, done) : done();
+}
+
+Answer Files::decide(RunId id, const Json& with) {
+    const auto word    = with.value("outcome", std::string{});
+    const auto outcome = word == name_of(Outcome::taken) ? Outcome::taken : word == name_of(Outcome::dropped) ? Outcome::dropped : Outcome::none;
+    const auto r = with_branches(id, true);
+    if (!r) return std::unexpected(r.error());
+    if (auto gone = versions("drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;
+    // What a taking that was ended has left.
+    std::error_code ignored;
+    std::filesystem::remove_all(board_.home.taking(id), ignored);
+    const std::scoped_lock held{board_.lock};
+    board_.change(id, [&](Record& r) { r.outcome = outcome; });
+    board_.note(luban::journal::Kind::Lifecycle, name_of(outcome), *board_.table.find(id));
+    return nothing();
+}
+
+}  // namespace luban::run
