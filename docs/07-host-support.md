@@ -1,6 +1,6 @@
 # Host Support
 
-**English** | [简体中文](../zh/luban/07-host-support.md)
+**English** | [简体中文](zh/07-host-support.md)
 
 ## Hosts it is checked on
 
@@ -23,7 +23,7 @@ Everything an environment, an image or a VM needs comes from the index: bwrap,
 pasta, e2fsprogs, limine, the kernels, qemu, UEFI firmware, the clipboard tools.
 The only things taken from the host are the operating system's own — the kernel,
 `sudo` for the one-time setup, AppArmor's loader
-([Supported platforms](../51-supported-platforms.md)).
+([Supported platforms](https://github.com/openxlings/xlings/blob/main/docs/51-supported-platforms.md)).
 
 ## The one-time setup
 

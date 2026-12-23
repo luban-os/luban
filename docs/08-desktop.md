@@ -1,6 +1,6 @@
 # The Desktop and the Luban OS Window
 
-**English** | [简体中文](../zh/luban/08-desktop.md)
+**English** | [简体中文](zh/08-desktop.md)
 
 Luban OS is also a window: `luban-os` shows the environments of this home, then
 one of them as a display shows a system — its console, or its desktop when it

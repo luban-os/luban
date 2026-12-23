@@ -1,6 +1,6 @@
 # Images
 
-**English** | [简体中文](../zh/luban/05-images.md)
+**English** | [简体中文](zh/05-images.md)
 
 An environment becomes an image with `luban export`; the format follows the
 file name.

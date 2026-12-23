@@ -1,6 +1,6 @@
 # Luban 是什么
 
-[English](../../luban/00-what-luban-is.md) | **简体中文**
+[English](../00-what-luban-is.md) | **简体中文**
 
 ## 能成立的最小系统
 

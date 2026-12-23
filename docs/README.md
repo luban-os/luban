@@ -1,6 +1,6 @@
 # Luban
 
-**English** | [简体中文](../zh/luban/README.md)
+**English** | [简体中文](zh/README.md)
 
 Luban is the smallest operating system model that holds together: a kernel, and
 on top of it only two things that must be there — **xlings** (packages) and
@@ -62,8 +62,9 @@ computer can run, and why not ([07](07-host-support.md)).
 - [07 — Host Support](07-host-support.md) — which hosts, the one-time setup, what to do when it fails
 - [08 — The Desktop and the Luban OS Window](08-desktop.md) — the window, desktops, your own compositor
 - [09 — The Bus](09-bus.md) — what a system talks to: its objects, the host's, seen and used
+- [10 — Runs](10-runs.md) — `luban run`: a program and how it runs, on a branch, in an environment, as an agent
 - [91 — Architecture](91-architecture.md) — for developers: how it is built
 
-Every luban command and option: [the generated reference](../generated/luban-command-reference.md).
+Every luban command and option: [the generated reference](generated/luban-command-reference.md).
 Every key of the xdesk desktop: [the generated table](https://github.com/luban-os/xdesk/blob/main/docs/generated/xdesk-keys.md).
 Writing an edition: the index's [Luban packages](https://github.com/openxlings/xim-pkgindex/blob/main/docs/12-luban-packages.md).

@@ -1,6 +1,6 @@
 # 机器
 
-[English](../../luban/06-machine.md) | **简体中文**
+[English](../06-machine.md) | **简体中文**
 
 Luban 机器是用户态由一个 SubOS 构成的机器：内核启动 stage-0，stage-0 选择一个环境，这个环境就是系统。
 

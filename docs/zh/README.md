@@ -1,6 +1,6 @@
 # Luban
 
-[English](../../luban/README.md) | **简体中文**
+[English](../README.md) | **简体中文**
 
 Luban 是能成立的最小操作系统模型：一个内核，其上只有两样东西必须存在——**xlings**（包）和 **luban**（系统）。
 其余都是选择：libc、init、工具、策略。同一个环境在你的机器上作为沙箱运行，变成镜像，也能启动一台机器。
@@ -52,8 +52,9 @@ graph TD
 - [07 —— 宿主支持](07-host-support.md) —— 哪些宿主、一次性设置、失败时怎么办
 - [08 —— 桌面与 Luban OS 窗口](08-desktop.md) —— 窗口、桌面、你自己的合成器
 - [09 —— 总线](09-bus.md) —— 系统与谁说话：它的对象、宿主的对象，查看与使用
+- [10 —— 运行](10-runs.md) —— `luban run`：一个程序和它怎样运行，在分支上、在环境里、作为 agent
 - [91 —— 架构](91-architecture.md) —— 给开发者：它是怎样构建的
 
-全部 luban 命令和参数：[生成的参考](../../generated/luban-command-reference.md)。
+全部 luban 命令和参数：[生成的参考](../generated/luban-command-reference.md)。
 xdesk 桌面的全部按键：[生成的键位表](https://github.com/luban-os/xdesk/blob/main/docs/generated/xdesk-keys.zh.md)。
 编写 edition：索引的 [Luban 包](https://github.com/openxlings/xim-pkgindex/blob/main/docs/zh/12-luban-packages.md)。

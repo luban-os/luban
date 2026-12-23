@@ -1,6 +1,6 @@
 # Quick Start
 
-**English** | [简体中文](../zh/luban/01-quick-start.md)
+**English** | [简体中文](zh/01-quick-start.md)
 
 `luban` is a package of its own: `xlings install luban` (the window:
 `xlings install luban-os`). Its version follows xlings' releases; `xlings update

@@ -1,0 +1,153 @@
+# 10 — Runs
+
+**English** | [简体中文](zh/10-runs.md)
+
+A **run** is a program and a description of how it runs. `luban run` starts one: an image (`.oke`) or a program of
+the system, a command or an agent. From then on luban knows which programs belong to the run, what they use, what they
+changed and how they ended. Runs are the same on Linux, macOS and Windows; where a system can do less, `luban setup`
+and the run itself say so.
+
+```bash
+luban run -- make test             # a command, as a run
+luban run --branch -- make test    # on a branch of the project: the project stays as it is
+luban run omp                      # an agent, in an environment with nothing but what it needs
+luban ps                           # what runs, who asked for it, what it uses
+luban diff 3 && luban take 3       # what run 3 changed, and into the project with it
+```
+
+## A run
+
+| State | |
+|---|---|
+| `preparing` | its environment is put together; nothing has started |
+| `running`, `paused` | it has a program; paused, its programs are held still |
+| `stopping` | it was asked to end and starts nothing new |
+| `ended` | no program of it is left |
+| `lost` | whether one is left cannot be told; it is never taken for ended |
+
+Every program a run starts belongs to it, and so does every run its programs ask for: each is listed beneath the one
+that asked. `luban stop` asks a run to end, waits, and ends what is left, with everything beneath it; `luban pause`
+holds all of it still. What a program leaves running goes on as the run until it ends or is stopped; where the system
+gives luban no way to keep it, it ends with the program, and that is said.
+
+`luban run` waits and returns the program's own status; 128 and the signal's number where the program was ended; 125
+where nothing was started, 126 where the file cannot be started, 127 where there is none. `--detach` starts a run that
+goes on by itself, on a terminal of its own: `luban attach <run>` comes to it, <kbd>Ctrl</kbd>+<kbd>\\</kbd> leaves it.
+
+## Where it runs
+
+`--in` names the environment. Three are there from the start:
+
+| | Files | Everything else |
+|---|---|---|
+| `direct` | the project itself | as for any program |
+| `branch` | a branch of the project, found at the project's path | as for any program |
+| `confined` | a branch of the project | nothing but what is named |
+
+A command runs `direct` and an agent on a `branch`, unless something says otherwise; `--branch` is short for
+`--in branch`. `luban run --in 3 -- git status` runs beside the programs of run 3, on its files. `luban run --explain`
+says what would run and what decided each part of it, and runs nothing.
+
+The project is the top of the git working tree the run is asked for in, or that directory where there is none.
+
+A **confined** run finds, and has nothing else:
+
+- the project, and what its environment and its program name;
+- the directories programs of the system cannot do without, and the tools of the person, read-only; what a tool keeps
+  for itself (`~/.cargo/registry`, `~/.npm`, …) is readable, and what is written there goes with the run;
+- a home, `/tmp` and `/var/tmp` of its own;
+- the hosts that are named, through a proxy on its own loopback (`HTTPS_PROXY` and its like say where). A program that
+  does not use the proxy reaches nothing;
+- a way to luban, so that its programs ask for runs of their own.
+
+A variable that looks like a key is not passed unless it is named, and that is said.
+
+## Environments of one's own
+
+`~/.luban/environments/<name>.toml`, or a file given to `--in`:
+
+```toml
+like = "confined"                              # direct, branch or confined; confined where nothing is said
+
+[has]
+files     = [{ at = "~/notes" },               # read; `write = true` to write it
+             { at = "~/data", apart = true },  # written, and what is written goes with the run
+             { at = "project", hide = ["keys"], read_only = ["docs"] }]
+connect   = ["packages", "api.example.org"]    # hosts, `models`, `packages`, or "all"
+tools     = ["xim:git", "xim:gcc@16.1.0"]      # packages xlings has installed, first on the path
+variables = ["DEPLOY_TOKEN"]                   # passed although it looks like a key
+copies    = ["~/.npmrc"]                       # files the run's own home begins with
+base      = "host"                             # `none`: without the directories of the system, only `tools`
+
+[bounds]
+memory = "8G"
+time   = "2h"
+```
+
+`luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
+at once, each with its line.
+
+## What a program needs
+
+`~/.luban/programs/<name>.toml` says what holds each time a program of that name runs; `--from <file>` says the same
+for one run. What the command line says comes first, then the file, then the program's own, then what luban knows
+(`omp`, `codex`, `gemini`, `opencode`, `claude`); needs add up.
+
+```toml
+in     = "confined"
+agent  = true
+memory = "16G"
+
+[needs]
+files   = [{ at = "~/.config/tool", write = true }]
+connect = ["models"]
+```
+
+## What it changed
+
+A run on a branch works on the project as it is at that moment, uncommitted changes included, and the project stays as
+it is. When the run is over, its changes wait for a word:
+
+- `luban diff <run>` shows them: commits, then files.
+- `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what
+  has changed here meanwhile. Whatever does not join is said before anything is written; `--mine` and `--theirs` settle
+  it. Files git ignores stay out unless `--ignored` is given; `.git` itself is never copied, so hooks and settings of a
+  run do not come over.
+- `luban drop <run>` forgets them.
+
+A taking that is ended half-way is completed by taking again.
+
+## Agents
+
+`--agent` says that the program acts for itself: a new agent, named after the program. `--as <name>` says that it is
+the agent of that name, which `luban agent new <name>` makes. An agent asks for runs as a person does, with the same
+command; each is a run beneath its own, begins from the files as the agent has them, and gives its changes to the
+agent's branch when the agent takes them.
+
+No run has more than the one that asked for it: not a file, a host, a variable, memory or time. What is asked for
+beyond that is refused, with what would let it.
+
+A person says what programs may ask luban for in `~/.luban/may.toml`; where there is none, a run may do everything that
+is its own to do.
+
+```toml
+cap    = "external"                                   # the highest effect any program may have
+grants = ["agent:omp=external@run.start",             # who, up to which effect, for what
+          "agent:omp=external@connect#github.com"]    # and where
+```
+
+## This system
+
+`luban setup` says what the system lets luban do, and prepares it once, by an administrator, where that takes one.
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| a branch at the project's own path | after `luban setup` on systems that restrict user namespaces | at another path | at another path |
+| `confined` | the same | refused; agents run on a `branch` | refused; agents run on a `branch` |
+| a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
+
+## Files
+
+Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `agents/`, `may.toml`; `runs/<number>/`
+with the description and the end of each run; `versions/`, the histories branches are made from; `journal.ndjson`, what
+was asked for and by whom. It is as private as the person's home directory.

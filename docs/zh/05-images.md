@@ -1,6 +1,6 @@
 # 镜像
 
-[English](../../luban/05-images.md) | **简体中文**
+[English](../05-images.md) | **简体中文**
 
 环境用 `luban export` 变成镜像；格式由文件名决定。
 

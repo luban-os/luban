@@ -1,6 +1,6 @@
 # What Luban Is
 
-**English** | [简体中文](../zh/luban/00-what-luban-is.md)
+**English** | [简体中文](zh/00-what-luban-is.md)
 
 ## The smallest system that holds together
 

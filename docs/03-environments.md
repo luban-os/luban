@@ -1,6 +1,6 @@
 # Environments
 
-**English** | [简体中文](../zh/luban/03-environments.md)
+**English** | [简体中文](zh/03-environments.md)
 
 An environment is made from an edition and then is yours: settings, packages,
 generations.
@@ -25,7 +25,7 @@ luban config box --mount ~/code/proj:/work          # a host directory inside
 | `mount` | a host directory inside the environment |
 
 Each is the `xlings subos config` setting of the same name
-([Sandbox and policy](../11-sandbox-and-policy.md)). These are luban's own:
+([Sandbox and policy](https://github.com/openxlings/xlings/blob/main/docs/11-sandbox-and-policy.md)). These are luban's own:
 
 ```bash
 luban config box --mode machine       # luban enter starts it with a kernel of its own

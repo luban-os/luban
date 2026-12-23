@@ -1,6 +1,6 @@
 # Edition 与发行版
 
-[English](../../luban/02-editions.md) | **简体中文**
+[English](../02-editions.md) | **简体中文**
 
 Luban 系统由 index 里的一个**系统包**创建：根的模板（带来的包、创建时采用的策略、怎样启动、预设什么）。Luban 自己的系统包是
 **edition**；其他人的是基于 Luban 的发行版。桌面和其他组件是装进系统的包。一切都是 xpkg（系统包 `type = "subos"`）。

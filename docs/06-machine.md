@@ -1,6 +1,6 @@
 # The Machine
 
-**English** | [简体中文](../zh/luban/06-machine.md)
+**English** | [简体中文](zh/06-machine.md)
 
 A Luban machine is one whose userland is a SubOS: the kernel starts stage-0,
 stage-0 picks an environment, and that environment is the system.

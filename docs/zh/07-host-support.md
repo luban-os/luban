@@ -1,6 +1,6 @@
 # 宿主支持
 
-[English](../../luban/07-host-support.md) | **简体中文**
+[English](../07-host-support.md) | **简体中文**
 
 ## 在哪些宿主上检查
 
@@ -19,7 +19,7 @@ tiny-musl、agent 工作区、升级、连接终端的运行——覆盖：
 
 它的内核（user namespace），不需要从它的包管理器装任何东西。环境、镜像或虚拟机需要的一切都来自索引：
 bwrap、pasta、e2fsprogs、limine、内核、qemu、UEFI 固件、剪贴板工具。唯一取自宿主的是操作系统自身——内核、
-一次性设置用的 `sudo`、AppArmor 的加载器（[支持的平台](../51-supported-platforms.md)）。
+一次性设置用的 `sudo`、AppArmor 的加载器（[支持的平台](https://github.com/openxlings/xlings/blob/main/docs/zh/51-supported-platforms.md)）。
 
 ## 一次性设置
 

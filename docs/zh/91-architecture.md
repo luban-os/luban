@@ -1,6 +1,6 @@
 # 架构
 
-[English](../../luban/91-architecture.md) | **简体中文**
+[English](../91-architecture.md) | **简体中文**
 
 给开发者：Luban 是怎样组成的。luban 在 xlings 之上增加的东西刻意保持得很少。
 

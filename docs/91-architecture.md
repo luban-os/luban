@@ -1,6 +1,6 @@
 # Architecture
 
-**English** | [简体中文](../zh/luban/91-architecture.md)
+**English** | [简体中文](zh/91-architecture.md)
 
 For developers: how Luban is put together. What luban adds over xlings is
 small on purpose.

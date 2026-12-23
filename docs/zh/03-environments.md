@@ -1,6 +1,6 @@
 # 环境
 
-[English](../../luban/03-environments.md) | **简体中文**
+[English](../03-environments.md) | **简体中文**
 
 环境由 edition 创建，之后就是你的：设置、包、代。
 
@@ -23,7 +23,7 @@ luban config box --mount ~/code/proj:/work          # a host directory inside
 | `allow` | 一项授权：`display`、`audio`、`gpu`、`ssh-agent`、`clipboard`、`clipboard-paste`、`desktop-control` 等 |
 | `mount` | 映射进环境的宿主目录 |
 
-每一项都是同名的 `xlings subos config` 设置（[沙箱与策略](../11-sandbox-and-policy.md)）。下面这些是 luban 自己的：
+每一项都是同名的 `xlings subos config` 设置（[沙箱与策略](https://github.com/openxlings/xlings/blob/main/docs/zh/11-sandbox-and-policy.md)）。下面这些是 luban 自己的：
 
 ```bash
 luban config box --mode machine       # luban enter starts it with a kernel of its own

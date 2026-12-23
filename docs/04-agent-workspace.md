@@ -1,6 +1,6 @@
 # The Agent Workspace
 
-**English** | [简体中文](../zh/luban/04-agent-workspace.md)
+**English** | [简体中文](zh/04-agent-workspace.md)
 
 A long-lived, private place for an AI agent: private from the moment it exists,
 not after you remember to lock it down.

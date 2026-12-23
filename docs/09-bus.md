@@ -1,6 +1,6 @@
 # 09 — The Bus: What a System Talks To
 
-**English** | [简体中文](../zh/luban/09-bus.md)
+**English** | [简体中文](zh/09-bus.md)
 
 Every Luban system has a bus, and so does the host: one way for programs to
 offer what they do and to use what others offer — a desktop's state, a device,

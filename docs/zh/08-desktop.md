@@ -1,6 +1,6 @@
 # 桌面与 Luban OS 窗口
 
-[English](../../luban/08-desktop.md) | **简体中文**
+[English](../08-desktop.md) | **简体中文**
 
 Luban OS 也是一个窗口：`luban-os` 列出这个 home 的环境，然后像一台显示器一样显示其中一个系统——它的控制台，或者它有桌面时
 显示它的桌面。其余的一切都在管理面板里。窗口做不了 `luban` 命令做不了的事：它做的每件事都是一条 `luban` 命令。

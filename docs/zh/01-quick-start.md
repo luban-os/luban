@@ -1,6 +1,6 @@
 # 快速开始
 
-[English](../../luban/01-quick-start.md) | **简体中文**
+[English](../01-quick-start.md) | **简体中文**
 
 `luban` 是一个独立的包：`xlings install luban`（窗口：`xlings install luban-os`）。它的版本随 xlings 的发布，
 `xlings update luban` 更新它。在宿主上、在每个 Luban 环境里、在每台 Luban 机器上都是同一个程序。本页是一条

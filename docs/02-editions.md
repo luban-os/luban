@@ -1,6 +1,6 @@
 # Editions and distributions
 
-**English** | [简体中文](../zh/luban/02-editions.md)
+**English** | [简体中文](zh/02-editions.md)
 
 A Luban system is made from a **system package** of an index: a template for a
 root (the packages it brings, the policy it is made under, how it boots, what
