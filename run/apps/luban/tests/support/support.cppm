@@ -12,11 +12,11 @@ import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
 
-using namespace mcpplibs::mtest;
-using namespace std::chrono_literals;
-
 export namespace testing {
 
+using mcpplibs::mtest::child, mcpplibs::mtest::child_command, mcpplibs::mtest::skip;
+using mcpplibs::mtest::eq, mcpplibs::mtest::expect, mcpplibs::mtest::fatal, mcpplibs::mtest::temp_dir;
+using std::chrono_literals::operator""s, std::chrono_literals::operator""ms;
 using luban::run::Json, luban::run::Record, luban::run::RunId, luban::run::State, luban::run::How;
 namespace os  = mcpplibs::os;
 namespace fs  = std::filesystem;

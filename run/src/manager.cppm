@@ -426,6 +426,13 @@ Answer Manager::over(RunId id, const Json& with) {
             });
     }
     settle(id);
+    // The last program of a unit may take a moment to be gone from it.
+    const auto active = [&] {
+        const std::scoped_lock held{lock_};
+        return table_.find(id)->active();
+    };
+    const auto told = read_ending(home_, id);
+    for (const auto until = Clock::now() + 1s; told && !told->left && active() && Clock::now() < until; settle(id)) std::this_thread::sleep_for(5ms);
     bool nothing = false;
     std::string_view state;
     {
@@ -561,7 +568,12 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
         }
         wait_for_the_end(50ms);
     }
-    for (const auto one : left())
+    // One that ended by itself while a hand was laid on it has ended.
+    const auto still_there = left();
+    std::erase_if(wrong, [&](const auto& p) {
+        return std::ranges::any_of(family, [&](RunId one) { return p.where == std::format("run {}", one) && !std::ranges::contains(still_there, one); });
+    });
+    for (const auto one : still_there)
         if (std::ranges::none_of(wrong, [&](const auto& p) { return p.where == std::format("run {}", one); }))
             wrong.push_back({std::format("run {}", one), "still has a program, or cannot be told to have none", {}});
     if (!wrong.empty()) return std::unexpected(std::move(wrong));

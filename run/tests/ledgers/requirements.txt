@@ -1,0 +1,77 @@
+# The requirements of runs ([ledger.requirements] of mtest.toml): a case meets one by stating its clause and passing.
+
+# a program is run as it is typed: its words, its directory, its variables, its input and output, and the number it
+# ends with
+RUN-START
+
+# what a program runs is told from its first bytes, for any bytes, and what this host cannot start is refused with
+# what would start it
+RUN-KIND
+RUN-REFUSED
+
+# how a program runs is described by the command line, a file, the project, the person and what is known of an agent, in
+# this order; a word that is not known is refused, and which source decided is said
+RUN-DESCRIPTION
+
+# a run has a record of its own, written before its program starts, which any later program reads; a number is given
+# once; an end of the writer at any point leaves records that read
+RUN-RECORD
+RUN-STATES
+
+# who runs, since when and with what is listed: every run, a run's own beneath it, and what waits for a word
+RUN-LIST
+
+# all that a run started stands still while it is paused, ends when it is stopped, and nothing else does; a request to
+# end is made first, and what does not hear it is ended after the time stated
+RUN-PAUSE
+RUN-STOP
+
+# a run whose first program ended goes on while what it started does, and ends with the last
+RUN-LEFT
+
+# a run goes on without the terminal it was asked for in
+RUN-DETACHED
+
+# the program that keeps the records may end at any time and the runs go on; without the program that holds a run, it is
+# still found, paused and stopped; where both are gone nothing is claimed
+RUN-MANAGER
+RUN-GUARD
+RUN-LOST
+
+# how a run ended is told by the one that saw it, and asked of nobody else
+RUN-ENDING
+
+# a run that is asked for in a run is beneath it: stopping and pausing the one reach the other, and it is given nothing
+# the one does not have
+RUN-PARENT
+
+# who a program is, is told by the way it came in by; what it says of itself changes nothing. An agent that has a name
+# does one thing at a time
+RUN-IDENTITY
+
+# a project is what its git repository is, at the top of a working tree, in a worktree and in a submodule; a directory
+# without git is one; what cannot be branched is refused
+RUN-PROJECT
+
+# a run on a branch has a directory of its own at the project's name, the project stays as it is, and what git ignores
+# is there as well
+RUN-BRANCH
+
+# the histories of others, the store and the records are not in the reach of a run
+RUN-HISTORIES
+
+# what a run changed is taken into the project with what was changed there meanwhile, files and commits; the project's
+# settings, hooks and secrets are never taken
+RUN-TAKE
+
+# what does not join is said, all of it, and nothing is written until it is decided
+RUN-CONFLICT
+
+# what a run changed waits for a word and is dropped by one; what changed nothing leaves nothing
+RUN-DROP
+
+# an agent's agent begins with the files as the first one has them, and what it changed is taken into those
+RUN-SUB-AGENT
+
+# the program that keeps the versions may end at any time, and a taking that was ended is taken up
+RUN-VERSIONS

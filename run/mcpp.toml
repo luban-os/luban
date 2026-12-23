@@ -36,8 +36,8 @@ nlohmann.json       = "3.12.0"
 marzer.tomlplusplus = "3.4.0"
 openlifa.openas     = "0.2.1"
 # Environments, the versions of files, the bus and the records, by commit until they are indexed.
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "14de73abecea08aacb1b60032d45a5d07ebb89aa" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "66759d5" }
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "ca2fc108300d238e20eec172dcc20c65e33cfb0f" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "e2245813be78142ec846985dfaa0d03744851b9c" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "7153ba470e9790f3bb4d479a3a837716e7060884" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "7153ba470e9790f3bb4d479a3a837716e7060884" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "7153ba470e9790f3bb4d479a3a837716e7060884" }
