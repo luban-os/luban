@@ -372,6 +372,44 @@ std::optional<std::string> place_self_(const Context& c, std::string_view name) 
     return std::nullopt;
 }
 
+// A root's /usr/bin is laid out, when a generation of it is made, from what the `bin` of its home holds then:
+// whether something put there since is not in the root.
+bool unpresented_(const Context& c, std::string_view name) {
+    const auto at = luban::subos::locate(HomeView{c.home}, name);
+    if (!at.domain) return false;
+    std::error_code ec;
+    for (fs::directory_iterator it(at.home.home / "bin", ec), end; !ec && it != end; it.increment(ec)) {
+        const auto file = it->path().filename().string();
+        std::error_code none;
+        if (file != "xlings" && !file.starts_with('.') && !it->is_directory(none) && !root_has_(c, name, file)) return true;
+    }
+    return false;
+}
+
+// The system presented once more, so that its root has what place_self_ put there. xlings presents after
+// every command that writes in a system; installing a package it already has downloads nothing.
+std::optional<std::string> present_self_(const Context& c, std::string_view name) {
+    if (!unpresented_(c, name)) return std::nullopt;
+    const auto at = luban::subos::locate(HomeView{c.home}, name);
+    std::string has;
+    if (const auto record = luban::subos::edition::read(read_json_(at.home.instance_file(name))))
+        for (const auto& [package, version] : record->packages)
+            if (!version.empty() && package != "xim:xlings") {
+                has = std::format("{}@{}", package, version);
+                break;
+            }
+    if (has.empty()) return "it has no package of an edition to present it by";
+    std::string why;
+    const Sink quiet = [&](const Event& e) {
+        if (e.kind == Event::Kind::Error && why.empty()) why = e.text;
+    };
+    luban::journal::ops::Span span("present");
+    const int rc = c.port.install(std::vector<std::string>{has}, name, quiet);
+    if (rc == 0 && !unpresented_(c, name)) return std::nullopt;
+    span.fail(std::format("exit {}", rc));
+    return why.empty() ? std::format("installing {} did not present it (exit {})", has, rc) : why;
+}
+
 // An edition's declared login shell, set when the root has it; said, and
 // left to the root's best, when it does not.
 void preset_login_shell_(const Context& c, std::string_view name, std::string shell = {}) {
@@ -697,6 +735,12 @@ Outcome create(const Context& given_context, const NewOptions& o, const NewPrevi
             if (c.sink) c.sink(notice(std::format("{} has {} as its desktop ({})", o.name, desktop, official->ref())));
         }
     }
+    // Its luban was placed after its root was laid out. A desktop or a package installed since has presented it.
+    if (const auto missing = present_self_(c, o.name)) {
+        if (c.sink) c.sink(error(std::format("{} is made, and luban is not in it: {}", o.name, *missing),
+                                 std::format("luban upgrade {}", o.name)));
+        return {.code = 1};
+    }
     if (checked) {
         if (const auto failed = unusable_(c, o.name, "verify", std::format("{} is ready", o.name))) {
             if (c.sink) c.sink(error(std::format("{} is made, and not usable: {}", o.name, *failed),
@@ -1017,23 +1061,32 @@ Outcome upgrade(const Context& c, std::string_view name, std::string_view to, bo
     const auto text = dry_run ? std::format("planning {}'s upgrade", name)
                               : std::format("moving {} to its edition's newest", name);
     if (c.sink) c.sink(phase("upgrade", "begin", text));
+    // Where it is now: what a new generation that is not usable goes back to.
+    const auto was = dry_run ? std::nullopt
+                             : luban::subos::rootfs::current(luban::subos::locate(HomeView{c.home}, name).home.instance(name));
     luban::journal::ops::Span span("upgrade");
     const int rc = c.port.subos(args, c.yes, watched);
     if (rc != 0) span.fail(std::format("exit {}", rc));
     const bool upToDate = rc == 0 && plan.value("up_to_date", false);
     const auto done = upToDate ? std::format("{} is up to date", name) : text;
     if (c.sink) c.sink(phase("upgrade", rc == 0 ? "done" : "failed", done));
-    if (rc == 0 && !dry_run)
-        if (const auto placed = place_self_(c, name)) {
+    // Also when it is up to date: a system made before may lack it.
+    if (rc == 0 && !dry_run) {
+        auto placed = place_self_(c, name);
+        if (!placed) placed = present_self_(c, name);
+        if (placed) {
             if (c.sink) c.sink(error(std::format("{}'s luban is not this one: {}", name, *placed),
                                      std::format("luban upgrade {}", name)));
             return {.code = 1, .value = plan};
         }
+    }
     // A new generation that is not usable is not kept (L §11): the previous
     // one is current again.
     if (rc == 0 && !dry_run && !upToDate && luban::platform::is_linux) {
         if (const auto failed = unusable_(c, name, "verify", std::format("{} is upgraded", name))) {
-            step_(c, "rollback", std::format("going back to {}'s previous generation", name), argv_({"rollback", name}));
+            auto back = argv_({"rollback", name});
+            if (was) back.push_back(std::to_string(*was));
+            step_(c, "rollback", std::format("going back to {}'s previous generation", name), back);
             if (c.sink) c.sink(error(std::format("{}'s new generation is not usable ({}); it stays on the previous one",
                                                  name, *failed), std::format("luban history {}", name)));
             return {.code = 1, .value = plan};
