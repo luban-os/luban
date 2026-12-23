@@ -43,7 +43,7 @@ openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "df02c7
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 # The files a machine starts with (luban.mvm.files); the program `mvm` itself is found where luban runs.
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "0881370ff96a480d4a86c86457a5a55accd21441" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "76173685cda480ffbc64ad181c519ee155f5be91" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.4.
 [target.'cfg(os = "openkal")']
