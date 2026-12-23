@@ -2,7 +2,7 @@ name: integration
 
 # Luban OS against the xlings it will run with (design 2026-12-11 supplement three, Z5): the release
 # candidate a run of xlings' Linux CI built (its artifact xlings-linux-x86_64) on a branch, on a pull
-# request, by hand or nightly against xlings' eco/split. Luban's cases (set `integration`), its
+# request, by hand or nightly against the branch tools/ci/xlings_candidate.sh names. Luban's cases (set `integration`), its
 # host-matrix scenarios in xlings' harness as an ordinary user (tests/e2e/host-matrix), and the
 # scripts that build and boot systems (`systems`) run with it.
 
@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       xlings_branch:
-        description: 'xlings branch whose latest successful Linux CI run gives the candidate'
+        description: 'xlings branch whose latest successful Linux CI run gives the candidate (empty: the one tools/ci/xlings_candidate.sh names)'
         required: false
-        default: 'eco/split'
+        default: ''
       xlings_run:
         description: 'or that run id (it wins over the branch)'
         required: false
@@ -20,7 +20,7 @@ on:
   schedule:
     - cron: '20 5 * * *'
   # A pull request is integrated as well: xlings is the program Luban runs, and a change here is
-  # checked against the xlings it will meet (the candidate of xlings' eco/split).
+  # checked against the xlings it will meet.
   pull_request:
 
 concurrency:
@@ -40,7 +40,7 @@ jobs:
       - name: The xlings candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch }}" "${{ inputs.xlings_run }}"
 
       - name: Install xlings and the build tools (.xlings.json)
         run: bash tools/ci/xlings_setup.sh
@@ -89,16 +89,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v4
-        with:
-          repository: openxlings/xlings
-          ref: ${{ inputs.xlings_branch || 'eco/split' }}
-          path: xlings-harness
-
       - name: The xlings candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch }}" "${{ inputs.xlings_run }}"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: openxlings/xlings
+          ref: ${{ env.XLINGS_BRANCH }}
+          path: xlings-harness
 
       - name: Install xlings and the build tools (.xlings.json)
         run: bash tools/ci/xlings_setup.sh
@@ -141,7 +141,7 @@ jobs:
       - name: The xlings candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch || 'eco/split' }}" "${{ inputs.xlings_run }}"
+        run: bash tools/ci/xlings_candidate.sh candidate "${{ inputs.xlings_branch }}" "${{ inputs.xlings_run }}"
 
       - name: Install xlings and the build tools (.xlings.json)
         run: bash tools/ci/xlings_setup.sh
