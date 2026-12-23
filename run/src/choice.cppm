@@ -42,7 +42,9 @@ std::string called(std::string_view path);
 
 module :private;
 
+import luban.run.project;
 import luban.subos.core;
+import luban.subos.core.path;
 import openas;
 
 namespace luban::run {
@@ -87,6 +89,19 @@ std::expected<std::optional<Source>, subos::Problem> known(const Home& home, std
     return Source{std::format("programs/{}.toml", name), std::move(*asked)};
 }
 
+constexpr std::string_view kBranched = "xfs:";
+
+// The directories that are branched for a run that starts in `work`: those of the project it is in, or, asked for
+// in a run that works on a branch of that project already, the same.
+std::expected<std::vector<std::string>, subos::Problem> directories_of(const Home& home, const std::string& work, const Record* parent) {
+    if (parent) {
+        const auto branched = parent->environment.places | std::views::filter([](const auto& p) { return p.from.starts_with(kBranched); })
+                            | std::views::transform(&subos::Place::at) | std::ranges::to<std::vector>();
+        if (!branched.empty() && subos::below(work, branched.front())) return branched;
+    }
+    return project_of(work, home).transform([](auto project) { return std::move(project.directories); });
+}
+
 }  // namespace
 
 bool operator==(const Source& a, const Source& b) { return a.name == b.name && a.asked == b.asked; }
@@ -121,15 +136,33 @@ std::expected<Choice, Problems> choose(const Home& home, const Request& request,
     if (auto more = known(home, called(request.path)); !more) wrong.push_back(more.error());
     else if (*more) sources.push_back(std::move(**more));
     Choice out {.record = {}, .from = described(sources), .agent = std::nullopt};
-    const auto& from = out.from;
+    auto&  from = out.from;
 
-    if (from.files.value != "original")
-        wrong.push_back({"files", std::format("`{}`, said by {}, is not a way to give a run its files", from.files.value, from.files.by),
-                         "original"});
     auto environment = subos::preset(from.in.value);
-    if (!environment || environment->name != "direct") {
-        wrong.push_back({"in", std::format("there is no environment `{}`, said by {}", from.in.value, from.in.by), {}});
+    if (!environment || (environment->name != "direct" && environment->name != "branch")) {
+        wrong.push_back({"in", std::format("there is no environment `{}`, said by {}", from.in.value, from.in.by), "direct, branch"});
         environment = subos::preset("direct");
+    }
+    if (from.files.value.empty()) from.files.value = environment->changes == subos::Changes::keep ? "original" : "branch";
+    if (parent && from.in.by == kDefault) {
+        // Where whoever asks is, on the same files.
+        environment       = parent->environment;
+        out.record.shares = parent->branches.empty() ? parent->shares : std::optional{parent->id};
+    } else if (from.files.value == "branch") {
+        environment->changes = subos::Changes::branch;
+        environment->life    = subos::Life::task;
+        if (auto directories = directories_of(home, request.work, parent); !directories) wrong.push_back(std::move(directories.error()));
+        else {
+            for (const auto& d : *directories) {
+                environment->places.push_back({.at = d, .from = std::string{kBranched} + d, .write = true});
+                out.record.branches.push_back({.at = d, .began = {}, .changed = {}});
+            }
+            // Every other branch is in there: where a name can be given to another directory, it is an empty one's.
+            const auto kept = home.versions().string();
+            if (subos::abilities().names) environment->places.push_back({.at = kept, .from = "empty:" + kept});
+        }
+    } else if (from.files.value != "original") {
+        wrong.push_back({"files", std::format("`{}`, said by {}, is not a way to give a run its files", from.files.value, from.files.by), "original, branch"});
     }
     if (from.as) {
         out.agent = from.as->value;
@@ -138,7 +171,7 @@ std::expected<Choice, Problems> choose(const Home& home, const Request& request,
             wrong.push_back({"as", std::format("there is no agent `{}`, said by {}", *out.agent, from.as->by),
                              std::format("luban agent new {}", *out.agent)});
     }
-    if (parent)
+    if (parent && wrong.empty())
         for (auto& p : subos::wider(parent->environment, *environment)) wrong.push_back(std::move(p));
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
 

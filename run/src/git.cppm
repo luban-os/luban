@@ -1,0 +1,384 @@
+// luban.run.git: what a run committed, brought into the repository of whoever takes its changes. Each repository is
+// asked by a git of its own, in its own place: the person's git fetches, and the run's side is answered where the
+// run worked, by `git upload-pack`, which git holds to be safe to ask of a repository one does not trust. Commits,
+// branches and tags come this way; settings and hooks, which git would run, do not.
+//
+// What happens to the names is what happens to files: changed on one side, that side has it; changed on both, git
+// merges the commits of the branch that is checked out, and says of any other that both changed it. All of it is
+// found out before any of it is done.
+export module luban.run.git;
+
+import std;
+export import luban.run.record;
+
+export namespace luban::run {
+
+class Git {
+public:
+    struct Ran {
+        int         status { -1 };
+        std::string out, err;
+        bool        ok() const { return status == 0; }
+        std::string why() const;    // the last line it said, for a person
+    };
+    // The one on the person's path; nothing where there is none.
+    static std::optional<Git> found();
+    Ran operator()(const std::string& at, std::vector<std::string> words, std::string_view input = {}) const;
+    // Another program that answers as git does.
+    static Ran run(const std::string& at, const std::vector<std::string>& command, std::string_view input = {});
+
+private:
+    std::string program_;
+};
+
+struct Repository {
+    std::string at;     // its working tree
+    std::string git;    // where the repository itself is
+};
+
+// How git is started where the run worked: as that is now, or as it was when the run began.
+enum class When : std::uint8_t { began, now };
+using Theirs = std::function<std::vector<std::string>(When when, const std::string& directory, std::vector<std::string> words)>;
+
+struct Joining {
+    struct Move { std::string name, to, from; };    // of a branch or a tag; `from` empty: it is new
+
+    Repository        repository;
+    std::string       from, head;      // the commit HEAD was at and the one it comes to; `head` empty: it stays
+    std::string       branch;          // what HEAD names; empty: a commit
+    bool              switched { false };    // ... which is another than it did
+    std::vector<Move> moves;
+    std::size_t       commits { 0 };
+    std::vector<std::string> notes;    // what whoever takes is told
+    bool              kept { false };  // something of the run's is left beneath refs/luban/ for them
+    // Files git has settled, from the working tree's top: as whoever takes has them, or as they lie in `room`.
+    std::vector<std::string> ours, made;
+    std::string       room;            // a working tree of git's with the merged commit; empty: none was needed
+
+    bool changes_anything() const { return !head.empty() || !moves.empty(); }
+};
+
+// Brings the commits, beneath refs/luban/run-<n>/, and says what is to become of them. A refusal says what both
+// sides changed and git cannot join; the commits stay for the person to join. `room`: a name nothing has yet.
+std::expected<Joining, Problems> join(const Git& git, const Repository& repository, RunId run, const Theirs& theirs, const std::string& room);
+// Does it, once the files are written.
+Problems settle(const Git& git, Joining& joining, RunId run);
+// Removes what join() made, and what it brought unless something of it is kept.
+void clear_away(const Git& git, const Joining& joining, RunId run);
+
+// Of these paths, from a working tree's top, those its repository ignores.
+std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths);
+
+// What a run committed on the branch it was on: a line for each commit, the newest first.
+std::expected<std::vector<std::string>, std::string> commits_of(const Repository& repository, const Theirs& theirs, const Git& git);
+
+// Words as one that a shell reads as them again.
+std::string for_a_shell(const std::vector<std::string>& words);
+
+}  // namespace luban::run
+
+module :private;
+
+import mcpplibs.os.env;
+import mcpplibs.os.process;
+
+namespace luban::run {
+
+namespace os = mcpplibs::os;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr std::string_view kHeads = "refs/heads/", kTags = "refs/tags/";
+
+// A repository's settings may name another place for each of these; here it is the directory that says.
+constexpr std::string_view kElsewhere[] = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+                                           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"};
+
+struct Refs {
+    std::string                                     branch, head;    // what HEAD names, and the commit it is at
+    std::map<std::string, std::string, std::less<>> names;
+    std::string of(std::string_view name) const {
+        const auto it = names.find(name);
+        return it == names.end() ? std::string{} : it->second;
+    }
+    bool operator==(const Refs&) const = default;
+};
+
+std::vector<std::string> parts(std::string_view text, char end) {
+    std::vector<std::string> out;
+    for (const auto part : text | std::views::split(end))
+        if (!std::ranges::empty(part)) out.emplace_back(std::string_view{part});
+    return out;
+}
+
+std::expected<Refs, std::string> refs_in(const Git::Ran& ran) {
+    if (!ran.ok()) return std::unexpected(ran.why());
+    Refs out;
+    for (const auto& line : parts(ran.out, '\n')) {
+        const auto tab = line.find('\t');
+        if (tab == line.npos) continue;
+        const auto value = line.substr(0, tab), name = line.substr(tab + 1);
+        if (value.starts_with("ref: ")) {
+            if (name == "HEAD") out.branch = value.substr(5);
+        } else if (name == "HEAD") out.head = value;
+        else if ((name.starts_with(kHeads) || name.starts_with(kTags)) && !name.ends_with("^{}")) out.names.emplace(name, value);
+    }
+    return out;
+}
+
+std::string brought(RunId run, std::string_view name) { return std::format("refs/luban/run-{}/{}", run, name.substr(name.find('/') + 1)); }
+
+std::string_view short_name(std::string_view name) {
+    for (const auto prefix : {kHeads, kTags})
+        if (name.starts_with(prefix)) return name.substr(prefix.size());
+    return name;
+}
+
+// The files a working tree has otherwise than its HEAD, and those git does not have.
+template <class Run>
+std::set<std::string> not_committed(Run&& run) {
+    std::set<std::string> out;
+    for (auto words : {std::vector<std::string>{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"}, {"ls-files", "-o", "-z"}})
+        for (auto& name : parts(run(std::move(words)).out, '\0')) out.insert(std::move(name));
+    return out;
+}
+
+}  // namespace
+
+std::string Git::Ran::why() const {
+    const auto said = parts(err, '\n');
+    const auto it   = std::ranges::find_if(said, [](const auto& l) { return l.starts_with("fatal:") || l.starts_with("error:"); });
+    return it != said.end() ? *it : !said.empty() ? said.back() : std::format("git ended with {}", status);
+}
+
+std::optional<Git> Git::found() {
+    const auto program = os::env::find_executable("git");
+    if (!program) return std::nullopt;
+    Git out;
+    out.program_ = program->string();
+    return out;
+}
+
+Git::Ran Git::run(const std::string& at, const std::vector<std::string>& command, std::string_view input) {
+    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.cwd = at;
+    for (const auto name : kElsewhere) how.env.emplace_back(name, std::nullopt);
+    how.env.emplace_back("GIT_TERMINAL_PROMPT", "0");
+    auto done = os::process::run(how, os::process::bounds{.hard = 1h}, input);
+    if (!done) return {-1, {}, done.error().message()};
+    return {done->status.shell_code(), std::move(done->out), std::move(done->err)};
+}
+
+Git::Ran Git::operator()(const std::string& at, std::vector<std::string> words, std::string_view input) const {
+    words.insert(words.begin(), program_);
+    return run(at, words, input);
+}
+
+std::string for_a_shell(const std::vector<std::string>& words) {
+    std::string out;
+    for (const auto& w : words) {
+        out += out.empty() ? "'" : " '";
+        for (const char c : w) {
+            if (c == '\'') out += "'\\''";
+            else out += c;
+        }
+        out += '\'';
+    }
+    return out;
+}
+
+namespace {
+
+// Every name of the run's repository, asked as any other git's.
+std::vector<std::string> through(const Theirs& theirs, When when, const Repository& r) {
+    return {std::format("--upload-pack={}", for_a_shell(theirs(when, r.git, {"upload-pack"})))};
+}
+
+std::expected<Refs, std::string> refs_of(const Git& git, const Repository& r, std::vector<std::string> how = {}) {
+    how.insert(how.begin(), {"ls-remote", "--symref"});
+    how.push_back(r.at);
+    return refs_in(git(r.at, std::move(how)));
+}
+
+}  // namespace
+
+std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId run, const Theirs& theirs, const std::string& room) {
+    const auto refuse = [&](std::string what, std::string help = {}) { return std::unexpected(Problems{{r.at, std::move(what), std::move(help)}}); };
+    const auto began = refs_of(git, r, through(theirs, When::began, r)), now = refs_of(git, r, through(theirs, When::now, r));
+    if (!began || !now) return refuse(std::format("what the run committed cannot be read: {}", !began ? began.error() : now.error()));
+    Joining out {.repository = r};
+    if (*began == *now) return out;
+
+    const auto prefix = std::format("refs/luban/run-{}/", run);
+    std::vector<std::string> fetch {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--no-recurse-submodules"};
+    fetch.append_range(through(theirs, When::now, r));
+    fetch.append_range(std::vector<std::string>{r.at, std::format("+refs/heads/*:{}heads/*", prefix), std::format("+refs/tags/*:{}tags/*", prefix)});
+    if (now->branch.empty() && !now->head.empty()) fetch.push_back(std::format("+HEAD:{}HEAD", prefix));
+    if (const auto done = git(r.at, std::move(fetch)); !done.ok()) return refuse(std::format("the run's commits did not come: {}", done.why()));
+    const auto mine = refs_of(git, r);
+    if (!mine) return refuse(mine.error());
+    out.from   = mine->head;
+    out.branch = mine->branch;
+
+    const auto ancestor = [&](const std::string& a, const std::string& b) {
+        return a == b || (!a.empty() && !b.empty() && git(r.at, {"merge-base", "--is-ancestor", a, b}).ok());
+    };
+
+    std::set<std::string> elsewhere;    // branches another working tree has checked out
+    for (const auto& line : parts(git(r.at, {"worktree", "list", "--porcelain"}).out, '\n'))
+        if (line.starts_with("branch ") && line.substr(7) != mine->branch) elsewhere.insert(line.substr(7));
+    // Whether a name can come to where the run has it, with nothing of whoever takes lost.
+    const auto comes = [&](const std::string& name) {
+        const auto is = now->of(name), own = mine->of(name);
+        return own == is || (!elsewhere.contains(name) && (own == began->of(name) || (name.starts_with(kHeads) && ancestor(own, is))));
+    };
+
+    // The branch that is checked out, with the files.
+    bool aside = false;    // the run's commits come, and not to where whoever takes is
+    if (now->branch != began->branch || now->head != began->head) {
+        const bool untouched = mine->branch == began->branch && mine->head == began->head
+                            && (now->branch.empty() || now->branch == mine->branch || comes(now->branch));
+        const bool together  = now->branch == began->branch && mine->branch == began->branch;
+        if (untouched || (together && ancestor(mine->head, now->head))) {
+            out.head     = now->head;
+            out.branch   = now->branch;
+            out.switched = now->branch != mine->branch;
+        } else if (together && !ancestor(now->head, mine->head)) {
+            const auto word = std::format("Merge what run {} committed", run);
+            const auto made = git(r.at, {"worktree", "add", "-q", "--detach", room, mine->head});
+            if (!made.ok()) return refuse(std::format("there is no room to join the commits: {}", made.why()));
+            out.room = room;
+            const auto merged = git(room, {"-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-edit", "-m", word, now->head});
+            if (!merged.ok()) {
+                Problems both;
+                for (const auto& file : parts(git(room, {"diff", "--name-only", "--diff-filter=U", "-z"}).out, '\0'))
+                    both.push_back({r.at + "/" + file, "was committed differently on both sides", {}});
+                if (both.empty()) both.push_back({r.at, std::format("the commits of both sides cannot be joined: {}", merged.why()), {}});
+                both.back().help = std::format("join them yourself, and take the rest after that: git merge {}", brought(run, now->branch));
+                static_cast<void>(git(r.at, {"worktree", "remove", "--force", room}));
+                return std::unexpected(std::move(both));
+            }
+            out.head = parts(git(room, {"rev-parse", "HEAD"}).out, '\n').front();
+        } else {
+            aside = true;
+        }
+    }
+
+    // Files that are git's to settle: those the run committed, and wrote nothing into since. Where its commits do
+    // not come to where whoever takes is, nothing of them is to appear there as if it were not committed.
+    if (aside || !out.room.empty()) {
+        const auto committed = [&](const std::string& a, const std::string& b) {
+            const auto none = [&] { return parts(git(r.at, {"hash-object", "-t", "tree", "--stdin"}).out, '\n').front(); };
+            return parts(git(r.at, {"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", a.empty() ? none() : a, b.empty() ? none() : b}).out, '\0');
+        };
+        const auto written = not_committed([&](std::vector<std::string> words) { return Git::run(r.at, theirs(When::now, r.at, std::move(words))); });
+        std::set<std::string> files;
+        files.insert_range(committed(began->head, now->head));
+        if (aside) {
+            for (const auto& f : files)
+                if (!written.contains(f)) out.ours.push_back(f);
+        } else {
+            files.insert_range(committed(mine->head, out.head));
+            const auto own = not_committed([&](std::vector<std::string> words) { return git(r.at, std::move(words)); });
+            for (const auto& f : files)
+                if (!written.contains(f) && !own.contains(f)) out.made.push_back(f);
+        }
+    }
+
+    // Every other name.
+    std::set<std::string> names;
+    for (const auto* side : {&*began, &*now})
+        for (const auto& name : side->names | std::views::keys) names.insert(name);
+    std::vector<std::string> tips;
+    if (now->head != began->head) tips.push_back(now->head);
+    for (const auto& name : names) {
+        const auto was = began->of(name), is = now->of(name), own = mine->of(name);
+        if (is == was || is == own) continue;
+        if (is.empty()) {
+            out.notes.push_back(std::format("the run removed {}, which is left: git branch -D {}", short_name(name), short_name(name)));
+            continue;
+        }
+        tips.push_back(is);
+        if (name == mine->branch) {
+            if (!aside) continue;    // it comes with HEAD
+        } else if (comes(name)) {
+            out.moves.push_back({name, is, own});
+            continue;
+        }
+        if (name.starts_with(kHeads) && ancestor(is, own)) continue;
+        out.kept = true;
+        out.notes.push_back(std::format("{} is another on both sides: the run's is {}", short_name(name), brought(run, name)));
+    }
+    if (!tips.empty()) {
+        std::vector<std::string> count {"rev-list", "--count"};
+        count.append_range(tips);
+        count.append_range(std::vector<std::string>{"--not", "--branches", "--tags"});
+        if (!mine->head.empty()) count.push_back(mine->head);
+        const auto said = git(r.at, std::move(count)).out;
+        std::from_chars(said.data(), said.data() + said.size(), out.commits);
+    }
+    return out;
+}
+
+Problems settle(const Git& git, Joining& j, RunId run) {
+    const auto& at   = j.repository.at;
+    const auto  word = std::format("luban: run {} taken", run);
+    const auto  wrong = [&](const Git::Ran& ran) {
+        j.kept = true;
+        return Problems{{at, std::format("the files are written, and git did not take the commits: {}", ran.why()),
+                         std::format("they are beneath refs/luban/run-{}", run)}};
+    };
+    std::string updates;
+    const auto update = [&](const std::string& name, const std::string& to, const std::string& from) {
+        updates += std::format("update {} {} {}\n", name, to, from.empty() ? std::string(to.size(), '0') : from);
+    };
+    for (const auto& m : j.moves) update(m.name, m.to, m.from);
+    if (!j.head.empty() && !j.switched && !j.branch.empty()) update(j.branch, j.head, j.from);
+    if (!updates.empty())
+        if (const auto done = git(at, {"update-ref", "-m", word, "--stdin"}, updates); !done.ok()) return wrong(done);
+    if (!j.head.empty() && j.switched && !j.branch.empty())
+        if (const auto done = git(at, {"symbolic-ref", "-m", word, "HEAD", j.branch}); !done.ok()) return wrong(done);
+    if (!j.head.empty() && j.branch.empty())
+        if (const auto done = git(at, {"update-ref", "--no-deref", "-m", word, "HEAD", j.head}); !done.ok()) return wrong(done);
+    if (j.head.empty()) return {};
+
+    // The index follows HEAD; what was staged stays staged, where it is of files the commits do not change.
+    const auto old = j.from.empty() ? parts(git(at, {"hash-object", "-w", "-t", "tree", "--stdin"}).out, '\n').front() : j.from;
+    if (!git(at, {"read-tree", "-i", "-m", old, j.head}).ok()) {
+        if (const auto done = git(at, {"read-tree", j.head}); !done.ok()) return wrong(done);
+        j.notes.push_back("what was staged is not staged any more: the same files are in the commits that came");
+    }
+    static_cast<void>(git(at, {"update-index", "-q", "--refresh"}));
+    return {};
+}
+
+void clear_away(const Git& git, const Joining& j, RunId run) {
+    const auto& at = j.repository.at;
+    if (!j.room.empty()) static_cast<void>(git(at, {"worktree", "remove", "--force", j.room}));
+    if (j.kept) return;
+    const auto names = git(at, {"for-each-ref", "--format=delete %(refname)", std::format("refs/luban/run-{}", run)});
+    if (names.ok() && !names.out.empty()) static_cast<void>(git(at, {"update-ref", "--stdin"}, names.out));
+}
+
+std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths) {
+    if (paths.empty()) return {};
+    std::string asked;
+    for (const auto& p : paths) asked += p + '\0';
+    return parts(git(at, {"check-ignore", "-z", "--stdin"}, asked).out, '\0') | std::ranges::to<std::set<std::string>>();
+}
+
+std::expected<std::vector<std::string>, std::string> commits_of(const Repository& r, const Theirs& theirs, const Git& git) {
+    const auto began = refs_of(git, r, through(theirs, When::began, r)), now = refs_of(git, r, through(theirs, When::now, r));
+    if (!began) return std::unexpected(began.error());
+    if (!now) return std::unexpected(now.error());
+    if (now->head.empty() || now->head == began->head) return std::vector<std::string>{};
+    std::vector<std::string> words {"log", "--no-show-signature", "--no-color", "--format=%h %s", now->head};
+    if (!began->head.empty()) words.push_back("^" + began->head);
+    words.push_back("--");
+    const auto said = Git::run(r.at, theirs(When::now, r.at, std::move(words)));
+    if (!said.ok()) return std::unexpected(said.why());
+    return parts(said.out, '\n');
+}
+
+}  // namespace luban::run

@@ -34,7 +34,8 @@ public:
     static std::optional<std::expected<Outside, Problems>> of_this_run();
 
     // One question. Where whoever answers has gone, the next one is asked; `brought` is what came with the answer.
-    Answer ask(std::string_view verb, const Json& with = Json::object(), Handles handles = {}, Handles* brought = nullptr);
+    Answer ask(std::string_view verb, const Json& with = Json::object(), Handles handles = {}, Handles* brought = nullptr,
+               std::chrono::milliseconds most = std::chrono::seconds{60});
     // One whose answer comes when something has happened, however long that takes.
     Answer wait(std::string_view verb, const Json& with);
 
@@ -51,12 +52,18 @@ private:
 // The address of a name in a directory of luban's.
 xbus::Address name_in(const std::filesystem::path& directory);
 
-// Starts the manager of a home as a program of its own: no terminal, no stream and no unit of the caller's.
-// Harmless where one runs.
+// Starts the manager of a home, or the one that keeps its versions, as a program of its own: no terminal, no
+// stream and no unit of the caller's. Harmless where one runs.
 std::expected<void, std::string> start_manager(const Home& home);
+std::expected<void, std::string> start_versions(const Home& home);
+
+// What copies whole directories takes as long as there is to copy.
+inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
 
 // How this program is started again, with these words after its name.
 std::vector<std::string> this_program(std::vector<std::string> words);
+// What the system calls this program, to be written down for whoever looks for it.
+std::string own_number();
 
 }  // namespace luban::run
 
@@ -66,6 +73,8 @@ import luban.xbus.raw;
 import openbus;
 import mcpplibs.os.env;
 import mcpplibs.os.process;
+import openkal.process;
+import openkal.types;
 
 namespace luban::run {
 
@@ -75,8 +84,6 @@ namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 
 constexpr auto kPatience = 10s;    // for a manager to start and answer, or for the next one to come
-constexpr auto kAsk      = 60s;    // for one answer
-constexpr auto kLong     = std::chrono::hours{24};
 
 // What a manager needs of its surroundings: none of the keys a person's shell may hold.
 constexpr std::string_view kKept[] = {
@@ -112,8 +119,18 @@ std::vector<std::string> this_program(std::vector<std::string> words) {
     return command;
 }
 
-std::expected<void, std::string> start_manager(const Home& home) {
-    const auto command = this_program({"__manager"});
+std::string own_number() {
+    kal_program_info self {};
+    self.self_size = sizeof self;
+    kal_process me {};
+    if (kal_process_self(&me) != kal_ok || kal_process_info(me, kal::process::info::id, &self) != kal_ok) return {};
+    return std::to_string(self.id);
+}
+
+namespace {
+
+std::expected<void, std::string> start_own(const Home& home, std::string word) {
+    const auto command = this_program({std::move(word)});
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.cwd = home.root;
     how.in = how.out = how.err = os::process::stdio::null;
@@ -131,6 +148,11 @@ std::expected<void, std::string> start_manager(const Home& home) {
     started->detach();
     return {};
 }
+
+}  // namespace
+
+std::expected<void, std::string> start_manager(const Home& home) { return start_own(home, "__manager"); }
+std::expected<void, std::string> start_versions(const Home& home) { return start_own(home, "__versions"); }
 
 std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOptions options) {
     Outside out;
@@ -192,13 +214,13 @@ std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patienc
                    home_ ? std::format("see the end of {}", home_->journal().string()) : std::string{});
 }
 
-Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Handles* brought) {
+Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Handles* brought, std::chrono::milliseconds most) {
     const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
     for (int attempt = 0;; ++attempt) {
         // Lent, so that what is asked can be asked again.
         Handles lent;
         for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
-        auto said = node_->call_with(prefix_ + std::string{verb}, body, std::move(lent), kAsk);
+        auto said = node_->call_with(prefix_ + std::string{verb}, body, std::move(lent), most);
         if (said) {
             std::string all;
             for (auto& reply : *said) {

@@ -1,252 +1,14 @@
 // Runs, for real: this test program plays the agents, and the luban built beside it runs them, each case with a
 // home and a manager of its own. The same image is what every system runs.
 import std;
-import luban.run.asking;
-import luban.run.home;
-import luban.run.record;
+import luban.run.test;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
-import mcpplibs.os.interrupt;
-import mcpplibs.os.process;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
-using luban::run::Json, luban::run::Record, luban::run::RunId, luban::run::State, luban::run::How;
-namespace os  = mcpplibs::os;
-namespace fs  = std::filesystem;
-namespace run = luban::run;
-using os::process::process, os::process::spawn_options, os::process::stdio;
-
-namespace {
-
-bool eventually(const std::function<bool()>& holds, std::chrono::milliseconds most = 15s) {
-    for (const auto end = std::chrono::steady_clock::now() + most; !holds(); std::this_thread::sleep_for(10ms))
-        if (std::chrono::steady_clock::now() > end) return false;
-    return true;
-}
-
-std::string read(const fs::path& file) {
-    std::ifstream in{file, std::ios::binary};
-    return {std::istreambuf_iterator<char>{in}, {}};
-}
-std::uintmax_t size_of(const fs::path& file) {
-    std::error_code e;
-    const auto n = fs::file_size(file, e);
-    return e ? 0 : n;
-}
-bool counts(const fs::path& counter) {
-    const auto from = size_of(counter);
-    return eventually([&] { return size_of(counter) > from + 2; });
-}
-bool stays(const fs::path& counter) {
-    const auto from = size_of(counter);
-    return !eventually([&] { return size_of(counter) != from; }, 300ms);
-}
-// Whether it comes to stay: what ends or holds still does so within a moment.
-bool comes_to_stay(const fs::path& counter) { return eventually([&] { return stays(counter); }); }
-
-// The `luban` under test: the loader of images, and the image.
-std::vector<std::string> luban_command() {
-    const auto* given = std::getenv("MCPP_BIN_LUBAN");
-    if (!given) skip("the program is given by `mcpp test`");
-    std::vector<std::string> out;
-    if (const auto loader = os::env::loader()) out.push_back(run::plain(loader->string()));
-    out.push_back(run::plain(given));
-    return out;
-}
-
-// ── the agents ───────────────────────────────────────────────────────
-
-constexpr std::string_view kEnough = ".enough";
-
-int count(const fs::path& file, const std::function<bool()>& over = [] { return false; }) {
-    for (int i = 0; i < 12000 && !over(); ++i) {
-        std::ofstream{file, std::ios::app} << '.';
-        if (fs::exists(file.string() + std::string{kEnough})) return 0;
-        std::this_thread::sleep_for(5ms);
-    }
-    return over() ? 7 : 3;
-}
-
-spawn_options again(std::string_view child, std::vector<std::string> words) {
-    auto command = child_command(child, words);
-    spawn_options how {.program = run::plain(command.front()), .args = {command.begin() + 1, command.end()}};
-    how.in = how.out = how.err = stdio::null;
-    return how;
-}
-
-// As a background service does it: a unit of its own, no terminal, nobody waits for it.
-bool in_the_background(std::string_view child, std::vector<std::string> words) {
-    auto how = again(child, std::move(words));
-    how.own_unit = how.no_terminal = true;
-    auto started = process::spawn(how);
-    if (!started) return false;
-    started->detach();
-    return true;
-}
-
-const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
-const child kCount{"count", [](std::vector<std::string> a) { return count(a.at(0)); }};
-// Starts a service in the background, then works itself.
-const child kFamily{"family", [](std::vector<std::string> a) { return in_the_background("count", {a.at(1)}) ? count(a.at(0)) : 9; }};
-// Starts one after the other, for as long as it lives.
-const child kBreed{"breed", [](std::vector<std::string> a) {
-    for (int i = 0; i < 4000; ++i) {
-        auto how = again("mark", {a.at(0)});
-        auto started = process::spawn(how);
-        if (started) started->detach();
-        std::this_thread::sleep_for(2ms);
-    }
-    return 3;
-}};
-const child kMark{"mark", [](std::vector<std::string> a) {
-    std::ofstream{a.at(0), std::ios::app} << '.';
-    return 0;
-}};
-// Hears a request to end, and does as asked or does not.
-const child kObey{"obey", [](std::vector<std::string> a) { return count(a.at(0), [] { return os::interrupt::requested(); }); }};
-const child kDeaf{"deaf", [](std::vector<std::string> a) {
-    static_cast<void>(os::interrupt::requested());
-    return count(a.at(0));
-}};
-// Says what it is given: its words, a variable and its input.
-const child kTell{"tell", [](std::vector<std::string> a) {
-    for (const auto& s : a) std::println("[{}]", s);
-    const auto* v = std::getenv("RUN_TEST");
-    std::println("{} {}", v ? v : "nothing", std::getenv("LUBAN_OUTSIDE") ? "in a run" : "in none");
-    std::string line;
-    while (std::getline(std::cin, line)) std::println("<{}>", line);
-    std::println(std::cerr, "said");
-    return 5;
-}};
-// Leaves a worker behind in the same unit.
-const child kLeave{"leave", [](std::vector<std::string> a) {
-    auto how = again("count", {a.at(0)});
-    auto started = process::spawn(how);
-    if (!started) return 9;
-    started->detach();
-    return 4;
-}};
-// Asks the luban it can reach, as any program in a run may, and ends as it ended.
-const child kAsk{"ask", [](std::vector<std::string> a) {
-    auto command = luban_command();
-    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.args.append_range(a);
-    how.in = how.out = how.err = stdio::inherit;
-    auto started = process::spawn(how);
-    if (!started) return 99;
-    const auto ended = started->wait();
-    return ended ? ended->shell_code() : 98;
-}};
-// The same, and works until it is ended.
-const child kSend{"send", [](std::vector<std::string> a) {
-    std::thread asks {[words = std::vector<std::string>{a.begin() + 1, a.end()}] {
-        auto how = again("ask", words);
-        if (auto started = process::spawn(how)) static_cast<void>(started->wait());
-    }};
-    asks.detach();
-    return count(a.at(0));
-}};
-
-// This test program as one of them: the image itself, which is started as any program is.
-std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
-    auto command = child_command(name, words);
-    if (os::env::loader()) command.erase(command.begin());
-    command.front() = run::plain(command.front());
-    return command;
-}
-
-// ── a home, and the luban of it ──────────────────────────────────────
-
-struct Said {
-    int         status { -1 };
-    std::string out, err;
-};
-
-class Luban {
-public:
-    run::Home home {run::plain(temp_dir().string()) + "/home"};
-    fs::path  here {run::plain(temp_dir().string())};
-
-    Luban() { fs::create_directories(home.root); }
-    ~Luban() {
-        for (const auto& [id, r] : runs(false)) static_cast<void>((*this)({"stop", "--now", std::to_string(id)}));
-    }
-
-    spawn_options how(std::vector<std::string> words) const {
-        auto command = luban_command();
-        spawn_options o {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-        o.args.append_range(words);
-        o.cwd = here;
-        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_NATIVE", std::nullopt}, {"RUN_TEST", "given"}};
-        for (const auto& [name, value] : more) o.env.emplace_back(name, value);
-        return o;
-    }
-    Said operator()(std::vector<std::string> words, std::string_view input = {}) const {
-        auto done = os::process::run(how(std::move(words)), os::process::bounds{.hard = 60s}, input);
-        expect(fatal(done.has_value())) << (done ? "" : done.error().message());
-        expect(fatal(!done->timed_out)) << "it did not end: " << done->out << done->err;
-        return {done->status.shell_code(), done->out, done->err};
-    }
-    // `luban run` in the background; its number once it is known.
-    process start(std::vector<std::string> options, std::vector<std::string> program, RunId& id) const {
-        const auto before = runs(true);
-        std::vector<std::string> words {"run"};
-        words.append_range(options);
-        words.push_back("--");
-        words.append_range(program);
-        auto o = how(std::move(words));
-        o.in = o.out = o.err = stdio::null;
-        o.own_unit = true;
-        auto started = process::spawn(o);
-        expect(fatal(started.has_value())) << (started ? "" : started.error().message());
-        const bool known = eventually([&] {
-            for (const auto& [n, r] : runs(true))
-                if (!before.contains(n) && r.state == State::running && !r.parent) id = n;
-            return id != 0;
-        });
-        expect(fatal(known)) << "no run was seen: " << (*this)({"ps", "--all"}).out << read(home.journal());
-        return std::move(*started);
-    }
-    Json listed(bool all) const {
-        const auto said = all ? (*this)({"ps", "--all", "--json"}) : (*this)({"ps", "--json"});
-        auto json = Json::parse(said.out, nullptr, false);
-        expect(fatal(json.is_array())) << said.out << said.err;
-        return json;
-    }
-    std::map<RunId, Record> runs(bool all) const {
-        std::map<RunId, Record> out;
-        for (const auto& one : listed(all)) {
-            const auto r = run::read_record(one);
-            expect(fatal(r.has_value())) << one.dump();
-            out.emplace(r->id, *r);
-        }
-        return out;
-    }
-    Record of(RunId id) const {
-        const auto all = runs(true);
-        expect(fatal(all.contains(id))) << id;
-        return all.at(id);
-    }
-    // A manager this case holds in its hand, and can end as nobody asks to be ended.
-    process manager() const {
-        auto o = how({"__manager"});
-        o.in = o.out = o.err = stdio::null;
-        o.own_unit = true;
-        auto started = process::spawn(o);
-        expect(fatal(started.has_value()));
-        expect(fatal(eventually([&] { return fs::exists(home.manager() / "program"); })));
-        return std::move(*started);
-    }
-
-    std::vector<std::pair<std::string, std::string>> more;
-};
-
-bool ended(const Luban& luban, RunId id) { return eventually([&] { return luban.of(id).state == State::ended; }); }
-bool whole(const Record& r) { return r.belonging != "grouped"; }
-
-}  // namespace
+using namespace testing;
 
 UTest Run__AProgramIsRunAsItIsTyped{"Run.AProgramIsRunAsItIsTyped", tag{"run"}, clause{"RUN-START"}, [] {
     const Luban luban;
@@ -305,8 +67,8 @@ UTest Run__StoppingOneEndsAllItStartedAndNothingElse{"Run.StoppingOneEndsAllItSt
     const Luban luban;
     const auto file = [&](std::string_view name) { return (luban.here / name).string(); };
     RunId one = 0, two = 0;
-    auto first  = luban.start({"--agent"}, agent("family", {file("one"), file("one-service")}), one);
-    auto second = luban.start({"--agent"}, agent("family", {file("two"), file("two-service")}), two);
+    auto first  = luban.start({"--agent", "--in", "direct"}, agent("family", {file("one"), file("one-service")}), one);
+    auto second = luban.start({"--agent", "--in", "direct"}, agent("family", {file("two"), file("two-service")}), two);
     for (const auto name : {"one", "one-service", "two", "two-service"}) expect(fatal(counts(file(name)))) << name;
 
     const auto r = luban.of(one);
@@ -382,7 +144,7 @@ UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}
     const auto a = luban.here / "a", b = luban.here / "b";
     RunId one = 0, two = 0;
     auto first  = luban.start({}, agent("count", {a.string()}), one);
-    auto second = luban.start({"--agent"}, agent("count", {b.string()}), two);
+    auto second = luban.start({"--agent", "--in", "direct"}, agent("count", {b.string()}), two);
     manager.kill();
     expect(counts(a) && counts(b)) << "nothing of it is the runs'";
     // The first ends while there is no manager, or while a guard starts one: its status is not lost.
@@ -445,9 +207,9 @@ UTest Run__ARunAskedForInARunIsBeneathIt{"Run.ARunAskedForInARunIsBeneathIt", ta
     const Luban luban;
     // The one inside has the streams of whoever asked for it, and its status comes back through both.
     auto words = agent("tell", {"inside"});
-    words.insert(words.begin(), {"run", "--agent", "--"});
+    words.insert(words.begin(), {"run", "--agent", "--in", "direct", "--"});
     auto outer = agent("ask", words);
-    outer.insert(outer.begin(), {"run", "--agent", "--"});
+    outer.insert(outer.begin(), {"run", "--agent", "--in", "direct", "--"});
     const auto said = luban(outer, "to the inner one\n");
     expect(eq(said.status, 5)) << said.err;
     expect(eq(said.out, "[inside]\ngiven in a run\n<to the inner one>\n"));
@@ -462,7 +224,7 @@ UTest Run__ARunAskedForInARunIsBeneathIt{"Run.ARunAskedForInARunIsBeneathIt", ta
     auto below = agent("count", {child.string()});
     below.insert(below.begin(), {parent.string(), "run", "--"});
     RunId id = 0;
-    auto works = luban.start({"--agent"}, agent("send", below), id);
+    auto works = luban.start({"--agent", "--in", "direct"}, agent("send", below), id);
     expect(fatal(counts(parent) && counts(child)));
     const auto now = luban.runs(false);
     expect(fatal(eq(now.size(), 2uz)));
@@ -481,7 +243,7 @@ UTest Run__NobodyPassesForAnother{"Run.NobodyPassesForAnother", tag{"run"}, clau
     const Luban luban;
     const auto counter = luban.here / "counter";
     RunId other = 0;
-    auto works = luban.start({"--agent"}, agent("count", {counter.string()}), other);
+    auto works = luban.start({"--agent", "--in", "direct"}, agent("count", {counter.string()}), other);
     expect(fatal(counts(counter)));
     // From inside a run only that run and those beneath it are there, whatever number is said.
     for (const auto verb : {"stop", "pause", "show"}) {

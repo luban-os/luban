@@ -27,6 +27,10 @@ struct Home {
     std::filesystem::path ending(RunId id) const { return run(id) / "ending.json"; }
     // All of luban's that the run's programs are given: the name they reach it by.
     std::filesystem::path door(RunId id) const { return run(id) / "door"; }
+    // The histories of the directories runs had branches of (luban.xfs), and what stands at that name for the
+    // programs of a run that has one: an empty directory.
+    std::filesystem::path versions() const { return root / "versions"; }
+    std::filesystem::path empty() const { return root / "empty"; }
     // What a person writes: environments, programs, agents, each a file or directory by its name.
     std::filesystem::path environments() const { return root / "environments"; }
     std::filesystem::path programs() const { return root / "programs"; }

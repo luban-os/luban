@@ -1,9 +1,8 @@
-# The program `luban`: a run is a program and a description of how it runs, started, listed, paused and ended
-# here (docs/runs.md). It is an ok image, the same bytes on every system, and is built for that target alone;
-# what it does not do yet it hands to `luban-native` (host/luban). A workspace of its own, so that the native
-# build of the repository does not take it in.
+# Runs: a program and how it runs, started, listed, paused and ended, and what it changed taken (docs/runs.md). The
+# root is the library `luban.run` and its tests; the program `luban` is apps/luban, an ok image, the same bytes on
+# every system. A workspace of its own, so that the native build of the repository does not take it in.
 [workspace]
-members = []
+members = ["apps/luban"]
 
 [workspace.package]
 mcpp = ">=2026.12.13.1"
@@ -19,9 +18,8 @@ description = "Luban's runs: a program and how it runs, started, listed, paused 
 license     = "Apache-2.0"
 repo        = "https://github.com/luban-os/luban"
 
-[targets.luban]
-kind = "bin"
-main = "src/main.cpp"
+[targets.run]
+kind = "lib"
 
 [build]
 sources = ["src/*.cppm"]
@@ -37,12 +35,12 @@ mcpplibs.os         = "0.4.22"
 nlohmann.json       = "3.12.0"
 marzer.tomlplusplus = "3.4.0"
 openlifa.openas     = "0.2.1"
-# Environments, the bus and the records, by commit until they are indexed.
+# Environments, the versions of files, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "14de73abecea08aacb1b60032d45a5d07ebb89aa" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "61ee6ca636c15704b68b9c5ceed668c74eee5f25" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "61ee6ca636c15704b68b9c5ceed668c74eee5f25" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "61ee6ca636c15704b68b9c5ceed668c74eee5f25" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "61ee6ca636c15704b68b9c5ceed668c74eee5f25" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "66759d5" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "7153ba470e9790f3bb4d479a3a837716e7060884" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "7153ba470e9790f3bb4d479a3a837716e7060884" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "7153ba470e9790f3bb4d479a3a837716e7060884" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.4.
 [target.'cfg(os = "openkal")']

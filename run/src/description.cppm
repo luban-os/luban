@@ -17,6 +17,9 @@ struct Asked {
     bool operator==(const Asked&) const = default;
 };
 
+// Who decides what nobody says.
+inline constexpr std::string_view kDefault = "the default", kOfAgents = "the default for an agent";
+
 // One source and what a person calls it.
 struct Source {
     std::string name;    // `the command line`, `programs/omp.toml`, `the default`
@@ -32,7 +35,7 @@ struct Said {
 struct Description {
     std::vector<std::string>         program;
     Said<std::string>                in;
-    Said<std::string>                files;
+    Said<std::string>                files;    // empty where only the environment says it
     Said<bool>                       agent;
     std::optional<Said<std::string>> as;
     Said<bool>                       detached;
@@ -43,8 +46,9 @@ struct Description {
 std::expected<Asked, std::string> read_asked(std::string_view toml);
 
 // The first source that says an item decides it. Naming an agent asks for one, and asking for none forgets the
-// name a later source gives. A run is `direct`, on the original files, by no agent, unless something says
-// otherwise.
+// name a later source gives. The environment says which files a run works on, where what names it does not; and
+// where only the files are named, the environment is the one that goes with them. With nothing said a program runs
+// `direct`, which in a run is where that runs, and an agent in a `branch`.
 Description described(std::span<const Source> sources);
 
 }  // namespace luban::run
@@ -56,8 +60,6 @@ import tomlplusplus;
 namespace luban::run {
 
 namespace {
-
-constexpr std::string_view kDefault = "the default";
 
 template <class T>
 std::optional<Said<T>> first(std::span<const Source> sources, std::optional<T> Asked::* item) {
@@ -112,8 +114,8 @@ std::expected<Asked, std::string> read_asked(std::string_view text) {
 
 Description described(std::span<const Source> sources) {
     Description out {.program  = {},
-                     .in       = first_or(sources, &Asked::in, std::string{"direct"}),
-                     .files    = first_or(sources, &Asked::files, std::string{"original"}),
+                     .in       = {},
+                     .files    = {},
                      .agent    = first_or(sources, &Asked::agent, false),
                      .as       = std::nullopt,
                      .detached = first_or(sources, &Asked::detached, false)};
@@ -130,6 +132,15 @@ Description described(std::span<const Source> sources) {
         }
         if (s.asked.agent) break;
     }
+    // Whoever names the environment without the files means the files that go with it.
+    for (const auto& s : sources) {
+        if (s.asked.files) out.files = {*s.asked.files, s.name};
+        if (s.asked.files || s.asked.in) break;
+    }
+    if (const auto in = first(sources, &Asked::in)) out.in = *in;
+    else if (!out.files.by.empty()) out.in = {out.files.value == "branch" ? "branch" : "direct", out.files.by};
+    else out.in = out.agent.value ? Said<std::string>{"branch", std::string{kOfAgents}} : Said<std::string>{"direct", std::string{kDefault}};
+    if (out.files.by.empty()) out.files.by = out.in.by;
     return out;
 }
 

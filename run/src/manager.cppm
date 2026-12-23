@@ -48,6 +48,10 @@ constexpr auto kTick    = 500ms;    // between looks at the runs whose guard doe
 constexpr auto kUnspoken = 10s;     // what a guard is given until it speaks
 constexpr auto kIdle    = 5s;       // without a run and without a question
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
+constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
+
+// Of a run beneath, never of one's own.
+constexpr std::string_view kOfWhoeverTakes[] = {"meet", "merge", "write", "decide"};
 
 Answer nothing() { return Json::object(); }
 
@@ -76,19 +80,33 @@ private:
 
     void offer(const std::string& prefix, From from);
     void attend(xbus::Call call, std::string_view verb, From from);
-    Answer answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later);
+    Answer answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out);
 
     Answer begin(const Json& with, From from);
     Answer start(const Json& with, From from, Handles streams);
     Answer hold(const Json& with, Handles brought);
+    Answer over(RunId id, const Json& with);
     Answer list(bool all, From from);
     Answer show(RunId id);
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
 
+    // Of the files of runs. The program that keeps their versions is asked by this one alone.
+    Answer versions(std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
+    Answer files(RunId id, Handles& out);
+    Answer open(RunId id, const Json& with, Handles& out);
+    Answer about_files(std::string_view verb, RunId id, const Json& with, From from, Handles brought);
+    Answer decide(RunId id, const Json& with);
+    Answer git(RunId id, const Json& with, Handles streams);
+    Answer still(RunId id, const std::function<Answer()>& what);
+    std::expected<Record, Problems> with_branches(RunId id, bool to_change) const;
+    std::optional<RunId>            owner_of(const Record& record, const std::string& at) const;
+
     std::expected<Record, Problems> admit(const Request& request, From from);
     std::expected<RunId, Problems>  meant(const Json& with, From from) const;
     std::expected<void, std::string> act(RunId id, std::string_view what);
+    std::expected<os::process::process, std::string> own_program(std::vector<std::string> words, const Handles& streams,
+                                                                 std::vector<std::pair<std::string, std::optional<std::string>>> variables = {}) const;
     Json use_of(RunId id);
 
     void open_door(RunId id);
@@ -105,8 +123,9 @@ private:
     std::map<RunId, Held> held_;
     xbus::Router router_;
     std::shared_ptr<xbus::Node> node_;
-    std::atomic<bool> over_ { false };
-    std::atomic<int>  attending_ { 0 };
+    std::atomic<bool>  over_ { false };
+    std::atomic<int>   attending_ { 0 };
+    std::atomic<RunId> attending_still_ { 0 };    // the run held for a moment now
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
 };
 
@@ -327,6 +346,24 @@ Answer Manager::begin(const Json& with, From from) {
     return to_json(*record);
 }
 
+// This program again, with other words and the streams of whoever asked.
+std::expected<os::process::process, std::string> Manager::own_program(std::vector<std::string> words, const Handles& streams,
+                                                                      std::vector<std::pair<std::string, std::optional<std::string>>> variables) const {
+    const auto command = this_program(std::move(words));
+    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.cwd = home_.root;
+    how.in = how.out = how.err = os::process::stdio::null;
+    std::vector<os::channel::stream> given;
+    for (const auto& s : streams) given.push_back(os::channel::stream::view(static_cast<std::uintptr_t>(s.value())));
+    const os::channel::stream** const slots[] = {&how.in_stream, &how.out_stream, &how.err_stream};
+    for (std::size_t i = 0; i < given.size() && i < std::size(slots); ++i) *slots[i] = &given[i];
+    how.own_unit = true;
+    how.env = std::move(variables);
+    auto started = os::process::process::spawn(how);
+    if (!started) return std::unexpected(started.error().message());
+    return std::move(*started);
+}
+
 // A run whose guard is started here: one asked for in another run, or one that goes on without a terminal.
 Answer Manager::start(const Json& with, From from, Handles streams) {
     auto run = begin(with, from);
@@ -336,20 +373,11 @@ Answer Manager::start(const Json& with, From from, Handles streams) {
         const std::scoped_lock held{lock_};
         held_[id].variables = with.value("variables", std::vector<std::string>{});
     }
-    const auto command = this_program({"__guard", std::to_string(id)});
-    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.cwd     = home_.root;
-    how.in = how.out = how.err = os::process::stdio::null;
-    std::vector<os::channel::stream> given;
-    for (const auto& s : streams) given.push_back(os::channel::stream::view(static_cast<std::uintptr_t>(s.value())));
-    const os::channel::stream** const slots[] = {&how.in_stream, &how.out_stream, &how.err_stream};
-    for (std::size_t i = 0; i < given.size() && i < std::size(slots); ++i) *slots[i] = &given[i];
-    how.own_unit = true;
-    auto started = os::process::process::spawn(how);
+    auto started = own_program({"__guard", std::to_string(id)}, streams);
     if (!started) {
         const std::scoped_lock held{lock_};
-        finish(id, {How::refused, 0, {{"its guard", std::format("cannot be started: {}", started.error().message()), {}}}});
-        return refused("its guard", std::format("cannot be started: {}", started.error().message()));
+        finish(id, {How::refused, 0, {{"its guard", std::format("cannot be started: {}", started.error()), {}}}});
+        return refused("its guard", std::format("cannot be started: {}", started.error()));
     }
     // Waited for so that nothing of it is left; what it has to say it says itself.
     std::thread([p = std::move(*started)]() mutable { static_cast<void>(p.wait()); }).detach();
@@ -378,7 +406,43 @@ Answer Manager::hold(const Json& with, Handles brought) {
     h.guarded = true;
     if (unit) h.unit = std::move(unit);
     if (first) note(luban::journal::Kind::Lifecycle, "started", *table_.find(*id));
+    // Held for a moment by a manager that ended before it let go.
+    if (table_.find(*id)->still && attending_still_ != *id) {
+        change(*id, [](Record& r) { r.still = false; });
+        if (table_.find(*id)->state == State::running)
+            std::thread([this, id = *id] { static_cast<void>(act(id, "resume")); }).detach();
+    }
     return Json{{"state", name_of(table_.find(*id)->state)}};
+}
+
+// Its guard has written the end down, and says whether something of it goes on and what its branches hold.
+Answer Manager::over(RunId id, const Json& with) {
+    {
+        const std::scoped_lock held{lock_};
+        if (const auto it = held_.find(id); it != held_.end()) it->second.guarded = false;
+        if (const auto changed = with.value("changed", std::vector<std::uint64_t>{}); !changed.empty())
+            change(id, [&](Record& r) {
+                for (std::size_t i = 0; i < r.branches.size() && i < changed.size(); ++i) r.branches[i].changed = changed[i];
+            });
+    }
+    settle(id);
+    bool nothing = false;
+    std::string_view state;
+    {
+        const std::scoped_lock held{lock_};
+        const auto& r = *table_.find(id);
+        state   = name_of(r.state);
+        nothing = r.waits() && (with.value("nothing", false) || (r.ending && r.ending->how == How::refused));
+    }
+    // Branches nobody changed are of no use to anybody; whoever waits for the run need not wait for that.
+    if (nothing) {
+        ++attending_;
+        std::thread([this, id] {
+            static_cast<void>(decide(id, {{"outcome", name_of(Outcome::none)}}));
+            --attending_;
+        }).detach();
+    }
+    return Json{{"state", state}};
 }
 
 Answer Manager::list(bool all, From from) {
@@ -436,7 +500,7 @@ Answer Manager::pause(RunId id, bool pause) {
 
 Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
     std::vector<RunId> family;
-    std::set<RunId> still;
+    std::set<RunId> still, lost;
     {
         const std::scoped_lock held{lock_};
         if (!table_.find(id)->active()) return nothing();
@@ -444,6 +508,7 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
             const auto* r = table_.find(one);
             if (!r->active()) continue;
             if (r->state == State::paused) still.insert(one);
+            if (r->state == State::lost) lost.insert(one);
             family.push_back(one);
             change(one, [](Record& r) { r.happen(Happened::stop_asked); });
             note(luban::journal::Kind::Lifecycle, "stopping", *r);
@@ -467,8 +532,23 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
         }
     if (asked) wait_for_the_end(grace);
     Problems wrong;
-    for (const auto one : left())
-        if (const auto done = act(one, "end"); !done) wrong.push_back({std::format("run {}", one), done.error(), {}});
+    for (const auto one : left()) {
+        const auto done = act(one, "end");
+        if (done) continue;
+        // Of one that was lost, whoever says it is to be over at once has looked for its programs.
+        if (lost.contains(one) && grace == 0ms) {
+            const std::scoped_lock held{lock_};
+            finish(one, {How::not_known, 0, {{"its end", "is the word of whoever stopped it: nothing here could tell", {}}}});
+        } else if (lost.contains(one)) {
+            wrong.push_back({std::format("run {}", one), "is lost: nothing here has a hand on its programs",
+                             std::format("look for them by name; once they are gone, luban stop --now {}", one)});
+            std::erase(family, one);
+            const std::scoped_lock held{lock_};
+            change(one, [](Record& r) { r.happen(Happened::not_told); });
+        } else {
+            wrong.push_back({std::format("run {}", one), done.error(), {}});
+        }
+    }
     // An end is told by the guard, or found by looking at the unit where there is none.
     for (const auto until = Clock::now() + 5s; !left().empty() && Clock::now() < until;) {
         for (const auto one : left()) {
@@ -488,7 +568,189 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
     return nothing();
 }
 
-Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later) {
+// ── the files ────────────────────────────────────────────────────────
+
+Answer Manager::versions(std::string_view verb, const Json& with, Handles handles, Handles* brought) {
+    const auto name = std::format("versions/{}", verb);
+    const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
+    for (int attempt = 0;; ++attempt) {
+        Handles lent;
+        for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
+        auto said = node_->call_with(name, body, std::move(lent), kLong);
+        if (said) {
+            std::string all;
+            for (auto& reply : *said) {
+                all += reply.body;
+                if (brought) std::ranges::move(reply.handles, std::back_inserter(*brought));
+            }
+            return answer_of(all);
+        }
+        const auto code = said.error().code;
+        if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || attempt == 3)
+            return refused("the versions of files", said.error().message, std::format("see the end of {}", home_.journal().string()));
+        if (const auto s = start_versions(home_); !s) return refused("the versions of files", std::format("cannot be had: {}", s.error()));
+        for (const auto until = Clock::now() + 10s; Clock::now() < until && !node_->call("versions/hello", "{}", 2s);) std::this_thread::sleep_for(5ms);
+    }
+}
+
+namespace {
+
+Json places_of(const Record& r) {
+    Json out = Json::array();
+    for (const auto& b : r.branches) {
+        Json one {{"at", b.at}};
+        const auto& places = r.environment.places;
+        if (const auto it = std::ranges::find(places, b.at, &subos::Place::at); it != places.end())
+            one.update({{"hidden", it->hidden}, {"read_only", it->read_only}});
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+}  // namespace
+
+// The run whose branch of `at` a run works on: its own, or that of the one it shares with.
+std::optional<RunId> Manager::owner_of(const Record& record, const std::string& at) const {
+    const auto id = record.branches.empty() ? record.shares : std::optional{record.id};
+    const std::scoped_lock held{lock_};
+    const auto* owner = id ? table_.find(*id) : nullptr;
+    if (!owner || owner->outcome != Outcome::undecided || !std::ranges::contains(owner->branches, at, &Branch::at)) return std::nullopt;
+    return id;
+}
+
+// Holds the programs of a run still while `what` goes on. Whatever comes of it, one that ran runs again; if this
+// program ends meanwhile, the next one sees to that.
+Answer Manager::still(RunId id, const std::function<Answer()>& what) {
+    static std::mutex one_at_a_time;
+    const std::scoped_lock one{one_at_a_time};
+    bool runs = false;
+    {
+        const std::scoped_lock held{lock_};
+        runs = table_.find(id)->state == State::running;
+        if (runs) {
+            attending_still_ = id;
+            change(id, [](Record& r) { r.still = true; });
+        }
+    }
+    const bool held_still = runs && act(id, "pause").has_value();
+    auto said = what();
+    bool resume = false;
+    if (runs) {
+        const std::scoped_lock held{lock_};
+        resume = held_still && table_.find(id)->state != State::paused;    // somebody may have paused it for good
+        change(id, [](Record& r) { r.still = false; });
+        attending_still_ = 0;
+    }
+    if (resume) static_cast<void>(act(id, "resume"));
+    return said;
+}
+
+// The directories a run works in, for its guard: a branch of each, made when they are asked for first, or those of
+// the run it shares them with. A branch asked for in a run that has one itself is of what that holds now.
+Answer Manager::files(RunId id, Handles& out) {
+    Record r;
+    std::optional<Record> above, shared;
+    {
+        const std::scoped_lock held{lock_};
+        r = *table_.find(id);
+        if (r.parent) if (const auto* p = table_.find(*r.parent)) above = *p;
+        if (r.shares) if (const auto* s = table_.find(*r.shares)) shared = *s;
+    }
+    if (r.shares) {
+        if (!shared || shared->outcome != Outcome::undecided) return refused(std::format("run {}", *r.shares), "has no files any more");
+        return versions("files", {{"run", shared->id}, {"places", places_of(*shared)}}, {}, &out);
+    }
+    Json ask {{"run", id}, {"places", places_of(r)}};
+    if (const auto owner = above ? owner_of(*above, r.branches.front().at) : std::nullopt) {
+        const auto now = still(*owner, [&] {
+            return versions("commit", {{"run", *owner}, {"places", ask["places"]}, {"label", std::format("before run {}", id)}});
+        });
+        if (!now) return now;
+        ask["of"] = *owner;
+        for (std::size_t i = 0; i < now->size() && i < ask["places"].size(); ++i) ask["places"][i]["version"] = (*now)[i]["version"];
+    }
+    auto made = versions("derive", ask, {}, &out);
+    if (!made) return made;
+    const std::scoped_lock held{lock_};
+    change(id, [&](Record& r) {
+        for (std::size_t i = 0; i < r.branches.size() && i < made->size(); ++i) r.branches[i].began = (*made)[i].value("began", std::string{});
+    });
+    return made;
+}
+
+// A run that has branches of its own, and whose changes may still be decided about.
+std::expected<Record, Problems> Manager::with_branches(RunId id, bool to_change) const {
+    const auto run = std::format("run {}", id);
+    const std::scoped_lock held{lock_};
+    const auto& r = *table_.find(id);
+    if (r.shares) return refused(run, std::format("works on the files of run {}", *r.shares));
+    if (r.branches.empty()) return refused(run, "works on the original files: what it changed is changed there");
+    if (r.outcome == Outcome::none) return refused(run, "changed nothing");
+    if (r.outcome != Outcome::undecided) return refused(run, std::format("had changes, which were {}", name_of(r.outcome)));
+    if (r.branches.front().began.empty()) return refused(run, "has no files yet");
+    if (to_change) {
+        if (r.active()) return refused(run, std::format("is {}", name_of(r.state)), std::format("luban stop {}, or wait for its end", id));
+        for (const auto& other : table_.all() | std::views::values)
+            if (other.active() && other.shares == id) return refused(run, std::format("has files run {} still works on", other.id), std::format("luban stop {}", other.id));
+    }
+    return r;
+}
+
+// Its directories to look at, as they are or as they were when it began.
+Answer Manager::open(RunId id, const Json& with, Handles& out) {
+    const auto r = with_branches(id, false);
+    if (!r) return std::unexpected(r.error());
+    return versions(with.value("began", false) ? "began" : "files", {{"run", id}, {"places", places_of(*r)}}, {}, &out);
+}
+
+Answer Manager::about_files(std::string_view verb, RunId id, const Json& with, From from, Handles brought) {
+    const auto r = with_branches(id, verb != "changes" && verb != "texts");
+    if (!r) return std::unexpected(r.error());
+    Json ask {{"run", id}, {"places", places_of(*r)}};
+    for (const auto* more : {"paths", "ours", "theirs", "settled", "merged", "fresh"})
+        if (const auto it = with.find(more); it != with.end()) ask[more] = *it;
+    // They come to whoever asks: a person's directory, or the branch of the run that asks.
+    std::optional<RunId> into;
+    if (from) {
+        Record asks;
+        {
+            const std::scoped_lock held{lock_};
+            asks = *table_.find(*from);
+        }
+        into = owner_of(asks, r->branches.front().at);
+        if (into) ask["of"] = *into;
+    }
+    const auto done = [&] { return versions(verb, ask, std::move(brought)); };
+    return into && verb == "meet" ? still(*into, done) : done();
+}
+
+// What becomes of a run's changes is decided once, and its branches are gone then.
+Answer Manager::decide(RunId id, const Json& with) {
+    const auto word    = with.value("outcome", std::string{});
+    const auto outcome = word == name_of(Outcome::taken) ? Outcome::taken : word == name_of(Outcome::dropped) ? Outcome::dropped : Outcome::none;
+    const auto r = with_branches(id, true);
+    if (!r) return std::unexpected(r.error());
+    if (auto gone = versions("drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;
+    const std::scoped_lock held{lock_};
+    change(id, [&](Record& r) { r.outcome = outcome; });
+    note(luban::journal::Kind::Lifecycle, name_of(outcome), *table_.find(id));
+    return nothing();
+}
+
+// git, where a run's directories are, for one that may not open them itself.
+Answer Manager::git(RunId id, const Json& with, Handles streams) {
+    std::vector<std::string> words {"__git", std::to_string(id)};
+    words.append_range(with.value("words", std::vector<std::string>{}));
+    // What the two sides of a fetch speak, which git says by this variable.
+    std::vector<std::pair<std::string, std::optional<std::string>>> variables;
+    if (const auto protocol = with.value("protocol", std::string{}); !protocol.empty()) variables.emplace_back("GIT_PROTOCOL", protocol);
+    auto started = own_program(std::move(words), streams, std::move(variables));
+    if (!started) return refused("git", started.error());
+    const auto ended = started->wait();
+    return Json{{"status", ended ? ended->shell_code() : 125}};
+}
+
+Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
     if (verb == "hello") return Json{{"protocol", kProtocol}};
     if (verb == "leave") {
         over_ = true;
@@ -513,16 +775,21 @@ Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus:
         change(*id, [](Record& r) { r.tried = true; });
         return nothing();
     }
-    if (verb == "over") {
-        // Its guard has written the end down, and says whether something of it goes on.
+    if (verb == "over") return over(*id, with);
+    if (verb == "files") return files(*id, out);
+    if (verb == "look") {
+        Record r;
         {
             const std::scoped_lock held{lock_};
-            if (const auto it = held_.find(*id); it != held_.end()) it->second.guarded = false;
+            r = *table_.find(*id);
         }
-        settle(*id);
-        const std::scoped_lock held{lock_};
-        return Json{{"state", name_of(table_.find(*id)->state)}};
+        return versions("look", {{"run", *id}, {"places", places_of(r)}});
     }
+    if (verb == "open") return open(*id, with, out);
+    if (verb == "git") return git(*id, with, call.take_handles());
+    if (from && *id == *from && std::ranges::contains(kOfWhoeverTakes, verb)) return refused(std::format("run {}", *id), "cannot decide about its own changes: whoever asked for it does");
+    if (verb == "changes" || verb == "texts" || verb == "meet" || verb == "merge" || verb == "write") return about_files(verb, *id, with, from, call.take_handles());
+    if (verb == "decide") return decide(*id, with);
     if (verb == "show") return show(*id);
     if (verb == "pause") return pause(*id, true);
     if (verb == "resume") return pause(*id, false);
@@ -544,10 +811,11 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
     asked_ = Clock::now().time_since_epoch().count();
     std::thread([this, call = std::move(call), verb = std::string{verb}, from]() mutable {
         const auto with = Json::parse(call.body().empty() ? "{}" : call.body(), nullptr, false);
-        bool later = false;
-        const Answer said = with.is_object() ? answer(verb, with, from, call, later) : refused("the question", "does not read");
+        bool    later = false;
+        Handles out;
+        const Answer said = with.is_object() ? answer(verb, with, from, call, later, out) : refused("the question", "does not read");
         if (!later) {
-            call.reply(body_of(said));
+            call.reply_with(body_of(said), std::move(out));
             call.end();
         }
         asked_ = Clock::now().time_since_epoch().count();
@@ -556,8 +824,9 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 }
 
 void Manager::offer(const std::string& prefix, From from) {
-    constexpr std::string_view everybody[] = {"hello", "start", "list", "show", "pause", "resume", "stop", "wait"};
-    constexpr std::string_view persons[]   = {"leave", "begin", "take", "try", "hold", "over"};
+    constexpr std::string_view everybody[] = {"hello", "start", "list", "show", "pause", "resume", "stop", "wait",
+                                              "changes", "texts", "meet", "merge", "write", "decide", "git"};
+    constexpr std::string_view persons[]   = {"leave", "begin", "take", "try", "hold", "over", "look", "files", "open"};
     const auto add = [&](std::string_view verb) {
         static_cast<void>(node_->offer(prefix + std::string{verb}, {}, [this, verb, from](xbus::Call c) { attend(std::move(c), verb, from); }));
     };
@@ -584,12 +853,17 @@ std::expected<void, std::string> Manager::run() {
             }
     }
     for (const auto id : active) open_door(id);
+    {
+        // Those that ended long ago are not told of any more, unless something of them waits for a decision.
+        const std::scoped_lock held{lock_};
+        std::vector<RunId> ended;
+        for (const auto& [id, record] : table_.all())
+            if (!record.active() && !record.waits()) ended.push_back(id);
+        for (std::size_t i = 0; i + kEnded < ended.size(); ++i) table_.forget(ended[i]);
+    }
     offer("runs/", std::nullopt);
     // For whoever looks for this program: a person, a test.
-    kal_program_info self {};
-    self.self_size = sizeof self;
-    if (kal_process me {}; kal_process_self(&me) == kal_ok && kal_process_info(me, kal::process::info::id, &self) == kal_ok)
-        static_cast<void>(write_file(home_.manager() / "program", std::to_string(self.id)));
+    static_cast<void>(write_file(home_.manager() / "program", own_number()));
     while (!over_ && !idle()) {
         look();
         std::this_thread::sleep_for(kTick);

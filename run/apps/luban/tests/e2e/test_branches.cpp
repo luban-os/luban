@@ -1,0 +1,366 @@
+// A run on a branch: the project stays as it is while the run works, and what it changed is looked at, taken or
+// dropped after that. The person of these cases has a project of git's, and goes on working in it.
+import std;
+import luban.run.test;
+import mcpplibs.mtest;
+import mcpplibs.os.env;
+
+using namespace mcpplibs::mtest;
+using namespace std::chrono_literals;
+using namespace testing;
+
+namespace {
+
+using Words = std::vector<std::string>;
+
+// A project with one commit, and a file nobody has committed.
+struct Project {
+    fs::path at;
+    explicit Project(const fs::path& where) : at(where) {
+        fs::create_directories(at);
+        git(at, {"init", "-q"});
+        write(at / ".gitignore", "built/\n.env\n");
+        write(at / "src/lines", "one\ntwo\nthree\nfour\nfive\nsix\nseven\n");
+        write(at / "src/other", "other\n");
+        write(at / ".env", "KEY=mine\n");
+        git(at, {"add", "."});
+        git(at, {"commit", "-q", "-m", "first"});
+        write(at / "notes", "mine, and in no commit\n");
+    }
+    std::string said(Words words) const { return git(at, std::move(words)); }
+    std::string text(std::string_view file) const { return read(at / file); }
+    bool        whole() const { return program("git", at, {"fsck", "--strict"}).status == 0; }
+    // What is not committed, a line for each.
+    std::string open() const { return said({"status", "--short", "-uall"}); }
+};
+
+// `luban run --branch` of an agent that does these steps in `at`; its run's number.
+RunId works(const Luban& luban, const fs::path& at, Words steps, Words options = {"--branch"}) {
+    auto words = agent("does", std::move(steps));
+    options.insert(options.begin(), "run");
+    options.push_back("--");
+    words.insert_range(words.begin(), options);
+    auto how = luban.how(words);
+    how.cwd = at;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->out + done->err : "it was not started");
+    return luban.runs(true).rbegin()->first;
+}
+
+Said decide(const Luban& luban, const char* what, RunId run, Words options = {"--yes"}) {
+    options.insert(options.begin(), {what, std::to_string(run)});
+    return luban(options);
+}
+
+// The files a run changed, as `luban diff` lists them.
+Words changed(const Luban& luban, RunId run) {
+    const auto said = luban({"diff", std::to_string(run), "--json"});
+    const auto json = Json::parse(said.out, nullptr, false);
+    expect(fatal(json.is_object() && json.contains("files"))) << said.out << said.err;
+    Words out;
+    for (const auto& f : json["files"]) out.push_back(std::format("{} {}", f.value("what", ""), f.value("path", "")));
+    return out;
+}
+
+std::string outcome(const Luban& luban, RunId run) { return std::string{run::name_of(luban.of(run).outcome)}; }
+
+// Whether this system shows a directory at the name of another; elsewhere the branch is at a path of its own.
+bool at_its_name(const Luban& luban, RunId run) {
+    return std::ranges::none_of(luban.of(run).notes, [](const auto& n) { return n.what.contains("for the run"); });
+}
+
+}  // namespace
+
+// Wherever in it the run starts, and wherever the repository is.
+UTest Branch__TheProjectStaysAsItIs{"Branch.TheProjectStaysAsItIs", tag{"branch"}, clause{"RUN-BRANCH"}, clause{"RUN-PROJECT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const Project lib{luban.here / "lib"};
+    p.said({"worktree", "add", "-q", (luban.here / "tree").string(), "-b", "beside"});
+    write(luban.here / "tree" / "notes", "in the other tree\n");
+    p.said({"submodule", "add", "-q", lib.at.string(), "deep/lib"});
+    write(luban.here / "plain/file", "plain\n");
+    // What git writes for itself when it is asked is not a change of the run's.
+    for (const auto& at : {p.at, luban.here / "tree", p.at / "deep/lib"}) git(at, {"status", "--short"});
+
+    const auto before = shape(luban.here);
+    const Words commits {"write", "src/lines", "changed\n", ";", "write", "made", "new\n", ";", "git", "add", "-A", ";", "git", "commit", "-q", "-m", "the run's",
+                         ";", "remove", "src/other", ";", "git", "branch", "one-more"};
+    for (const auto& [name, at] : {std::pair{"its top", p.at}, std::pair{"a worktree", luban.here / "tree"}, std::pair{"a submodule", p.at / "deep/lib"}}) {
+        const auto run = works(luban, at, commits);
+        const auto after = shape(luban.here);
+        expect(before == after) << name << "\n" << differs(before, after);
+        expect(eq(changed(luban, run), Words{"added made", "changed src/lines", "removed src/other"})) << name;
+        const auto said = luban({"diff", std::to_string(run)}).out;
+        expect(said.contains("the run's") && said.contains("1 commit")) << said;
+        expect(eq(decide(luban, "drop", run).status, 0) && shape(luban.here) == before) << name;
+        expect(eq(outcome(luban, run), "dropped"));
+    }
+    // In a directory of it, all of the project is branched, and the run is where the person was.
+    const auto within = works(luban, p.at / "src", {"write", "lines", "changed\n", ";", "write", "../made", "new\n", ";", "where"});
+    expect(eq(changed(luban, within), Words{"added made", "changed src/lines"}));
+    expect(shape(luban.here) == before) << differs(before, shape(luban.here));
+    // A directory in no project is one by itself.
+    const auto plain = works(luban, luban.here / "plain", {"write", "file", "changed\n", ";", "write", "deep/file", "new\n"});
+    expect(eq(changed(luban, plain), Words{"added deep/file", "changed file"}));
+    expect(shape(luban.here) == before) << differs(before, shape(luban.here));
+    expect(eq(decide(luban, "take", plain).status, 0) && eq(read(luban.here / "plain/file"), "changed\n") && eq(read(luban.here / "plain/deep/file"), "new\n"));
+}};
+
+UTest Branch__WhatIsNoProjectIsRefused{"Branch.WhatIsNoProjectIsRefused", tag{"branch"}, clause{"RUN-PROJECT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto refused = [&](const fs::path& at, std::string_view why) {
+        auto words = agent("exit", {"0"});
+        words.insert(words.begin(), {"run", "--branch", "--"});
+        auto how = luban.how(words);
+        how.cwd = at;
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        expect(ne(done->status.shell_code(), 0) && done->err.contains(why)) << at.string() << ": " << done->err;
+    };
+    refused(p.at / ".git", "git directory");
+    refused(p.at / ".git/refs", "git directory");
+    refused(luban.home.root.parent_path(), "where luban keeps its own files");
+    write(luban.here / "broken/.git", "gitdir: ../nowhere\n");
+    refused(luban.here / "broken", "no git directory");
+    write(luban.here / "strange/.git", "something else\n");
+    refused(luban.here / "strange", "does not say where");
+
+    Luban led {};
+    led.more = {{"GIT_DIR", (p.at / ".git").string()}};
+    auto words = agent("exit", {"0"});
+    words.insert(words.begin(), {"run", "--branch", "--"});
+    const auto said = led(words);
+    expect(ne(said.status, 0) && said.err.contains("GIT_DIR")) << said.err;
+}};
+
+UTest Branch__BothSidesAreThereAfterTaking{"Branch.BothSidesAreThereAfterTaking", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    p.said({"commit", "-q", "--allow-empty", "-m", "second"});
+    write(p.at / "src/lines", "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n");    // the person's, not committed
+    const auto run = works(luban, p.at, {"write", "src/lines", "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n", ";", "write", "made", "new\n", ";",
+                                         "git", "add", "made", ";", "git", "commit", "-q", "-m", "the run's", ";", "git", "branch", "one-more", ";",
+                                         "git", "tag", "v1", ";", "write", "loose", "not committed\n", ";", "add", "notes", "and the run's\n"});
+    // Meanwhile the person goes on, in the same files.
+    write(p.at / "src/lines", "one\ntwo\nthree\nFOUR\nfive\nsix\nSEVEN\n");
+    write(p.at / "mine", "made meanwhile\n");
+    const auto taken = decide(luban, "take", run);
+    expect(eq(taken.status, 0)) << taken.err;
+    expect(taken.out.contains("1 commit")) << taken.out;
+    expect(eq(p.text("src/lines"), "ONE\ntwo\nthree\nFOUR\nfive\nsix\nSEVEN\n"));
+    expect(eq(p.text("notes"), "mine, and in no commit\nand the run's\n") && eq(p.text("mine"), "made meanwhile\n") && eq(p.text("loose"), "not committed\n"));
+    expect(eq(p.said({"log", "--format=%s"}), "the run's\nsecond\nfirst"));
+    expect(eq(p.said({"rev-parse", "one-more", "v1"}), p.said({"rev-parse", "HEAD", "HEAD"})));
+    expect(eq(p.open(), " M src/lines\n?? loose\n?? mine\n?? notes")) << p.open();
+    expect(p.whole() && p.said({"for-each-ref", "refs/luban"}).empty());
+    expect(eq(outcome(luban, run), "taken"));
+    const auto again = decide(luban, "take", run);
+    expect(ne(again.status, 0) && again.err.contains("taken")) << again.err;
+
+    // Both have committed: git joins them.
+    const auto other = works(luban, p.at, {"write", "src/other", "the run's\n", ";", "git", "commit", "-q", "-m", "of the run", "src/other", ";",
+                                           "write", "late", "after its commit\n"});
+    write(p.at / "own", "own\n");
+    p.said({"add", "own", "src/lines"});
+    p.said({"commit", "-q", "-m", "of the person"});
+    const auto joined = decide(luban, "take", other);
+    expect(eq(joined.status, 0)) << joined.err;
+    expect(eq(p.said({"log", "--format=%s", "--no-merges", "-3"}), p.said({"log", "--format=%s", "--no-merges", "-3"})));
+    const auto log = p.said({"log", "--format=%s"});
+    expect(log.contains("of the run") && log.contains("of the person") && log.contains("Merge what run")) << log;
+    expect(eq(p.said({"show", "HEAD:src/other"}), "the run's") && eq(p.said({"show", "HEAD:own"}), "own"));
+    expect(eq(p.open(), "?? late\n?? loose\n?? mine\n?? notes")) << p.open();
+    expect(p.whole() && p.said({"worktree", "list"}).find('\n') == std::string::npos);
+}};
+
+UTest Branch__WhatDoesNotJoinIsSaidAndNothingIsWritten{"Branch.WhatDoesNotJoinIsSaidAndNothingIsWritten", tag{"branch"}, clause{"RUN-CONFLICT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const Words theirs {"write", "src/lines", "THEIRS\ntwo\nthree\nfour\nfive\nsix\nseven\n", ";", "write", "made", "new\n"};
+    const auto one = works(luban, p.at, theirs), two = works(luban, p.at, theirs);
+    write(p.at / "src/lines", "MINE\ntwo\nthree\nfour\nfive\nsix\nseven\n");
+    const auto before = shape(p.at);
+    const auto refused = decide(luban, "take", one);
+    expect(eq(refused.status, 1) && refused.err.contains("src/lines") && refused.err.contains("--mine")) << refused.err;
+    expect(shape(p.at) == before) << differs(before, shape(p.at));
+    expect(eq(outcome(luban, one), "undecided"));
+    // Without a terminal nobody can agree, and that is said.
+    const auto nobody = luban({"take", std::to_string(one), "--mine"});
+    expect(eq(nobody.status, 1) && nobody.err.contains("--yes") && shape(p.at) == before) << nobody.err;
+
+    expect(eq(decide(luban, "take", one, {"--yes", "--mine"}).status, 0));
+    expect(p.text("src/lines").starts_with("MINE\n") && eq(p.text("made"), "new\n"));
+    expect(eq(decide(luban, "take", two, {"--yes", "--theirs"}).status, 0) && p.text("src/lines").starts_with("THEIRS\n"));
+
+    // Commits that do not join are the person's to join; the rest is taken after that.
+    p.said({"checkout", "-q", "."});
+    const auto three = works(luban, p.at, {"write", "src/other", "of the run\n", ";", "git", "commit", "-q", "-m", "the run's", "src/other", ";", "write", "loose", "l\n"});
+    write(p.at / "src/other", "of the person\n");
+    p.said({"commit", "-q", "-m", "the person's", "src/other"});
+    const auto head = p.said({"rev-parse", "HEAD"});
+    const auto clash = decide(luban, "take", three);
+    const auto name  = std::format("refs/luban/run-{}/heads/main", three);
+    expect(eq(clash.status, 1) && clash.err.contains("src/other") && clash.err.contains("git merge " + name)) << clash.err;
+    expect(eq(p.said({"rev-parse", "HEAD"}), head) && !fs::exists(p.at / "loose"));
+    expect(ne(program("git", p.at, {"merge", "-q", name}).status, 0));
+    write(p.at / "src/other", "of both\n");
+    p.said({"commit", "-q", "-a", "-m", "joined"});
+    const auto rest = decide(luban, "take", three);
+    expect(eq(rest.status, 0)) << rest.err;
+    expect(eq(p.text("src/other"), "of both\n") && eq(p.text("loose"), "l\n") && eq(p.said({"show", "HEAD:src/other"}), "of both"));
+    expect(p.said({"for-each-ref", "refs/luban"}).empty() && p.whole());
+}};
+
+UTest Branch__WhatWasBuiltAndWhatIsAPersonsStays{"Branch.WhatWasBuiltAndWhatIsAPersonsStays", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "built/one", "built before\n");
+    const Words steps {"read", ".env", ";", "read", "built/one", ";", "write", ".env", "KEY=theirs\n", ";", "write", "built/deep/two", "built\n", ";",
+                       "write", "src/new", "new\n"};
+    const auto run = works(luban, p.at, steps);
+    const auto said = luban({"diff", std::to_string(run)});
+    expect(eq(changed(luban, run), Words{"added src/new"}) && said.out.contains(".env") && said.out.contains("1 file git ignores")) << said.out;
+    expect(eq(decide(luban, "take", run).status, 0));
+    expect(eq(p.text(".env"), "KEY=mine\n") && !fs::exists(p.at / "built/deep") && eq(p.text("src/new"), "new\n"));
+    const auto more = works(luban, p.at, {"write", "built/deep/two", "built\n"});
+    expect(eq(decide(luban, "take", more, {"--yes", "--ignored"}).status, 0) && eq(p.text("built/deep/two"), "built\n"));
+}};
+
+UTest Branch__ARunThatChangesNothingLeavesNothing{"Branch.ARunThatChangesNothingLeavesNothing", tag{"branch"}, clause{"RUN-DROP"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto run = works(luban, p.at, {"git", "status", "--short", ";", "read", "src/lines"});
+    expect(eventually([&] { return outcome(luban, run) == "none"; }));
+    expect(!luban({"ps"}).out.contains("waiting"));
+    expect(luban({"diff", std::to_string(run)}).err.contains("changed nothing"));
+    const auto left = works(luban, p.at, {"write", "made", "new\n"});
+    expect(luban({"ps"}).out.contains(std::format("run {}", left)));
+    expect(ne(luban({"drop", std::to_string(left)}).status, 0)) << "nobody has agreed";
+    expect(eq(decide(luban, "drop", left).status, 0) && !luban({"ps"}).out.contains("waiting"));
+}};
+
+// An agent another one asks for begins with what that one has now, and gives it back to it.
+UTest Branch__AnAgentsAgentBranchesFromIt{"Branch.AnAgentsAgentBranchesFromIt", tag{"branch"}, clause{"RUN-SUB-AGENT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto before = shape(p.at);
+    auto below = agent("does", {"read", "made", ";", "write", "made", "by the first, then the second\n", ";", "write", "deep/second", "second\n", ";",
+                                "git", "add", "-A", ";", "git", "commit", "-q", "-m", "the second's"});
+    // The words of the inner one have separators of their own, which are not the outer one's.
+    const auto inner = luban.home.root / "inner.toml";
+    Json words = below;
+    write(inner, std::format("program = {}\nagent = true\n", words.dump()));
+    const auto run = works(luban, p.at, {"write", "made", "by the first\n", ";", "luban", "run", "--from", run::plain(inner.string()), ";",
+                                         "read", "made", ";", "luban", "diff", "2", ";", "luban", "take", "2", "--yes", ";", "read", "made", ";",
+                                         "read", "deep/second", ";", "git", "log", "--format=%s"}, {"--agent"});
+    const auto all = luban.runs(true);
+    expect(fatal(eq(all.size(), 2uz))) << luban({"ps", "--all"}).out;
+    expect(eq(run, 2ull) && eq(all.at(2).parent.value_or(0), 1ull) && eq(all.at(2).environment.name, "branch"));
+    expect(eq(outcome(luban, 2), "taken") && eq(outcome(luban, 1), "undecided"));
+    expect(shape(p.at) == before) << differs(before, shape(p.at));
+    expect(eq(changed(luban, 1), Words{"added deep/second", "added made"}));
+    // Of its own changes a run does not decide.
+    auto itself = agent("ask", {"take", "3", "--yes"});
+    itself.insert(itself.begin(), {"run", "--branch", "--"});
+    auto how = luban.how(itself);
+    how.cwd = p.at;
+    const auto refused = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(refused.has_value()));
+    expect(ne(refused->status.shell_code(), 0) && refused->err.contains("cannot decide")) << (refused ? refused->err : "");
+
+    expect(eq(decide(luban, "take", 1).status, 0));
+    expect(eq(p.text("made"), "by the first, then the second\n") && eq(p.text("deep/second"), "second\n"));
+    expect(eq(p.said({"log", "--format=%s"}), "the second's\nfirst") && p.whole());
+}};
+
+// A run asked for in one that has a branch, without a word on where, works where that one does.
+UTest Branch__WithoutAWordARunWorksWhereItWasAskedFor{"Branch.WithoutAWordARunWorksWhereItWasAskedFor", tag{"branch"}, clause{"RUN-SUB-AGENT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto inner = luban.home.root / "inner.toml";
+    write(inner, std::format("program = {}\n", Json(agent("does", {"write", "made", "in the same place\n"})).dump()));
+    const auto original = luban.home.root / "original.toml";
+    write(original, std::format("program = {}\nin = \"direct\"\n", Json(agent("does", {"write", "made", "in the original\n"})).dump()));
+    works(luban, p.at, {"luban", "run", "--from", run::plain(inner.string()), ";", "read", "made"});
+    expect(eq(luban.of(2).shares.value_or(0), 1ull) && !fs::exists(p.at / "made"));
+    expect(eq(changed(luban, 1), Words{"added made"}));
+    expect(luban({"diff", "2"}).err.contains("run 1"));
+    // Nor does it reach the original by asking for it.
+    auto words = agent("ask", {"run", "--from", run::plain(original.string())});
+    words.insert(words.begin(), {"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd = p.at;
+    const auto refused = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(refused.has_value()));
+    expect(ne(refused->status.shell_code(), 0) && refused->err.contains("host's own")) << (refused ? refused->err : "");
+    expect(!fs::exists(p.at / "made"));
+}};
+
+UTest Branch__TheHistoriesAreNotInARunsReach{"Branch.TheHistoriesAreNotInARunsReach", tag{"branch"}, clause{"RUN-HISTORIES"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    auto words = agent("does", {"list", run::plain(luban.home.versions().string()), ";", "write", "made", "new\n"});
+    words.insert(words.begin(), {"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd = p.at;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
+    if (!at_its_name(luban, 1)) skip("this system shows a directory at no name but its own");
+    expect(done->out.empty()) << done->out;
+    expect(!fs::is_empty(luban.home.versions()));
+}};
+
+// Whoever keeps the versions may end at any moment: a run holds its files itself.
+UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTheVersionsMayEnd", tag{"branch"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto before = shape(p.at);
+    auto manager = luban.manager();
+    const auto ready = luban.home.root / "ready", enough = luban.home.root / "enough";
+    auto words = agent("does", {"write", "made", "before\n", ";", "say", run::plain(ready.string()), ";", "await", run::plain(enough.string()), ";", "add", "made", "after\n"});
+    words.insert(words.begin(), {"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd = p.at;
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    expect(fatal(works.has_value()));
+    expect(fatal(eventually([&] { return fs::exists(ready); })));
+    luban.end("versions");
+    expect(eq(changed(luban, 1), Words{"added made"})) << "asked while the run goes on, of another program that keeps them";
+    manager.kill();
+    expect(eq(changed(luban, 1), Words{"added made"}));
+    write(enough, ".");
+    expect(eq(works->wait()->shell_code(), 0) && shape(p.at) == before);
+    expect(eq(decide(luban, "take", 1).status, 0) && eq(p.text("made"), "before\nafter\n"));
+}};
+
+// Ended anywhere, asking again does the rest: of whoever keeps the versions, and of the command itself.
+UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    std::mt19937 random {20261223};
+    for (int round = 0; round < 12; ++round) {
+        const auto file = std::format("of-{}", round);
+        const auto run  = works(luban, p.at, {"write", file, file, ";", "git", "add", file, ";", "git", "commit", "-q", "-m", file, ";",
+                                              "add", "src/lines", file + "\n", ";", "write", "deep/" + file, file});
+        auto how = luban.how({"take", std::to_string(run), "--yes"});
+        how.in = how.out = how.err = stdio::null;
+        auto takes = process::spawn(how);
+        expect(fatal(takes.has_value()));
+        std::this_thread::sleep_for(std::chrono::milliseconds{random() % 160});
+        if (round % 3 == 0) takes->kill();
+        else luban.end(round % 3 == 1 ? "versions" : "program");
+        static_cast<void>(takes->wait());
+        if (outcome(luban, run) == "undecided") {
+            const auto again = decide(luban, "take", run);
+            expect(eq(again.status, 0)) << round << ": " << again.err;
+        }
+        expect(eq(p.text(file), file) && eq(p.text("deep/" + file), file) && p.text("src/lines").ends_with(file + "\n")) << round;
+        expect(p.said({"log", "-1", "--format=%s"}) == file && p.whole()) << round;
+        const auto open = p.open();
+        expect(open.contains(" M src/lines") && !open.contains(" D ") && !open.contains(std::format("?? {}\n", file)) && !open.contains(".xfs-writing")) << round << "\n" << open;
+        for (std::size_t from = 0, n = 0; (from = p.text("src/lines").find(file + "\n", from)) != std::string::npos; ++from) expect(lt(n++, 1uz)) << "taken twice";
+    }
+}};

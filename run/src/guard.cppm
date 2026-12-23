@@ -47,6 +47,7 @@ void say(std::string_view what, const Problems& problems);
 module :private;
 
 import luban.run.kind;
+import luban.run.places;
 import luban.run.table;
 import luban.run.use;
 import luban.subos.core;
@@ -64,6 +65,7 @@ namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 
 constexpr auto kGrace = 5s;    // from the request to end this program to ending the run
+constexpr std::uint64_t kMuch = 512u << 20;    // bytes nobody copies unnoticed
 
 }  // namespace
 
@@ -197,12 +199,14 @@ struct Refusal {
 
 using Started = std::expected<subos::Unit, Refusal>;
 
-Started start(const Record& record, std::vector<std::string> variables, Problems& notes) {
-    auto plan = subos::plan(record.environment, subos::abilities());
-    if (!plan) return std::unexpected(Refusal{kFailed, std::move(plan.error())});
-    notes = plan->notes;
-    auto running = subos::Running::open(std::move(*plan), {});
-    if (!running) return std::unexpected(Refusal{kFailed, std::move(running.error())});
+Started start(const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes) {
+    auto opened = open_in(record.environment, places, notes);
+    if (!opened) return std::unexpected(Refusal{kFailed, std::move(opened.error())});
+    for (const auto& at : opened->elsewhere) {
+        std::println(std::cerr, "luban: run {} works on {} at {}: this system shows a directory at no other name than its own", record.id, at, places.where(at));
+        notes.push_back({at, std::format("is at {} for the run", places.where(at)), {}});
+    }
+    auto* const running = &opened->running;
     auto unit = running->start({.path = record.path, .arguments = record.arguments, .variables = std::move(variables), .work = record.work});
     if (unit) return std::move(*unit);
     const auto& failure = unit.error();
@@ -226,10 +230,11 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     auto& manager = post.manager();
     const Json which {{"run", record.id}};
     // What it is told last, whatever became of it: written down first.
+    Json found = which;
     const auto over = [&](const Ended& ended) {
         if (const auto written = write_ending(home, record.id, ended); !written)
             say(std::format("how run {} ended could not be written down", record.id), {{"", written.error(), {}}});
-        static_cast<void>(manager.ask("over", which));
+        static_cast<void>(manager.ask("over", found));
         return status_of(ended.ending);
     };
 
@@ -241,12 +246,24 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     }
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
     variables.push_back(std::format("{}={}", kOutside, home.door(record.id).string()));
+    const auto refuse = [&](int status, const Problems& why) {
+        say("nothing was started", why);
+        return over({{How::refused, status, why}, now(), false});
+    };
+    // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.
+    if (!record.branches.empty())
+        if (const auto much = manager.ask("look", which, {}, nullptr, kLong); much)
+            for (const auto& one : *much)
+                if (!one.value("known", true) && one.value("bytes", std::uint64_t{0}) > kMuch)
+                    std::println(std::cerr, "luban: {} is recorded for the first time: {} files, {:.1f} GB", one.value("at", std::string{}),
+                                 one.value("files", std::uint64_t{0}), static_cast<double>(one.value("bytes", std::uint64_t{0})) / 1e9);
+    const auto places = places_of(home, manager, record);
+    if (!places) return refuse(kFailed, places.error());
+    if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     Problems notes;
-    auto unit = start(record, std::move(variables), notes);
-    if (!unit) {
-        say("nothing was started", unit.error().why);
-        return over({{How::refused, unit.error().status, unit.error().why}, now(), false});
-    }
+    auto unit = start(record, *places, std::move(variables), notes);
+    if (!unit) return refuse(unit.error().status, unit.error().why);
+    std::ranges::copy(places->notes, std::back_inserter(notes));
 
     const bool given = subos::abilities().transfers && unit->belonging() != subos::Belonging::grouped;
     const Json holds = [&] {
@@ -264,19 +281,21 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         // Asked to end before it had started: it does now.
         if (told && told->value("state", std::string{}) == name_of(State::stopping)) static_cast<void>(unit->stop());
     };
-    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit](xbus::Call call) mutable {
+    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places](xbus::Call call) mutable {
         const auto json = Json::parse(call.body(), nullptr, false);
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
         std::expected<void, subos::Failure> done;
+        Handles out;
         Answer said = Json::object();
         if (what == "ask") done = unit.ask_stop();
         else if (what == "pause") done = unit.pause();
         else if (what == "resume") done = unit.resume();
         else if (what == "end") done = unit.stop();
         else if (what == "use") said = use_json(unit);
+        else if (what == "files") said = places->given_away(out);
         else said = refused("the guard", std::format("does not know `{}`", what));
         if (!done) said = refused("the run", done.error().what);
-        call.reply(body_of(said));
+        call.reply_with(body_of(said), std::move(out));
         call.end();
     }));
     hold();
@@ -312,6 +331,17 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         left = false;
     }
     if (left) std::println(std::cerr, "luban: run {} goes on with what it started: luban ps, luban stop {}", record.id, record.id);
+    else if (!record.branches.empty()) {
+        const auto changes = manager.ask("changes", which, {}, nullptr, kLong);
+        if (!changes) say(std::format("what run {} changed is not known", record.id), changes.error());
+        else {
+            const auto told = summary_of(*changes);
+            found["changed"] = std::vector{told.files};
+            found["nothing"] = told.files == 0 && !told.commits;
+            if (told.files != 0 || told.commits)
+                std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);
+        }
+    }
     post.on_another({});
     const int status = over({exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}}, now(), left});
     manager.node()->withdraw(std::format("guard/{}", record.id));

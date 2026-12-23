@@ -22,6 +22,8 @@ import luban.run.home;
 import luban.run.manager;
 import luban.run.record;
 import luban.run.table;
+import luban.run.take;
+import luban.run.versions;
 import luban.subos.core;
 import luban.subos.core.path;
 import openas;
@@ -50,8 +52,10 @@ const spec::CommandSpec& tree() {
         .children = {
             {.name = "run", .description = "Run a program, and know it: what it starts, how it ends",
              .arguments = {{"program", "The program and its arguments", true, true, true}},
-             .options = {{"--agent", "It is an agent: a new one, called after the program"},
+             .options = {{"--branch", "On a branch of the project it starts in, which stays as it is"},
+                         {"--agent", "It is an agent: a new one, called after the program, on a branch"},
                          {"--as <NAME>", "It is this agent"},
+                         {"--in <ENVIRONMENT>", "direct: on the original files; branch: as --branch", false, spec::Level::More},
                          {"--detach", "It goes on by itself, without this terminal"},
                          {"--from <FILE>", "What the options say, from a file", false, spec::Level::More},
                          {"--explain", "Say what would run and what decided it, and run nothing", false, spec::Level::More}},
@@ -65,6 +69,17 @@ const spec::CommandSpec& tree() {
             {.name = "stop", .description = "Ask a run to end, and end it: every program of it and of those it asked for",
              .arguments = {{"run", "Its number", true}},
              .options = {{"--now", "Without asking first"}}, .effect = "irreversible"},
+            {.name = "diff", .description = "What a run changed on its branch: its commits, and its files",
+             .arguments = {{"run", "Its number", true}}, .options = {{"--names", "The files without their text"}}, .effect = "read"},
+            {.name = "take", .description = "Take what a run changed into the project: its commits by git, the rest by file",
+             .arguments = {{"run", "Its number", true}},
+             .options = {{"--yes", "Without asking"},
+                         {"--mine", "Where both sides changed the same, as it is here", false, spec::Level::More},
+                         {"--theirs", "... as the run has it", false, spec::Level::More},
+                         {"--ignored", "Also files git ignores", false, spec::Level::More}},
+             .effect = "destructive"},
+            {.name = "drop", .description = "Forget what a run changed on its branch",
+             .arguments = {{"run", "Its number", true}}, .options = {{"--yes", "Without asking"}}, .effect = "irreversible"},
             {.name = "agent", .description = "The agents that have a name: list them, make one, remove one",
              .arguments = {{"what", "ls (default), new or rm"}, {"name", "Its name"}}, .level = spec::Level::More, .effect = "reversible"},
         }};
@@ -171,6 +186,8 @@ struct Wanted {
 std::expected<Wanted, int> wanted(const Typed& t) {
     Asked line;
     line.program = t.words;
+    if (t.has("--branch")) line.files = "branch";
+    line.in = t.value("--in");
     if (t.has("--agent")) line.agent = true;
     line.as = t.value("--as");
     if (t.has("--detach")) line.detached = true;
@@ -183,6 +200,12 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         sources.push_back({*file, std::move(*asked)});
     }
     const auto all = described(sources);
+    // Such a variable leads git past the branch, to the repository it names.
+    for (const auto name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"})
+        if (const auto value = os::env::get(name); value && !value->empty() && all.in.value == "branch") {
+            say("nothing was started", {{name, "is set, and leads git to that place from any directory: the branch would not keep it apart", std::format("unset {}", name)}});
+            return std::unexpected(kFailed);
+        }
     if (all.program.empty()) return std::unexpected(misunderstood("which program is to run is not said", "run"));
     const auto file = program_file(all.program.front());
     if (!file) {
@@ -350,6 +373,7 @@ int ps(const Typed& t) {
     for (const auto& one : *listed)
         if (auto r = read_record(one)) runs.emplace(r->id, std::pair{std::move(*r), one.value("use", Json::object())});
     bool incomplete = false, lost = false;
+    std::vector<RunId> waiting;
     // Each beneath the one that asked for it.
     const auto show = [&](this auto&& self, RunId id, std::size_t depth) -> void {
         const auto& [r, use] = runs.at(id);
@@ -369,11 +393,13 @@ int ps(const Typed& t) {
     };
     for (const auto& [id, pair] : runs)
         if (!pair.first.parent || !runs.contains(*pair.first.parent)) show(id, 0);
-    if (rows.size() == 1) {
-        std::println("nothing runs");
-        return 0;
-    }
-    table(rows);
+    for (const auto& one : listed->is_array() && !t.has("--all") ? outside->ask("list", {{"all", true}}).value_or(Json::array()) : *listed)
+        if (const auto r = read_record(one); r && r->waits()) waiting.push_back(r->id);
+    if (rows.size() == 1) std::println("nothing runs");
+    else table(rows);
+    if (!waiting.empty())
+        std::println("waiting for a word on what they changed: {}; luban diff, take or drop", waiting | std::views::transform([](RunId id) { return std::format("run {}", id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+    if (rows.size() == 1) return 0;
     if (incomplete) std::println("+ a program that made itself a background service may have left the run: this system keeps none together");
     if (lost) std::println("lost: whether a program of it is left cannot be told; luban show says what is known");
     return 0;
@@ -402,6 +428,11 @@ int show(const Typed& t) {
         {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_of(*r)}, {"file", r->path},
         {"directory", r->work}, {"who", r->actor}, {"in", r->environment.name}};
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
+    for (std::string_view head = "branch of"; const auto& b : r->branches) rows.push_back({std::string{std::exchange(head, "")}, b.at});
+    if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
+    if (!r->branches.empty() && !r->active())
+        rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? std::format("{} files, ", *r->branches.front().changed) : "", r->id)
+                                              : std::string{name_of(r->outcome)}});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});
     if (r->started) rows.push_back({"for", since(r->started, r->over ? r->over : now())});
     const auto use = shown->value("use", Json::object());
@@ -414,8 +445,20 @@ int show(const Typed& t) {
         for (const auto& p : r->ending->why) std::println("  {} {}", p.where, p.what);
     if (r->state == State::lost)
         std::println("Its guard is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
-                     "`luban stop {}` marks the run as ended once they are gone.", r->id);
+                     "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
     return 0;
+}
+
+// What a run changed: looked at, taken, dropped.
+int changes(const Typed& t) {
+    const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
+    if (!id) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps --all` lists it", t.command), t.command);
+    if (t.has("--mine") && t.has("--theirs")) return misunderstood("--mine and --theirs are two answers to one question", t.command);
+    auto outside = luban_outside();
+    if (!outside) return refuse("nothing was done", outside.error(), t.has("--json"));
+    if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.has("--json"));
+    if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.has("--json"));
+    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.has("--json"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs")});
 }
 
 int act(const Typed& t) {
@@ -522,7 +565,12 @@ int luban(std::vector<std::string> words) {
         const auto home = Home::of_this_person();
         return home && manage(*home) ? 0 : 1;
     }
+    if (words.size() == 1 && words.front() == "__versions") {
+        const auto home = Home::of_this_person();
+        return home && keep_versions(*home) ? 0 : 1;
+    }
     if (words.size() == 2 && words.front() == "__guard") return guard_of(words[1]);
+    if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
 
     // The command is the first word that is no option: `--as` and its like, before it, are luban-native's.
     std::size_t at = 0;
@@ -553,6 +601,7 @@ int luban(std::vector<std::string> words) {
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "agent") return agent(*t);
+    if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     return act(*t);
 }
 

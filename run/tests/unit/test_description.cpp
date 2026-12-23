@@ -41,7 +41,22 @@ UTest Description__TheFirstSourceThatSaysItDecides{"Description.TheFirstSourceTh
     expect(!d.detached.value && eq(d.detached.by, "the default"));
 
     const auto nothing = described({});
-    expect(eq(nothing.in.value, "direct") && eq(nothing.files.value, "original") && !nothing.agent.value && !nothing.as);
+    expect(eq(nothing.in.value, "direct") && eq(nothing.files.value, "") && !nothing.agent.value && !nothing.as);
+}};
+
+UTest Description__TheFilesAreTheEnvironmentsUnlessTheyAreNamed{"Description.TheFilesAreTheEnvironmentsUnlessTheyAreNamed", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
+    const auto of = [](Asked line, Asked known) {
+        const auto d = described(std::vector<Source>{{"line", std::move(line)}, {"known", std::move(known)}});
+        return std::format("{} by {}, {} by {}", d.in.value, d.in.by, d.files.value.empty() ? "its own" : d.files.value, d.files.by);
+    };
+    expect(eq(of({.files = "branch"}, {}), "branch by line, branch by line"));
+    expect(eq(of({.files = "original"}, {}), "direct by line, original by line"));
+    expect(eq(of({.agent = true}, {}), "branch by the default for an agent, its own by the default for an agent"));
+    expect(eq(of({.files = "original", .agent = true}, {}), "direct by line, original by line"));
+    // Who names an environment does not want another's files with it.
+    expect(eq(of({.in = "direct"}, {.in = "branch", .files = "branch"}), "direct by line, its own by line"));
+    expect(eq(of({.files = "branch"}, {.in = "direct", .files = "original"}), "direct by known, branch by line"));
+    expect(eq(of({}, {.in = "confined"}), "confined by known, its own by known"));
 }};
 
 UTest Description__ANameIsAnAgents{"Description.ANameIsAnAgents", tag{"run"}, clause{"RUN-IDENTITY"}, [] {

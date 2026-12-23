@@ -1,4 +1,4 @@
-// luban: the program (run/README.md).
+// luban: the program.
 import std;
 import luban.run.commands;
 import mcpplibs.os.env;

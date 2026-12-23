@@ -17,7 +17,9 @@ Record full() {
                               .tools = {"xim:git"}, .devices = {"gpu"}, .network = subos::Network::named, .hosts = {"example.org"},
                               .isolation = subos::Isolation::kernel, .limits = {8ull << 30, 4, std::chrono::hours{2}},
                               .changes = subos::Changes::branch, .life = subos::Life::agent},
-              .notes = {{"unit", "may be incomplete", ""}}, .state = State::lost, .before = State::paused, .tried = true,
+              .notes = {{"unit", "may be incomplete", ""}},
+              .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .outcome = Outcome::dropped, .shares = 2, .still = true,
+              .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
               .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};
     return r;
@@ -47,6 +49,20 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
     expect(eq(to_json(*back), json));
     expect(eq(back->environment.limits.time->count(), 7200));
     expect(eq(back->environment.places.front().hidden, (std::vector<std::string>{".env"})));
+    expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still);
+}};
+
+UTest Record__ItWaitsForAWordOnItsChanges{"Record.ItWaitsForAWordOnItsChanges", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    Record r {.id = 1, .state = State::running};
+    expect(!r.waits());
+    r.branches = {{"/work", "sha256:1", std::nullopt}};
+    expect(!r.waits()) << "it goes on";
+    r.state = State::ended;
+    expect(r.waits());
+    for (const auto known : {Outcome::none, Outcome::taken, Outcome::dropped}) {
+        r.outcome = known;
+        expect(!r.waits()) << name_of(known);
+    }
 }};
 
 UTest Record__WhatDoesNotReadIsSaid{"Record.WhatDoesNotReadIsSaid", tag{"run"}, clause{"RUN-RECORD"}, [] {

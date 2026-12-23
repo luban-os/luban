@@ -38,6 +38,22 @@ struct Ending {
     Problems why;
 };
 
+// A directory the run works on a branch of. The branch is called after the run.
+struct Branch {
+    std::string                  at;         // the directory
+    std::string                  began;      // the version it was made from; empty: it is not made yet
+    std::optional<std::uint64_t> changed;    // how many names differed when the run's program had ended
+    bool operator==(const Branch&) const = default;
+};
+
+// What became of the changes on a run's branches.
+enum class Outcome : std::uint8_t {
+    undecided,    // they wait for whoever asked for the run
+    none,         // there were none, and the branches are gone
+    taken,
+    dropped
+};
+
 struct Record {
     RunId                    id { 0 };
     std::optional<RunId>     parent;       // the run whose program asked for this one
@@ -50,6 +66,10 @@ struct Record {
     bool                     detached { false };
     subos::Environment       environment;
     Problems                 notes;        // what of the environment is held otherwise than it reads
+    std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
+    std::optional<RunId>     shares;       // the run whose branches this one works on, where it has none of its own
+    bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
+    Outcome                  outcome { Outcome::undecided };
 
     State                    state { State::preparing };
     State                    before { State::preparing };    // of a lost one: what it was
@@ -60,12 +80,15 @@ struct Record {
     std::optional<Ending>    ending;
 
     bool active() const { return state != State::ended; }
+    // Whether changes of it wait for somebody's word.
+    bool waits() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
     // Changes the state, and says whether that may happen to it now.
     bool happen(Happened what);
 };
 
 std::string_view name_of(State state);
 std::string_view name_of(How how);
+std::string_view name_of(Outcome outcome);
 
 Json                               to_json(const Record& record);
 std::expected<Record, std::string> read_record(const Json& json);
@@ -93,6 +116,8 @@ constexpr Word<State>     kStates[]    = {{State::preparing, "preparing"}, {Stat
                                           {State::stopping, "stopping"}, {State::ended, "ended"}, {State::lost, "lost"}};
 constexpr Word<How>       kHows[]      = {{How::returned, "returned"}, {How::terminated, "terminated"}, {How::memory, "memory"},
                                           {How::time, "time"}, {How::refused, "refused"}, {How::not_known, "not known"}};
+constexpr Word<Outcome>   kOutcomes[]  = {{Outcome::undecided, "undecided"}, {Outcome::none, "none"}, {Outcome::taken, "taken"},
+                                          {Outcome::dropped, "dropped"}};
 constexpr Word<Isolation> kIsolation[] = {{Isolation::agreed, "agreed"}, {Isolation::kernel, "kernel"}, {Isolation::separate, "separate"}};
 constexpr Word<Network>   kNetwork[]   = {{Network::none, "none"}, {Network::named, "named"}, {Network::all, "all"}};
 constexpr Word<Changes>   kChanges[]   = {{Changes::discard, "discard"}, {Changes::branch, "branch"}, {Changes::keep, "keep"}};
@@ -146,6 +171,7 @@ private:
 
 std::string_view name_of(State state) { return word(kStates, state); }
 std::string_view name_of(How how) { return word(kHows, how); }
+std::string_view name_of(Outcome outcome) { return word(kOutcomes, outcome); }
 
 bool Record::happen(Happened what) {
     const auto to = [&](State next) { state = next; return true; };
@@ -257,6 +283,18 @@ Json to_json(const Record& r) {
     if (!r.belonging.empty()) out["belonging"] = r.belonging;
     if (r.started) out["started"] = r.started;
     if (r.over) out["over"] = r.over;
+    if (r.shares) out["shares"] = *r.shares;
+    if (r.still) out["still"] = true;
+    if (!r.branches.empty()) {
+        Json branches = Json::array();
+        for (const auto& b : r.branches) {
+            Json one {{"at", b.at}, {"began", b.began}};
+            if (b.changed) one["changed"] = *b.changed;
+            branches.push_back(std::move(one));
+        }
+        out["branches"] = std::move(branches);
+        out["outcome"]  = word(kOutcomes, r.outcome);
+    }
     if (r.ending) {
         Json ending {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
         if (!r.ending->why.empty()) ending["why"] = to_json(r.ending->why);
@@ -285,6 +323,19 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("asked", out.asked);
     r.take("started", out.started);
     r.take("over", out.over);
+    r.take("shares", out.shares);
+    r.take("still", out.still);
+    r.take("outcome", kOutcomes, out.outcome);
+    if (const auto* branches = r.at("branches"); branches && branches->is_array())
+        for (const auto& one : *branches) {
+            Branch b;
+            Reading of {one};
+            of.take("at", b.at);
+            of.take("began", b.began);
+            of.take("changed", b.changed);
+            if (!of.wrong().empty()) r.wrong("branches");
+            out.branches.push_back(std::move(b));
+        }
     if (const auto* notes = r.at("notes")) out.notes = read_problems(*notes);
     if (const auto* environment = r.at("environment")) {
         auto read = read_environment(*environment);
