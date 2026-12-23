@@ -143,6 +143,9 @@ int attach(Outside& manager, RunId run, bool json) {
     const auto resize = [&] {
         if (size) static_cast<void>(node.call(control, Json{{"op", "resize"}, {"cols", size->columns}, {"rows", size->rows}}.dump(), 2s));
     };
+    // What is shown holds control sequences: a system that must be asked to obey them is, and is left as it was.
+    const auto before = os::terminal::kept_mode::keep();
+    static_cast<void>(os::terminal::sequences(os::terminal::stream::out));
     auto raw = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true});
     if (!raw) return refuse({{"the terminal", raw.error().message(), {}}});
     const auto asked = os::interrupt::token();
