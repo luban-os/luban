@@ -64,4 +64,4 @@ luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "df02c73
 luban.term      = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }   # openlifa (D83)
 luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
-openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "410dc68075537a07a44838241b51988d8558195e" }
+openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "da837fdbf2425e7419e3b58bac2047457f2fe9c6" }

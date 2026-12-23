@@ -41,7 +41,7 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
 constexpr auto kTick   = 100ms;
-constexpr auto kIdle   = 1s;     // without one that has something to do, and without a question
+constexpr auto kIdle   = 1s;     // without one that has something to do, and without a wish for one
 constexpr auto kGoing  = 10s;    // what a service is given to end
 constexpr auto kStart  = 2s;     // one that does not answer after it is not starting any more, but ending
 constexpr auto kRecent = 15s;
@@ -186,7 +186,6 @@ void Keeper::offer(std::string_view verb, std::function<std::optional<Answer>(xb
         std::optional<Answer> said;
         {
             const std::scoped_lock held{lock_};
-            asked_ = Clock::now();
             const auto done = answered(call.body(), [&](const Json& with) -> Answer {
                 said = answer(call, with);
                 return said ? *said : nothing();
@@ -214,6 +213,7 @@ std::expected<void, std::string> Keeper::run() {
     offer("start", [&](xbus::Call&, const Json& with) -> std::optional<Answer> {
         auto* one = named(with);
         if (!one) return unknown(with);
+        asked_ = Clock::now();
         if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count();
         else if (over_) return refused("luban-init", "is ending");
         else if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
@@ -223,6 +223,7 @@ std::expected<void, std::string> Keeper::run() {
         auto* one = named(with);
         if (!one) return unknown(with);
         if (!one->program) return refused(std::string{one->service->called}, "does not run: it is started where it is needed");
+        asked_ = Clock::now();
         one->waiting.push_back(call);
         end(*one);
         return std::nullopt;

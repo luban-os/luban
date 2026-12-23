@@ -100,6 +100,7 @@ namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
+constexpr auto kSettling = 3s;     // what met the bus again says one after the other what it answers
 constexpr auto kPatience = 10s;    // for the services to start and answer, or for the next ones to come
 
 // What a service needs of its surroundings: none of the keys a person's shell may hold.
@@ -290,8 +291,9 @@ std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patienc
 }
 
 Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Handles* brought, std::chrono::milliseconds most) {
-    const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    for (int attempt = 0;; ++attempt) {
+    const auto body  = with.dump(-1, ' ', false, Json::error_handler_t::replace);
+    const auto until = Clock::now() + kSettling;
+    for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
         // Lent, so that what is asked can be asked again.
         Handles lent;
         for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
@@ -299,14 +301,14 @@ Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Ha
         if (said) return joined(*said, brought);
         const auto code = said.error().code;
         const bool gone = code == openbus::ErrorCode::gone || code == openbus::ErrorCode::not_found;
-        if (!gone || attempt == 2) return refused(home_ ? "the manager" : "the luban outside", said.error().message);
+        if (!gone || (attempt >= 2 && Clock::now() > until)) return refused(home_ ? "the manager" : "the luban outside", said.error().message);
         if (const auto a = answers(kPatience); !a) return std::unexpected(a.error());
     }
 }
 
 Answer Outside::wait(std::string_view verb, const Json& with) {
     const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    for (;;) {
+    for (;; std::this_thread::sleep_for(3ms)) {
         const auto said = node_->call(prefix_ + std::string{verb}, body, kLong);
         if (said) return answer_of(*said | std::views::join | std::ranges::to<std::string>());
         const auto code = said.error().code;

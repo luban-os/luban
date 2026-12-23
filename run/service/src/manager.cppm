@@ -740,13 +740,14 @@ Answer Manager::ask_service(std::string_view service, std::string_view verb, con
     const auto name = std::format("{}/{}", service, verb);
     const std::string called {run::service(service)->called};
     const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    for (int attempt = 0;; ++attempt) {
+    const auto until = Clock::now() + 3s;
+    for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
         Handles lent;
         for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
         auto said = node_->call_with(name, body, std::move(lent), kLong);
         if (said) return joined(*said, brought);
         const auto code = said.error().code;
-        if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || attempt == 3)
+        if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || (attempt >= 3 && Clock::now() > until))
             return refused(called, said.error().message, std::format("see the end of {}", home_.journal().string()));
         if (const auto s = have_service(*node_, service, 10s); !s) return refused(called, std::format("cannot be had: {}", s.error()));
     }
