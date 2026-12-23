@@ -1,0 +1,27 @@
+[package]
+namespace   = "luban.run"
+name        = "model"
+version     = "0.1.0"
+description = "Runs, environments and programs as data, and the rules between them"
+license     = "Apache-2.0"
+
+[targets.model]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.run.exec = { path = "../exec" }
+nlohmann.json.workspace = true
+marzer.tomlplusplus.workspace = true
+openlifa.openas.workspace = true
+mcpplibs.os.workspace = true
+luban.subos-core.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

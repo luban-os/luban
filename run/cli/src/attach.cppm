@@ -1,0 +1,194 @@
+// luban.run.attach: a person at the terminal of a run that goes on by itself. The terminal is one a provider makes
+// (openhal, chapter 10): what was written last is shown, then what is written, and what is typed is the program's.
+// Leaving ends nothing.
+export module luban.run.attach;
+
+import std;
+import luban.run.asking;
+import luban.run.record;
+
+export namespace luban::run {
+
+// Until the run has ended, and then its status; or until the person leaves, and then 0.
+int attach(Outside& manager, RunId run, bool json);
+
+// Where a person's keys ask to leave: the place of Ctrl-\ in them, as a terminal sends it or as it does once a program
+// has asked it to tell keys apart; nothing where they do not.
+std::optional<std::size_t> leaves(std::string_view keys);
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.run.terminal;
+import luban.xbus.node;
+import mcpplibs.os.interrupt;
+import mcpplibs.os.terminal;
+import openkal.stream;
+import openkal.types;
+
+namespace luban::run {
+
+namespace {
+
+namespace os = mcpplibs::os;
+using namespace std::chrono_literals;
+
+void show(std::string_view bytes) {
+    while (!bytes.empty()) {
+        const auto n = kal_stream_write(kal_stdout(), bytes.data(), bytes.size());
+        if (n <= 0) return;
+        bytes.remove_prefix(static_cast<std::size_t>(n));
+    }
+}
+
+// What is typed, read by a thread that is waited for by nobody: a read of a terminal is not taken back.
+class Typed {
+public:
+    // The run's terminal as it is reached now, or none; what was typed meanwhile is typed there first.
+    void at(std::shared_ptr<xbus::Stream> terminal) {
+        const std::scoped_lock held{lock_};
+        to_ = std::move(terminal);
+        if (to_ && !waiting_.empty() && to_->write(waiting_)) waiting_.clear();
+    }
+    void type(std::string_view keys) {
+        const std::scoped_lock held{lock_};
+        if (keys.empty() || (to_ && to_->write(keys))) return;
+        if (waiting_.size() + keys.size() <= kMost) waiting_ += keys;
+    }
+    std::atomic<bool> left { false };
+
+private:
+    static constexpr std::size_t  kMost = 64u << 10;
+    std::mutex                    lock_;
+    std::shared_ptr<xbus::Stream> to_;
+    std::string                   waiting_;
+};
+
+void type(std::shared_ptr<Typed> typed) {
+    std::array<char, 4096> piece {};
+    for (;;) {
+        const auto n = kal_stream_read(kal_stdin(), piece.data(), piece.size());
+        if (n <= 0) break;
+        std::string_view keys {piece.data(), static_cast<std::size_t>(n)};
+        const auto leave = leaves(keys);
+        typed->type(keys.substr(0, leave.value_or(keys.npos)));
+        if (leave) break;
+    }
+    typed->left = true;
+}
+
+// What a program may have asked of a terminal, taken back: its other screen, how it tells keys, the mouse and what is
+// pasted, and how it is written on.
+constexpr std::string_view kAsItWas =
+    "\x1b[<99u\x1b[>4m\x1b[?1l\x1b>\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?2004l"
+    "\x1b[?2026l\x1b[r\x1b[?6l\x1b[?7h\x1b[4l\x1b[?1049l\x1b[?25h\x1b[0 q\x1b[0m";
+
+}  // namespace
+
+std::optional<std::size_t> leaves(std::string_view keys) {
+    // By itself; as `CSI 92 ; <modifiers> u` (Ctrl is 5; with it the locks, and whether it is pressed or held); and as
+    // `CSI 27 ; <modifiers> ; 92 ~`.
+    for (std::size_t at = 0; at < keys.size(); ++at) {
+        if (keys[at] == '\x1c') return at;
+        if (!keys.substr(at).starts_with("\x1b[")) continue;
+        const auto rest = keys.substr(at + 2);
+        const auto end  = rest.find_first_not_of("0123456789;:");
+        if (end == rest.npos || end == 0 || (rest[end] != 'u' && rest[end] != '~')) continue;
+        std::vector<std::vector<int>> numbers;
+        for (const auto field : rest.substr(0, end) | std::views::split(';')) {
+            auto& parts = numbers.emplace_back();
+            for (const auto part : field | std::views::split(':')) {
+                int n = 0;
+                const std::string_view text {part};
+                std::from_chars(text.data(), text.data() + text.size(), n);
+                parts.push_back(n);
+            }
+            if (parts.empty()) parts.push_back(0);
+        }
+        const bool other = rest[end] == '~' && numbers.size() == 3 && numbers[0].front() == 27;
+        const auto key   = other ? numbers[2].front() : rest[end] == 'u' ? numbers.front().front() : 0;
+        const auto with  = numbers.size() > 1 ? numbers[1] : std::vector<int>{1};
+        constexpr int kLocks = 64 | 128;
+        const bool pressed = with.size() < 2 || with[1] != 3;
+        if (key == 92 && pressed && ((with.front() - 1) & ~kLocks) == 4) return at;
+    }
+    return std::nullopt;
+}
+
+int attach(Outside& manager, RunId run, bool json) {
+    const auto refuse = [&](const Problems& why) {
+        if (json) std::println("{}", body_of(std::unexpected(why)));
+        else say("this is not at its terminal", why);
+        return kFailed;
+    };
+    const auto of = std::format("run {}", run);
+    const auto known = [&] { return manager.ask("show", {{"run", run}}).and_then([&](const Json& j) -> std::expected<Record, Problems> {
+        auto r = read_record(j);
+        if (r) return std::move(*r);
+        return refused(of, r.error());
+    }); };
+    auto record = known();
+    if (!record) return refuse(record.error());
+    if (record->active() && !record->terminal)
+        return refuse({{of, "has no terminal to join: it was started at one, or nothing here makes them", "start it with luban run --detach"}});
+    if (!record->active()) return refuse({{of, "has ended", std::format("luban show {}", run)}});
+    if (!os::terminal::interactive(os::terminal::stream::in) || !os::terminal::interactive(os::terminal::stream::out))
+        return refuse({{"this program", "is not at a terminal itself", {}}});
+
+    auto&      node = *manager.node();
+    const auto path = terminal_of(run), control = path + "/control";
+    auto       size = os::terminal::size();
+    const auto resize = [&] {
+        if (size) static_cast<void>(node.call(control, Json{{"op", "resize"}, {"cols", size->columns}, {"rows", size->rows}}.dump(), 2s));
+    };
+    // What is shown holds control sequences: a system that must be asked to obey them is, and is left as it was.
+    const auto before = os::terminal::kept_mode::keep();
+    static_cast<void>(os::terminal::sequences(os::terminal::stream::out));
+    auto raw = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true});
+    if (!raw) return refuse({{"the terminal", raw.error().message(), {}}});
+    const auto asked = os::interrupt::token();
+    auto       typed = std::make_shared<Typed>();
+    std::thread(type, typed).detach();
+
+    // The way there may be cut while the run goes on: it is taken again, from a cleared screen.
+    while (!typed->left && !asked.stop_requested() && record && record->active()) {
+        resize();
+        auto met = node.open(path);
+        if (!met) {
+            std::this_thread::sleep_for(100ms);
+            record = known();
+            continue;
+        }
+        const auto stream = std::make_shared<xbus::Stream>(std::move(*met));
+        typed->at(stream);
+        show("\x1b[2J\x1b[H");
+        while (!typed->left && !asked.stop_requested()) {
+            if (const auto chunk = stream->read(200ms)) {
+                show(chunk->bytes);
+                continue;
+            }
+            if (stream->ended()) break;
+            if (const auto now = os::terminal::size(); now && size && (now->columns != size->columns || now->rows != size->rows)) {
+                size = now;
+                resize();
+            }
+        }
+        typed->at(nullptr);
+        stream->close();
+        // The terminal ends a moment before the run is known to have.
+        for (int k = 0; k < 50 && !typed->left && (record = known()) && record->active() && !node.resolve(path).transform([](const auto& all) { return !all.empty(); }).value_or(false); ++k)
+            std::this_thread::sleep_for(100ms);
+    }
+    show(kAsItWas);
+    show("\r\n");
+    raw = {};
+    if (record && !record->active() && record->ending) {
+        std::println(std::cerr, "luban: run {} has ended", run);
+        return status_of(*record->ending);
+    }
+    std::println(std::cerr, "luban: run {0} goes on: luban attach {0}", run);
+    return 0;
+}
+
+}  // namespace luban::run

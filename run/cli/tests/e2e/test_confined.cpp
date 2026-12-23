@@ -1,0 +1,288 @@
+// A run that has nothing but what its environment names: the files, the hosts, the programs beside it, what luban
+// lets it ask for, and what a run it asks for in turn may have. The person of these cases has a home of their own.
+import std;
+import luban.run.test;
+import luban.subos.core;
+import mcpplibs.mtest;
+import mcpplibs.os.env;
+
+using namespace mcpplibs::mtest;
+using namespace std::chrono_literals;
+using namespace testing;
+
+namespace {
+
+using Words = std::vector<std::string>;
+
+}  // namespace
+
+UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    const auto out = (me.itself / ".ssh/id").string(), note = (me.itself / "notes/one").string();
+    const auto said = me.does({"--in", "confined"}, {"where", ";", "read", "file", ";", "write", "file", "changed\n", ";", "read", out, ";", "read", note, ";",
+                                                     "list", me.itself.string(), ";", "write", (me.itself / "left").string(), "x", ";", "read", (me.home.root / "journal.ndjson").string(), ";",
+                                                     "write", (me.here / "beside").string(), "x"});
+    expect(eq(said.status, 0)) << said.err;
+    // The project is at its name; nothing else of the person's is, but the settings a home begins with. The loader of
+    // images keeps something of its own there.
+    auto found = lines(said.out);
+    std::erase(found, ".cache");
+    expect(eq(found, (Words{run::plain(me.project.string()), "original", "nothing", "nothing", ".gitconfig", "nothing"})));
+    expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.itself / "left") && !fs::exists(me.here / "beside"));
+    const auto id = me.last();
+    const auto diff = me({"diff", std::to_string(id), "--json"});
+    expect(diff.out.contains("\"path\":\"file\"") && !diff.out.contains("person")) << diff.out;
+    // What it had of its own is gone with it.
+    expect(eventually([&] { return !fs::exists(me.home.own(id)); }));
+}};
+
+UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
+    const Person me;
+    write(me.itself / "cache/there", "kept\n");
+    me.defines("mine", "[has]\nfiles = [{ at = \"~/notes\" }, { at = \"/made/up\", from = \"host:~/notes\", write = true }, { at = \"~/cache\", apart = true },\n"
+                       "         { at = \"project\", read_only = [\"tests/\"], hide = [\"secrets/\"] }]\nvariables = [\"SOME_TOKEN\"]\n");
+    write(me.project / "tests/one", "a test\n");
+    write(me.project / "secrets/one", "a secret\n");
+    auto mine = me;
+    mine.more.insert(mine.more.end(), {{"SOME_TOKEN", "passed"}, {"OTHER_API_KEY", "kept back"}, {"PLAIN", "plain"}});
+    const auto said = mine.does({"--in", "mine"}, {"read", (me.itself / "notes/one").string(), ";", "write", (me.itself / "notes/two").string(), "x", ";", "write", "/made/up/three", "x", ";",
+                                                   "read", (me.itself / "cache/there").string(), ";", "write", (me.itself / "cache/new").string(), "x", ";", "read", (me.itself / "cache/new").string(), ";",
+                                                   "read", "tests/one", ";", "write", "tests/one", "changed", ";", "read", "tests/one", ";", "read", "secrets/one", ";",
+                                                   "variable", "SOME_TOKEN", ";", "variable", "OTHER_API_KEY", ";", "variable", "PLAIN"});
+    expect(eq(said.status, 0)) << said.err;
+    expect(eq(lines(said.out), (Words{"a note", "kept", "x" "a test", "a test", "nothing", "passed", "unset", "plain"}))) << said.out;
+    expect(!fs::exists(me.itself / "notes/two") && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    // What is kept back is said, then and afterwards.
+    expect(said.err.contains("OTHER_API_KEY") && !said.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << said.err;
+}};
+
+UTest Confined__ADefinitionThatCannotBeMeantIsSaid{"Confined.ADefinitionThatCannotBeMeantIsSaid", tag{"confined"}, clause{"RUN-DEFINITION"}, [] {
+    const Person me;
+    me.defines("wrong", "like = \"nothing\"\n[has]\nfile = []\nkernel = \"mine\"\n[bounds]\nmemory = \"much\"\n");
+    const auto wrong = me.does({"--in", "wrong"}, {"where"});
+    expect(eq(wrong.status, 125));
+    for (const auto what : {"like (line 1)", "has.file (line 3)", "has.kernel (line 4)", "bounds.memory (line 6)"}) expect(wrong.err.contains(what)) << what << wrong.err;
+    me.defines("gone", "[has]\nfiles = [{ at = \"~/nowhere\" }, { at = \"/\" }, { at = \"/x\", from = \"disk:x\" }]\n");
+    const auto gone = me.does({"--in", "gone"}, {"where"});
+    expect(eq(gone.status, 125) && gone.err.contains("~/nowhere") && gone.err.contains("luban new") && gone.err.contains("disk:x")) << gone.err;
+    expect(me.does({"--in", "none-such"}, {"where"}).err.contains("confined"));
+}};
+
+UTest Confined__AProgramOfTheSystemStartsAnImage{"Confined.AProgramOfTheSystemStartsAnImage", tag{"confined"}, clause{"RUN-IMAGES"}, [] {
+    const Person me;
+    if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+    // This test program, by a name that says nothing of what it is, and by one that does.
+    for (const auto name : {"tool", "tool.oke"}) {
+        fs::copy_file(agent("exit", {}).front(), me.project / name);
+        fs::permissions(me.project / name, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    }
+    write(me.project / "Makefile", "all:\n\t./tool --mtest-child exit 0\n\t./tool.oke --mtest-child does write made by-make\n");
+    const auto shell = [&](std::string_view in, std::string line) {
+        auto o = me.how({"run", "--in", std::string{in}, "--", "/bin/sh", "-c", std::move(line)});
+        o.cwd = me.project;
+        return os::process::run(o, os::process::bounds{.hard = 60s}).value();
+    };
+    for (const auto in : {"confined", "branch"}) {
+        const auto said = shell(in, "./tool --mtest-child exit 5; echo $?; ./tool.oke --mtest-child exit 6; echo $?");
+        expect(eq(said.out, "5\n6\n")) << in << said.err;
+        if (!os::env::find_executable("make")) continue;
+        const auto made = shell(in, "make -s && cat made");
+        expect(eq(made.status.shell_code(), 0) && made.out.ends_with("by-make")) << in << made.out << made.err;
+    }
+}};
+
+UTest Confined__ToolsAreThePackagesNamed{"Confined.ToolsAreThePackagesNamed", tag{"confined"}, clause{"RUN-TOOLS"}, [] {
+    Person me;
+    // What a person has installed: an image, and a program of the system that is started with words and a variable.
+    const auto home = me.itself / "installed", image = home / "data/xpkgs/xim-x-tool/1.2/tool.oke", script = home / "data/xpkgs/xim-x-greets/1/bin/greets";
+    fs::create_directories(image.parent_path());
+    fs::copy_file(agent("exit", {}).front(), image);
+    write(script, "#!/bin/sh\necho \"$GREETS $*\"\n");
+    fs::permissions(script, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    const auto one = [](Json entry) { return Json{{"type", "program"}, {"versions", {{"1", std::move(entry)}}}}; };
+    write(home / ".xlings.json", Json{{"versions", {{"tool", one({{"path", image.parent_path().string()}, {"file", "tool.oke"}, {"format", "ok"}})},
+                                                    {"greets", one({{"path", script.parent_path().string()}, {"alias", {"greets --root=${XLINGS_DYNAMIC_SUBOS_DIR}"}}, {"envs", {{"GREETS", "says"}}}})}}}}.dump());
+    me.more.emplace_back("XLINGS_HOME", run::plain(home.string()));
+    const auto runs = [&](std::string_view in, Words words) {
+        words.insert(words.begin(), {"run", "--in", std::string{in}, "--"});
+        auto o = me.how(words);
+        o.cwd = me.project;
+        return os::process::run(o, os::process::bounds{.hard = 60s}).value();
+    };
+    // Without the system's directories, the tools are all there is.
+    me.defines("only", "[has]\nbase = \"none\"\ntools = [\"xim:tool\"]\n");
+    const auto said = runs("only", {"tool", "--mtest-child", "does", "list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"});
+    expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << said.out << said.err;
+    // Beside them, and where nothing is held, they are found first.
+    me.defines("beside", "[has]\ntools = [\"xim:tool\", \"xim:greets\"]\n");
+    me.defines("agreed", "like = \"direct\"\n[has]\ntools = [\"xim:greets\"]\n");
+    for (const auto in : {"beside", "agreed"}) {
+        for (const auto& words : {Words{"greets", "you"}, Words{"/bin/sh", "-c", "greets you"}}) {
+            const auto greets = runs(in, words);
+            expect(greets.out.starts_with("says --root=/") && greets.out.ends_with("/own/tools you\n")) << in << greets.out << greets.err;
+        }
+    }
+    // One that is not installed is said with what brings it.
+    me.defines("absent", "[has]\ntools = [\"xim:none-such\"]\n");
+    const auto absent = runs("absent", {"true"});
+    expect(eq(absent.status.shell_code(), 125) && absent.err.contains("xlings install xim:none-such")) << absent.err;
+}};
+
+UTest Confined__AHostIsReachedByItsName{"Confined.AHostIsReachedByItsName", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
+    Person   me;
+    Upstream person;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    me.defines("net", "[has]\nconnect = [\"example.test\", \"*.below.test\"]\n");
+    const auto port = person.at().substr(person.at().rfind(':') + 1);
+    const std::string much(100'000, 'm');
+    const auto said = me.does({"--in", "net"}, {"sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";", "sends", "127.0.0.1", "x", ";",
+                                                "asks", port, ";", "sends", "Example.Test", much});
+    expect(eq(said.status, 0)) << said.err;
+    const auto told = lines(said.out);
+    expect(fatal(eq(told.size(), 6uz))) << said.out.substr(0, 400);
+    expect(eq(told[0], "hello") && eq(told[1], "again") && told[2].contains(" 403 ") && told[3].contains(" 403 "));
+    // The person's own loopback is another one.
+    expect(eq(told[4], "nobody"));
+    expect(told[5] == much);
+    expect(eq(person.asked(), (Words{"CONNECT example.test:443", "CONNECT one.below.test:443", "CONNECT example.test:443"})));
+    const auto journal = read(me.home.journal());
+    expect(journal.contains("not connected") && journal.contains("below.test"));
+
+    // Where none is named there is no way at all.
+    const auto none = me.does({"--in", "confined"}, {"variable", "https_proxy", ";", "asks", port});
+    expect(eq(lines(none.out), (Words{"unset", "nobody"}))) << none.out;
+}};
+
+UTest Confined__MoreProgramsAreStartedBesideIt{"Confined.MoreProgramsAreStartedBesideIt", tag{"confined"}, clause{"RUN-JOIN"}, [] {
+    const Person me;
+    auto words = agent("does", {"write", "made", "by it\n", ";", "serves", "port", ";", "await", "enough"});
+    RunId id = 0;
+    Words options {"--in", "confined"};
+    // It is started in the project.
+    auto  there = me;
+    there.here  = me.project;
+    auto  first = there.start(options, words, id);
+    const auto in = Words{"--in", std::to_string(id)};
+    // Beside it: the same files, and the same loopback.
+    Said last;
+    const auto written = [&] { return last = me.does(in, {"read", "port"}), last.status == 0 && !last.out.starts_with("nothing"); };
+    expect(fatal(eventually(written))) << last.status << last.out << last.err;
+    const auto port = lines(last.out).front();
+    const auto said = me.does(in, {"read", "made", ";", "asks", port, ";", "say", "enough"});
+    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"by it", "served"}))) << said.out << said.err;
+    expect(eq(first.wait()->shell_code(), 0) && eq(me.runs(true).size(), 1uz)) << "it is no run of its own";
+    // One that would go on ends with the run, and that is said.
+    RunId other = 0;
+    auto  second = there.start(options, agent("does", {"await", "again"}), other);
+    const auto with = Words{"--in", std::to_string(other)};
+    std::jthread ends {[&] {
+        static_cast<void>(eventually([&] { return me.does(with, {"read", "begun"}).out == "."; }));
+        static_cast<void>(me.does(with, {"say", "again"}));
+    }};
+    const auto went = me.does(with, {"say", "begun", ";", "await", "never"});
+    expect(eq(went.status, 137) && went.err.contains(std::format("run {}", other)) && went.err.contains("has ended")) << went.err;
+    expect(eq(second.wait()->shell_code(), 0));
+    // Once the run has ended there is nothing to start beside.
+    const auto late = me.does(in, {"where"});
+    expect(eq(late.status, 125) && late.err.contains("has ended")) << late.err;
+}};
+
+// What starts a program of another system is there with it, and has what a person says it needs.
+UTest Confined__AProgramOfAnotherSystemHasItsRunnerThere{"Confined.AProgramOfAnotherSystemHasItsRunnerThere", tag{"confined"}, clause{"RUN-RUNNER"}, [] {
+    const Person me;
+    std::string head {"\x7f" "ELF\x02\x01\x01\x0c\0\0\0\0\0\0\0\0\x02\0\x3e\0", 20};
+    write(me.project / "tool", head + std::string(5000, '\1'));
+    write(me.itself / "kept/settings", "set\n");
+    const auto by = agent("does", {});
+    write(me.home.runners() / "mine.toml", std::format("runs = [\"openbsd-x86_64\"]\non = \"ok\"\nprogram = [\"{}\", \"{}\", \"{}\", \"read\"]\n", by[0], by[1], by[2]));
+    write(me.home.programs() / (fs::path{by[0]}.stem().string() + ".toml"), "[needs]\nfiles = [{ at = \"~/kept\" }]\n");
+    auto how = me.how({"run", "--in", "confined", (me.project / "tool").string(), ";", "read", (me.itself / "kept/settings").string(), ";", "read", (me.itself / ".ssh/id").string()});
+    how.cwd  = me.project;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
+    expect(done->out.starts_with(head) && done->out.ends_with("set\nnothing\n")) << "it is given the program's file, and what it needs, and no more";
+}};
+
+// What a run asks for is held against what it has: by name, by host, by strength, and through no link.
+UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARun", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Person me;
+    write(me.itself / "shared/file", "shared\n");
+    fs::create_directory_symlink(me.itself / ".ssh", me.itself / "shared/way");
+    const auto places = [&](std::string_view files, std::string_view more = {}) { return std::format("[has]\nfiles = [{}]\n{}", files, more); };
+    me.defines("outer", places("{ at = \"~/shared\", write = true }, { at = \"~/ask\" }", "connect = [\"example.test\"]\n"));
+    const auto ask = [&](std::string_view name, std::string_view text) { write(me.itself / "ask" / (std::string{name} + ".toml"), text); };
+    ask("same", places("{ at = \"~/shared\" }"));
+    ask("notes", places("{ at = \"~/notes\" }"));
+    ask("link", places("{ at = \"/linked\", from = \"host:~/shared/way\" }"));
+    ask("hosts", "[has]\nconnect = [\"other.test\"]\n");
+    ask("weaker", "like = \"direct\"\n");
+    const auto asks = [&](std::string_view name, Words steps) {
+        Words words {"luban", "run", "--in", (me.itself / "ask" / (std::string{name} + ".toml")).string(), "--"};
+        words.append_range(agent("does", std::move(steps)));
+        return me.does({"--in", "outer"}, std::move(words));
+    };
+    // A `;` between the steps of the inner one is the outer one's: it does one thing.
+    const auto same = asks("same", {"read", (me.itself / "shared/file").string()});
+    expect(eq(same.status, 0) && same.out.contains("shared")) << same.out << same.err;
+    for (const auto& [name, says] : {std::pair{"notes", "is not in the environment outside"}, {"link", "is not beneath a directory"}, {"hosts", "other.test"}, {"weaker", "weaker"}}) {
+        const auto refused = asks(name, {"where"});
+        expect(ne(refused.status, 0) && refused.err.contains(says)) << name << refused.out << refused.err;
+    }
+    // Asked for without a word on where, it is where the one that asks is.
+    auto words = agent("does", {"read", (me.itself / "notes/one").string()});
+    words.insert_range(words.begin(), Words{"luban", "run", "--"});
+    const auto there = me.does({"--in", "outer"}, words);
+    expect(eq(there.status, 0) && there.out.contains("nothing")) << there.out << there.err;
+}};
+
+UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWithWhatItAsksFor", tag{"confined"}, clause{"RUN-LIMITS"}, [] {
+    const Person me;
+    if (luban::subos::abilities().memory == luban::subos::Held::no) skip("nothing here holds a run to its memory");
+    auto inner = agent("does", {"where"});
+    Words words {"luban", "run", "--"};
+    words.append_range(inner);
+    words.append_range(Words{";", "luban", "run", "--memory", "2G", "--"});
+    words.append_range(inner);
+    const auto said = me.does({"--in", "confined", "--memory", "1G", "--time", "1h"}, words);
+    expect(eq(said.status, 2) && said.err.contains("limits.memory")) << said.out << said.err;
+    const auto all = me.runs(true);
+    expect(fatal(eq(all.size(), 2uz)));
+    expect(eq(all.at(1).environment.limits.memory_bytes.value_or(0), 1u << 30) && eq(all.at(2).environment.limits.memory_bytes.value_or(0), 1u << 29));
+    expect(all.at(2).environment.limits.time && *all.at(2).environment.limits.time <= 1h);
+    // Past its time it is ended.
+    const auto from = std::chrono::steady_clock::now();
+    const auto long_one = me.does({"--time", "1s"}, {"await", "never"});
+    expect(ne(long_one.status, 0) && std::chrono::steady_clock::now() - from < 30s && eq(me.of(me.last()).ending->how, How::time));
+}};
+
+UTest Confined__APersonSaysWhatRunsMayAskFor{"Confined.APersonSaysWhatRunsMayAskFor", tag{"confined"}, clause{"RUN-MAY"}, [] {
+    const Person me;
+    Words asks {"luban", "run", "--"};
+    asks.append_range(agent("does", {"where"}));
+    expect(eq(me.does({"--in", "confined"}, asks).status, 0)) << "nobody says otherwise";
+    write(me.home.root / "may.toml", "cap = \"reversible\"\n");
+    const auto above = me.does({"--in", "confined"}, asks);
+    expect(ne(above.status, 0) && above.err.contains("no program may have here")) << above.err;
+    write(me.home.root / "may.toml", "cap = \"external\"\n");
+    const auto unsaid = me.does({"--in", "confined"}, asks);
+    const auto grant  = unsaid.err.find("may.toml: \"");
+    expect(fatal(ne(unsaid.status, 0) && grant != unsaid.err.npos)) << unsaid.err;
+    // The line it names is the one that lets it.
+    const auto from = grant + std::string_view{"may.toml: \""}.size();
+    const auto line = unsaid.err.substr(from, unsaid.err.find('"', from) - from);
+    write(me.home.root / "may.toml", std::format("cap = \"external\"\ngrants = [\"{}\"]\n", line));
+    const auto let = me.does({"--in", "confined"}, asks);
+    expect(eq(let.status, 0)) << line << let.err;
+    write(me.home.root / "may.toml", "cap = \"evrything\"\n");
+    expect(me.does({"--in", "confined"}, asks).err.contains("evrything"));
+}};
+
+UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsForgotten", tag{"confined"}, clause{"RUN-DROP"}, [] {
+    const Person me;
+    me.defines("trial", "[keeps]\nchanges = \"discard\"\n");
+    expect(eq(me.does({"--in", "trial"}, {"write", "file", "changed\n"}).status, 0));
+    const auto id = me.last();
+    expect(eventually([&] { return me.of(id).outcome == run::Outcome::dropped; }));
+    expect(eq(read(me.project / "file"), "original\n"));
+}};

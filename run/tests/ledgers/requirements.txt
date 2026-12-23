@@ -13,6 +13,10 @@ RUN-NATIVE
 RUN-KIND
 RUN-REFUSED
 
+# a program of another format is started by the runners that lead from it to this system's kernel, the fewest there are,
+# and is the run's program all the same; where none leads here, what would start it is said
+RUN-RUNNER
+
 # how a program runs is described by the command line, a file, the project, the person and what is known of an agent, in
 # this order; a word that is not known is refused, and which source decided is said
 RUN-DESCRIPTION

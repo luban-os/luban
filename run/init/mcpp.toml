@@ -1,0 +1,22 @@
+[package]
+namespace   = "luban.run"
+name        = "init"
+version     = "0.1.0"
+description = "luban-init: the first program in an environment and in a machine, and the services"
+license     = "Apache-2.0"
+
+[targets.luban-init]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.run.exec = { path = "../exec" }
+luban.run.model = { path = "../model" }
+luban.run.link = { path = "../link" }
+luban.run.service = { path = "../service" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace = true
+luban.xbus.workspace = true

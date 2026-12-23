@@ -1,8 +1,17 @@
-# Runs: a program and how it runs, started, listed, paused and ended, and what it changed taken (docs/10-runs.md). The
-# root is the library `luban.run` and its tests; the program `luban` is apps/luban, an ok image, the same bytes on
-# every system. A workspace of its own, so that the native build of the repository does not take it in.
+# Runs: a program and how it runs, started, listed, held and ended, and what it changed taken (docs/10-runs.md). Two
+# programs, each an ok image, the same bytes on every system, over five libraries. Each depends only on what is above it:
+#
+#   exec      what a file is, and what starts it here: formats and runners; nothing else is known to it
+#   model     runs, environments and what a program needs, as data, and the rules between them
+#   link      how the programs speak: the questions, the handles beside them, streams and terminals
+#   guard     holds one run: its directories, its start, its machine
+#   service   the manager, the versions of files, the network
+#   init      luban-init, the system's side: the first program in an environment and in a machine, and the services
+#   cli       luban, what a person or an agent types, and the guard of the run it waits for
+#
+# A workspace of its own, so that the native build of the repository does not take it in.
 [workspace]
-members = ["apps/luban"]
+members = ["exec", "model", "link", "guard", "service", "init", "cli", "cli/tests/support"]
 
 [workspace.package]
 mcpp = ">=2026.12.13.1"
@@ -10,44 +19,24 @@ mcpp = ">=2026.12.13.1"
 [workspace.toolchain]
 default = "llvm@23.1.3"
 
-[package]
-namespace   = "luban"
-name        = "run"
-version     = "0.1.0"
-description = "Luban's runs: a program and how it runs, started, listed, paused and ended"
-license     = "Apache-2.0"
-repo        = "https://github.com/luban-os/luban"
-
-[targets.run]
-kind = "lib"
-
-[build]
-sources = ["src/*.cppm"]
-
-[test]
-programs = "directory"
-discover = ["tests/**/*.cpp"]
-
 # openkal is the only system interface; the implementation is the loader's.
-[dependencies]
+[workspace.dependencies]
 mcpplibs.openkal    = ">=0.27.4, <0.28.0"
 mcpplibs.os         = "0.4.22"
 nlohmann.json       = "3.12.0"
 marzer.tomlplusplus = "3.4.0"
 openlifa.openas     = "0.2.8"
 mcpplibs.tinyhttps  = "0.3.10"
-# Environments, the versions of files, the bus and the records, by commit until they are indexed.
+mcpplibs.mtest      = "0.11.6"
+# Environments, the versions of files, machines, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "035205d2ac1f58b5a15447f743ea4ca44de840d9" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "1ba3a145603a87967fa097db183f67ab4758881f" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "76173685cda480ffbc64ad181c519ee155f5be91" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
-# The files a machine starts with (luban.mvm.files); the program `mvm` itself is found where luban runs.
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "76173685cda480ffbc64ad181c519ee155f5be91" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "df02c73931a02e10a2ca4c66df24044a70d5be0b" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.4.
-[target.'cfg(os = "openkal")']
+[workspace.target.'cfg(os = "openkal")']
 platform = "openkal-platform@0.33.13"
-
-[dev-dependencies]
-mcpplibs.mtest = "0.11.6"

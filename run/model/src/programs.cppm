@@ -1,0 +1,79 @@
+// luban.run.programs: the programs luban consists of, and how one of them starts another. They lie beside one another,
+// images started by the loader that started this one.
+export module luban.run.programs;
+
+import std;
+
+export namespace luban::run {
+
+enum class Part : std::uint8_t {
+    luban,    // what a person or an agent types, and the guard of the run it waits for
+    init      // the system's side: the first program in an environment and in a machine, and the services
+};
+
+// The file of one: beside this program's, else in a directory `kPrograms` names.
+inline constexpr std::string_view kPrograms = "LUBAN_PROGRAMS";
+std::string file_of(Part part);
+// How it is started, with these words after its name.
+std::vector<std::string> command_of(Part part, std::vector<std::string> words = {});
+
+// Where the loader of images keeps what it starts them sooner with (openkal-image, docs/snapshot.md), as it finds
+// it by these variables; empty where there is no such directory. `kLoadersCache` names it for one that would not.
+inline constexpr std::string_view kLoadersCache = "OKRUN_CACHE";
+std::string loaders_cache(const std::string& person);
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.run.home;
+import mcpplibs.os.env;
+
+namespace luban::run {
+
+namespace {
+
+namespace os = mcpplibs::os;
+namespace fs = std::filesystem;
+
+// The loader where there is one, and this program's file.
+const std::vector<std::string>& own() {
+    static const auto words = os::env::self_command() | std::views::transform([](const auto& w) { return plain(w); }) | std::ranges::to<std::vector<std::string>>();
+    return words;
+}
+
+}  // namespace
+
+std::string file_of(Part part) {
+    static constexpr std::string_view names[] = {"luban", "luban-init"};
+    const fs::path mine {own().back()};
+    const auto     name = std::string{names[static_cast<std::size_t>(part)]} + mine.extension().string();
+    if (mine.filename() == name) return own().back();
+    auto directories = os::env::split_list(os::env::get(kPrograms).value_or(""));
+    directories.insert(directories.begin(), mine.parent_path());
+    std::error_code none;
+    for (const auto& d : directories)
+        if (const auto file = d / name; !d.empty() && fs::is_regular_file(file, none)) return plain(file.string());
+    return plain((directories.front() / name).string());
+}
+
+std::vector<std::string> command_of(Part part, std::vector<std::string> words) {
+    std::vector<std::string> out;
+    if (own().size() > 1) out.push_back(own().front());
+    out.push_back(file_of(part));
+    std::ranges::move(words, std::back_inserter(out));
+    return out;
+}
+
+std::string loaders_cache(const std::string& person) {
+    const auto in = [](std::string_view name, std::string_view beneath) {
+        const auto value = os::env::get(name);
+        return value && !value->empty() ? std::format("{}{}", plain(*value), beneath) : std::string{};
+    };
+    std::error_code ignored;
+    for (const auto& at : {in(kLoadersCache, ""), in("XDG_RUNTIME_DIR", "/okrun"), in("XDG_CACHE_HOME", "/okrun"), person + "/.cache/okrun"})
+        if (!at.empty() && fs::is_directory(at, ignored)) return at;
+    return {};
+}
+
+}  // namespace luban::run

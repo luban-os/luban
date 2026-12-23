@@ -1,0 +1,25 @@
+[package]
+namespace   = "luban.run"
+name        = "service"
+version     = "0.1.0"
+description = "The manager of runs, the versions of files and the network, one process each"
+license     = "Apache-2.0"
+
+[targets.service]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.run.model = { path = "../model" }
+luban.run.link = { path = "../link" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace = true
+mcpplibs.tinyhttps.workspace = true
+openlifa.openas.workspace = true
+openbus.openbus.workspace = true
+luban.xbus.workspace = true
+luban.journal.workspace = true
+luban.subos-core.workspace = true
+luban.xfs.workspace = true

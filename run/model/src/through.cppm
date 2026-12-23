@@ -1,0 +1,108 @@
+// luban.run.through: what starts a file here, where the kernel does not: by the runners a person has written and those
+// luban knows, with the programs the path has.
+export module luban.run.through;
+
+import std;
+export import luban.run.home;
+export import luban.run.record;
+export import luban.run.runners;
+
+export namespace luban::run {
+
+// For whoever asks for a run: the file is read, and the runners' programs are looked for, where they are. Nothing where
+// the system starts the file itself, and where nothing that is here does; what a person has written wrong is said.
+std::expected<std::vector<Through>, Problems> through_here(const std::string& file, const std::optional<Home>& home);
+
+// What would start such a file, for a person who is told that nothing does.
+std::string what_would(const Kind& kind, const std::optional<Home>& home);
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.run.known;
+import mcpplibs.os.env;
+
+namespace luban::run {
+
+namespace {
+
+namespace os = mcpplibs::os;
+
+// What the kernel here starts: the loader of images is one of its programs. Empty where this program has none.
+const std::string& format_here() {
+    static const auto format = [] {
+        const auto loader = os::env::loader();
+        const auto kind   = loader ? kind_of(loader->string()) : std::nullopt;
+        return kind ? format_of(*kind) : std::string{};
+    }();
+    return format;
+}
+
+// A person's come first.
+std::vector<Runner> runners(const std::optional<Home>& home, Problems& wrong) {
+    std::vector<Runner>                out;
+    std::vector<std::filesystem::path> files;
+    std::error_code                    none;
+    if (home)
+        for (const auto& one : std::filesystem::directory_iterator{home->runners(), none})
+            if (one.path().extension() == ".toml") files.push_back(one.path());
+    std::ranges::sort(files);
+    for (const auto& file : files) {
+        const auto text = read_file(file);
+        if (!text || !*text) continue;
+        Written written {**text};
+        out.push_back(read_runner(written, file.stem().string()));
+        for (auto& p : written.problems()) wrong.push_back({std::format("runners/{}: {}", file.filename().string(), p.where), std::move(p.what), std::move(p.help)});
+    }
+    for (const auto& r : known().runners)
+        if (!std::ranges::contains(out, r.name, &Runner::name)) out.push_back(r);
+    return out;
+}
+
+std::optional<std::string> program_of(const Runner& r) {
+    if (r.program.empty()) return std::nullopt;
+    if (plain(r.program.front()).contains('/')) return plain(r.program.front());
+    const auto found = os::env::find_executable(r.program.front());
+    return found ? std::optional{plain(found->string())} : std::nullopt;
+}
+
+}  // namespace
+
+std::expected<std::vector<Through>, Problems> through_here(const std::string& file, const std::optional<Home>& home) {
+    std::vector<Through> out;
+    const auto kind   = kind_of(file);
+    const auto format = kind ? format_of(*kind) : std::string{};
+    if (format.empty() || format == kOk || format_here().empty() || format == format_here()) return out;
+    Problems wrong;
+    const auto all = runners(home, wrong);
+    if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    const auto found = way(format, format_here(), all, [](const Runner& r) { return program_of(r).has_value(); });
+    if (!found) return out;
+    for (const auto& r : *found) {
+        out.push_back({r.name, {*program_of(r)}});
+        out.back().command.append_range(r.program | std::views::drop(1));
+    }
+    return out;
+}
+
+std::string what_would(const Kind& kind, const std::optional<Home>& home) {
+    Problems wrong;
+    const auto found = way(format_of(kind), format_here(), runners(home, wrong), [](const Runner&) { return true; });
+    if (!found || found->empty())
+        return home ? std::format("no runner is known for it; one is written in {}", home->runners().string()) : "no runner is known for it";
+    std::string names, install, kernel;
+    for (const auto& r : *found) {
+        if (!r.kernel.empty()) kernel = r.kernel;
+        else {
+            names += std::format("{}{}", names.empty() ? "" : " and ", r.name);
+            if (!program_of(r) && !r.package.empty()) install += " " + r.package.substr(r.package.find(':') + 1);
+        }
+    }
+    if (!kernel.empty())
+        return std::format("{}a {} of its own would run it, and luban makes no machine for a program on this system yet",
+                           names.empty() ? "" : names + " on ", kernel);
+    return std::format("{} would start it{}{}", names, install.empty() ? "" : ": xlings install", install);
+}
+
+}  // namespace luban::run
