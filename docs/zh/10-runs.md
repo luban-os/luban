@@ -29,7 +29,7 @@ luban diff 3 && luban take 3       # 运行 3 改了什么；把它并入项目
 luban 保留它的办法时，它随程序一起结束，并会说明。
 
 `luban run` 等待程序结束，并返回程序自己的状态；程序被结束时是 128 加信号的编号；什么都没有启动时是 125，文件无法启动时是 126，没有这个
-程序时是 127。`--detach` 启动的运行自己继续，并有自己的终端：`luban attach <运行>` 接入，<kbd>Ctrl</kbd>+<kbd>\\</kbd> 离开。
+程序时是 127。`--detach` 启动的运行自己继续，并有自己的终端：`luban attach <运行>` 接入，<kbd>Ctrl</kbd>+<kbd>\\</kbd> 离开。运行写出的内容原样显示，只有会移动接入者窗口或改变其大小的序列除外。
 
 用 `luban new` 建立的系统直接写名字，不用选项：`luban run box -- make` 在 `box` 里运行一条命令，`luban stop box` 关掉它（见
 [环境](03-environments.md)）。程序与系统同名时，`luban run -- <名字>` 指程序。

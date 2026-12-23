@@ -16,6 +16,10 @@ int attach(Outside& manager, RunId run, bool json);
 // has asked it to tell keys apart; nothing where they do not.
 std::optional<std::size_t> leaves(std::string_view keys);
 
+// What a run writes, as a person is shown it: without what would move or size their window (`CSI … t`), which speaks
+// of the terminal the run is on. `held` keeps a sequence that is cut at the end until the rest of it has come.
+std::string without_window_changes(std::string_view written, std::string& held);
+
 }  // namespace luban::run
 
 module :private;
@@ -116,6 +120,28 @@ std::optional<std::size_t> leaves(std::string_view keys) {
     return std::nullopt;
 }
 
+std::string without_window_changes(std::string_view written, std::string& held) {
+    constexpr std::size_t kLongest = 64;    // what is longer is none of these
+    std::string out;
+    for (const char c : written) {
+        if (c == '\x1b') {
+            out += std::exchange(held, std::string(1, c));
+        } else if (held.empty()) {
+            out += c;
+        } else if (held.size() < kLongest && (held.size() == 1 ? c == '[' : (c >= '0' && c <= '9') || c == ';')) {
+            held += c;
+        } else {
+            int first = 0;
+            if (held.size() > 2) std::from_chars(held.data() + 2, held.data() + held.size(), first);
+            // 1 to 10 move, size and stack the window, 24 and more set how many lines it has; the others ask of it or
+            // keep its title, and stay.
+            if (c != 't' || !((first >= 1 && first <= 10) || first >= 24)) (out += held) += c;
+            held.clear();
+        }
+    }
+    return out;
+}
+
 int attach(Outside& manager, RunId run, bool json) {
     const auto refuse = [&](const Problems& why) {
         if (json) std::println("{}", body_of(std::unexpected(why)));
@@ -163,9 +189,12 @@ int attach(Outside& manager, RunId run, bool json) {
         const auto stream = std::make_shared<xbus::Stream>(std::move(*met));
         typed->at(stream);
         show("\x1b[2J\x1b[H");
+        // What was written last holds the sizes the run's terminal had. A window that took one would be told to the run
+        // as the person's own.
+        std::string held;
         while (!typed->left && !asked.stop_requested()) {
             if (const auto chunk = stream->read(200ms)) {
-                show(chunk->bytes);
+                show(without_window_changes(chunk->bytes, held));
                 continue;
             }
             if (stream->ended()) break;

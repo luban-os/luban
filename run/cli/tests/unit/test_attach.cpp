@@ -26,3 +26,16 @@ UTest Attach__AnyKeysAreRead{"Attach.AnyKeysAreRead", tag{"run"}, clause{"RUN-TE
         if (const auto at = leaves(keys)) expect(*at < keys.size() && keys[*at] == '\x1b') << round;
     }
 }};
+
+UTest Attach__ARunDoesNotSizeAPersonsWindow{"Attach.ARunDoesNotSizeAPersonsWindow", tag{"run"}, clause{"RUN-TERMINAL"}, [] {
+    std::string held;
+    const auto  shown = [&](std::string_view written) { return without_window_changes(written, held); };
+    expect(eq(shown("a\x1b[8;20;70tb\x1b[4;600;800tc\x1b[3;0;0td\x1b[30te"), std::string{"abcde"}));
+    // Its title, what it asks and every other sequence are the run's to write.
+    const std::string others {"\x1b[22;2t\x1b[23;2t\x1b[18t\x1b[t\x1b[2J\x1b[?25h\x1b[4;1H\x1b[0 q\x1b]0;t\x07\x1b" "c\x1bt 8t"};
+    expect(eq(shown(others), others));
+    // However it is cut.
+    std::string whole;
+    for (const char c : std::string_view{"x\x1b[8;20;70ty\x1b\x1b[1mz"}) whole += shown({&c, 1});
+    expect(eq(whole, std::string{"xy\x1b\x1b[1mz"}));
+}};

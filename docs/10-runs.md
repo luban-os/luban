@@ -33,6 +33,7 @@ gives luban no way to keep it, it ends with the program, and that is said.
 `luban run` waits and returns the program's own status; 128 and the signal's number where the program was ended; 125
 where nothing was started, 126 where the file cannot be started, 127 where there is none. `--detach` starts a run that
 goes on by itself, on a terminal of its own: `luban attach <run>` comes to it, <kbd>Ctrl</kbd>+<kbd>\\</kbd> leaves it.
+What the run writes is shown as it is, except what would move or size the window of whoever looks.
 
 A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
 box` ends it ([Environments](03-environments.md)). Where a program has the name of a system, `luban run -- <name>` means
