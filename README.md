@@ -1,69 +1,45 @@
 # luban
 
-Luban OS: environments, systems and machines over [xlings](https://github.com/openxlings/xlings).
-C++23 modules; Linux, macOS and Windows hosts. Documents: [docs/](docs/README.md).
+Luban OS: programs and agents, each in an environment that says what it finds, what it may reach and what becomes of
+its changes; systems and machines made from the same. Linux, macOS and Windows.
+
+```bash
+luban run -- make test             # a command, as a run: listed, paused, stopped with all it started
+luban run --branch -- make test    # on a branch of the project, which stays as it is
+luban run omp                      # an agent, with nothing but what it needs
+luban diff 3 && luban take 3       # what run 3 changed, and into the project with it
+luban new box && luban run box -- sh    # a system of its own, in a directory
+```
+
+Everything it does: [docs/](docs/README.md) ([中文](docs/zh/README.md)). Runs: [docs/10-runs.md](docs/10-runs.md).
 
 | Directory | What |
 |---|---|
-| `os/` | Luban OS itself: stage-0, the service, machines, the `luban` command, the app's window, compatibility |
-| `host/` | the programs on the host: `luban` (and stage-0 as `luban-init`), `luban-os` (the app) |
-| `adapters/` | `opensal-wlr`: a wlroots compositor's output as an opensal surface |
-| `libs/` | libraries only Luban uses: `cursor` (cursorkit), `imkit`, `tray` |
-| `tests/` | `unit/`, `e2e/` (with the app's layout baselines in `e2e/luban-os/`), `support/`, `ledgers/` |
-| `tools/` | release scripts (luban, luban-os, the pointer theme) and the app's icon and keyframe tools |
-| `docs/` | Luban's user documents (English; Chinese in `docs/zh/`) |
+| `run/` | runs, and the program `luban`: an ok image, the same bytes on every system |
+| `os/` | systems and machines: stage-0, the service, the runtime of machines, the app's window |
+| `host/` | the programs built for a host: `luban-native`, to which `luban` hands what is not of runs, and `luban-os` |
+| `adapters/`, `libs/` | a wlroots output as an opensal surface; widgets, a status-area icon, pointers |
+| `tests/`, `tools/` | the cases of systems, the lints, what a release is made with |
 
-## What it is built from
+## What it is made of
 
-- [base](https://github.com/luban-os/base): the SubOS subsystem, the host door, the platform layer, the
-  bus and the libraries xlings and Luban share; by git and branch until it is released.
-- [ohal](https://github.com/luban-os/ohal): openhal's providers (the host's devices, a machine's emulated ones).
-- [xdesk](https://github.com/luban-os/xdesk): the desktop a system's session runs (`luban:xdesk` from the index).
-- [xlings](https://github.com/openxlings/xlings): the package manager every system lives in. Luban runs it
-  (the `xlings` beside `luban`, `$LUBAN_XLINGS`) and talks to it through its interface and JSON
-  events (`os/service/src/port.cppm`); it links nothing of xlings.
-
-## Specifications
-
-The specifications are perspectives on one machine, not layers: openkal
-(a kernel's resources; its own repository, a dependency), openhal (which
-devices), opensal (a surface), openas (who did what, and who may), opencaps (what
-parts provide and need), openwx (the plane a desktop is). They do not
-reference one another; implementations connect them.
-
-Luban keeps no specification of its own: openhal and openas are openlifa's (`openlifa.openhal`,
-`openlifa.openas`, D70), and those two or more parties use are base's (`luban-os/base/specs/`).
-
-- `opensal` -- a surface: given pixels, gives back events; `opensal.wire` carries one across an address space. It is base's (`luban-os/base/specs/opensal`): Luban and the desktop both use it, as `openbus` (`luban-os/base/specs/openbus`).
-- `openhal` -- devices: which GPUs, displays, audio endpoints and input devices a machine has: openlifa's ([openlifa/openhal](https://github.com/openlifa/openhal), by commit until it is indexed).
-- `openas` -- actors (people, agents, programs, services), what they did and what they may do: openlifa's (`openlifa.openas` from mcpp-index, D70).
-- `opencaps` -- what the parts of a system provide and need, by name and level, so that parts released apart can tell whether they work together. It is openlifa's (`openlifa/opencaps`, module `opencaps`): xlings and Luban both read it.
-- `openwx` -- open WuXian: the desktop's own (`xdesk/openwx`), until it goes to openlifa.
-
-## adapters/, libs/
-
-- `adapters/opensal-wlr` -- a wlroots compositor's output as an opensal surface.
-- `libs/imkit` -- immediate-mode widgets over Dear ImGui.
-- `libs/tray` -- a status-area icon and its menu (StatusNotifierItem, the macOS menu bar, the Windows notification area).
-- `libs/cursor` (cursorkit) -- pointers drawn from vector shapes at exactly the size asked, Xcursor themes, and the shake that says someone is looking for the pointer; its tool `cursor-make` makes the Luban pointer theme (`os/window/cursors/luban.path`).
-
-## os/
-
-- `system` -- stage-0 (`luban-init`), boot, machines, archives.
-- `service` -- environments and machines: their life, their events, what this computer can do.
-- `vm` -- the machine runtime: supervisor, terminal relay, guest sessions, hypervisor backends.
-- `cli` -- the `luban` command.
-- `window` -- the Luban OS app's window (SDL3 as opensal's host provider) and Dear ImGui.
-- `compat` -- what is kept only for a released older part, each with when it goes.
+- [openkal](https://github.com/openkal-org/openkal): what a program asks of a kernel; every part above runs over it.
+- [subos](https://github.com/luban-os/subos) starts a program in an environment, [xfs](https://github.com/luban-os/xfs)
+  keeps the versions of a directory, [mvm](https://github.com/luban-os/mvm) gives a kernel its machine, and
+  [ohal](https://github.com/luban-os/ohal) holds the devices. None knows another; luban joins them.
+- [xlings](https://github.com/openxlings/xlings) installs what runs in an environment;
+  [base](https://github.com/luban-os/base) is what several of these share.
 
 ## Build and test
 
 ```bash
-xlings install                      # mcpp and mtest, as .xlings.json pins them
-mcpp build -p luban-tool            # luban
-mcpp build -p luban-os              # the app
-XLINGS_BIN=$(command -v xlings) mtest run --set ci    # tests/unit, tests/e2e (an xlings program to drive)
+xlings install                                   # mcpp and mtest, as .xlings.json pins them
+(cd run && mcpp test --workspace --target x86_64-openkal)    # runs, as the images that are released
+mcpp build -p luban-tool && mcpp build -p luban-os           # luban-native, the app
+XLINGS_BIN=$(command -v xlings) mtest run --set ci           # the cases of systems
 ```
+
+How it is built: [docs/91-architecture.md](docs/91-architecture.md).
 
 ## License
 

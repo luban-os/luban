@@ -7,7 +7,7 @@ small on purpose.
 
 ## Where the code is
 
-`luban/` holds Luban's packages (`README.md`) and `base/` what Luban, the desktop and xlings share (`base/README.md`), a directory per role: specifications, subsystems, providers, libraries, services and the OS:
+A directory per role; what Luban, the desktop and xlings share is in [base](https://github.com/luban-os/base):
 
 | Package | What |
 |---|---|
@@ -21,6 +21,7 @@ small on purpose.
 | `luban-os/base/libs/telemetry` | what a program says of itself: metrics, a flight recorder, a structured log, profiles, dumps |
 | `luban-os/base/services/xbus` | XBus, openbus's implementation: the router, the node library, `xbus` (a service: a process with an endpoint, reached by its library) |
 | `luban-os/xdesk/{base,layout,compositor,app}` | the xdesk desktop: its libraries and its program |
+| `run` | runs: the library `luban.run` and the program `luban`, an ok image (below); a workspace of its own |
 | `os/system` | stage-0 (the first process), boot entries, a machine's `/etc`, archives |
 | `os/service` | environments and machines as operations with events; what this computer can do (`luban status`) |
 | `os/vm` | machines: supervisor, terminal relay, guest sessions, hypervisors |
@@ -28,7 +29,7 @@ small on purpose.
 | `os/window` | the Luban OS app's window (SDL3) and Dear ImGui |
 | `os/compat` | what is kept only for a released older part, with when it goes |
 | `modules/image` | images, in-process: GPT, FAT, ISO 9660 with El Torito, qcow2 |
-| `host/luban` | the program `luban-native`: luban, or stage-0 when started as `luban-init`. A release lays `bin/luban`, what a person types, beside it: the same program by a link, a copy on Windows (`tools/luban_release.sh`) |
+| `host/luban` | the program `luban-native`: luban, or stage-0 when started as `luban-init`. A release lays `bin/luban`, what a person types, beside it: the image `lib/<arch>/luban.oke`, started by the loader that lies there too (`tools/luban_release.sh`) |
 | `host/luban-os` | the Luban OS app: its windows, and its tray (`luban-os __tray`) |
 | `os/service` (`luban.service.root`, `.image`) | a root's presenter: its generations, layout, `/etc`, rollback, self-check and image |
 | xlings (`src/core/view`) | a root's content: which programs, links and view it has (the content table), what packages a generation restores |
@@ -37,6 +38,25 @@ A specification imports only the standard library and itself; a library (`hal/`,
 `libs/`, base's) never imports xlings, Luban or a service; the OS service imports no presentation; nothing in
 `luban/` imports the xlings frontend (what is on stage-0's path cannot read
 Config). `tools/lint_layer_deps.sh` checks each rule.
+
+## A run
+
+Every part is the one program `luban`, started with other words. A command and the guard of a run ask only the manager;
+the manager alone asks the two services. Each question may be asked again, so any of them may end at any point.
+
+| Program | Holds | Lives |
+|---|---|---|
+| `luban run` (the guard) | the run's programs, as one unit it is not in | as long as its first program |
+| `__manager` | the table of runs, who may ask for what, a copy of each unit; it starts the guard of a run asked for elsewhere | while there is a run |
+| `__versions` | the histories of directories (xfs): branches, what changed, joining | 5 s after the last question |
+| `__network` | connections to the hosts an environment names | while they are used |
+| `__inside` | in a confined run, its first program: a proxy at the loopback, more programs beside the first | with the run |
+
+A run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by that name is that run, whatever is said.
+What an environment is, and what holds it, is subos's (`luban.subos-core`); `run/src/surroundings.cppm` says what a
+confined one is given, `facts.cppm` what is known of systems and programs, as TOML. For `kernel = "linux"` the guard
+starts `mvm` in a confined environment that holds the shared directories, and the loader inside as the machine's first
+program (`machine.cppm`, `within.cppm`).
 
 ## An environment from an edition
 

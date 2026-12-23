@@ -6,7 +6,7 @@
 
 ## 代码在哪里
 
-`luban/` 里是 Luban 的包（`README.md`），`base/` 里是 Luban、桌面与 xlings 共用的（`base/README.md`），一个目录一个角色：规范、子系统、提供者、库、服务与 OS：
+一个目录一个角色；Luban、桌面与 xlings 共用的在 [base](https://github.com/luban-os/base)：
 
 | 包 | 内容 |
 |---|---|
@@ -20,6 +20,7 @@
 | `luban-os/base/libs/telemetry` | 程序说自己：指标、飞行记录器、结构化日志、剖析、转储 |
 | `luban-os/base/services/xbus` | XBus，openbus 的实现：路由、节点库、`xbus`（服务：有自己的进程与端点，经它的库访问） |
 | `luban-os/xdesk/{base,layout,compositor,app}` | xdesk 桌面：它的库与它的程序 |
+| `run` | 运行：库 `luban.run` 与程序 `luban`（一个 ok 镜像，见下）；自成一个工作区 |
 | `os/system` | stage-0（第一个进程）、启动项、机器的 `/etc`、归档 |
 | `os/service` | 环境与机器的操作与事件；这台电脑能做什么（`luban status`） |
 | `os/vm` | 机器：supervisor、终端中继、guest 会话、hypervisor |
@@ -27,13 +28,30 @@
 | `os/window` | Luban OS 应用的窗口（SDL3）与 Dear ImGui |
 | `os/compat` | 只为已发布的旧版本保留的东西，各自写明何时删除 |
 | `modules/image` | 进程内写出的镜像：GPT、FAT、带 El Torito 的 ISO 9660、qcow2 |
-| `host/luban` | 程序 `luban-native`：luban，或以 `luban-init` 启动时的 stage-0。发布布局在它旁边放 `bin/luban`（人输入的名字）：经链接即同一个程序，Windows 上是副本（`tools/luban_release.sh`） |
+| `host/luban` | 程序 `luban-native`：luban，或以 `luban-init` 启动时的 stage-0。发布布局在它旁边放人输入的 `bin/luban`：镜像 `lib/<架构>/luban.oke`，由旁边的加载器启动（`tools/luban_release.sh`） |
 | `host/luban-os` | Luban OS 应用：它的窗口，以及托盘（`luban-os __tray`） |
 | `os/service`（`luban.service.root`、`.image`） | 根的呈现者：代、布局、`/etc`、回滚、自检与镜像 |
 | xlings（`src/core/view`） | 根的内容：有哪些程序、链接与视图（内容表），一代恢复哪些包 |
 
 规范只引用标准库和它自己；库（`hal/`、`adapters/`、`libs/` 与 base 的）从不引用 xlings、Luban 或服务；OS 服务不引用任何呈现层；`luban/` 里的任何东西都不引用
 xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_layer_deps.sh` 逐条检查。
+
+## 一次运行
+
+每个部分都是同一个程序 `luban`，以不同的参数启动。命令和运行的守护者只问管理者，只有管理者问两个服务。每个问题都可以重问，所以其中
+任何一个都可以在任何时刻结束。
+
+| 程序 | 持有 | 存在多久 |
+|---|---|---|
+| `luban run`（守护者） | 运行的程序，作为一个单元，它自己不在其中 | 与运行的第一个程序相同 |
+| `__manager` | 运行的表、谁可以要求什么、每个单元的一份引用；从别处要求的运行，由它启动守护者 | 有运行时 |
+| `__versions` | 目录的历史（xfs）：分支、改动、合入 | 最后一个问题之后 5 秒 |
+| `__network` | 到环境所写主机的连接 | 用到时 |
+| `__inside` | 在受限的运行里，它的第一个程序：回环地址上的代理，以及第一个程序之外的更多程序 | 与运行相同 |
+
+运行得到一个目录，里面有一个名字（`LUBAN_OUTSIDE`）：从这个名字来的就是这次运行，不论它自称是谁。环境是什么、由什么隔离，属于 subos
+（`luban.subos-core`）；受限的环境给出什么写在 `run/src/surroundings.cppm`，对系统和程序已知的事写在 `facts.cppm`，以 TOML 表示。
+`kernel = "linux"` 时，守护者在持有共享目录的受限环境里启动 `mvm`，并以加载器作为机器的第一个程序（`machine.cppm`、`within.cppm`）。
 
 ## 由 edition 创建环境
 
