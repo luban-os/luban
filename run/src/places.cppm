@@ -300,6 +300,8 @@ subos::Environment to_read(const Record& record) {
     auto e = record.environment;
     e.name   = "git";
     e.limits = {};
+    // What a machine left is looked at here, without one.
+    if (e.kernel != subos::Kernel::outer) e.kernel = subos::Kernel::outer, e.isolation = subos::Isolation::kernel;
     const bool only_named = e.isolation != subos::Isolation::agreed;
     std::erase_if(e.places, [&](const auto& p) {
         if (p.from.starts_with(kBranched) || (!only_named && p.from.starts_with(kEmpty))) return false;

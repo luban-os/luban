@@ -48,6 +48,7 @@ module :private;
 
 import luban.run.inside;
 import luban.run.kind;
+import luban.run.machine;
 import luban.run.places;
 import luban.run.proxy;
 import luban.run.table;
@@ -254,8 +255,20 @@ std::vector<std::string> with_tools(std::vector<std::string> variables, const st
     return variables;
 }
 
-Started start(const Home& home, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes,
-              std::map<std::string, std::string>& elsewhere) {
+// A run for another kernel has `machine` made for it, whose unit is that of the program that runs it.
+Started start(const Home& home, Outside& manager, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes,
+              std::map<std::string, std::string>& elsewhere, std::shared_ptr<Machine>& machine) {
+    const auto with_the_cache = [&](std::vector<std::string> told_of) {
+        if (const auto cache = loaders_cache(home.person_home); std::ranges::contains(record.environment.places, cache, &subos::Place::at))
+            told_of.push_back(std::format("{}={}", kLoadersCache, cache));
+        return told_of;
+    };
+    if (record.environment.kernel != subos::Kernel::outer) {
+        auto made = Machine::start(home, manager, record, places, with_the_cache(told(record, with_tools(std::move(variables), record.tools, only_named(record)), notes)), notes);
+        if (!made) return std::unexpected(Refusal{kFailed, std::move(made.error())});
+        machine = std::move(*made);
+        return machine->unit();
+    }
     auto opened = open_in(record.environment, places, notes);
     if (!opened) return std::unexpected(Refusal{kFailed, std::move(opened.error())});
     for (const auto& at : opened->elsewhere) {
@@ -268,9 +281,7 @@ Started start(const Home& home, const Record& record, const Places& places, std:
         // The luban there is the first program, and starts the run's.
         program.arguments = this_program(inside_words(record));
         program.path      = program.arguments.front();
-        program.variables = told(record, std::move(program.variables), notes);
-        if (const auto cache = loaders_cache(home.person_home); std::ranges::contains(record.environment.places, cache, &subos::Place::at))
-            program.variables.push_back(std::format("{}={}", kLoadersCache, cache));
+        program.variables = with_the_cache(told(record, std::move(program.variables), notes));
     }
     auto unit = opened->running.start(program);
     if (unit) return std::move(*unit);
@@ -338,7 +349,8 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     Problems notes = record.notes;
     std::map<std::string, std::string> elsewhere;
-    auto unit = start(home, record, *places, std::move(variables), notes, elsewhere);
+    std::shared_ptr<Machine> machine;
+    auto unit = start(home, manager, record, *places, std::move(variables), notes, elsewhere, machine);
     if (!unit) return refuse(unit.error().status, unit.error().why);
     std::ranges::copy(places->notes, std::back_inserter(notes));
 
@@ -363,13 +375,15 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     };
     // The first program where only what is named is given is luban's own: it is asked by the bus, and passes on
     // what it is asked for to the run's.
-    auto ask_to_end = [unit = *unit, node = manager.node(), inside = only_named(record) ? std::format("run/{}/{}", record.id, kInsideAsk) : std::string{}]() mutable
+    auto ask_to_end = [unit = *unit, machine, node = manager.node(),
+                       inside = only_named(record) && !machine ? std::format("run/{}/{}", record.id, kInsideAsk) : std::string{}]() mutable
         -> std::expected<void, subos::Failure> {
+        if (machine && machine->ask_stop()) return {};
         if (!inside.empty())
             if (const auto said = node->call(inside, "{}", 2s); said) return {};
         return unit.ask_stop();
     };
-    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places, ask_to_end](xbus::Call call) mutable {
+    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places, ask_to_end, machine](xbus::Call call) mutable {
         const auto json = Json::parse(call.body(), nullptr, false);
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
         if (what == "ask") {
@@ -383,7 +397,14 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         std::expected<void, subos::Failure> done;
         Handles out;
         Answer said = Json::object();
-        if (what == "limit") done = unit.limit_memory(json.value("memory", std::uint64_t{0}));
+        // A machine is held still by stopping its processors, and its program's unit with it where one can be.
+        if (machine && what == "limit") said = refused("the run", "is in a machine, whose memory is set when it starts");
+        else if (machine && (what == "pause" || what == "resume")) {
+            if (what == "resume") static_cast<void>(unit.resume());
+            if (const auto held = what == "pause" ? machine->pause() : machine->resume(); !held) said = refused("the machine", held.error());
+            if (what == "pause") static_cast<void>(unit.pause());
+        }
+        else if (what == "limit") done = unit.limit_memory(json.value("memory", std::uint64_t{0}));
         else if (what == "pause") done = unit.pause();
         else if (what == "resume") done = unit.resume();
         else if (what == "end") done = unit.stop();
@@ -395,6 +416,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     }));
     hold();
     post.on_another(hold);
+    if (machine) machine->run();
 
     // A request to end this program is one to end the run: asked, and ended when it takes too long.
     std::mutex              lock;
@@ -420,7 +442,8 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
 
     // What it started and left goes on where the manager has it in its hand, and ends where nobody would. What is
     // about to end by itself was not left.
-    const bool told_of = kal::process::has(kal::process::job_members);
+    // Nothing of a machine is left when it has ended.
+    const bool told_of = !machine && kal::process::has(kal::process::job_members);
     for (const auto until = std::chrono::steady_clock::now() + kMoment; told_of && !unit->empty() && std::chrono::steady_clock::now() < until;) std::this_thread::sleep_for(2ms);
     bool left = told_of && !unit->empty();
     if (left && !given) {
@@ -444,9 +467,10 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         }
     }
     post.on_another({});
-    auto end = exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}};
+    auto end = machine ? machine->ending(exit) : exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}};
+    if (machine && (end.how == How::refused || end.how == How::not_known)) say(end.how == How::refused ? "the program was not started" : "how the program ended is not known", end.why);
     // One the luban in the environment could not start was not started.
-    if (only_named(record) && end.how == How::returned && (end.status == kNotStarted || end.status == kNotFound))
+    if (!machine && only_named(record) && end.how == How::returned && (end.status == kNotStarted || end.status == kNotFound))
         if (const auto why = manager.ask("refused", which); why && !why->empty()) {
             end = {How::refused, end.status, end.status == kNotFound ? read_problems(*why) : Problems{what_it_is(record.path)}};
             say("the program was not started", end.why);

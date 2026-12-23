@@ -330,7 +330,18 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     const auto record = shown ? read_record(*shown) : std::unexpected(std::string{});
     if (!record || !record->active() || record->environment.isolation == subos::Isolation::agreed) return std::nullopt;
     const auto at = [&](std::string_view name) { return std::format("run/{}/{}", *run, name); };
-    const Json with {{"path", w.request.path}, {"arguments", w.request.arguments}, {"work", w.request.work}};
+    Json with {{"path", w.request.path}, {"arguments", w.request.arguments}, {"work", w.request.work}};
+    // A program in a machine has its streams carried to it: at a terminal it is given one of its own there, and what is
+    // typed goes to it as it is.
+    auto size = record->environment.kernel != subos::Kernel::outer && os::terminal::interactive(os::terminal::stream::in)
+                        && os::terminal::interactive(os::terminal::stream::out)
+                    ? os::terminal::size()
+                    : std::nullopt;
+    std::optional<os::terminal::raw_mode> raw;
+    if (size) {
+        with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
+        if (auto entered = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true})) raw.emplace(std::move(*entered));
+    }
     Handles streams;
     for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
     auto& node = *manager.node();
@@ -341,6 +352,17 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     const auto which = started->dump();
     std::jthread asking;
     const std::stop_callback ask {os::interrupt::token(), [&] { asking = std::jthread([&] { static_cast<void>(node.call(at(kInsideAsk), which)); }); }};
+    std::jthread resizing;
+    if (size)
+        resizing = std::jthread([&, number = started->value("number", std::uint64_t{0})](std::stop_token over) {
+            while (!over.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{100});
+                const auto now = os::terminal::size();
+                if (!now || (now->columns == size->columns && now->rows == size->rows)) continue;
+                size = now;
+                static_cast<void>(node.call(at(kInsideResize), Json{{"number", number}, {"columns", now->columns}, {"rows", now->rows}}.dump()));
+            }
+        });
     for (;;) {
         auto told = node.call_with(at(kInsideWait), which, {}, std::chrono::seconds{30});
         if (!told) {

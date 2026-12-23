@@ -13,6 +13,7 @@ import openas
 import luban.subos*
 import luban.xbus*
 import luban.xfs*
+import luban.mvm*
 import luban.climodel
 import luban.journal
 depend nlohmann.json
@@ -25,5 +26,6 @@ depend openlifa.openas
 depend luban.subos-core
 depend luban.xbus
 depend luban.xfs
+depend luban.mvm
 depend luban.climodel
 depend luban.journal
