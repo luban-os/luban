@@ -1038,7 +1038,12 @@ Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus:
     if (from && *id == *from && std::ranges::contains(kOfWhoeverTakes, verb)) return refused(std::format("run {}", *id), "cannot decide about its own changes: whoever asked for it does");
     if (verb == "changes" || verb == "texts" || verb == "meet" || verb == "merge" || verb == "write") return about_files(verb, *id, with, from, call.take_handles());
     if (verb == "decide") return decide(*id, with);
-    if (verb == "show") return show(*id);
+    if (verb == "show") {
+        auto shown = show(*id);
+        // Where a run finds its own places, for what it does there itself.
+        if (const std::scoped_lock held{lock_}; shown && from) (*shown)["here"] = table_.find(*from)->elsewhere;
+        return shown;
+    }
     if (verb == "pause") return pause(*id, true);
     if (verb == "resume") return pause(*id, false);
     if (verb == "stop") return stop(*id, std::chrono::milliseconds{with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})});

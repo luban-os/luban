@@ -1,4 +1,4 @@
-# Runs: a program and how it runs, started, listed, paused and ended, and what it changed taken (docs/runs.md). The
+# Runs: a program and how it runs, started, listed, paused and ended, and what it changed taken (docs/10-runs.md). The
 # root is the library `luban.run` and its tests; the program `luban` is apps/luban, an ok image, the same bytes on
 # every system. A workspace of its own, so that the native build of the repository does not take it in.
 [workspace]

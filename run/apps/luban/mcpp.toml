@@ -1,4 +1,4 @@
-# The program `luban` (docs/runs.md). What it does not do yet it hands to `luban-native` (host/luban).
+# The program `luban` (docs/10-runs.md). What it does not do yet it hands to `luban-native` (host/luban).
 [package]
 namespace   = "luban"
 name        = "luban"

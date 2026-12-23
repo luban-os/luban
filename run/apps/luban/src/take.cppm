@@ -68,8 +68,14 @@ std::vector<Changed> read_changes(const Json& json) {
 
 // One that has branches, and what is known of it.
 struct Subject {
-    Record      record;
-    std::string at;
+    Record                             record;
+    std::string                        at;      // the project, as the run finds it
+    std::map<std::string, std::string> here;    // the places whoever asks finds at another path than their own
+    std::string where(const std::string& name) const {
+        for (const auto& [place, path] : here)
+            if (const auto rest = subos::below(name, place)) return rest->empty() ? path : std::format("{}/{}", path, *rest);
+        return name;
+    }
 };
 
 std::expected<Subject, Problems> subject(Outside& outside, RunId run) {
@@ -77,7 +83,7 @@ std::expected<Subject, Problems> subject(Outside& outside, RunId run) {
     if (!shown) return std::unexpected(shown.error());
     auto record = read_record(*shown);
     if (!record) return refused(std::format("run {}", run), record.error());
-    Subject out {.record = std::move(*record), .at = {}};
+    Subject out {.record = std::move(*record), .at = {}, .here = shown->value("here", std::map<std::string, std::string>{})};
     if (!out.record.branches.empty()) out.at = out.record.branches.front().at;
     return out;
 }
@@ -96,9 +102,10 @@ struct Repositories {
     std::vector<Repository> moved;    // those whose commits or branches are others now
     std::string             top;
 
-    explicit Repositories(const Json& json, std::string at) : top(std::move(at)) {
+    Repositories(const Json& json, const Subject& of) : top(of.at) {
         for (const auto& r : json) {
-            all.push_back({r.value("at", std::string{}), r.value("git", std::string{})});
+            const auto at = r.value("at", std::string{});
+            all.push_back({at, r.value("git", std::string{}), of.where(at)});
             if (r.value("moved", false)) moved.push_back(all.back());
         }
     }
@@ -120,7 +127,7 @@ struct Repositories {
 // What git ignores of what changed, asked of the repository each path is in.
 std::vector<std::string> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const std::vector<Changed>& changes) {
     if (!git || repositories.all.empty()) return {};
-    std::map<std::string, std::vector<std::string>> by_repository;
+    std::map<const Repository*, std::vector<std::string>> by_repository;
     std::vector<std::string> files, made;
     for (const auto& c : changes) {
         if (of_a_repository(c.path)) continue;
@@ -130,11 +137,11 @@ std::vector<std::string> ignored_of(const std::optional<Git>& git, const Reposit
         }
         files.push_back(c.path);
         if (const auto* r = repositories.of(c.path))
-            by_repository[r->at].push_back(std::string{*subos::below(std::format("{}/{}", repositories.top, c.path), r->at)});
+            by_repository[r].push_back(std::string{*subos::below(std::format("{}/{}", repositories.top, c.path), r->at)});
     }
     std::set<std::string> ignored;
-    for (const auto& [at, paths] : by_repository)
-        for (const auto& path : ignored_by(*git, at, paths)) ignored.insert(repositories.from_top({at, {}}, path));
+    for (const auto& [r, paths] : by_repository)
+        for (const auto& path : ignored_by(*git, r->here, paths)) ignored.insert(repositories.from_top(*r, path));
     return left_out(files, ignored, made);
 }
 
@@ -224,7 +231,7 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
     if (!told) return refuse("what the run changed is not known", told.error(), json);
     const auto git = Git::found();
     const auto& place = told->at("places").at(0);
-    const Repositories repositories {told->value("repositories", Json::array()), of->at};
+    const Repositories repositories {told->value("repositories", Json::array()), *of};
     const auto changes = read_changes(place.value("changes", Json::array()));
     const auto ignored = ignored_of(git, repositories, changes);
 
@@ -354,7 +361,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (!of) return refuse(kNothing, of.error(), how.json);
     const auto met = outside.ask("meet", {{"run", run}}, {}, nullptr, kLong);
     if (!met) return refuse(kNothing, met.error(), how.json);
-    const Repositories repositories {met->value("repositories", Json::array()), of->at};
+    const Repositories repositories {met->value("repositories", Json::array()), *of};
     const auto git  = Git::found();
     const auto come = read_changes(met->value("come", Json::array()));
 
@@ -460,7 +467,7 @@ int drop(Outside& outside, RunId run, bool yes, bool json) {
     const auto done = outside.ask("decide", {{"run", run}, {"outcome", name_of(Outcome::dropped)}}, {}, nullptr, kLong);
     if (!done) return refuse(kNothing, done.error(), json);
     // What taking left for the person to join goes with it.
-    if (const auto git = Git::found(); git && !of->at.empty()) clear_away(*git, {.repository = {of->at, {}}}, run);
+    if (const auto git = Git::found(); git && !of->at.empty()) clear_away(*git, {.repository = {of->at, {}, of->where(of->at)}}, run);
     if (json) std::println("{}", body_of(done));
     return 0;
 }
