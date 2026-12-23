@@ -76,3 +76,83 @@ jobs:
         with: { name: run-images, path: run/out }
       - run: bash tools/ci/tools.sh okrun
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
+
+  # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
+  # record, the image above, luban-native and openhal-terminal (tools/ci/luban_package.sh). Nothing is
+  # published.
+  package:
+    name: package (${{ matrix.host }})
+    needs: images
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+          - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: run-images, path: run/out }
+
+      - name: Install xlings (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          bash tools/ci/xlings_install.sh
+          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
+      - name: Install xlings (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex
+          "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: The build tools of the repository (.xlings.json)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if xlings install -y; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
+            sleep 60
+          done
+          mcpp --version
+
+      - name: The loader (okrun)
+        working-directory: run
+        run: bash tools/ci/tools.sh okrun
+
+      - name: The package
+        run: |
+          loader=run/.cache/okrun
+          [ -d "$loader" ] || loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
+          bash tools/ci/luban_package.sh package run/out/${{ matrix.arch }}/programs/luban.oke "$loader"
+
+      - uses: actions/upload-artifact@v4
+        with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
+
+  # Each archive on a machine that built nothing, unpacked into an empty directory.
+  installed:
+    name: installed (${{ matrix.host }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm }
+          - { host: macos-aarch64,  os: macos-15 }
+          - { host: windows-x86_64, os: windows-2025 }
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: 'luban-package-${{ matrix.host }}', path: package }
+      - run: bash tests/e2e/luban_package_test.sh package/luban-*
