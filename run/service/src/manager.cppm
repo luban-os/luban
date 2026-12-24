@@ -170,7 +170,8 @@ void Manager::finish(RunId id, const Ending& ending) {
     if (!well && !r.stopped) {
         std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
         for (const auto& p : r.ending->why) why += std::format("; {} {}", p.where, p.what);
-        happened(Weight::soon, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}", id, line_of(r), why));
+        // Whoever waited for it has its status: it is news where nobody did.
+        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}", id, line_of(r), why));
     } else {
         happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), r.waits() ? ", and what it changed waits for a decision" : ""));
     }
@@ -365,6 +366,9 @@ TerminalSize size_in(const Json& with) {
 // A run whose guard is started here: one asked for in another run, or one that goes on by itself, which has a
 // terminal where one can be made.
 Answer Manager::start(const Json& with, From from, Handles streams, bool by_luban) {
+    // One that luban starts is spoken to at its terminal: without one it would find its input at an end, and go.
+    if (by_luban)
+        if (auto none = no_terminals(); !none.empty()) return refused("its terminal", std::format("is none: {}", none));
     const auto begun = begin(with, from, by_luban);
     if (!begun) return std::unexpected(begun.error());
     if (begun->again) return to_json(begun->record);

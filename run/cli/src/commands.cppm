@@ -458,6 +458,7 @@ int show(const Typed& t) {
         rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? std::format("{} files, ", *r->branches.front().changed) : "", r->id)
                                               : std::string{name_of(r->outcome)}});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});
+    if (!r->terminal) rows.push_back({"output", "goes to where it was started, and is not kept"});
     if (r->started) rows.push_back({"for", since(r->started, r->over ? r->over : now())});
     const auto use = shown->value("use", Json::object());
     if (use.contains("memory")) rows.push_back({"memory", bytes(use["memory"].get<std::uint64_t>())});

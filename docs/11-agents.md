@@ -131,7 +131,8 @@ With a `cap` or `grants` in it, what a run does to its own is judged as well.
 ## Events
 
 What happens is told to the admin by its weight: at once (a run is lost, there is little room), when it has nothing in
-hand (a question waits, a run failed), or with the next thing it is told (a run ended). After half an hour without an
+hand (a question waits, a run failed that nobody waited for), or with the next thing it is told (a run ended, or failed
+before the eyes of whoever started it). After half an hour without an
 event it is told how the system is and looks around by itself; when nothing changed, the time doubles, up to four hours.
 A line that begins with `[luban]` comes from the system. Nothing is typed there while a person is at its terminal,
 except what is told at once.

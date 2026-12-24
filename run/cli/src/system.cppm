@@ -261,7 +261,7 @@ int notify(const Typed& t) {
 int notices(const Typed& t) {
     return asks(t, "notices", {{"all", t.has("--all")}}, "there are none for whoever asks", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        if (all.empty()) return std::println("nothing you have not seen"), 0;
+        if (all.empty()) return std::println("{}", t.has("--all") ? "there is none" : "nothing you have not seen"), 0;
         for (const auto& n : all | std::views::reverse) std::println("{}", line_of_notice(n));
         return 0;
     });

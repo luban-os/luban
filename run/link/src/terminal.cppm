@@ -16,6 +16,8 @@ struct TerminalSize {
     std::uint16_t columns { 120 }, rows { 40 };
 };
 
+// Why no terminal can be made here; empty where one can.
+std::string no_terminals();
 // Starts `command` on a terminal offered at that name, and returns once it can be come to; else why there is none.
 // The program that is returned ends when `command` has, with its status.
 std::expected<mcpplibs::os::process::process, std::string>
@@ -49,10 +51,12 @@ std::optional<std::filesystem::path> maker() {
 
 std::string terminal_of(RunId run) { return std::format("device/terminal/{}", run); }
 
+std::string no_terminals() { return maker() ? "" : std::format("{} is not here, which makes terminals", kMaker); }
+
 std::expected<os::process::process, std::string>
 start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::vector<std::string>& command) {
     const auto program = maker();
-    if (!program) return std::unexpected(std::format("{} is not here, which makes terminals", kMaker));
+    if (!program) return std::unexpected(no_terminals());
     os::process::spawn_options how {.program = *program,
                                     .args    = {"--bus", stream_in(home.bus()).where, "--as", terminal_of(run), "--size",
                                                 std::format("{}x{}", size.columns, size.rows), "--"}};
