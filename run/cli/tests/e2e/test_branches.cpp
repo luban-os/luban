@@ -583,6 +583,28 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     expect(eq(decide(luban, "take", 1).status, 0) && eq(p.text("made"), "before\nafter\n"));
 }};
 
+// What a run changed is looked at when its program has ended, and that takes as long as it takes: here for ever. Whoever asks the
+// run to end then does not wait for it, and finds what changed when it can be looked at.
+UTest Branch__ALookThatTakesLongHoldsNoRun{"Branch.ALookThatTakesLongHoldsNoRun", tag{"branch"}, clause{"RUN-STOP"}, clause{"RUN-VERSIONS"}, [] {
+    if (os::env::system().value_or("") == "windows") skip("nothing holds a program still from outside there");
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto enough = luban.home.root / "enough";
+    const auto still  = [&](const char* how, const std::string& number) { static_cast<void>(program("kill", luban.here, {how, number}, false)); };
+    RunId id = 0;
+    auto  works = luban.start({"--branch"}, agent("does", {"write", "made", "new\n", ";", "await", run::plain(enough.string())}), id, p.at);
+    expect(eq(changed(luban, id), Words{"added made"}));    // whoever keeps the versions is there
+    const auto keeper = std::to_string(luban.service("versions"));
+    still("-STOP", keeper);
+    write(enough, ".");
+    expect(!works.wait_for(700ms).value_or(std::nullopt)) << "it looks at what changed";
+    expect(eq(luban({"stop", std::to_string(id)}).status, 0));
+    const auto ended = works.wait_for(5s);
+    expect(ended && *ended && eq((*ended)->shell_code(), 0)) << "its status is that of its program";
+    still("-CONT", keeper);
+    expect(eq(luban.of(id).state, State::ended) && eq(changed(luban, id), Words{"added made"}) && eq(outcome(luban, id), "undecided"));
+}};
+
 // Ended anywhere, asking again does the rest: of whoever keeps the versions, and of the command itself.
 UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
     const Luban luban;

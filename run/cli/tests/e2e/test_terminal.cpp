@@ -3,6 +3,7 @@
 import std;
 import luban.run.test.terminal;
 import mcpplibs.mtest;
+import mcpplibs.os.env;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -63,6 +64,31 @@ UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{
     const auto said = me({"attach", std::to_string(here)});
     expect(ne(said.status, 0) && said.err.contains("no terminal to join")) << said.err;
     expect(eq(me({"stop", std::to_string(here)}).status, 0));
+}};
+
+// Interrupted once more when its program has ended, a run is over: what it changed is found out later.
+UTest Terminal__WhoInterruptsDoesNotWaitForALook{"Terminal.WhoInterruptsDoesNotWaitForALook", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-STOP"}, [] {
+    if (os::env::system().value_or("") == "windows") skip("nothing holds a program still from outside there");
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    Words words {"run", "--branch", "--"};
+    words.append_range(agent("talks", {}));
+    auto screen = me.at({80, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+    static_cast<void>(me({"diff", "1"}));    // whoever keeps the versions is there
+    const auto keeper = std::to_string(me.service("versions"));
+    static_cast<void>(program("kill", me.here, {"-STOP", keeper}, false));
+    screen.types("one\r");
+    expect(screen.shows("<one>")) << screen.shown();
+    screen.types("end\r");
+    expect(screen.shows("<end>")) << screen.shown();
+    std::this_thread::sleep_for(700ms);
+    screen.types("\x03");
+    expect(screen.shows("what run 1 changed was not waited for")) << screen.shown();
+    expect(eq(screen.ends(), 7));
+    static_cast<void>(program("kill", me.here, {"-CONT", keeper}, false));
+    expect(eventually([&] { return me.of(1).outcome == run::Outcome::none; })) << "it is found out later";
 }};
 
 // The guard of a run that is asked for in another is the service's to start, and the terminal is whoever asks': where that is of

@@ -175,7 +175,8 @@ package = "xim:wine"            # what is said to be missing where it is not fou
 ## What it changed
 
 A run on a branch works on the project as it is at that moment, uncommitted changes included, and the project stays as
-it is. When the run is over, its changes wait for a word:
+it is. When its program has ended luban looks at what changed, which takes its time in a large project: Ctrl-C and
+`luban stop` do not wait for that. The changes wait for a word:
 
 - `luban diff <run>` shows them: commits, then files.
 - `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what

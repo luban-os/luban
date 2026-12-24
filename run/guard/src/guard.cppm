@@ -64,8 +64,10 @@ namespace {
 namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 
-constexpr auto kGrace  = 5s;       // from the request to end this program to ending the run
-constexpr auto kMoment = 300ms;    // what a program's own children take to end once it has
+constexpr auto kGrace   = 5s;       // from the request to end this program to ending the run
+constexpr auto kMoment  = 300ms;    // what a program's own children take to end once it has
+constexpr auto kPatient = 10s;      // before whoever waits is told what for
+constexpr auto kLooked  = 10min;    // what changed is found out later where that takes longer
 constexpr std::uint64_t kMuch = 512u << 20;    // bytes nobody copies unnoticed
 
 }  // namespace
@@ -265,6 +267,45 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     }
 }
 
+// What a run changed is looked at when its program has ended. That takes its time in a large project, and what a program left there
+// may hold it up; whoever then asks for the run to end waits for it no longer, and it is found out later, by the manager.
+class Look {
+public:
+    // The answer; nothing where nobody waits for it any more. Asked for on a thread that is left where it is then.
+    static std::optional<Answer> at(const std::shared_ptr<Look>& self, const Outside& manager, const Json& which) {
+        const auto* interrupted = static_cast<const volatile unsigned*>(kal_process_stop_requested());
+        const auto  before      = *interrupted;
+        std::thread([self, manager = Outside{manager}, which]() mutable {
+            auto said = manager.ask("changes", which, {}, nullptr, kLong);
+            const std::scoped_lock held{self->lock_};
+            self->said_ = std::move(said);
+            self->changed_.notify_all();
+        }).detach();
+        std::unique_lock held{self->lock_};
+        self->begun_ = true;
+        const auto from = std::chrono::steady_clock::now();
+        const auto took = [&] { return std::chrono::steady_clock::now() - from; };
+        for (bool told = false; !self->said_ && !self->enough_ && *interrupted == before && took() < kLooked; self->changed_.wait_for(held, 50ms))
+            if (!told && took() > kPatient) {
+                told = true;
+                std::println(std::cerr, "luban: run {} has ended, and what it changed is looked at still: Ctrl-C does not wait for that", which.at("run").get<RunId>());
+            }
+        return std::move(self->said_);
+    }
+    // Said to one that has begun: before that it is the program that is asked to end.
+    void enough() {
+        const std::scoped_lock held{lock_};
+        enough_ = begun_;
+        changed_.notify_all();
+    }
+
+private:
+    std::mutex              lock_;
+    std::condition_variable changed_;
+    bool                    begun_ { false }, enough_ { false };
+    std::optional<Answer>   said_;
+};
+
 Ending ending_of(const subos::Exit& exit) {
     using How_ = subos::Exit::How;
     const auto how = exit.how == How_::returned ? How::returned : exit.how == How_::memory ? How::memory : exit.how == How_::time ? How::time : How::terminated;
@@ -358,9 +399,11 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
             if (const auto said = node->call(inside, "{}", 2s); said) return {};
         return unit.ask_stop();
     };
-    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places, ask_to_end, machine](xbus::Call call) mutable {
+    const auto look = std::make_shared<Look>();
+    static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places, ask_to_end, machine, look](xbus::Call call) mutable {
         const auto json = read_json(call.body());
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
+        if (what == "ask" || what == "end") look->enough();
         if (what == "ask") {
             // On a thread of its own: it asks by the node this is called on.
             std::thread([call, ask_to_end]() mutable {
@@ -431,10 +474,11 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     }
     if (left) std::println(std::cerr, "luban: run {} goes on with what it started: luban ps, luban stop {}", record.id, record.id);
     else if (!record.branches.empty()) {
-        const auto changes = manager.ask("changes", which, {}, nullptr, kLong);
-        if (!changes) say(std::format("what run {} changed is not known", record.id), changes.error());
+        const auto changes = Look::at(look, manager, which);
+        if (!changes) std::println(std::cerr, "luban: what run {0} changed was not waited for: luban diff {0}; where that does not answer either, luban services restart versions", record.id);
+        else if (!*changes) say(std::format("what run {} changed is not known", record.id), changes->error());
         else {
-            const auto told = summary_of(*changes);
+            const auto told = summary_of(**changes);
             if (told.files != 0 || !told.commits) found["changed"] = std::vector{told.files};
             found["nothing"] = told.files == 0 && !told.commits;
             if (told.files != 0 || told.commits)
