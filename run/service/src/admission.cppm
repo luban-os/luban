@@ -64,7 +64,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
             if (r.active() && r.parent == parent.id) given += r.environment.limits.memory_bytes.value_or(0);
         const auto left = *all - std::min(*all, given);
         const bool said = limits.memory_bytes && choice.from.memory;
-        if (!said) limits.memory_bytes = left / 2;
+        if (!said) limits.memory_bytes = left / 2, choice.derived_memory = true;
         if (*limits.memory_bytes == 0 || *limits.memory_bytes >= left)
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
     }
@@ -72,7 +72,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
         const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
         const auto left  = *all - std::min(*all, spent);
         const bool said  = limits.time && choice.from.time;
-        if (!said) limits.time = left;
+        if (!said) limits.time = left, choice.derived_time = true;
         if (left.count() <= 0 || *limits.time > left)
             wrong.push_back({"limits.time", std::format("is more than what is left of run {}'s: {} s", parent.id, left.count()), {}});
     }
@@ -121,11 +121,14 @@ std::string all_of(const Choice& choice, bool beside) {
 }
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a
-// project's repository is. What is made for the run alone gives nothing that is there, and is called by its number.
+// project's repository is. What is made for the run alone gives nothing that is there, and is called by its number. What
+// nobody stated of what is left changes from one moment to the next, and is no part of what was asked.
 std::string print_of(const Choice& choice) {
     const auto& r = choice.record;
     auto environment = r.environment;
     std::erase_if(environment.places, made_for_the_run);
+    if (choice.derived_memory) environment.limits.memory_bytes.reset();
+    if (choice.derived_time) environment.limits.time.reset();
     Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
     all["asked"].erase("once");
     return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);

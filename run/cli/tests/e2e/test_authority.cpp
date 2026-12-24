@@ -567,6 +567,27 @@ UTest Authority__TheQuestionSaysWhatABroughtDefinitionGives{"Authority.TheQuesti
     expect(long_one.err.contains("gives more than `confined` (`luban may 2` shows what)")) << long_one.err;
 }};
 
+// What nobody stated is no part of what was asked: what is left of the run it is asked for in is another every time.
+UTest Authority__AnAnswerHoldsWhateverIsLeft{"Authority.AnAnswerHoldsWhateverIsLeft", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-LIMITS"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    write(luban.home.root / "may.toml", "cap = \"external\"\n");
+    const auto starts = [&](Words limits, Words options = {}) {
+        Words words {"run"};
+        words.append_range(options);
+        words.push_back("--");
+        words.append_range(agent("exit", {"0"}));
+        return asks(luban, "dev", words, limits);
+    };
+    const auto asked = starts({"--memory", "1G", "--time", "1h"});
+    expect(fatal(eq(asked.status, kAsked))) << asked.out << asked.err;
+    expect(eq(luban({"allow", "1"}).status, 0));
+    const auto let = starts({"--memory", "2G", "--time", "2h"});
+    expect(eq(let.status, 0) && questions(luban).empty()) << let.out << let.err;
+    // What is stated is asked for.
+    expect(eq(starts({"--memory", "1G"}, {"--memory", "100M"}).status, kAsked));
+}};
+
 // What a run was passed on is its own, and that of those above it: another that is called the same has nothing of it.
 UTest Authority__WhatIsPassedOnIsOfThatRun{"Authority.WhatIsPassedOnIsOfThatRun", tag{"authority"}, clause{"RUN-MAY"}, [] {
     const Luban luban;

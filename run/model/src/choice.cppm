@@ -52,6 +52,8 @@ struct Choice {
     std::optional<std::string> agent;      // the agent's name, where it has one
     std::string                defined;    // who wrote the definition of the environment; empty where it is another run's
     std::optional<Definition>  brought;    // that definition, where it came with the request
+    // Limits that nobody stated: what was left of the run it is asked for in, when this was chosen.
+    bool                       derived_memory { false }, derived_time { false };
 };
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before);
