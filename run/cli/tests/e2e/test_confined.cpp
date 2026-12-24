@@ -14,6 +14,24 @@ namespace {
 
 using Words = std::vector<std::string>;
 
+// The same asked of luban six times at once; how many of them ended well.
+const child kAtOnce{"at-once", [](std::vector<std::string> words) {
+    const auto command = luban_command();
+    std::vector<process> all;
+    for (int i = 0; i < 6; ++i) {
+        spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+        how.args.append_range(words);
+        how.in = stdio::null;
+        how.out = how.err = stdio::inherit;
+        if (auto started = process::spawn(how)) all.push_back(std::move(*started));
+    }
+    int well = 0;
+    for (auto& one : all)
+        if (const auto ended = one.wait(); ended && ended->success()) ++well;
+    std::println("well {}", well);
+    return 0;
+}};
+
 }  // namespace
 
 UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
@@ -387,4 +405,18 @@ UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheR
     expect(fatal(since.has_value()));
     expect(!since->err.contains("KEY-") && !since->out.contains("KEY-")) << since->err;
     expect(ne(since->status.shell_code(), 0) && since->err.contains("is in the directory given for the place")) << since->err;
+}};
+
+// A run is chosen and admitted under one number: the way to luban that it is given is its own, however many begin.
+UTest Confined__RunsThatBeginAtOnceEachReachLuban{"Confined.RunsThatBeginAtOnceEachReachLuban", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    Words inner {"run", "--in", "confined", "--"};
+    inner.append_range(agent("ask", {"ps"}));
+    Words all {"run", "--in", "confined", "--"};
+    all.append_range(agent("at-once", inner));
+    auto how = me.how(all);
+    how.cwd = me.project;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 120s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
+    expect(done->out.contains("well 6")) << done->out << done->err;
 }};

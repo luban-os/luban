@@ -18,8 +18,10 @@ Table opened(const Home& at) {
 }
 
 RunId added(Table& table, std::optional<RunId> parent = std::nullopt) {
-    const auto id = table.add({.parent = parent, .actor = "program:x", .path = "/x"});
+    const auto id = table.take();
     expect(fatal(id.has_value())) << (id ? "" : id.error());
+    const auto written = table.add({.id = *id, .parent = parent, .actor = "program:x", .path = "/x"});
+    expect(fatal(written.has_value())) << (written ? "" : written.error());
     return *id;
 }
 
@@ -49,8 +51,14 @@ UTest Table__ANumberIsGivenOnce{"Table.ANumberIsGivenOnce", tag{"run"}, clause{"
         table.forget(1);
         expect(!fs::exists(at.run(1)) && table.all().empty());
     }
+    {
+        auto table = opened(at);
+        expect(eq(added(table), 3ull));
+        // One that was taken and came to nothing is given to no other.
+        expect(eq(table.take().value_or(0), 4ull) && eq(table.next(), 5ull));
+    }
     auto table = opened(at);
-    expect(eq(added(table), 3ull));
+    expect(eq(added(table), 5ull));
 }};
 
 UTest Table__AWriterMayEndAtAnyPoint{"Table.AWriterMayEndAtAnyPoint", tag{"run"}, clause{"RUN-RECORD"}, [] {

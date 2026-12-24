@@ -344,13 +344,12 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
 Answer Manager::explain(const Json& with, From from) {
     const auto request = read_request(with);
     if (!request) return refused("the question", request.error());
-    return chosen(board_, *request, from).transform([&](Choice choice) {
-        {
-            const std::scoped_lock held{board_.lock};
-            choice.record.id = board_.table.next();    // the number it would have now
-        }
-        return explained(*request, choice, board_.home);
-    });
+    RunId number = 0;
+    {
+        const std::scoped_lock held{board_.lock};
+        number = board_.table.next();
+    }
+    return chosen(board_, *request, from, number).transform([&](Choice choice) { return explained(*request, choice, board_.home); });
 }
 
 // This program again, with other words and the streams of whoever asked.

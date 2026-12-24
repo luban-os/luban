@@ -28,7 +28,8 @@ struct Meant {
 std::expected<Meant, Problems> meant(const Board& board, const Json& with, From from);
 
 // What a request comes to for whoever asks, with nothing written down and nobody asked, or every reason against it.
-std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from);
+// `number`: the one the run will have, or would.
+std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from, RunId number);
 
 struct Admitted {
     Record record;
@@ -194,7 +195,7 @@ std::string line_of(const Record& r) {
     return in_short(out, 160);
 }
 
-std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from) {
+std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from, RunId number) {
     // Beside the one that asks, or for a person: in no other's environment.
     const bool beside = !from || request.beside;
     // Choosing reads files, and what whoever asks has written: it holds nothing that others wait for. It is of the runs
@@ -202,16 +203,14 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
     std::optional<Record>   asks;
     std::vector<RunId>      mine;
     std::map<RunId, Record> seen;
-    RunId                   id = 0;
     {
         const std::scoped_lock held{board.lock};
         if (const auto* r = from ? board.table.find(*from) : nullptr) asks = *r;
         if (from) mine = board.table.family(*from);
-        id = board.table.next();
     }
     if (!beside && !asks) return refused(std::format("run {}", *from), "is ending, and starts nothing new");
     const Record* asked_in = asks ? &*asks : nullptr;
-    auto choice = choose(board.home, request, {.id = id, .parent = beside ? nullptr : asked_in, .asker = beside ? asked_in : nullptr, .run = [&](RunId other) -> const Record* {
+    auto choice = choose(board.home, request, {.id = number, .parent = beside ? nullptr : asked_in, .asker = beside ? asked_in : nullptr, .run = [&](RunId other) -> const Record* {
         if (from && !std::ranges::contains(mine, other)) return nullptr;
         const std::scoped_lock held{board.lock};
         const auto* r = board.table.find(other);
@@ -228,6 +227,10 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     const auto who    = asker(board, from);
     const auto passes = passed(board, from);
     const bool beside = !from || request.beside;
+    for (const auto& text : request.may)
+        if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
+    // Its one number: it is chosen, let and written under it, so that the way to luban it is given is its own.
+    RunId number = 0;
     {
         const std::scoped_lock held{board.lock};
         if (!request.once.empty())
@@ -235,11 +238,12 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
                 if (r.once == request.once && (r.parent == from || r.beside == from)) return Admitted{r, true};
         const Record* asks = from ? board.table.find(*from) : nullptr;
         if (from && (!asks || asks->state == State::stopping || !asks->active())) return refused(std::format("run {}", *from), "is ending, and starts nothing new");
+        const auto taken = board.table.take();
+        if (!taken) return refused("the table of runs", taken.error());
+        number = *taken;
     }
-    for (const auto& text : request.may)
-        if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
 
-    auto choice = chosen(board, request, from);
+    auto choice = chosen(board, request, from, number);
     if (!choice) return std::unexpected(std::move(choice.error()));
 
     // Nobody begins as an agent they do not know of: what is kept under its name would be theirs.
@@ -268,15 +272,13 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     // Whose system it is acts for nobody.
     const auto owner = read_may(board.home).transform([](const May& m) { return m.owner; }).value_or(openas::Actor{openas::Kind::person, {}, {}});
     const bool itself = !from && choice->agent && owner.kind == openas::Kind::agent && owner.name == *choice->agent;
-    choice->record.id     = board.table.next();
     choice->record.actor  = itself ? openas::format(owner) : actor_of(*choice, request, asks);
     choice->record.asked  = now();
     choice->record.once   = request.once;
     choice->record.beside = request.beside ? from : std::nullopt;
-    const auto added = board.table.add(std::move(choice->record));
-    if (!added) return refused("the table of runs", added.error());
-    board.held[*added];
-    const auto record = *board.table.find(*added);
+    if (const auto added = board.table.add(std::move(choice->record)); !added) return refused("the table of runs", added.error());
+    board.held[number];
+    const auto record = *board.table.find(number);
     board.note(luban::journal::Kind::Lifecycle, "asked", record, {{"program", record.arguments}, {"in", record.environment.name}});
     return Admitted{record};
 }

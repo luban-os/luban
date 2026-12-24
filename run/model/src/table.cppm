@@ -23,9 +23,11 @@ public:
     // Reads what there is. A record that does not read is left where it is and named in `unread`.
     static std::expected<Table, std::string> open(Home home);
 
-    // Gives it the next number, which no other run ever has, makes its directory and writes it.
-    std::expected<RunId, std::string> add(Record record);
-    RunId                             next() const { return last_ + 1; }
+    // The next number, which no other run ever has: written down before it is given, so that it is taken for good.
+    std::expected<RunId, std::string> take();
+    RunId                             next() const { return last_ + 1; }    // what `take` would give now
+    // Makes the directory of a run whose number was taken for it, and writes it.
+    std::expected<void, std::string> add(Record record);
     // Changes one with `change` and writes it.
     std::expected<void, std::string> change(RunId id, const std::function<void(Record&)>& change);
     // Removes one that has ended, with its directory.
@@ -112,14 +114,18 @@ std::expected<Table, std::string> Table::open(Home home) {
     return table;
 }
 
-std::expected<RunId, std::string> Table::add(Record record) {
-    record.id = ++last_;
+std::expected<RunId, std::string> Table::take() {
+    if (const auto w = write_file(home_.runs() / "last", std::to_string(last_ + 1)); !w) return std::unexpected(w.error());
+    return ++last_;
+}
+
+std::expected<void, std::string> Table::add(Record record) {
     std::error_code ec;
     fs::create_directories(home_.door(record.id), ec);
     if (ec) return std::unexpected(std::format("{} cannot be made: {}", home_.door(record.id).string(), ec.message()));
     if (const auto w = write_file(home_.record(record.id), to_json(record).dump(1, ' ', false, Json::error_handler_t::replace)); !w) return std::unexpected(w.error());
     runs_.emplace(record.id, std::move(record));
-    return last_;
+    return {};
 }
 
 std::expected<void, std::string> Table::change(RunId id, const std::function<void(Record&)>& change) {
@@ -130,8 +136,6 @@ std::expected<void, std::string> Table::change(RunId id, const std::function<voi
 }
 
 void Table::forget(RunId id) {
-    // The greatest number is known by its directory, and is written down before that goes.
-    if (id == last_ && !write_file(home_.runs() / "last", std::to_string(id))) return;
     runs_.erase(id);
     std::error_code ignored;
     fs::remove_all(home_.run(id), ignored);
