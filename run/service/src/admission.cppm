@@ -152,7 +152,8 @@ std::string print_of(const Choice& choice) {
     environment.limits.memory_bytes.reset();
     environment.limits.time.reset();
     Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"limits", limits}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
-    all["asked"].erase("once");
+    // Where whoever asks finds programs leads to directories, which are in the environment here.
+    for (const auto* word : {"once", "finds"}) all["asked"].erase(word);
     return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);
 }
 

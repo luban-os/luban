@@ -4,6 +4,7 @@
 import std;
 import luban.run.test;
 import mcpplibs.mtest;
+import mcpplibs.os.env;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -250,6 +251,22 @@ UTest Authority__NobodyAnswersForThemselves{"Authority.NobodyAnswersForThemselve
     expect(eq(asks(luban, "admin", {"agent", "rm", "--yes", "dev"}).status, kAsked) && ne(asks(luban, "dev", {"deny", "2"}).status, 0));
     const auto back = asks(luban, "admin", {"deny", "2"});
     expect(eq(back.status, 0) && back.out.contains("taken back") && std::ranges::none_of(questions(luban), [](const Json& q) { return q["state"] == "waits"; })) << back.out << back.err;
+}};
+
+// A yes that lasts is for the same again, also where whoever asks finds programs in one more place by then.
+UTest Authority__AYesThatLastsIsForTheSameAgain{"Authority.AYesThatLastsIsForTheSameAgain", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    Words beside {"run", "--beside", "--"};
+    beside.append_range(agent("exit", {"0"}));
+    expect(eq(asks(luban, "dev", beside).status, kAsked) && eq(luban({"allow", "1", "--always"}).status, 0));
+    const auto same = asks(luban, "dev", beside);
+    expect(eq(same.status, 0)) << same.err;
+    auto places = os::env::search_path();
+    places.push_back(luban.here);
+    luban.more = {{"PATH", os::env::join_list(places)}};
+    const auto later = asks(luban, "dev", beside);
+    expect(eq(later.status, 0)) << later.err;
 }};
 
 UTest Authority__TheAdminAnswersForOthers{"Authority.TheAdminAnswersForOthers", tag{"authority"}, clause{"RUN-ANSWERS"}, [] {
