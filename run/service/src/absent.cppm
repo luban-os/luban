@@ -1,7 +1,8 @@
 // luban.run.absent: what git is told of the files that are hidden from a run and are not in its branch. Git tracks them, and
 // would take their absence for their removal: `git add -A` would commit that, and whoever takes the commit would have them
 // no more in the history of the project. Git has a word for a file that it tracks and that is not there (`skip-worktree`).
-// It writes that itself into the index of the branch, by a configuration that is neither the project's nor a run's.
+// It writes that itself into the index of the branch, by a configuration that is neither the project's nor a run's: what is in
+// a branch may be what another run wrote, so nothing of it is followed, and nothing of it is a setting here.
 export module luban.run.absent;
 
 import std;
@@ -15,9 +16,9 @@ struct Absent {
     bool                     known { true };    // whether git was told that they are not there
 };
 
-// `top`: the directory of the branch; `git` in `holds`: that of its repository, which may lie elsewhere. `room`: a directory in
-// which this may make one, that is gone when it returns.
-Absent tell_git(kal_dir top, kal_dir holds, const std::string& git, const std::vector<std::string>& hidden, const std::filesystem::path& room);
+// `top`: the directory of the branch; `repository`: that of its repository itself. `room`: a directory in which this may make
+// one, that is gone when it returns.
+Absent tell_git(kal_dir top, kal_dir repository, const std::vector<std::string>& hidden, const std::filesystem::path& room);
 
 }  // namespace luban::run
 
@@ -51,6 +52,15 @@ struct Room {
     }
 };
 
+// A file of a branch as it is there: no link's, and none that is larger than one of git's comes to be.
+std::optional<std::string> itself(kal_dir directory, std::string_view name) {
+    constexpr std::uint64_t kMost = 256 << 20;
+    const auto info = xfs::look(directory, name);
+    if (!info || info->node != xfs::Node::file || info->size > kMost) return std::nullopt;
+    auto text = xfs::read_text(directory, name);
+    return text ? std::optional{std::move(*text)} : std::nullopt;
+}
+
 std::optional<std::string> git_says(const fs::path& program, const Room& room, std::vector<std::string> words, std::string_view input = {}) {
     words.insert_range(words.begin(), std::array<std::string, 4>{"-c", "core.fsmonitor=false", "-C", (room.at / "tree").string()});
     os::process::spawn_options how {.program = program.string(), .args = std::move(words)};
@@ -64,16 +74,16 @@ std::optional<std::string> git_says(const fs::path& program, const Room& room, s
 
 }  // namespace
 
-Absent tell_git(kal_dir top, kal_dir holds, const std::string& git, const std::vector<std::string>& hidden, const fs::path& room) {
+Absent tell_git(kal_dir top, kal_dir repository, const std::vector<std::string>& hidden, const fs::path& room) {
     Absent     out;
     const auto program = os::env::find_executable("git");
-    const auto index   = xfs::read_text(holds, git + "/index");
+    const auto index   = itself(repository, "index");
     if (!program || !index || index->empty()) return out;
     const Room own {room};
     own.write("index", *index);
     own.write("git/HEAD", "ref: refs/heads/none\n");
     // The index has the names of contents in it, which are longer in a repository of the other kind.
-    const auto says_sha256 = xfs::read_text(holds, git + "/config").transform([](std::string text) {
+    const auto says_sha256 = itself(repository, "config").transform([](std::string text) {
         std::ranges::transform(text, text.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
         std::erase_if(text, [](char c) { return c == ' ' || c == '\t'; });
         return text.contains("objectformat=sha256");
@@ -94,8 +104,8 @@ Absent tell_git(kal_dir top, kal_dir holds, const std::string& git, const std::v
     if (out.names.empty()) return out;
     out.known = git_says(*program, own, {"update-index", "-z", "--skip-worktree", "--stdin"}, told).has_value();
     // Not written where it lies: that may be the same file as another branch's.
-    const auto fresh = git + "/index." + xfs::random_name();
-    out.known = out.known && xfs::write_text(holds, fresh, own.read("index"), false) && xfs::rename_name(holds, fresh, holds, git + "/index");
+    const auto fresh = "index." + xfs::random_name();
+    out.known = out.known && xfs::write_text(repository, fresh, own.read("index"), false) && xfs::rename_name(repository, fresh, repository, "index");
     return out;
 }
 

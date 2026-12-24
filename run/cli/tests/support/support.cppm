@@ -423,7 +423,7 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
-// answers), `enter <directory>`, `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
+// answers), `enter <directory>`, `link <directory> <name>`, `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
 // first line of each file beneath them, through links as well, and leaves a file `mark-<mark>` in each directory it can write).
 // The status is 0, or the number of the step that was not done.
 const child kDoes{"does", [](std::vector<std::string> a) {
@@ -480,7 +480,11 @@ const child kDoes{"does", [](std::vector<std::string> a) {
         }
         else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
         else if (what == "home") home = word(1);
-        else if (what == "enter") {
+        else if (what == "link") {
+            std::error_code why;
+            fs::create_directory_symlink(word(1), word(2), why);
+            done = !why;
+        } else if (what == "enter") {
             std::error_code ignored;
             fs::current_path(word(1), ignored);
         } else if (what == "set") set.emplace_back(word(1), word(2));

@@ -608,6 +608,34 @@ UTest Confined__WhatIsHiddenFromItIsHiddenFromWhatItAsksFor{"Confined.WhatIsHidd
     expect(ne(shown.status, 0) && shown.err.contains("[!deep/keys] is not a name")) << shown.err;
 }};
 
+// Luban's own services look into a branch from outside: what a run left there leads them nowhere.
+UTest Confined__WhatARunLeftInItsBranchLeadsNobodyOut{"Confined.WhatARunLeftInItsBranchLeadsNobodyOut", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-HISTORIES"}, [] {
+    const Person me;
+    for (const auto& at : {me.project, me.itself / "other"}) {
+        write(at / "keys/one", "KEPT\n");
+        git(at, {"init", "-q"});
+        git(at, {"add", "."});
+        git(at, {"commit", "-q", "-m", "first"});
+    }
+    const auto index = read(me.itself / "other/.git/index");
+    const auto run   = agent("does", {"where"});
+    const auto asks  = [&](Words before) {
+        before.append_range(Words{";", "tries", "run", "--in", (me.itself / "ask/hides.toml").string(), "--"});
+        before.append_range(run);
+        return me.does({"--in", "outer"}, before);
+    };
+    me.defines("outer", "[has]\nfiles = [{ at = \"~/ask\" }]\n");
+    write(me.itself / "ask/hides.toml", "[has]\nfiles = [{ at = \"project\", hide = [\"keys\"] }]\n");
+    const auto elsewhere = (me.itself / "other/.git").string();
+    for (const Words& before : {Words{"remove", ".git", ";", "link", elsewhere, ".git"}, {"remove", ".git/index", ";", "link", elsewhere + "/index", ".git/index"},
+                                {"remove", ".git", ";", "write", ".git", "gitdir: " + elsewhere + "\n"}}) {
+        const auto said = asks(before);
+        expect(eq(said.status, 0)) << said.err;
+        expect(read(me.itself / "other/.git/index") == index);
+        expect(git(me.itself / "other", {"ls-files", "-v"}).contains("H keys/one")) << git(me.itself / "other", {"ls-files", "-v"});
+    }
+}};
+
 // A word that would hide nothing is refused before anything starts.
 UTest Confined__WhatCannotBeHiddenIsRefused{"Confined.WhatCannotBeHiddenIsRefused", tag{"confined"}, clause{"RUN-DEFINITION"}, clause{"RUN-CONFINED"}, [] {
     const Person me;

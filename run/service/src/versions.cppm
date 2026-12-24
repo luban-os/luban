@@ -24,6 +24,7 @@ module :private;
 import luban.run.absent;
 import luban.run.asking;
 import luban.run.hiding;
+import luban.run.places;
 import luban.run.project;
 import luban.run.record;
 import luban.journal;
@@ -389,21 +390,20 @@ Json Versions::of_git(const Question& q) {
     const auto& top  = q.places.front();
     const auto  work = top.hidden.empty() ? std::unexpected(Problems{}) : working(q.run, top.at);
     if (!work) return Json::array();
-    // The repository is in the project, or in another directory that is branched, which a file there names.
-    Working     holds = *work;
-    std::string git   = ".git";
-    if (const auto text = xfs::look((*work)->directory(), git).transform([](const auto& info) { return info.node == xfs::Node::file; }).value_or(false)
-                              ? xfs::read_text((*work)->directory(), git) : xfs::Result<std::string>{""}; text && !text->empty()) {
-        const auto named = named_in(*text, top.at);
-        if (!named) return Json::array();
-        const auto in = std::ranges::find_if(q.places, [&](const Place& p) { return subos::below(*named, p.at).has_value(); });
-        if (in == q.places.end()) return Json::array();
-        const auto other = working(q.run, in->at);
+    // The repository is in the project, or in another directory that is branched, which a file there names; by directories
+    // themselves, for a link may lead anywhere.
+    auto git = beneath(given((*work)->directory()), ".git");
+    if (const auto info = xfs::look((*work)->directory(), ".git"); info && info->node == xfs::Node::file && info->size < 4096) {
+        const auto text  = xfs::read_text((*work)->directory(), ".git");
+        const auto named = text ? named_in(*text, top.at) : std::nullopt;
+        const auto in    = std::ranges::find_if(q.places, [&](const Place& p) { return named && subos::below(*named, p.at).has_value(); });
+        const auto other = in == q.places.end() ? std::unexpected(Problems{}) : working(q.run, in->at);
         if (!other) return Json::array();
-        holds = *other, git = std::string{*subos::below(*named, in->at)};
-        if (git.empty()) git = ".";
+        const auto rest = *subos::below(*named, in->at);
+        git = beneath(given((*other)->directory()), rest.empty() ? "." : rest);
     }
-    const auto absent = tell_git((*work)->directory(), holds->directory(), git, top.hidden, home_.versions());
+    if (!git.valid()) return Json::array();
+    const auto absent = tell_git((*work)->directory(), kal_dir{static_cast<std::uintptr_t>(git.value())}, top.hidden, home_.versions());
     if (absent.names.empty()) return Json::array();
     const auto more = absent.names.size() - 1;
     return Json::array({{{"path", absent.names.front()},
