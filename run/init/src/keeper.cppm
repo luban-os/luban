@@ -49,7 +49,6 @@ constexpr auto kRecent = 15s;
 constexpr auto kRest   = 1s;     // of one that fails, before it is tried once more for somebody
 constexpr std::uintmax_t kLog = 1u << 20;    // a log that is longer is put aside at the next start, and the one before it goes
 constexpr std::size_t kFailures = 5;    // within kRecent, and it is not started again by itself
-constexpr std::string_view kHeld = "init.lock";    // beneath the bus: whoever has it is the one
 
 class Keeper {
 public:
@@ -207,7 +206,7 @@ bool Keeper::idle() const {
 // Whether the file it holds is gone, and with it the home, and every name it could be reached by.
 bool Keeper::homeless() const {
     std::error_code none;
-    return !std::filesystem::exists(home_.bus() / kHeld, none);
+    return !std::filesystem::exists(home_.held(), none);
 }
 
 Json Keeper::list() {
@@ -321,7 +320,7 @@ int keep_services() {
     if (!home) return 1;
     std::error_code ignored;
     std::filesystem::create_directories(home->bus(), ignored);
-    const auto file = home->bus() / kHeld;
+    const auto file = home->held();
     using os::fs::lock;
     auto alone = lock::acquire(file, lock::kind::exclusive, false);
     // Another that is ending makes room for this one; one that goes on is enough.

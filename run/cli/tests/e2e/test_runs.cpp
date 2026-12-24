@@ -547,6 +547,31 @@ UTest Run__WhyAServiceCannotServeIsSaid{"Run.WhyAServiceCannotServeIsSaid", tag{
     expect(eventually([&] { return luban({"ps"}).status == 0; }, 40s));
 }};
 
+// Where none can be started at all, as in a home that is somebody else's or with half of luban there, that is said and not waited for.
+UTest Run__WhyNoServiceCanBeStartedIsSaid{"Run.WhyNoServiceCanBeStartedIsSaid", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const auto said_by = [](const Luban& luban, const std::vector<std::string>& command, std::string_view what) {
+        auto how = luban.how({"ps"}, command);
+        how.env.emplace_back(std::string{run::kPrograms}, std::nullopt);
+        const auto from = std::chrono::steady_clock::now();
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        expect(eq(done->status.shell_code(), 1) && done->err.contains(what)) << done->err;
+        expect(std::chrono::steady_clock::now() - from < 8s) << "nobody waits for it";
+    };
+    const Luban luban;
+    const auto  held = luban.home.bus() / "init.lock";
+    fs::create_directories(held);    // nobody can write that file
+    said_by(luban, luban_command(), "init.lock cannot be written");
+    fs::remove(held);
+    expect(eq(luban({"ps"}).status, 0));
+
+    // By the loader of this test: a package's may be made for luban alone.
+    const Luban half;
+    const auto  whole = luban_command().back(), alone = (half.here / fs::path{whole}.filename()).string();
+    fs::copy_file(whole, alone);
+    said_by(half, {run::plain(os::env::loader().value().string()), alone}, "is not there");
+}};
+
 // A question whose answer is lost with the bus is asked again, and what it asked for is done once.
 UTest Run__WhatIsAskedAgainIsDoneOnce{"Run.WhatIsAskedAgainIsDoneOnce", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;

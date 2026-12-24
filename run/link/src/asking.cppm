@@ -137,6 +137,7 @@ import luban.run.services;
 import luban.xbus.raw;
 import openbus;
 import mcpplibs.os.env;
+import mcpplibs.os.file;
 import mcpplibs.os.process;
 import openkal.types;
 
@@ -250,6 +251,8 @@ void say(std::string_view what, const Problems& problems) {
 }
 
 std::expected<void, std::string> start_services(const Home& home) {
+    std::error_code none;
+    if (const auto file = file_of(Part::init); !std::filesystem::exists(file, none)) return std::unexpected(std::format("{} is not there", file));
     const auto command = command_of(Part::init, {"services"});
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.cwd = home.root;
@@ -318,20 +321,20 @@ Answer ask_service(xbus::Node& node, const Home& home, std::string_view name, st
 
 namespace {
 
-// Whether the bus of a home can be met; luban-init is started for it, and again if it went at that moment.
-bool met(const Home& home, std::string& why) {
+// Until the bus of a home is met; luban-init is started for it, and again if it went at that moment.
+std::expected<void, Problems> met(const Home& home) {
     const auto at = name_in(home.bus());
-    if (xbus::RawConnection::connect(at)) return true;
+    if (xbus::RawConnection::connect(at)) return {};
+    // luban-init would fail at the same, and nobody hears it.
+    if (const auto held = os::file::open(home.held(), {.write = true, .create = true}); !held)
+        return refused("luban's directory", std::format("{} cannot be written: {}", home.held().string(), held.error().message()),
+                       held.error().code == os::errc::permission ? std::format("what `sudo luban` made there is root's: make {} yours again, with all in it", home.root.string()) : std::string{});
     for (const auto until = Clock::now() + kPatience; Clock::now() < until;) {
-        if (const auto s = start_services(home); !s) {
-            why = std::format("luban-init cannot be started: {}", s.error());
-            return false;
-        }
+        if (const auto s = start_services(home); !s) return refused("luban-init", std::format("cannot be started: {}", s.error()));
         for (const auto again = Clock::now() + 3s; Clock::now() < again; std::this_thread::sleep_for(2ms))
-            if (xbus::RawConnection::connect(at)) return true;
+            if (xbus::RawConnection::connect(at)) return {};
     }
-    why = "nobody answers";
-    return false;
+    return refused("the bus", "nobody answers", std::format("see the end of {}", home.journal().string()));
 }
 
 }  // namespace
@@ -347,8 +350,7 @@ std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOp
     options.telemetry = false;
     options.patient   = true;
     if (options.name.empty()) options.name = "luban";
-    std::string why;
-    if (!met(home, why)) return refused("the bus", why, std::format("see the end of {}", home.journal().string()));
+    if (auto m = met(home); !m) return std::unexpected(std::move(m.error()));
     auto node = xbus::Node::connect(std::move(options));
     if (!node) return refused("the bus", node.error());
     out.node_ = std::move(*node);
@@ -363,7 +365,7 @@ std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOp
         // What runs goes on without them; the next ones find it.
         static_cast<void>(out.node_->call("init/leave", "{}", 10s));
         for (const auto until = Clock::now() + kPatience; xbus::RawConnection::connect(name_in(home.bus())) && Clock::now() < until;) std::this_thread::sleep_for(10ms);
-        if (!met(home, why)) return refused("the bus", why);
+        if (auto m = met(home); !m) return std::unexpected(std::move(m.error()));
         if (const auto a = out.answers(kPatience); !a) return std::unexpected(a.error());
     }
     return out;
