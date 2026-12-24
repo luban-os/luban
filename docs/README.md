@@ -63,6 +63,7 @@ computer can run, and why not ([07](07-host-support.md)).
 - [08 — The Desktop and the Luban OS Window](08-desktop.md) — the window, desktops, your own compositor
 - [09 — The Bus](09-bus.md) — what a system talks to: its objects, the host's, seen and used
 - [10 — Runs](10-runs.md) — `luban run`: a program and how it runs, on a branch, in an environment, as an agent
+- [11 — Agents](11-agents.md) — an agent is a name; who may do what, and who is asked; events, memory, skills
 - [91 — Architecture](91-architecture.md) — for developers: how it is built
 
 Every luban command and option: [the generated reference](generated/luban-command-reference.md).

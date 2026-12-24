@@ -21,7 +21,8 @@ A directory per role; what Luban, the desktop and xlings share is in [base](http
 | `luban-os/base/libs/telemetry` | what a program says of itself: metrics, a flight recorder, a structured log, profiles, dumps |
 | `luban-os/base/services/xbus` | XBus, openbus's implementation: the router, the node library, `xbus` (a service: a process with an endpoint, reached by its library) |
 | `luban-os/xdesk/{base,layout,compositor,app}` | the xdesk desktop: its libraries and its program |
-| `run` | runs: three programs, `luban`, `luban-init` and `luban-service`, each an ok image, over four libraries (below); a workspace of its own |
+| `run` | runs: four programs, `luban`, `luban-init`, `luban-service` and `luban-agent`, each an ok image, over four libraries (below); a workspace of its own |
+| `luban-os/agentsys` | the agents of a system: identity, self, body, roster, control, sense, as a library over one interface to the system it is in |
 | `os/system` | stage-0 (the first process), boot entries, a machine's `/etc`, archives |
 | `os/service` | environments and machines as operations with events; what this computer can do (`luban status`) |
 | `os/vm` | machines: supervisor, terminal relay, guest sessions, hypervisors |
@@ -29,7 +30,7 @@ A directory per role; what Luban, the desktop and xlings share is in [base](http
 | `os/window` | the Luban OS app's window (SDL3) and Dear ImGui |
 | `os/compat` | what is kept only for a released older part, with when it goes |
 | `modules/image` | images, in-process: GPT, FAT, ISO 9660 with El Torito, qcow2 |
-| `host/luban` | the program `luban-native`: luban, or stage-0 when started as `luban-init`. A release lays `bin/luban`, what a person types, beside it: the image `lib/<arch>/luban.oke`, with `luban-init.oke` and `luban-service.oke` beside it, started by the loader that lies there too (`tools/luban_release.sh`) |
+| `host/luban` | the program `luban-native`: luban, or stage-0 when started as `luban-init`. A release lays `bin/luban`, what a person types, beside it: the image `lib/<arch>/luban.oke`, with `luban-init.oke`, `luban-service.oke` and `luban-agent.oke` beside it, started by the loader that lies there too (`tools/luban_release.sh`) |
 | `host/luban-os` | the Luban OS app: its windows, and its tray (`luban-os __tray`) |
 | `os/service` (`luban.service.root`, `.image`) | a root's presenter: its generations, layout, `/etc`, rollback, self-check and image |
 | xlings (`src/core/view`) | a root's content: which programs, links and view it has (the content table), what packages a generation restores |
@@ -41,13 +42,14 @@ Config). `tools/lint_layer_deps.sh` checks each rule.
 
 ## A run
 
-What is of runs is three programs, each an ok image, the same bytes on every system:
+What is of runs is four programs, each an ok image, the same bytes on every system:
 
 | Program | Is | Knows nothing of |
 |---|---|---|
 | `luban` | what a person or an agent types, and the guard of the run it waits for | how a service does its work |
 | `luban-init` | the system's side: the first program in a confined environment and in a machine; for a person, what starts the services, starts again what fails, and ends them | what a service does |
-| `luban-service <name>` | one of the services, each a process of its own | who started it |
+| `luban-service <name>` | one of the services of the system, each a process of its own | who started it, and what an agent is but a name |
+| `luban-agent agents` | the service of the agents: `luban-os/agentsys` over this system | how a run is held, and who may do what |
 
 The services are a table (`run/model/src/services.cppm`): a name, the path it answers at on the bus, and when it is
 started. A command needs the first two alone; the rest is started when it is asked for.
@@ -58,6 +60,7 @@ started. A command needs the first two alone; the rest is started when it is ask
 | `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the guard of a run asked for elsewhere | while there is a run |
 | `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 5 s after the last question |
 | `network` | `network/` | connections to the hosts an environment names | while they are used |
+| `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
 Any of them may end at any point: each question may be asked again, what is to be known afterwards is on the disk, and
 each guard tells the next manager what it holds. A service ends when its input is closed, which `luban-init` holds, so
@@ -72,12 +75,23 @@ The code is in layers, each a package that depends only on those above it:
 | `model` | runs, environments, services and what programs need, as data, and the rules between them |
 | `link` | how the programs speak: questions, the handles beside them, streams, terminals, hosts |
 | `guard` | holds one run: its directories, its start, its machine |
-| `service`, `init`, `cli` | the three programs |
+| `service`, `agent`, `init`, `cli` | the four programs; none depends on another |
 
 **A program of any system.** A format is what a file is written for (`linux-x86_64`, `windows-x86_64`, `ok`). A runner
 starts formats and is itself of one, so the way from a file to the kernel is the shortest chain of runners that ends in
 a format the system starts (`exec/src/runners.cppm`); a kernel in a machine is one of them. The run remains the
 program's: the way is part of its description, and `luban run --explain` and `luban show` name it.
+
+**Who may do what** is settled in one place. Every question that comes to the manager is a verb (`model/src/verbs.cppm`, which
+the help and the bus have as well) on a place, and `rule()` (`model/src/may.cppm`) is a function of the person's file, the
+grants, the chain of whoever asks and the time: done, asked, refused, or not there. `service/src/authority.cppm` keeps the
+questions and the answers, which are grants as openas writes them.
+
+**The agents** are `luban-os/agentsys`'s. It knows its system by one interface, which `agent/src/system.cppm` implements by
+asking the manager of runs like any other program; to the rest of luban an agent is a name, and a directory. What is asked
+about agents comes to the manager as well, which knows who asks, and hands it on; what an agent that has a name was let do
+is told on the bus. An agent that is always there has no loop of luban's: its program is started at a terminal, and what
+happened is typed there. Without `luban-agent` runs are started, stopped and taken as before.
 
 A run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by that name is that run, whatever is said.
 What an environment is, and what holds it, is subos's (`luban.subos-core`); `model/src/surroundings.cppm` says what a

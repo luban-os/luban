@@ -53,6 +53,7 @@ graph TD
 - [08 —— 桌面与 Luban OS 窗口](08-desktop.md) —— 窗口、桌面、你自己的合成器
 - [09 —— 总线](09-bus.md) —— 系统与谁说话：它的对象、宿主的对象，查看与使用
 - [10 —— 运行](10-runs.md) —— `luban run`：一个程序和它怎样运行，在分支上、在环境里、作为 agent
+- [11 —— agent](11-agents.md) —— agent 是一个名字；谁能做什么、问谁；事件、记忆、技能
 - [91 —— 架构](91-architecture.md) —— 给开发者：它是怎样构建的
 
 全部 luban 命令和参数：[生成的参考](../generated/luban-command-reference.md)。

@@ -28,7 +28,7 @@ luban diff 3 && luban take 3       # 运行 3 改了什么；把它并入项目
 再结束剩下的，连同它下面的一切；`luban pause` 让它们都停在原处。程序结束后留下的东西作为这次运行继续，直到结束或被停止；系统不给
 luban 保留它的办法时，它随程序一起结束，并会说明。
 
-`luban run` 等待程序结束，并返回程序自己的状态；程序被结束时是 128 加信号的编号；什么都没有启动时是 125，文件无法启动时是 126，没有这个
+`luban run` 等待程序结束，并返回程序自己的状态；程序被结束时是 128 加信号的编号；什么都没有启动时是 125，在等 owner 一句话时是 2，文件无法启动时是 126，没有这个
 程序时是 127。`--detach` 启动的运行自己继续，并有自己的终端：`luban attach <运行>` 接入，<kbd>Ctrl</kbd>+<kbd>\\</kbd> 离开。运行写出的内容原样显示，只有会移动接入者窗口或改变其大小的序列除外。
 
 用 `luban new` 建立的系统直接写名字，不用选项：`luban run box -- make` 在 `box` 里运行一条命令，`luban stop box` 关掉它（见
@@ -138,20 +138,34 @@ package = "xim:wine"            # 找不到时，说明缺的是哪个包
 
 并入中途被结束时，再执行一次就会完成。
 
+### 密钥
+
+运行拿到的是项目文件的原样，包括带密钥的 `.env`：构建、打包、调用服务往往需要真实内容。启动 agent 的一方说明哪些文件里的密钥
+不给它看：
+
+```bash
+luban run --agent --hide-secrets-in .env --hide-secrets-in deploy omp
+```
+
+这些文件在分支里，每个密钥的位置上是一个标记，例如 `<secret:openai:3f9a>`。程序读到的是标记，用不了这把密钥；项目自己的文件不动。
+在描述里写作 `hide_secrets_in = [".env"]`。
+
+- 改动过的部分并回时，标记处换回原来的密钥；没有动过的部分不算改动。
+- 被带到别的文件里的标记按标记原样并入，`luban take` 会说明；打包文件里有标记时也会说明。
+- 它再要求的运行，拿到的是同样的标记。
+- 启动时说明哪些文件里有标记，哪些里没有找到密钥。
+- git 里已有的文件按原样给出，并说明：它的密钥在每个克隆里都有，而标记会被提交上去。
+
+luban 自己写下或显示的内容（日志、问题、事件、记忆、会话）从不包含它认识的密钥。`~/.luban/secrets.toml` 可以补充它认识的：
+`names = ["licence"]` 是值前面的词。
+
 ## Agent
 
-`--agent` 说明程序为自己行动：一个新的 agent，以程序命名。`--as <名字>` 说明它是那个名字的 agent，由 `luban agent new <名字>` 建立。
-agent 用同一个命令要求运行，和人一样；每次运行都在它自己的运行之下，从 agent 此刻的文件开始，改动在 agent 取用时进入 agent 的分支。
+`--agent` 表示这个程序替自己行动：一个新的 agent，以程序命名。`--as <名字>` 表示它就是那个名字的 agent。agent 和人用同一个命令
+要求运行；每个都是它自己运行之下的一次运行，从 agent 看到的文件开始，改动由 agent 收进自己的分支。
 
-任何运行都不会比要求它的那个拥有更多：文件、主机、变量、内存、时间都是如此。超出的要求会被拒绝，并说明怎样才可以。
-
-使用者在 `~/.luban/may.toml` 里写明程序可以要求 luban 做什么；没有这个文件时，一次运行可以做它自己范围内的一切。
-
-```toml
-cap    = "external"                                   # 任何程序最高可以有的效果
-grants = ["agent:omp=external@run.start",             # 谁、到哪一级效果、做什么
-          "agent:omp=external@connect#github.com"]    # 以及在哪里
-```
+任何运行都不会比要求它的那一个多：文件、主机、变量、内存、时间都一样。超出的会被拒绝，并说明怎样才行。有名字的 agent、照看
+系统的那个 agent，以及谁能做什么，见 [agent](11-agents.md)。
 
 ## 这个系统
 
@@ -166,16 +180,16 @@ grants = ["agent:omp=external@run.start",             # 谁、到哪一级效果
 
 ## luban 自己的服务
 
-命令背后是几个小程序：总线、运行的管理者、文件的版本、网络。它们在需要时启动，没有人要时结束，所以不需要去启动或停止什么。失败的会
+命令背后是几个小程序：总线、运行的管理者、文件的版本、网络、agent。它们在需要时启动，没有人要时结束，所以不需要去启动或停止什么。失败的会
 重新启动，其间正在运行的程序照常继续。
 
 ```bash
 luban services                     # 哪些在运行
-luban services show runs           # 其中一个在做什么、应答要多久，以及它日志的末尾
+luban show service/runs            # 其中一个在做什么、应答要多久，以及它日志的末尾
 luban services restart runs        # 换一个新的
 ```
 
 ## 文件
 
-全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`programs/`、`runners/`、`agents/`、`may.toml`；`runs/<编号>/` 是每次运行的描述和结束；
-`versions/` 是分支所依据的历史；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。它的私密程度与使用者的 home 目录相同。
+全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
+`versions/` 是分支所依据的历史；`secrets.key` 是生成标记所用的密钥；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。它的私密程度与使用者的 home 目录相同。

@@ -31,9 +31,10 @@ holds all of it still. What a program leaves running goes on as the run until it
 gives luban no way to keep it, it ends with the program, and that is said.
 
 `luban run` waits and returns the program's own status; 128 and the signal's number where the program was ended; 125
-where nothing was started, 126 where the file cannot be started, 127 where there is none. `--detach` starts a run that
-goes on by itself, on a terminal of its own: `luban attach <run>` comes to it, <kbd>Ctrl</kbd>+<kbd>\\</kbd> leaves it.
-What the run writes is shown as it is, except what would move or size the window of whoever looks.
+where nothing was started, 2 where that waits for the owner's word, 126 where the file cannot be started, 127 where
+there is none. `--detach` starts a run that goes on by itself, on a terminal of its own: `luban attach <run>` comes to
+it, <kbd>Ctrl</kbd>+<kbd>\\</kbd> leaves it. What the run writes is shown as it is, except what would move or size the
+window of whoever looks.
 
 A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
 box` ends it ([Environments](03-environments.md)). Where a program has the name of a system, `luban run -- <name>` means
@@ -50,8 +51,9 @@ the program.
 | `confined` | a branch of the project | nothing but what is named |
 
 A command runs `direct` and an agent on a `branch`, unless something says otherwise; the agents luban knows run
-`confined` where the system can hold them to it. `--branch` is short for `--in branch`. `luban run --in 3 -- git status` runs beside the programs of run 3, on its files, and is ended with it (137).
-`luban run --explain` says what would run and what decided each part of it, and runs nothing.
+`confined` where the system can hold them to it. `--branch` is short for `--in branch`. `luban run --in 3 -- git
+status` runs beside the programs of run 3, on its files, and is ended with it (137). `luban run --explain` says what
+would run and what decided each part of it, and runs nothing.
 
 The project is the top of the git working tree the run is asked for in, or that directory where there is none.
 
@@ -152,24 +154,36 @@ it is. When the run is over, its changes wait for a word:
 
 A taking that is ended half-way is completed by taking again.
 
+### Secrets
+
+A run is given the files of the project as they are, `.env` with its keys as well: a program often needs the real thing,
+to build, to pack or to call a service. Whoever starts an agent names what it is not to read:
+
+```bash
+luban run --agent --hide-secrets-in .env --hide-secrets-in deploy omp
+```
+
+On the branch each secret of these files is then a mark, such as `<secret:openai:3f9a>`. The program reads the mark and
+cannot use the key; the files of the project are untouched. `hide_secrets_in = [".env"]` says the same in a description.
+
+- What it changed of such a file is taken with the keys where their marks are; what it did not touch is no change.
+- A mark carried to another file is taken as a mark, and `luban take` says so, as it does of a mark in a packed file.
+- What it asks for in its turn is given the same marks.
+- The start says which files hold marks, and where no secret was found.
+- A file git has is given as it is, and that is said: its secrets are in every clone, and marks would be committed.
+
+What luban writes or shows by itself (the journal, questions, events, memory, sessions) never holds a secret it knows.
+`~/.luban/secrets.toml` adds to what it knows: `names = ["licence"]` for the words before a value.
+
 ## Agents
 
 `--agent` says that the program acts for itself: a new agent, named after the program. `--as <name>` says that it is
-the agent of that name, which `luban agent new <name>` makes. An agent asks for runs as a person does, with the same
-command; each is a run beneath its own, begins from the files as the agent has them, and gives its changes to the
-agent's branch when the agent takes them.
+the agent of that name. An agent asks for runs as a person does, with the same command; each is a run beneath its own,
+begins from the files as the agent has them, and gives its changes to the agent's branch when the agent takes them.
 
 No run has more than the one that asked for it: not a file, a host, a variable, memory or time. What is asked for
-beyond that is refused, with what would let it.
-
-A person says what programs may ask luban for in `~/.luban/may.toml`; where there is none, a run may do everything that
-is its own to do.
-
-```toml
-cap    = "external"                                   # the highest effect any program may have
-grants = ["agent:omp=external@run.start",             # who, up to which effect, for what
-          "agent:omp=external@connect#github.com"]    # and where
-```
+beyond that is refused, with what would let it. Agents that have a name, the one that looks after the system, and who may
+do what are in [Agents](11-agents.md).
 
 ## This system
 
@@ -184,18 +198,19 @@ grants = ["agent:omp=external@run.start",             # who, up to which effect,
 
 ## Luban's own services
 
-Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network. They
-are started where they are needed and end when nothing is asked of them, so there is nothing to start or to stop. One
-that fails is started again, and what runs goes on meanwhile.
+Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network, the
+agents. They are started where they are needed and end when nothing is asked of them, so there is nothing to start or
+to stop. One that fails is started again, and what runs goes on meanwhile.
 
 ```bash
 luban services                     # which run
-luban services show runs           # what one does, how long its answers take, and the end of its log
+luban show service/runs            # what one does, how long its answers take, and the end of its log
 luban services restart runs        # another in its place
 ```
 
 ## Files
 
-Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`;
-`runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are made from;
-`journal.ndjson`, what was asked for and by whom; `log/`, what luban's services write. It is as private as the person's home directory.
+Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`,
+`secrets.toml`; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
+made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what
+luban's services write. It is as private as the person's home directory.

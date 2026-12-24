@@ -20,7 +20,8 @@
 | `luban-os/base/libs/telemetry` | 程序说自己：指标、飞行记录器、结构化日志、剖析、转储 |
 | `luban-os/base/services/xbus` | XBus，openbus 的实现：路由、节点库、`xbus`（服务：有自己的进程与端点，经它的库访问） |
 | `luban-os/xdesk/{base,layout,compositor,app}` | xdesk 桌面：它的库与它的程序 |
-| `run` | 运行：库 `luban.run` 与程序 `luban`（一个 ok 镜像，见下）；自成一个工作区 |
+| `run` | 运行：四个程序 `luban`、`luban-init`、`luban-service`、`luban-agent`，都是 ok 镜像，建立在四个库之上（见下）；自成一个工作区 |
+| `luban-os/agentsys` | 一个系统里的 agent：身份、自我、身体、名册、控制、感知；是一个库，经一个接口使用所在的系统 |
 | `os/system` | stage-0（第一个进程）、启动项、机器的 `/etc`、归档 |
 | `os/service` | 环境与机器的操作与事件；这台电脑能做什么（`luban status`） |
 | `os/vm` | 机器：supervisor、终端中继、guest 会话、hypervisor |
@@ -28,7 +29,7 @@
 | `os/window` | Luban OS 应用的窗口（SDL3）与 Dear ImGui |
 | `os/compat` | 只为已发布的旧版本保留的东西，各自写明何时删除 |
 | `modules/image` | 进程内写出的镜像：GPT、FAT、带 El Torito 的 ISO 9660、qcow2 |
-| `host/luban` | 程序 `luban-native`：luban，或以 `luban-init` 启动时的 stage-0。发布布局在它旁边放人输入的 `bin/luban`：镜像 `lib/<架构>/luban.oke`（旁边是 `luban-init.oke` 和 `luban-service.oke`），由旁边的加载器启动（`tools/luban_release.sh`） |
+| `host/luban` | 程序 `luban-native`：luban，或以 `luban-init` 启动时的 stage-0。发布布局在它旁边放人输入的 `bin/luban`：镜像 `lib/<架构>/luban.oke`（旁边是 `luban-init.oke`、`luban-service.oke` 和 `luban-agent.oke`），由旁边的加载器启动（`tools/luban_release.sh`） |
 | `host/luban-os` | Luban OS 应用：它的窗口，以及托盘（`luban-os __tray`） |
 | `os/service`（`luban.service.root`、`.image`） | 根的呈现者：代、布局、`/etc`、回滚、自检与镜像 |
 | xlings（`src/core/view`） | 根的内容：有哪些程序、链接与视图（内容表），一代恢复哪些包 |
@@ -38,13 +39,14 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 
 ## 一次运行
 
-运行这一部分是三个程序，都是 ok 镜像，在每个系统上是相同的字节：
+运行这一部分是四个程序，都是 ok 镜像，在每个系统上是相同的字节：
 
 | 程序 | 是什么 | 不知道什么 |
 |---|---|---|
 | `luban` | 人或 agent 输入的命令，也是它所等待的那次运行的守护者 | 服务怎样做事 |
 | `luban-init` | 系统的一侧：受限环境和机器里的第一个程序；对使用者，它启动各个服务，重启失败的，并结束它们 | 服务做什么 |
-| `luban-service <名字>` | 其中一个服务，每个服务是单独的进程 | 谁启动了它 |
+| `luban-service <名字>` | 系统的其中一个服务，每个服务是单独的进程 | 谁启动了它；对 agent 只知道名字 |
+| `luban-agent agents` | agent 的服务：`luban-os/agentsys` 加上这个系统 | 运行怎样保持，谁可以做什么 |
 
 服务是一张表（`run/model/src/services.cppm`）：名字、在总线上应答的路径、何时启动。一条命令只等前两个，其余的在有人要时才启动。
 
@@ -54,6 +56,7 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 | `runs` | `runs/`、`run/<n>/outside/` | 运行的表、谁可以要求什么、每个单元的一份引用；从别处要求的运行，由它启动守护者 | 有运行时 |
 | `versions` | `versions/` | 目录的历史（xfs）：分支、改动、合入 | 最后一个问题之后 5 秒 |
 | `network` | `network/` | 到环境所写主机的连接 | 用到时 |
+| `agents` | `agents/` | agent 是谁、它们的自我、告诉它们什么、它们的 owner 应该知道什么 | 有常驻的 agent 时；否则最后一个问题之后 5 秒 |
 
 其中任何一个都可以在任何时刻结束：每个问题都可以重问，事后需要知道的都在磁盘上，守护者会把自己持有的告诉下一个管理者。服务的输入由
 `luban-init` 持有，输入关闭时服务就结束，所以没有服务比它活得久。服务写出的内容在 `log/<名字>.log`；它在做什么，由它在总线上回答
@@ -67,11 +70,20 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 | `model` | 运行、环境、服务和程序的需要，都是数据，以及它们之间的规则 |
 | `link` | 程序之间怎样说话：问题、随问题传递的句柄、流、终端、主机 |
 | `guard` | 保持一次运行：它的目录、启动和机器 |
-| `service`、`init`、`cli` | 三个程序 |
+| `service`、`agent`、`init`、`cli` | 四个程序，互不依赖 |
 
 **任何系统的程序。** 格式说明一个文件是写给谁的（`linux-x86_64`、`windows-x86_64`、`ok`）。运行器启动某些格式，它自己也属于一种格式；
 所以从一个文件到内核的路，就是最短的一串运行器，终点是系统自己能启动的格式（`exec/src/runners.cppm`）；机器里的内核也是其中一种。
 运行仍然是那个程序的：这条路是描述的一部分，`luban run --explain` 和 `luban show` 会写出它。
+
+**谁能做什么**在一处决定。来到运行管理的每个问题，都是一个动作（`model/src/verbs.cppm`，帮助和总线用的也是这张表）加一个地方；
+`rule()`（`model/src/may.cppm`）是人的文件、授权、提问者的链和时间的函数，结果是做、要问、拒绝，或者不存在。
+`service/src/authority.cppm` 保管问题和答复，答复就是 openas 写法的授权。
+
+**agent** 归 `luban-os/agentsys`。它只经一个接口认识自己所在的系统，`agent/src/system.cppm` 实现这个接口，和别的程序一样去问
+运行管理；对 luban 的其余部分，agent 只是一个名字和一个目录。关于 agent 的问题也到运行管理那里，它知道是谁在问，再转过去；
+有名字的 agent 获准做过什么，由它在总线上说。常驻的 agent 没有 luban 自己的循环：它的程序在一个终端上启动，发生的事打进去。
+没有 `luban-agent`，运行照样启动、停止和取回。
 
 运行得到一个目录，里面有一个名字（`LUBAN_OUTSIDE`）：从这个名字来的就是这次运行，不论它自称是谁。环境是什么、由什么隔离，属于 subos
 （`luban.subos-core`）；受限的环境给出什么写在 `model/src/surroundings.cppm`，对系统、程序和运行器已知的事写在 `facts.cppm`，以 TOML

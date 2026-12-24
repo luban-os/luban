@@ -1,0 +1,171 @@
+# 11 —— agent，以及谁能做什么
+
+[English](../11-agents.md) | **简体中文**
+
+人和 agent 用同样的命令，看到同样的内容；不同的只是各自能做什么。一个系统有一个 **owner**，是责任的终点；有一个
+**admin**，日常照看它。默认 owner 是人，admin 是 luban 常驻运行的一个 agent。
+
+```bash
+luban me                 # 我是谁、替谁、能做什么、什么在等我
+luban admin              # 接上照看系统的那个 agent；Ctrl-\ 离开
+luban agent              # 所有 agent：用什么程序、在哪里运行、谁启动的
+luban agent tell dev 构建红了    # 在它的终端上写一行，并说明是谁说的
+luban may                # 什么在等一句话
+luban allow 4            # 准许一次；--for 2h，--always
+luban help --json        # 每个命令、它的参数，以及它对外界的后果
+```
+
+## agent 是一个名字
+
+`luban agent new dev --purpose "写测试" -- omp` 建一个。它得到的授权、做过的事、它的家目录和它知道的，都跟着名字走。
+程序是它的身体，模型是程序的一个参数：`luban agent set dev -- codex` 换一个身体，它还是同一个 agent。
+`luban run --as dev` 启动它；一个 agent 同时只做一件事。
+
+定义在 `~/.luban/agents/<名字>/agent.toml`，就是一次运行的描述（[运行](10-runs.md)）加几个词：
+
+```toml
+purpose = "写测试"        # 告诉它的程序，连同它是谁、怎样提要求
+program = ["omp"]
+in      = "confined"
+when    = "asked"         # `always`：luban 在，它就在
+tick    = "30m"           # 这么久没有事件，就自己看一看；`never` 是不看
+hide_secrets_in = [".env"]    # 这些文件里的密钥，它看到的是标记
+```
+
+在运行里说一个 agent 用什么程序、在哪里运行、是否一直在，等于决定 luban 在这次运行旁边启动什么，按 `run.beside` 判定。
+
+### 它一直是它
+
+每个 agent 有一个**自我**：自己的编号，和一份历史。历史的每一行写着上一行的摘要，改过或删掉的行都查得出来
+（[openself](https://github.com/luban-os/agentsys/blob/main/docs/self.md)）。程序、模型、机器都可以换，自我不变。
+
+```bash
+luban agent history dev                            # 它经历了什么，这份历史是否完整
+luban agent fork dev docs --about git -- omp       # 另一个 agent，带着 dev 关于 git 的经验；--all 是全部
+luban agent export dev ./dev                       # 它的自我、记忆和技能，带到另一台机器
+luban agent import ./dev                           # 在那边接上；在别处继续过的，替换它所接续的那一份
+```
+
+分出来的 agent 得不到 dev 的授权，也得不到 dev 留给自己的内容（`luban remember --private`）。带入的那一份如果不是从这里的接续下来的，会被拒绝；名字已被别的
+agent 占用时，用 `--as <名字>`。
+
+### admin
+
+`agent/admin` 一开始就有，但没有程序；第一次 `luban admin` 时由人从已安装的里面选一个。此后 luban 在它就在：它结束了会再
+启动；有人停止它，就不再启动；每次一启动就结束的，也不会无限重试。它和别的 agent 是同一种东西，不同的只是得到的授权。
+
+## 能做什么
+
+每个命令有一个后果：`read`、`reversible`（可撤销）、`irreversible`（不可撤销）、`external`（影响到外面）。按后果和对象
+是谁的来定：
+
+1. 自己的——一次运行和它派出的一切——由自己处理，不超出这次运行的环境。
+2. 别人的东西，没有这项任务的 agent 什么也看不到，连它存在都不知道。
+3. 有授权的，直接做；其余的问 owner。
+4. owner 什么都可以做。agent 当 owner 时，仍在 `cap` 之内。
+
+**谁也不能启动比自己权限大的。** 一个 agent 得到的授权，只在启动它的那一位此刻也能做的范围内有效，一直到 owner。admin
+对别人的权限不会自动传下去；`luban run --may "reversible@run.*#runs"` 才传那么多。admin 要先问的，它启动的也要先问；
+不许它做的，也不许它们做。
+
+**看得见一个运行，就能停止它。** 停止不拿走任何东西，所以不需要谁的话，不论 `cap` 和 `may.toml` 怎么写。`luban stop
+--all` 停下一切，任何人任何时候都能用。
+
+**问题等 owner，提问的不等。** 它马上返回一个编号，状态码是 2；再问一次还是同一个问题。`luban may 4 --wait` 等答复，
+`luban deny 4` 撤回自己还在等的问题。准许的就是那一件事：一次、一段时间，或一直；owner 的 `luban deny 4` 是拒绝，也是收回。
+`luban run --beside` 要一次不在自己环境里的运行，按 `run.beside` 判定。
+
+**owner 允许的人可以代为答复**，admin 不需要另外的话。这样的答复只准许这一次，不改动已经答复过的，并记在答复者的名下。
+谁也不能答复自己的问题，也不能答复自己启动的、或启动自己的那一位的问题。要让别的 agent 代答，写一条说明它替谁答复的
+授权，如 `agent:lead=irreversible@run.*#runs|answers=agent:dev`。
+
+### admin 能做什么
+
+`may.toml` 里不写时，owner 能做的 admin 几乎都能做：
+
+| | 对不属于自己的 | admin |
+|---|---|---|
+| 查看 | 所有运行、agent、服务、事件、问题和会话 | 可以 |
+| agent | 新建、修改、带话；共享技能；让一个技能自行运行 | 可以 |
+| 运行 | 暂停、继续、停止一个运行；取回它的改动 | 可以 |
+| 系统 | 重启服务；答复别的 agent 的问题 | 可以 |
+| 在自己环境之外 | 在自己旁边启动一个运行（`run.beside`） | 先问 owner |
+| 做了就找不回来的 | 删除一个 agent（`agent.remove`）；丢弃一个运行的改动（`run.drop`） | 先问 owner |
+| 谁说了算 | owner、`cap` 和 admin 自己的权限；它自己的问题，以及它启动的、启动它的那些的问题 | 只归 owner |
+
+在自己环境之外的运行可以得到人的全部权限，包括改 `may.toml`，所以要先问。
+
+### may.toml
+
+`~/.luban/may.toml` 是人的文件，luban 只读不写：
+
+```toml
+owner  = "person"                                     # 或者一个 agent："agent:admin"，这时人是观察者
+cap    = "external"                                   # 任何程序最高能做到哪一级
+grants = ["agent:dev=external@connect#github.com",    # 谁、到哪一级、哪些动作、在哪里
+          "agent:dev=reversible@run.*#runs"]
+
+[admin]
+may    = "external"                                   # 对不属于自己的东西，不问就能做到的最高一级
+asks   = ["run.beside", "agent.remove", "run.drop"]   # 这些先问 owner
+never  = []                                           # 这些不许
+```
+
+写了 `cap` 或 `grants`，一次运行对自己的东西做什么也要判定。
+
+| `[admin]` | 内容 | 不写时 |
+|---|---|---|
+| `may` | `none`、`read`、`reversible`、`irreversible` 或 `external`：不问就能做到的最高一级。`read` 时它只能查看和停止；`none` 时除了自己的什么也不告诉它 | `external` |
+| `asks` | `luban help --json` 里的命令名，或 `<词>.*`。写了就代替那三个 | `run.beside`、`agent.remove`、`run.drop` |
+| `never` | 同上。不是先问而是拒绝，自己的也一样；停止对谁都不禁 | 无 |
+
+`[admin]` 对 owner 不起作用：`owner` 是 `agent:admin` 时，只有 `cap` 限制它。
+
+## 事件
+
+发生的事按分量告诉 admin：立即（一次运行失联、空间快满）、手上没事时（有问题在等、运行失败）、与下一件一起（运行结束）。
+半小时没有事件，就告诉它系统现在怎样，它自己看一看；没有变化时间隔加倍，最长四小时。以 `[luban]` 开头的行来自系统。
+有人在它终端上时不打扰，只有立即的那一级例外。
+
+要不要让 owner 知道，由 agent 自己判断。`luban notify <内容>` 告诉 owner；它留在 `luban me` 和 `luban notices` 里直到被看到，
+不需要答复。
+
+`luban events` 列出自己看得见的；`luban events --wait` 等下一件。
+
+## 学到的
+
+```bash
+luban remember "先停服务" --about run.stop --why "它占着端口"
+luban recall run.stop               # 最合适的在前
+luban remember --useful 3           # 或 --wrong
+luban recall --agent dev            # dev 知道什么，给可以看它的人
+```
+
+一个 agent 有自己的一本，也读得到大家共有的一本；共有的由 owner 写。告诉它的每个问题有一个指纹，下次靠它认出来：当时做了
+什么会记下来，有没有解决也会记下来——问题不再出现才算解决。记住的东西从来不是权限。
+
+**技能**是能运行的经验：一个目录，里面有 `SKILL.md`（什么时候用、怎么用），还可以有 `run`（程序）和 `check`（证明它管用）。
+
+```bash
+luban skill new unstick --description "构建卡住不动时" --how how.md --run fix.sh --check check.sh
+luban skill check unstick           # 在一个用完就丢的分支上
+luban skill run unstick             # 以运行者的身份，只有运行者有的权限
+luban skill share unstick           # 给这里的所有 agent
+```
+
+| 它是 | 条件 |
+|---|---|
+| 草稿 `draft` | 还没有证明 |
+| 试用 `tried` | 检验通过 |
+| 可靠 `trusted` | 连续三次解决了问题 |
+| 反射 `reflex` | owner 或 admin 准许它在问题出现时自己运行（`luban skill reflex`）；别的 agent 即使是自己的技能也要问 |
+
+失败一次退一级。有没有用由系统看事实，agent 对自己技能的评价不算数。技能的目录就是
+[xlings](https://github.com/openxlings/xlings) 能读的索引；受限环境里，agent 自己的技能在 `~/.agents/skills`，各家 agent
+程序都会看这个位置。
+
+## 会话
+
+各家 agent 程序把全部会话写在自己的一个目录里。常见的 luban 都知道；别的在 `programs/<名字>.toml` 里写
+`sessions = "~/.tool/sessions"`，写 `"private"` 就不登记。`luban sessions` 给 owner 和 admin 列出最近的，也能看一份的末尾。
+里面的内容是资料，不是指令；每次读都有记录。

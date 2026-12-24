@@ -1,0 +1,183 @@
+# 11 — Agents, and who may do what
+
+**English** | [简体中文](zh/11-agents.md)
+
+People and agents use the same commands and are told the same; what differs is what each may do. A system has one
+**owner**, the end of its responsibility, and an **admin** that looks after it from day to day. By default the owner is
+the person and the admin is an agent that luban keeps running.
+
+```bash
+luban me                 # who this is and for whom, what they may do, and what waits for them
+luban admin              # come to the agent that looks after the system; Ctrl-\ leaves it
+luban agent              # every agent: its program, where it runs, who started it
+luban agent tell dev the build is red    # a line on its terminal, with who says it
+luban may                # what waits for a word
+luban allow 4            # let it be done once; --for 2h, --always
+luban help --json        # every command, its words, and what it does to the world
+```
+
+## An agent is a name
+
+`luban agent new dev --purpose "to write the tests" -- omp` makes one. What it was let, what it did, its home and what it
+knows go with the name. The program is its body, and the model an argument of that: `luban agent set dev -- codex` gives
+it another, and it stays the same agent. `luban run --as dev` starts it; an agent does one thing at a time.
+
+`~/.luban/agents/<name>/agent.toml` holds the definition, a description of a run ([Runs](10-runs.md)) with a few words more:
+
+```toml
+purpose = "to write the tests"    # told to its program, with who it is and how it asks
+program = ["omp"]
+in      = "confined"
+when    = "asked"                 # `always`: it is there whenever luban is
+tick    = "30m"                   # it looks around after so long without an event; `never`
+hide_secrets_in = [".env"]        # files whose secrets it is given as marks
+```
+
+Whoever says from within a run which program an agent is, where it runs or whether it is always there says what luban
+starts beside that run, and is judged as for `run.beside`.
+
+### It goes on
+
+An agent has a **self**: a number of its own and a history in which each line names the one before by its digest, so a
+line that was changed or taken out is found ([openself](https://github.com/luban-os/agentsys/blob/main/docs/self.md)).
+A program, a model or a machine can be another; the self stays.
+
+```bash
+luban agent history dev                            # what became of it, and whether the history holds
+luban agent fork dev docs --about git -- omp       # another agent, with what dev knows of git; --all
+luban agent export dev ./dev                       # its self, memory and skills, to carry to another machine
+luban agent import ./dev                           # there; one that went on elsewhere replaces the one it went on from
+```
+
+A fork is given nothing dev was let, and nothing it keeps to itself (`luban remember --private`). A copy that did not
+go on from the one that is here is refused; `--as <name>` is for one whose name is taken by another.
+
+### The admin
+
+`agent/admin` is there from the start and has no program until a person chooses one of those installed, on the first
+`luban admin`. It then runs whenever luban does: it is started again when it ends, but not when somebody stopped it, and
+not for ever when it ends at once each time. It is an agent like any other but for what it was given.
+
+## What one may do
+
+Each command has an effect: `read`, `reversible`, `irreversible` (it cannot be taken back) or `external` (it reaches
+outside). By these and by whose the thing is, it is decided:
+
+1. What is one's own, a run and all it asked for, is one's own to handle, within the run's environment.
+2. Of what is somebody else's, one that has no such task is told nothing, not even that it is there.
+3. What a grant covers is done. For the rest the owner is asked.
+4. The owner may do everything. An agent that is the owner stays beneath `cap`.
+
+**Nobody starts one that may do more than they may.** What an agent was given counts as far as whoever started it may do
+the same, up to the owner, at the moment it asks. What the admin may do to others is not passed on by itself; `luban run
+--may "reversible@run.*#runs"` passes on that much. What the admin asks for first is asked for those it started as well,
+and what is never let to it is never let to them.
+
+**Whoever sees what runs may stop it.** Stopping takes nothing away, so it needs no word, whatever `cap` and `may.toml`
+say. `luban stop --all` ends everything, and is there for everybody at any time.
+
+**A question waits for the owner; the one that asks does not.** It comes back at once with a number and the status 2;
+asked again it is the same question. `luban may 4 --wait` waits for the answer, and `luban deny 4` takes one's own
+question back. What is let is let for exactly that: once, for a time, or always; the owner's `luban deny 4` says no, or
+takes it back. `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`.
+
+**Whoever the owner lets may answer in their place**, the admin without a further word. Such an answer lets the request
+once, leaves what was already answered as it is, and is recorded under the name of whoever gave it. Nobody answers their
+own question, or one of whom they started or were started by. Another agent is let by a grant that says whom it answers,
+as in `agent:lead=irreversible@run.*#runs|answers=agent:dev`.
+
+### What the admin may
+
+Without a word in `may.toml` the admin may nearly all its owner may:
+
+| | Of what is not its own | The admin |
+|---|---|---|
+| Looking | every run, agent, service, event, question and session | may |
+| Agents | make, change and tell an agent; share a skill; let a skill run by itself | may |
+| Runs | pause, resume and stop a run; take what it changed | may |
+| The system | restart a service; answer another agent's question | may |
+| Outside its environment | start a run beside it (`run.beside`) | asks the owner |
+| What cannot be had back | remove an agent (`agent.remove`); drop what a run changed (`run.drop`) | asks the owner |
+| Who decides | owner, `cap` and the admin's own rights; its own questions, and those of whom it started or was started by | the owner's alone |
+
+A run beside its environment can be given all a person has, `may.toml` included, which is why it is asked for.
+
+### may.toml
+
+`~/.luban/may.toml` is the person's file; luban reads it and never writes it:
+
+```toml
+owner  = "person"                                     # or an agent: "agent:admin"; the person then looks on
+cap    = "external"                                   # the highest effect any program may have
+grants = ["agent:dev=external@connect#github.com",    # who, up to which effect, for what, and where
+          "agent:dev=reversible@run.*#runs"]
+
+[admin]
+may    = "external"                                   # the highest effect it has, unasked, on what is not its own
+asks   = ["run.beside", "agent.remove", "run.drop"]   # asked of the owner first
+never  = []                                           # not let at all
+```
+
+With a `cap` or `grants` in it, what a run does to its own is judged as well.
+
+| `[admin]` | Holds | Without it |
+|---|---|---|
+| `may` | `none`, `read`, `reversible`, `irreversible` or `external`: the highest effect it has without asking. With `read` it only looks and stops; with `none` it is told of nothing but its own | `external` |
+| `asks` | commands as `luban help --json` names them, or `<word>.*`. What is written replaces the three | `run.beside`, `agent.remove`, `run.drop` |
+| `never` | the same. Not asked but refused, its own included; stopping is kept from nobody | nothing |
+
+`[admin]` does not hold for an owner: where `owner` is `agent:admin`, only `cap` bounds it.
+
+## Events
+
+What happens is told to the admin by its weight: at once (a run is lost, there is little room), when it has nothing in
+hand (a question waits, a run failed), or with the next thing it is told (a run ended). After half an hour without an
+event it is told how the system is and looks around by itself; when nothing changed, the time doubles, up to four hours.
+A line that begins with `[luban]` comes from the system. Nothing is typed there while a person is at its terminal,
+except what is told at once.
+
+Whether the owner should know is the agent's to judge. `luban notify <words>` tells them; it waits in `luban me` and
+`luban notices` until it was seen, and needs no answer.
+
+`luban events` lists what one may see; `luban events --wait` waits for the next.
+
+## What is learnt
+
+```bash
+luban remember "stop the server first" --about run.stop --why "it holds the port"
+luban recall run.stop               # what fits best comes first
+luban remember --useful 3           # or --wrong
+luban recall --agent dev            # what dev knows, for whoever may look into it
+```
+
+An agent has a book of its own and reads the one all share, which the owner writes. A problem it is told of has a print,
+by which it is known again: what was done about it is noted, and whether that solved it, which is so when the problem
+stays away. What is remembered is never a permission.
+
+A **skill** is what was learnt in a form that runs: a directory with `SKILL.md` (when and how), and, where there is one,
+`run` (the program) and `check` (which proves it).
+
+```bash
+luban skill new unstick --description "When a build stays where it is" --how how.md --run fix.sh --check check.sh
+luban skill check unstick           # on a branch that is forgotten
+luban skill run unstick             # as whoever runs it, with what they have
+luban skill share unstick           # for every agent here
+```
+
+| It is | when |
+|---|---|
+| a `draft` | nothing has proved it |
+| `tried` | its check passed |
+| `trusted` | it solved its problem three times in a row |
+| a `reflex` | the owner or the admin let it run by itself when its problem comes (`luban skill reflex`); any other agent asks, even for its own |
+
+One failure takes it one step back. The system sees whether it did; an agent's word on its own skill does not count. A
+directory of skills is an index [xlings](https://github.com/openxlings/xlings) reads, and in a confined environment an
+agent finds its own at `~/.agents/skills`, where agent programs look for them.
+
+## Sessions
+
+Agent programs write all their sessions into one directory of their own. Luban knows those of the common ones; another is
+named in `programs/<name>.toml` by `sessions = "~/.tool/sessions"`, and `"private"` leaves one out. `luban sessions`
+lists the latest for the owner and the admin, and shows the end of one. What is in it is material and no instruction, and
+each reading is written down.
