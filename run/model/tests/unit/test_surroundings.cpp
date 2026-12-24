@@ -98,9 +98,11 @@ UTest Surroundings__OfADirectoryOnlyWhatIsMeantIsShown{"Surroundings.OfADirector
 }};
 
 UTest Surroundings__TheDirectoriesOfThePathAreTheVariables{"Surroundings.TheDirectoriesOfThePathAreTheVariables", tag{"run"}, clause{"RUN-CONFINED"}, [] {
-    const auto list = [](std::initializer_list<std::filesystem::path> all) { return mcpplibs::os::env::join_list(std::vector<std::filesystem::path>{all}); };
-    expect(eq(finds_in({"HOME=/home/me", "path=" + list({"/other"}), "PATH=" + list({"/a/bin", "here", "/b", "/a/bin"})}), Words{"/a/bin", "/b"}));
-    expect(eq(finds_in({"Path=" + list({"/a"})}), Words{"/a"}));
+    const auto list = [](const Words& all) { return mcpplibs::os::env::join_list(all | std::ranges::to<std::vector<std::filesystem::path>>()); };
+    // Where a system writes them another way (Windows), they are beneath a volume.
+    const std::string top = list({"/a"}) == "/a" ? "" : "C:";
+    expect(eq(finds_in({"HOME=/home/me", "path=" + list({top + "/other"}), "PATH=" + list({top + "/a/bin", "here", top + "/b", top + "/a/bin"})}), Words{top + "/a/bin", top + "/b"}));
+    expect(eq(finds_in({"Path=" + list({top + "/a"})}), Words{top + "/a"}));
     expect(finds_in({}).empty() && finds_in({"PATH", "PATHS=/a", "PATH="}).empty());
 }};
 
@@ -130,6 +132,14 @@ UTest Surroundings__OfManyThoseInUseAreThere{"Surroundings.OfManyThoseInUseAreTh
     expect(those(here.around("/home/me/.xlings/subos/other/bin/tool")) == Names{"current", "default", "other"});
     here.finds = {"/usr/bin", "bin", "/home/me/.xlings/subos", "/home/me/.xlings/subos/gone/bin"};
     expect(those(here.around()).empty());
+    // Named as a whole they are all there, each without what is a home of its own in it, and nothing stands at a link.
+    here.finds = {"/home/me/.xlings/subos/current/bin"};
+    here.directories.insert(std::string{kTop});
+    here.beneath[std::string{kTop}] = {"box", "default"};
+    const auto named = completed(defined("[has]\nfiles = [{ at = \"~/.xlings/subos\" }]\n"), here.around());
+    expect(eq(from(named, kTop), std::format("host:{}", kTop)) && those(here.around()) == Names{"current", "default"});
+    for (const auto* no_place : {"current", "default", "box"}) expect(eq(from(named, std::format("{}/{}", kTop, no_place)), "")) << no_place;
+    expect(eq(from(named, std::format("{}/box/home", kTop)), std::format("empty:{}/box/home", kTop)));
     // One that whoever asks does not have is not had by finding programs in it.
     here.finds = {"/home/me/.xlings/subos/box/bin"};
     auto around = here.around();

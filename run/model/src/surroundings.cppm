@@ -184,6 +184,12 @@ public:
 private:
     std::set<std::string> in_use(const std::string& top) {
         std::set<std::string> out;
+        // Named itself it is given as it is, with all of them.
+        if (const auto named = std::ranges::find(e_.places, top, &Place::at); named != e_.places.end()) {
+            if (named->from == std::string{kHost} + top)
+                for (const auto& one : around_.in(top)) out.insert(std::format("{}/{}", top, one));
+            return out;
+        }
         const auto holds = [&](const std::string& path) {
             const auto rest = subos::below(path, top);
             if (!rest || rest->empty()) return;
