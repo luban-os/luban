@@ -384,7 +384,7 @@ UTest Machine__AProgramForLinuxRunsHere{"Machine.AProgramForLinuxRunsHere", tag{
     static_cast<void>(os::fs::set_executable(me.project / "tool", true));
     const auto said = me.runs({"--", "./tool", "--version"});
     expect(eq(said.status, 0) && said.out.contains("okrun")) << said.out << said.err;
-    const auto kernel = me({"show", std::to_string(me.last())}).out.contains("a Linux of its own");
+    const auto kernel = me({"show", std::to_string(me.last())}).out.contains("a Linux of the run's own");
     expect(eq(kernel, os::env::system().value_or("") != "linux")) << said.err;
 }};
 
@@ -399,6 +399,9 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
         expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
         screen.types("one\r");
         expect(screen.shows("<one> 70x20")) << screen.shown();
+        // What it writes there is obeyed, on a system that has to be asked for that as well.
+        screen.types("red\r");
+        expect(screen.shows("\x1b[31mred")) << screen.shown();
         screen.types("end\r");
         expect(eq(screen.ends(), 7)) << screen.shown();
     }
@@ -426,6 +429,8 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
         expect(fatal(other.shows("at a terminal: true"))) << other.shown();
         other.types("there\r");
         expect(other.shows("<there> 60x15")) << other.shown();
+        other.types("red\r");
+        expect(other.shows("\x1b[31mred")) << other.shown();
         other.types("end\r");
         expect(eq(other.ends(), 7)) << other.shown();
     }

@@ -39,6 +39,7 @@ module :private;
 import luban.run.git;
 import luban.run.programs;
 import luban.run.home;
+import luban.run.lent;
 import luban.run.places;
 import luban.run.project;
 import luban.run.record;
@@ -180,13 +181,6 @@ void print_text(std::string_view text, const Paint& paint) {
         const char first = line.empty() ? ' ' : line.front();
         std::println("{}", first == '+' ? paint("32", line) : first == '-' ? paint("31", line) : first == '@' ? paint("36", line) : line);
     }
-}
-
-// This program's streams, to be lent to another that does its work for it.
-Handles own_streams() {
-    Handles out;
-    for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) out.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
-    return out;
 }
 
 // A person is asked; where there is none, somebody has to have said it before.
@@ -375,7 +369,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (outside.in_a_run()) {
         // What is not in this one's own hands on both sides luban takes itself, outside.
         const Json  ask {{"run", run}, {"json", how.json}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
-        const auto  said = outside.ask("bring", ask, own_streams(), nullptr, kLong);
+        const auto  said = Lent{}.ask(outside, "bring", ask, kLong);
         if (!said) return refuse(kNothing, said.error(), how.json);
         if (!said->value("yourself", false)) return said->value("status", kNo);
     }
@@ -561,7 +555,7 @@ int git_of_a_run(const std::vector<std::string>& words) {
         Json ask {{"run", run}, {"words", rest}};
         if (!in_a_run) ask["variables"] = os::env::variables();
         if (const auto protocol = os::env::get("GIT_PROTOCOL")) ask["protocol"] = *protocol;
-        const auto said = outside->ask("git", ask, own_streams(), nullptr, kLong);
+        const auto said = Lent{}.ask(*outside, "git", ask, kLong);
         if (!said) return say("git was not started", said.error()), kFailed;
         return said->value("status", kFailed);
     }

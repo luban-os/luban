@@ -21,6 +21,7 @@ import luban.run.explained;
 import luban.run.guard;
 import luban.run.home;
 import luban.run.first;
+import luban.run.lent;
 import luban.run.packages;
 import luban.run.places;
 import luban.run.programs;
@@ -28,6 +29,7 @@ import luban.run.record;
 import luban.run.system;
 import luban.run.take;
 import luban.run.telling;
+import luban.run.terminal;
 import luban.run.through;
 import luban.run.tree;
 import luban.subos.core;
@@ -152,18 +154,31 @@ int not_started(const Problems& why, const Wanted& w, bool json) {
     return status == kAsked ? kAsked : w.request.path.empty() ? kNotFound : kFailed;
 }
 
-// A run asked for inside another, or one that goes on by itself: the manager starts its guard.
+// The guard of a run that was asked for elsewhere, or by this program.
+int guard_of(RunId id) {
+    const auto home = Home::of_this_person();
+    if (!home) return kFailed;
+    auto post = Post::open(*home);
+    if (!post) return say("this guard found no manager", post.error()), kFailed;
+    const auto taken = post->manager().ask("take", {{"run", id}});
+    if (!taken) return say(std::format("run {} is not there", id), taken.error()), kFailed;
+    const auto record = read_record(*taken);
+    if (!record) return kFailed;
+    return guard(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
+}
+
+// A run asked for inside another, or one that goes on by itself: the manager starts its guard, or says that it is started
+// here, at a terminal that is of use nowhere else.
 int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     auto with = to_json(w.request);
     with["variables"] = variables();
     if (const auto size = w.detached ? os::terminal::size() : std::nullopt) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
-    Handles streams;
-    if (!w.detached)
-        for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()})
-            streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
-    const auto started = outside.ask("start", with, std::move(streams));
+    std::optional<Lent> streams;
+    if (!w.detached) streams.emplace();
+    const auto started = streams ? streams->ask(outside, "start", with) : outside.ask("start", with);
     if (!started) return not_started(started.error(), w, json);
     const auto id = started->at("run").get<RunId>();
+    if (started->value("yours", false)) return guard_of(id);
     if (w.detached) {
         if (json) std::println("{}", started->dump());
         else std::println("{}", id);
@@ -176,6 +191,7 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
         asking = std::jthread([&] { static_cast<void>(outside.ask("stop", {{"run", id}})); });
     }};
     const auto ended = outside.wait("wait", {{"run", id}});
+    if (streams) streams->over();
     if (!ended) return refuse(std::format("how run {} ended is not known", id), ended.error(), json), kFailed;
     const auto record = read_record(*ended);
     if (!record || !record->ending) return kFailed;
@@ -213,22 +229,19 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
     // A program in a machine has its streams carried to it: at a terminal it is given one of its own there, and what is
     // typed goes to it as it is.
-    auto size = record->environment.kernel != subos::Kernel::outer && os::terminal::interactive(os::terminal::stream::in)
-                        && os::terminal::interactive(os::terminal::stream::out)
+    const bool in_a_machine = record->environment.kernel != subos::Kernel::outer;
+    auto size = in_a_machine && os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out)
                     ? os::terminal::size()
                     : std::nullopt;
-    std::optional<os::terminal::raw_mode> raw;
+    std::optional<Passing> passing;
     if (size) {
         with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
-        if (auto entered = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true})) raw.emplace(std::move(*entered));
+        if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
     }
+    Lent streams {in_a_machine};
     auto&      node = *manager.node();
     const auto what = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    const auto ask_it = [&] {
-        Handles streams;
-        for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
-        return node.call_with(at(kInsideStart), what, std::move(streams), std::chrono::seconds{30});
-    };
+    const auto ask_it = [&] { return node.call_with(at(kInsideStart), what, streams.handles(), std::chrono::seconds{30}); };
     auto said = ask_it();
     // The luban there answers a moment after its run has begun.
     for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{5}; !said && said.error().code == openbus::ErrorCode::not_found && std::chrono::steady_clock::now() < until; said = ask_it()) {
@@ -253,7 +266,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
                 static_cast<void>(node.call(at(kInsideResize), Json{{"number", number}, {"columns", now->columns}, {"rows", now->rows}}.dump()));
             }
         });
-    const auto went = [&] { return refuse("the program was ended", {{std::format("run {}", *run), "has ended, and what was started beside its program with it", {}}}, json), kWentWithTheRun; };
+    const auto went = [&] { return streams.over(), refuse("the program was ended", {{std::format("run {}", *run), "has ended, and what was started beside its program with it", {}}}, json), kWentWithTheRun; };
     for (;;) {
         auto told = node.call_with(at(kInsideWait), which, {}, std::chrono::seconds{30});
         if (!told) {
@@ -265,7 +278,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
         }
         const auto ended = joined(*told, nullptr);
         if (!ended) return refuse("how it ended is not known", ended.error(), json), kFailed;
-        if (ended->contains("status")) return (*ended)["status"].get<int>();
+        if (ended->contains("status")) return streams.over(), (*ended)["status"].get<int>();
         if (ended->contains("went")) return went();
     }
 }
@@ -304,21 +317,6 @@ int run(const Typed& t) {
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
     return guard(*home, *post, *record, variables());
-}
-
-// The guard of a run asked for elsewhere.
-int guard_of(const std::string& number) {
-    const auto home = Home::of_this_person();
-    if (!home) return kFailed;
-    auto post = Post::open(*home);
-    if (!post) return say("this guard found no manager", post.error()), kFailed;
-    RunId id = 0;
-    std::from_chars(number.data(), number.data() + number.size(), id);
-    const auto taken = post->manager().ask("take", {{"run", id}});
-    if (!taken) return say(std::format("run {} is not there", number), taken.error()), kFailed;
-    const auto record = read_record(*taken);
-    if (!record) return kFailed;
-    return guard(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
 }
 
 // ── what a person reads ──────────────────────────────────────────────
@@ -600,7 +598,7 @@ bool of_a_system(std::string_view command, std::span<const std::string> rest) {
 }  // namespace
 
 int luban(std::vector<std::string> words) {
-    if (words.size() == 2 && words.front() == "__guard") return guard_of(words[1]);
+    if (words.size() == 2 && words.front() == "__guard") return guard_of(number_of(words[1]).value_or(0));
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
 
     // The command is the first word that is no option: `--as` and its like, before it, are luban-native's.

@@ -73,7 +73,7 @@ if [[ "$(uname -s)" == Linux ]]; then
 fi
 # Where a machine can be made, those of one run; they that compare it with a confined run need a system that holds one.
 if [[ -n "${LUBAN_E2E_MACHINE:-}" ]]; then
-    for one in IsTheSameOnEverySystem ReachesEveryHostWhereItMay AProgramForLinuxRunsHere ATerminalProgramWorksInIt; do
+    for one in IsTheSameOnEverySystem ReachesEveryHostWhereItMay AProgramForLinuxRunsHere ATerminalProgramWorksInIt OneThatIsEndedOutrightIsOver; do
         grep -qE "^ *ok +Machine\.$one" "$root/cases.log" || fail "Machine.$one did not pass"
     done
 fi

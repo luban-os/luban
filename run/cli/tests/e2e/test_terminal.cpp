@@ -65,6 +65,39 @@ UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{
     expect(eq(me({"stop", std::to_string(here)}).status, 0));
 }};
 
+// The guard of a run that is asked for in another is the service's to start, and the terminal is whoever asks': where that is of
+// use to the programs at it alone, the guard is started there.
+UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-CHILDREN"}, [] {
+    const AtATerminal me;
+    auto words = luban_command();
+    words.insert_range(words.begin(), Words{"run", "--"});
+    words.append_range(Words{"run", "--"});
+    words.append_range(agent("talks", {}));
+    auto screen = me.at({70, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+    screen.types("one\r");
+    expect(screen.shows("<one> 70x20")) << screen.shown();
+    screen.types("end\r");
+    expect(eq(screen.ends(), 7)) << screen.shown();
+    expect(fatal(eq(me.runs(true).size(), 2uz)));
+    expect(eq(me.of(2).parent, std::optional<RunId>{1}) && eq(me.of(2).ending->how, How::returned) && eq(me.of(2).ending->status, 7));
+}};
+
+// What the service does for a run is shown at the terminal of whoever asked there.
+UTest Terminal__WhatIsDoneForARunIsShownAtItsTerminal{"Terminal.WhatIsDoneForARunIsShownAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    auto within = agent("does", {"write", "file", "changed\n"});
+    within.insert_range(within.begin(), Words{"luban", "run", "--branch", "--"});
+    within.append_range(Words{";", "luban", "take", "--yes", "2", ";", "read", "file"});
+    auto words = agent("does", within);
+    words.insert_range(words.begin(), Words{"run", "--"});
+    auto screen = me.at({100, 40}, words);
+    expect(screen.shows("run 2 changed 1 file") && screen.shows("taken: 1 file") && screen.shows("changed")) << screen.shown();
+    expect(eq(screen.ends(), 0) && eq(read(me.where / "file"), "changed\n")) << screen.shown();
+}};
+
 // What git says of a run's files is said by one that luban's service starts for the person, with the streams of their terminal.
 UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAtWhatARunChangedAndTakesIt", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
     AtATerminal me;

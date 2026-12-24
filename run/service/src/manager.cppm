@@ -22,6 +22,7 @@ module :private;
 
 import luban.run.admission;
 import luban.run.asking;
+import luban.run.lent;
 import luban.run.board;
 import luban.run.choice;
 import luban.run.desk;
@@ -92,6 +93,7 @@ private:
 
     std::expected<Admitted, Problems> begin(const Json& with, From from, bool by_luban = false);
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
+    bool   held_to_nothing(RunId id);    // but by agreement: its programs do all that the person's do
     void        watch_the_room();
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
     std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from);
@@ -397,15 +399,29 @@ TerminalSize size_in(const Json& with) {
     return out;
 }
 
+bool Manager::held_to_nothing(RunId id) {
+    const std::scoped_lock held{board_.lock};
+    const auto* r = board_.table.find(id);
+    return r && r->environment.isolation == subos::Isolation::agreed;
+}
+
 // A run whose guard is started here: one asked for in another run, or one that goes on by itself, which has a
 // terminal where one can be made.
 Answer Manager::start(const Json& with, From from, Handles streams, bool by_luban) {
     // One that luban starts is spoken to at its terminal: without one it would find its input at an end, and go.
     if (by_luban)
         if (auto none = no_terminals(); !none.empty()) return refused("its terminal", std::format("is none: {}", none));
+    // At a terminal that is of use there alone, whoever asks starts the guard: one that can, and whose run this one is part of.
+    const bool there = !of_use(with, streams);
+    if (there && !(from && !with.value("beside", false) && held_to_nothing(*from))) return of_no_use();
     const auto begun = begin(with, from, by_luban);
     if (!begun) return std::unexpected(begun.error());
-    if (begun->again) return to_json(begun->record);
+    const auto said = [there](const Record& r) {
+        auto out = to_json(r);
+        if (there) out["yours"] = true;
+        return out;
+    };
+    if (begun->again) return said(begun->record);
     const auto id = begun->record.id;
     {
         // One beside whoever asks is not theirs to give variables to: one of them can be a program.
@@ -413,6 +429,7 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
         const std::scoped_lock held{board_.lock};
         board_.held[id].variables = beside ? os::env::variables() : with.value("variables", std::vector<std::string>{});
     }
+    if (there) return said(begun->record);
     const std::vector<std::string> guard {"__guard", std::to_string(id)};
     std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
     if (begun->record.detached) {
@@ -701,6 +718,7 @@ Answer Manager::for_whoever_asked(std::vector<std::string> words, const Handles&
 // says which run, and nothing of what is written.
 Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
     if (!from) return Json{{"yourself", true}};
+    if (!of_use(with, streams)) return of_no_use();
     std::vector<std::string> words {"take", "--yes"};
     for (const auto word : kHow)
         if (with.value(word, false)) words.push_back(std::format("--{}", word));
@@ -717,6 +735,7 @@ Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
 // a time, with a share of what is left of its memory limit; a run that is over has no programs, and a look at it has the
 // run's limits alone.
 Answer Manager::git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams) {
+    if (!of_use(with, streams)) return of_no_use();
     std::vector<std::string> words {"__git", std::to_string(id)};
     words.append_range(with.value("words", std::vector<std::string>{}));
     std::vector<std::pair<std::string, std::optional<std::string>>> variables;

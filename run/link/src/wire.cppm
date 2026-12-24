@@ -37,6 +37,9 @@ void type(kal_stream from, luban::xbus::Stream to, const std::atomic<bool>& over
 void drain(luban::xbus::Stream from, kal_stream to);
 // The same from one stream to another, which is then closed.
 void carry(luban::xbus::Stream from, luban::xbus::Stream to);
+// What `from` gives, written to `to`, until either ends. Once `over` is said, what is there still goes and no more is
+// waited for.
+void pass_on(kal_stream from, kal_stream to, const std::atomic<bool>& over);
 // A stream of the bus as one end of a relay. Its ending ends both ways.
 Side side_of(luban::xbus::Stream stream);
 
@@ -153,6 +156,15 @@ void carry(xbus::Stream from, xbus::Stream to) {
         if (!to.write(chunk->bytes, std::chrono::hours{24})) break;
     }
     to.close();
+}
+
+void pass_on(kal_stream from, kal_stream to, const std::atomic<bool>& over) {
+    std::array<char, 32 * 1024> piece;
+    for (bool bounded = true;;) {
+        const bool last = over;
+        const auto n    = next_of(from, piece, bounded);
+        if (n == -kal_err_again ? last : n <= 0 || !write_all(to, {piece.data(), static_cast<std::size_t>(n)})) return;
+    }
 }
 
 Side side_of(xbus::Stream stream) {

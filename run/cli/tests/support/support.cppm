@@ -379,13 +379,14 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     const auto ended = started->wait();
     return ended ? ended->shell_code() : 98;
 }};
-// Says each line it is told, and how large its terminal is then; `end` ends it.
+// Says each line it is told, and how large its terminal is then; `red` in that colour as well, and `end` ends it.
 const child kTalks{"talks", [](std::vector<std::string>) {
     std::println("at a terminal: {}", os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out));
     for (std::string line; std::getline(std::cin, line);) {
         if (line.ends_with('\r')) line.pop_back();
         const auto size = os::terminal::size().value_or(os::terminal::dimensions{});
         std::println("<{}> {}x{}", line, size.columns, size.rows);
+        if (line == "red") std::println("\x1b[31mred\x1b[0m");
         if (line == "end") return 7;
     }
     return 8;
