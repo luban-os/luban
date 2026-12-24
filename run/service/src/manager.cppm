@@ -961,7 +961,11 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     }
     // What is somebody's to ask is judged.
     const auto called = std::format("run {}", id);
-    const bool taken  = asked == "decide" && with.value("outcome", std::string{}) == name_of(Outcome::taken);
+    const auto word   = with.value("outcome", std::string{});
+    const bool taken  = asked == "decide" && word == name_of(Outcome::taken);
+    // That there was nothing is found, and nobody's to say.
+    if (asked == "decide" && !taken && word != name_of(Outcome::dropped))
+        return refused(called, std::format("is decided as `taken` or `dropped`, and `{}` is neither", word));
     const auto* does  = asked == "git" ? &verb("run.diff") : verb_of(asked == "decide" ? (taken ? "merge" : "drop") : asked);
     if (!does) return refused("the question", std::format("`{}` is not one of luban's", asked));
     if (from && id == *from && std::ranges::contains(kTaking, asked)) return refused(called, "cannot decide about its own changes: whoever asked for it does");

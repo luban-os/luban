@@ -149,6 +149,23 @@ UTest Authority__AYesForOneWayOfTakingIsNoneForAnother{"Authority.AYesForOneWayO
     static_cast<void>(luban({"stop", "--now", std::to_string(asker)}));
 }};
 
+// What a run changed is taken or dropped, as whoever decides says: another word decides nothing.
+UTest Authority__AWordThatIsNoDecisionDropsNothing{"Authority.AWordThatIsNoDecisionDropsNothing", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app";
+    write(app / "file", "original\n");
+    const auto of = changed_in(luban, app, {"write", "file", "of the run\n"});
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    for (const auto* word : {"none", "kept", ""}) {
+        const auto said_to = manager->ask("decide", {{"run", of}, {"outcome", word}});
+        expect(!said_to.has_value() && run::text_of(said_to.error()).contains("is neither")) << word << ' ' << said(said_to);
+    }
+    expect(luban.of(of).waits() && luban({"diff", std::to_string(of)}).out.contains("file"));
+    const auto dropped = manager->ask("decide", {{"run", of}, {"outcome", "dropped"}});
+    expect(dropped.has_value() && luban.of(of).outcome == run::Outcome::dropped) << said(dropped);
+}};
+
 UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedOnce", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-ADMIN-MAY"}, [] {
     const Luban luban;
     Works one{luban};
