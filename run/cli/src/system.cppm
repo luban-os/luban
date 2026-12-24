@@ -311,9 +311,9 @@ int agent(const Typed& t) {
     if (what == "import" || what == "export" || what == "fork") return handed_on(t, what);
     if (what == "rm") {
         if (!t.has("--yes")) {
-            const auto agreed = asked_here(std::format("Remove agent {}, with its home and what it knows? [y/N]", name));
+            const auto agreed = agreed_here(std::format("Remove agent {}, with its home and what it knows?", name));
             if (!agreed) return refuse("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}, t.json());
-            if (*agreed != "y" && *agreed != "yes") return kNo;
+            if (!*agreed) return kNo;
         }
         return asks(t, "agent-remove", with, "the agent was not removed", [&](Outside&, const Json& said) { return done(t, said); });
     }

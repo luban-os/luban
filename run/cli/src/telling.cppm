@@ -44,6 +44,8 @@ std::string who_of(std::string_view actor);
 int show_explained(const Record& record, const Json& told);
 // One answer from whoever is at the terminal; nothing where nobody is.
 std::optional<std::string> asked_here(std::string_view question);
+// Whether they agree to it.
+std::optional<bool> agreed_here(std::string_view question);
 
 }  // namespace luban::run
 
@@ -184,7 +186,14 @@ std::optional<std::string> asked_here(std::string_view question) {
     std::cerr.flush();
     std::string word;
     if (!std::getline(std::cin, word)) return std::nullopt;
+    if (word.ends_with('\r')) word.pop_back();    // a console may end a line with both, as Windows' does
     return word;
+}
+
+std::optional<bool> agreed_here(std::string_view question) {
+    const auto word = asked_here(std::format("{} [y/N]", question));
+    if (!word) return std::nullopt;
+    return *word == "y" || *word == "Y" || *word == "yes";
 }
 
 }  // namespace luban::run

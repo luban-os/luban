@@ -194,11 +194,8 @@ Handles own_streams() {
 
 // A person is asked; where there is none, somebody has to have said it before.
 std::expected<bool, Problems> agreed(std::string_view question) {
-    if (!os::terminal::interactive(os::terminal::stream::in)) return refused("this", "is for a person to agree to, and there is none at this terminal", "--yes");
-    std::print(std::cerr, "{} [y/N] ", question);
-    std::string line;
-    std::getline(std::cin, line);
-    return line == "y" || line == "Y" || line == "yes";
+    if (const auto said = agreed_here(question)) return *said;
+    return refused("this", "is for a person to agree to, and there is none at this terminal", "--yes");
 }
 
 // What a run keeps from whoever takes, and why, in a line for each.
