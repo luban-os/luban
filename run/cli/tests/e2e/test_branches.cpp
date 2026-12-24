@@ -301,6 +301,43 @@ UTest Branch__ARunThatChangesNothingLeavesNothing{"Branch.ARunThatChangesNothing
     expect(eq(decide(luban, "drop", left).status, 0) && !luban({"ps"}).out.contains("waiting"));
 }};
 
+// What an environment keeps from a run is tracked by git all the same: that it is not there is no removal, whatever the run
+// commits, also where the repository lies elsewhere.
+UTest Branch__WhatIsHiddenIsNotTakenForRemoved{"Branch.WhatIsHiddenIsNotTakenForRemoved", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-DEFINITION"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "keys/one", "KEPT\n");
+    write(p.at / "src/deep/keys/two", "KEPT\n");
+    write(p.at / "docs/read", "read\n");
+    p.said({"add", "."});
+    p.said({"commit", "-q", "-m", "with keys"});
+    p.said({"worktree", "add", "-q", (luban.here / "tree").string(), "-b", "beside"});
+    write(luban.home.environments() / "hides.toml", "like = \"branch\"\n[has]\nfiles = [{ at = \"project\", hide = [\"keys/\"], read_only = [\"docs\"] }]\n");
+    // Of a name that is no directory there, no system keeps a program from writing it.
+    write(luban.home.environments() / "hides-file.toml", "like = \"branch\"\n[has]\nfiles = [{ at = \"project\", hide = [\"keys/\"], read_only = [\"docs/more\"] }]\n");
+    for (const auto& at : {p.at, luban.here / "tree"}) {
+        const auto run = works(luban, at, {"git", "status", "--short", ";", "write", "made", "new\n", ";", "write", "docs/read", "changed\n", ";", "git", "add", "-A", ";", "git", "commit", "-q", "-m", "all there is",
+                                           ";", "git", "show", "--format=", "--name-only", "HEAD"}, {"--in", "hides"});
+        const auto notes = luban({"show", std::to_string(run)}).out;
+        expect(notes.contains("keys/one and 1 more are not there for the run")) << notes;
+        const auto taken = decide(luban, "take", run);
+        expect(eq(taken.status, 0)) << taken.out << taken.err;
+        expect(eq(git(at, {"ls-files", "keys", "src/deep/keys"}), "keys/one\nsrc/deep/keys/two") && eq(read(at / "keys/one"), "KEPT\n") && eq(read(at / "made"), "new\n"));
+        expect(!git(at, {"show", "--format=", "--name-only", "HEAD"}).contains("keys")) << git(at, {"show", "--stat"});
+        // What was only to be read comes in no other way either: a commit that changes it is not taken, and the files are.
+        const auto more = works(luban, at, {"write", "docs/more", "mine\n", ";", "write", "keys/one", "mine\n", ";", "write", "also", "new\n", ";", "git", "add", "-f", "docs/more", "also", ";",
+                                            "git", "commit", "-q", "-m", "with what was not its", ";", "write", "loose", "new\n"}, {"--in", "hides-file"});
+        const auto head    = git(at, {"rev-parse", "HEAD"});
+        const auto refused = decide(luban, "take", more);
+        expect(eq(refused.status, 1) && refused.err.contains("docs/more was committed as the run changed it") && refused.err.contains(std::format("luban take --files {}", more))) << refused.out << refused.err;
+        expect(eq(git(at, {"rev-parse", "HEAD"}), head) && !fs::exists(at / "also") && eq(outcome(luban, more), "undecided"));
+        const auto files = decide(luban, "take", more, {"--yes", "--files"});
+        expect(eq(files.status, 0) && files.out.contains("not taken: docs/more: it was only to be read") && files.out.contains("as commits")) << files.out << files.err;
+        expect(eq(git(at, {"rev-parse", "HEAD"}), head) && eq(read(at / "also"), "new\n") && eq(read(at / "loose"), "new\n") && !fs::exists(at / "docs/more") && eq(read(at / "keys/one"), "KEPT\n"));
+        fs::remove(at / "also"), fs::remove(at / "loose");
+    }
+}};
+
 // Something it asked for may work on there when it has ended itself: what is on the branch is known when that ends too.
 UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{"branch"}, clause{"RUN-SUB-AGENT"}, clause{"RUN-DROP"}, [] {
     const Luban luban;

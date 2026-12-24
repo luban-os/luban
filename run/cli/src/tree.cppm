@@ -102,7 +102,7 @@ All made() {
         {"diff", {"run.diff", {run}, {{"--names", "The files without their text"}}}},
         {"take", {"run.take", {run},
                   {{"--yes", "Without asking"}, more("--mine", "Where both sides changed the same, as it is here"), more("--theirs", "... as the run has it"),
-                   more("--ignored", "Also files git ignores"), more("--marks", "Also commits that hold marks in place of secrets")}}},
+                   more("--files", "The files alone, and not the commits"), more("--ignored", "Also files git ignores"), more("--marks", "Also commits that hold marks in place of secrets")}}},
         {"drop", {"run.drop", {run}, {{"--yes", "Without asking"}}}},
         {"may", {"may.list", {{"question", "One of them, by its number"}}, {{"--wait", "Until it is answered"}}}},
         {"allow", {"may.allow", {question}, {{"--for <TIME>", "As often as it is needed for so long, as in 2h"}, {"--always", "Until it is taken back with luban deny"}}}},

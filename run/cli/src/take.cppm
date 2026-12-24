@@ -14,6 +14,7 @@ export namespace luban::run {
 struct Taking {
     bool yes { false };        // without asking
     bool json { false };
+    bool files { false };      // the files alone, without the commits
     bool ignored { false };    // also files git ignores
     bool mine { false };       // where both changed the same: as it is here
     bool theirs { false };     // ... as the run has it
@@ -368,7 +369,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     constexpr std::string_view kNothing = "nothing was taken";
     if (outside.in_a_run()) {
         // What is not in this one's own hands on both sides luban takes itself, outside.
-        const Json  ask {{"run", run}, {"json", how.json}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
+        const Json  ask {{"run", run}, {"json", how.json}, {"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
         const auto  said = outside.ask("bring", ask, Lent{{.input = false}}.handles(), nullptr, kLong);
         if (!said) return refuse(kNothing, said.error(), how.json);
         if (!said->value("yourself", false)) return said->value("status", kNo);
@@ -393,9 +394,10 @@ int take(Outside& outside, RunId run, const Taking& how) {
         }
     };
     Problems why;
-    if (!repositories.moved.empty() && !git)
+    const auto moved = how.files ? std::vector<Repository>{} : repositories.moved;
+    if (!moved.empty() && !git)
         return refuse(kNothing, {{std::format("run {}", run), "committed something, and git, which brings that, is not on the path", {}}}, how.json);
-    for (const auto& r : repositories.moved) {
+    for (const auto& r : moved) {
         const auto within = r.anew ? std::format("{}/new-{}", room.at(), joinings.size()) : r.at == of->at ? room.joined() : std::format("{}/{}", room.joined(), *subos::below(r.at, of->at));
         auto joined = join(*git, r, run, theirs, within);
         if (joined) joinings.push_back(std::move(*joined));
@@ -411,6 +413,19 @@ int take(Outside& outside, RunId run, const Taking& how) {
         }
     if (!why.empty()) {
         why.back().help = std::format("take the commits as they are: luban take --marks {}", run);
+        return clear(), refuse(kNothing, why, how.json);
+    }
+
+    // Nor is what was only to be read, or was kept from the run, brought by a commit that changes it.
+    std::map<std::string, std::string, std::less<>> not_its;
+    for (const auto& l : met->value("left", Json::array()))
+        if (const auto reason = l.value("why", std::string{}); reason == "read-only" || reason == "hidden") not_its.emplace(l.value("path", std::string{}), reason);
+    for (const auto& j : joinings)
+        for (const auto& file : not_its.empty() ? std::vector<std::string>{} : changed_by_commits(*git, j))
+            if (const auto it = not_its.find(repositories.from_top(j.repository, file)); it != not_its.end())
+                why.push_back({it->first, it->second == "hidden" ? "was committed, and a file of that name was kept from the run" : "was committed as the run changed it, and was only to be read", {}});
+    if (!why.empty()) {
+        why.back().help = std::format("take the files without the commits, and without these: luban take --files {}", run);
         return clear(), refuse(kNothing, why, how.json);
     }
 
@@ -475,6 +490,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
         if (const auto path = n.value("path", std::string{}); !among(path, ignored)) notes.push_back(std::format("{} {}", path, n.value("what", std::string{})));
     for (const auto& at : elsewhere) notes.push_back(std::format("{} is a submodule or another working tree, whose repository lies elsewhere: git submodule update --init", at));
     auto left = lines_of_left(met->value("left", Json::array()));
+    if (how.files && !repositories.moved.empty()) left.push_back("not taken: what the run committed, as commits: its files are taken alone (--files)");
     if (!behind.empty()) left.push_back(std::format("not taken: {} git ignores, gone with the run: {} (--ignored takes them)", count(behind.size(), "file"), some_of(behind)));
     const auto tells = [&](std::ostream& to) {
         for (const auto* lines : {&notes, &left})

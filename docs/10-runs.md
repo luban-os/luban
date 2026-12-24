@@ -174,7 +174,8 @@ it is. When the run is over, its changes wait for a word:
   has changed here meanwhile. Whatever does not join is said before anything is written; `--mine` and `--theirs` settle
   it. Files git ignores stay out unless `--ignored` is given, and are gone with the branch: that is said before, and where
   a run changed nothing else, nothing is taken. `.git` itself is never copied, so hooks and settings of a run do not come
-  over: a repository the run made comes by git, with its commits, branches and tags, into one that git makes here.
+  over: a repository the run made comes by git, with its commits, branches and tags, into one that git makes here. A
+  commit that changes what was only to be read is not taken, and with it none: `--files` brings the files alone.
 - `luban drop <run>` forgets them.
 
 A taking that is ended half-way is completed by taking again.

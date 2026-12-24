@@ -67,7 +67,7 @@ constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal
 constexpr std::size_t kHosts = 1000;    // that one run asked for and are written down; of more it is said that there are
 
 // What can be said of a taking, as `luban take` names it.
-constexpr std::array<std::string_view, 4> kHow = {"ignored", "mine", "theirs", "marks"};
+constexpr std::array<std::string_view, 5> kHow = {"files", "ignored", "mine", "theirs", "marks"};
 
 // The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
 // is a place of its own beneath the run, like the ways `kHow` names.

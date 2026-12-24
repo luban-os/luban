@@ -79,6 +79,8 @@ struct Said {
     std::vector<std::string> files, messages;    // the latter by what says it: `commit 1a2b…`, `tag v1`
 };
 Said committed_with(const Git& git, const Joining& joining, const std::vector<std::string>& texts);
+// The files those commits change, from the working tree's top.
+std::vector<std::string> changed_by_commits(const Git& git, const Joining& joining);
 
 // Of these paths, from a working tree's top, those its repository ignores: here, or where the run worked, which may have said
 // so itself or made the repository.
@@ -455,19 +457,42 @@ void clear_away(const Git& git, const Joining& j, RunId run) {
     if (names.ok() && !names.out.empty()) static_cast<void>(git(at, {"update-ref", "--stdin"}, names.out));
 }
 
+namespace {
+
+struct Coming {
+    std::string              at;       // where git has them
+    std::set<std::string>    heads;    // the names here come to these, and what cannot join is left at these
+    std::vector<std::string> commits;  // as git is asked for them: those no name of whoever takes has yet
+};
+
+Coming coming_by(const Git& git, const Joining& j) {
+    const bool anew = j.repository.anew;
+    Coming     out {.at = anew ? j.room : j.repository.here, .heads = j.moves | std::views::transform(&Joining::Move::to) | std::ranges::to<std::set<std::string>>(), .commits = {}};
+    out.heads.insert_range(j.left);
+    if (!j.head.empty()) out.heads.insert(j.head);
+    if (anew) out.heads.insert_range(parts(git(out.at, {"for-each-ref", "--format=%(objectname)"}).out, '\n'));
+    out.commits.assign_range(out.heads);
+    if (!anew) out.commits.append_range(std::array<std::string, 3>{"--not", "--branches", "--tags"});
+    if (!j.from.empty()) out.commits.push_back(j.from);
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::string> changed_by_commits(const Git& git, const Joining& j) {
+    const auto [at, heads, commits] = coming_by(git, j);
+    if (heads.empty()) return {};
+    std::vector<std::string> words {"-c", "log.showRoot=true", "log", "--format=", "--name-only", "--no-renames", "--cc", "-z"};
+    words.append_range(commits);
+    std::set<std::string> out;
+    for (auto& name : parts(git(at, std::move(words)).out, '\0')) out.insert(name.substr(std::min(name.find_first_not_of('\n'), name.size())));
+    out.erase("");
+    return out | std::ranges::to<std::vector>();
+}
+
 Said committed_with(const Git& git, const Joining& j, const std::vector<std::string>& texts) {
-    const bool  anew = j.repository.anew;
-    const auto& at   = anew ? j.room : j.repository.here;
-    // All that comes: to the names here, and to where what cannot join is left for whoever takes.
-    auto heads = j.moves | std::views::transform(&Joining::Move::to) | std::ranges::to<std::set<std::string>>();
-    heads.insert_range(j.left);
-    if (!j.head.empty()) heads.insert(j.head);
-    if (anew) heads.insert_range(parts(git(at, {"for-each-ref", "--format=%(objectname)"}).out, '\n'));
+    const auto [at, heads, coming] = coming_by(git, j);
     if (texts.empty() || heads.empty()) return {};
-    // Those no name of whoever takes has yet.
-    std::vector<std::string> coming {heads.begin(), heads.end()};
-    if (!anew) coming.append_range(std::array<std::string, 3>{"--not", "--branches", "--tags"});
-    if (!j.from.empty()) coming.push_back(j.from);
     std::set<std::string> files, messages;
     // A tag says something of itself too.
     const auto asked = heads | std::views::join_with('\n') | std::ranges::to<std::string>();

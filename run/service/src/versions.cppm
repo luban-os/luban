@@ -21,6 +21,7 @@ std::expected<void, std::string> keep_versions(const Home& home, Over& over);
 
 module :private;
 
+import luban.run.absent;
 import luban.run.asking;
 import luban.run.hiding;
 import luban.run.project;
@@ -127,6 +128,7 @@ private:
     std::expected<std::vector<xfs::Change>, Problems> changed(RunId run, const std::string& at, Json* into);
     Json repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come);
     Json        named(const std::string& at, const xfs::WorkingDirectory& work) const;
+    Json        of_git(const Question& q);
     std::mutex& one_at_a_time(const std::string& at);
     void over_with(xfs::Scope& scope, RunId run);
     void attend(xbus::Call call, Verb verb);
@@ -332,6 +334,7 @@ std::expected<Versions::Begin, Problems> Versions::begin_with(const Question& q,
 Answer Versions::derive(const Question& q, Handles&, Handles& out) {
     if (auto read = hiding_.read_rules(); !read) return std::unexpected(read.error());
     Json files = Json::array();
+    bool made_now = false;
     for (const auto& p : q.places) {
         const auto name = branch_of(q.run);
         auto       scope = scope_of(p.at, q.run);
@@ -360,6 +363,7 @@ Answer Versions::derive(const Question& q, Handles&, Handles& out) {
             auto made = scope->derive(begin->version, name, {.unseen = p.hidden, .read_only = p.read_only, .only = {}}, from->get());
             if (!made) return wrong(p.at, made.error());
             work = std::make_shared<xfs::WorkingDirectory>(std::move(*made));
+            made_now = true;
             const std::scoped_lock held{lock_};
             open_.insert_or_assign({q.run, p.at}, *work);
         }
@@ -374,7 +378,37 @@ Answer Versions::derive(const Question& q, Handles&, Handles& out) {
         files.push_back(std::move(one));
         out.push_back(given((*work)->directory()));
     }
+    if (made_now)
+        for (auto& note : of_git(q)) files.front()["notes"].push_back(std::move(note));
     return files;
+}
+
+// Of the files that are hidden and that git tracks in the repository at the project's top: git is told that they are not there,
+// and whoever started the run that git has them.
+Json Versions::of_git(const Question& q) {
+    const auto& top  = q.places.front();
+    const auto  work = top.hidden.empty() ? std::unexpected(Problems{}) : working(q.run, top.at);
+    if (!work) return Json::array();
+    // The repository is in the project, or in another directory that is branched, which a file there names.
+    Working     holds = *work;
+    std::string git   = ".git";
+    if (const auto text = xfs::look((*work)->directory(), git).transform([](const auto& info) { return info.node == xfs::Node::file; }).value_or(false)
+                              ? xfs::read_text((*work)->directory(), git) : xfs::Result<std::string>{""}; text && !text->empty()) {
+        const auto named = named_in(*text, top.at);
+        if (!named) return Json::array();
+        const auto in = std::ranges::find_if(q.places, [&](const Place& p) { return subos::below(*named, p.at).has_value(); });
+        if (in == q.places.end()) return Json::array();
+        const auto other = working(q.run, in->at);
+        if (!other) return Json::array();
+        holds = *other, git = std::string{*subos::below(*named, in->at)};
+        if (git.empty()) git = ".";
+    }
+    const auto absent = tell_git((*work)->directory(), holds->directory(), git, top.hidden, home_.versions());
+    if (absent.names.empty()) return Json::array();
+    const auto more = absent.names.size() - 1;
+    return Json::array({{{"path", absent.names.front()},
+                         {"what", std::format("{}not there for the run, which finds what was committed of {} in the repository{}", more == 0 ? "is " : std::format("and {} more are ", more), more == 0 ? "it" : "them",
+                                              absent.known ? "" : "; git there takes them for removed")}}});
 }
 
 // The directories themselves, for another program that is to work where the run does.

@@ -468,7 +468,7 @@ int changes(const Typed& t) {
     if (!outside) return refuse("nothing was done", outside.error(), t.json());
     if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.json());
     if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.json());
-    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.json(), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")});
+    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.json(), .files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")});
 }
 
 int come_to(const Typed& t) {
