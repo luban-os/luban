@@ -1,10 +1,10 @@
 // Which keys ask to leave a run's terminal, however the terminal tells them.
 import std;
-import luban.run.attach;
+import luban.cli.attach;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
-using namespace luban::run;
+using namespace luban;
 
 UTest Attach__OneKeyLeavesHoweverItIsTold{"Attach.OneKeyLeavesHoweverItIsTold", tag{"run"}, clause{"RUN-TERMINAL"}, [] {
     // By itself, in kitty's form with and without the locks and the event, and in xterm's.

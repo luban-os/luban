@@ -1,0 +1,30 @@
+[package]
+namespace   = "luban"
+name        = "provision"
+version     = "0.1.0"
+description = "An environment as a run is given it: its directories, its network, its variables"
+license     = "Apache-2.0"
+
+[targets.provision]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.run                  = { path = "../run" }
+luban.environment          = { path = "../environment" }
+luban.ipc                  = { path = "../ipc" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+luban.subos-core.workspace = true
+luban.xfs-names.workspace  = true
+luban.xfs.workspace        = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

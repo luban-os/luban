@@ -1,0 +1,512 @@
+// luban.run.record: a run as it is written down -- who, what, in which environment, how it stands -- and the
+// only ways its state changes. Data: nothing is opened, started or written here.
+export module luban.run.record;
+
+import std;
+export import luban.home.terms;
+export import luban.subos.core.environment;
+
+export namespace luban {
+
+enum class State : std::uint8_t {
+    preparing,    // its environment is put together; nothing has started
+    running,      // it has a program
+    paused,       // its programs are held still
+    stopping,     // it was asked to end, and starts nothing new
+    ended,        // it has no program left
+    lost          // whether it has one cannot be told; never to be taken for ended
+};
+
+enum class Happened : std::uint8_t { started, paused, resumed, stop_asked, ended, not_told, found };
+
+enum class How : std::uint8_t {
+    returned,      // its program ended itself, with a status
+    terminated,    // its program was ended
+    memory,        // it passed its limit
+    time,
+    refused,       // nothing was started; `why` says why not
+    not_known      // it has ended, and whoever waited for its program is gone
+};
+
+// What whoever waits for a run is told where it has no status of its own: nothing was started, or how it ended is
+// not known; the file cannot be started; there is none; it was ended with the run it was started in.
+inline constexpr int kFailed = 125, kNotStarted = 126, kNotFound = 127, kWentWithTheRun = 137;
+
+struct Ending {
+    How      how { How::not_known };
+    int      status { 0 };
+    Problems why;
+};
+
+// A directory the run works on a branch of. The branch is called after the run.
+struct Branch {
+    std::string                  at;         // the directory
+    std::string                  began;      // the version it was made from; empty: it is not made yet
+    std::optional<std::uint64_t> changed;    // how many names differed when the run's program had ended
+    std::vector<std::string>     marked;     // files that were given to it with marks in place of the secrets in them
+    bool operator==(const Branch&) const = default;
+};
+
+// What became of the changes on a run's branches.
+enum class Outcome : std::uint8_t {
+    undecided,    // they wait for whoever asked for the run
+    none,         // there were none, and the branches are gone
+    taken,
+    dropped
+};
+
+// One that starts another program: the run's, or the one before it. Or a kernel the environment has to have for that; that is
+// asked for, and of a run that is there its environment says it.
+struct Through {
+    std::string              name;       // the runner's
+    std::vector<std::string> command;    // its file, and its own arguments
+    std::string              kernel {};  // or `linux`
+    bool operator==(const Through&) const = default;
+};
+// A program as the kernel is asked for it.
+struct Started {
+    std::string              path;
+    std::vector<std::string> arguments;    // the first is its name
+};
+// The program at `path` by those it is started through, its own runner first.
+Started started_through(std::span<const Through> through, const std::string& path, const std::vector<std::string>& arguments);
+
+struct Record {
+    RunId                    id { 0 };
+    std::optional<RunId>     parent;       // the run whose program asked for this one
+    std::string              actor;        // who does it and for whom, as openas writes it
+    std::string              once;         // the word of whoever asked, by which the same question is known again
+    std::optional<RunId>     beside;       // the run that asked for it, where it is not beneath that one but beside it
+    std::vector<std::string> may;          // what whoever started it passed on of what they may, without the actor
+    bool                     stopped { false };    // somebody asked it to end
+    bool                     agent { false };
+    std::string              path;         // the program, named as its environment finds it
+    std::vector<std::string> arguments;    // the first is the name it is told it has
+    std::vector<Through>     through;      // what starts it, where this system does not; its own runner first
+    std::string              work;         // the directory it starts in
+    std::string              files;        // `original` or `branch`
+    std::vector<std::string> hide_secrets_in;    // of its branches: files and directories whose secrets are given as marks
+    bool                     detached { false };
+    bool                     terminal { false };    // it has one of its own, which is left and joined again
+    subos::Environment       environment;
+    Problems                 notes;        // what of the environment is held otherwise than it reads
+    std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
+    std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
+    std::vector<std::string> copies;       // files its own home begins with
+    std::vector<std::string> keys;         // variables that hold a key and are passed all the same
+    std::string              tools;        // where its environment's tools are started by their names; empty where it names none
+    // Places its programs find at another path than their own, where the system shows a directory at no other name.
+    std::map<std::string, std::string> elsewhere;
+    bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
+    Outcome                  outcome { Outcome::undecided };
+
+    State                    state { State::preparing };
+    State                    before { State::preparing };    // of a lost one: what it was
+    bool                     tried { false };                // a start was about to be made: only its supervisor knows whether it was
+    std::string              reference;                      // of its unit; empty where none can be taken
+    std::string              belonging;                      // `held`, `kept` or `grouped`
+    std::int64_t             asked { 0 }, started { 0 }, over { 0 };    // milliseconds since 1970; 0: not yet
+    std::optional<Ending>    ending;
+
+    bool active() const { return state != State::ended; }
+    // Whether something is still to become of its branches; and whether that is somebody's to say.
+    bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
+    bool waits() const { return undecided() && !decided_already(); }
+    // What becomes of them where nobody has to say so: none could be made, or all of them were to be forgotten.
+    std::optional<Outcome> decided_already() const;
+    // Changes the state, and says whether that may happen to it now.
+    bool happen(Happened what);
+};
+
+// Whether its programs reach hosts by a proxy at their own loopback and in no other way: where hosts are named, and in a
+// machine, which has no network of this system's.
+bool by_a_proxy(const subos::Environment& environment);
+
+// Its beginning in at most so many bytes, cut between letters; and in one line, with what says that there is more.
+std::string_view begin_of(std::string_view text, std::size_t most);
+std::string      in_short(std::string_view text, std::size_t most);
+// Whether it is text (UTF-8), as all is that is asked for and written down.
+bool is_text(std::string_view text);
+
+// The name a person calls a program by: its file's, without what a system or an image adds at the end.
+std::string called(std::string_view path);
+
+// What a shell would say of a program that ended so.
+int status_of(const Ending& ending);
+
+std::string_view name_of(State state);
+std::string_view name_of(How how);
+std::string_view name_of(Outcome outcome);
+
+Json                               to_json(const Record& record);
+std::expected<Record, std::string> read_record(const Json& json);
+
+Json                 to_json(std::span<const Through> through);
+std::vector<Through> read_through(const Json& json);
+
+Json     to_json(const Problems& problems);
+Problems read_problems(const Json& json);
+
+Json                                          to_json(const subos::Environment& environment);
+std::expected<subos::Environment, std::string> read_environment(const Json& json);
+
+}  // namespace luban
+
+module :private;
+
+namespace luban {
+
+namespace {
+
+using namespace subos;
+
+template <class E>
+struct Word { E value; std::string_view word; };
+
+constexpr Word<State>     kStates[]    = {{State::preparing, "preparing"}, {State::running, "running"}, {State::paused, "paused"},
+                                          {State::stopping, "stopping"}, {State::ended, "ended"}, {State::lost, "lost"}};
+constexpr Word<How>       kHows[]      = {{How::returned, "returned"}, {How::terminated, "terminated"}, {How::memory, "memory"},
+                                          {How::time, "time"}, {How::refused, "refused"}, {How::not_known, "not known"}};
+constexpr Word<Outcome>   kOutcomes[]  = {{Outcome::undecided, "undecided"}, {Outcome::none, "none"}, {Outcome::taken, "taken"},
+                                          {Outcome::dropped, "dropped"}};
+constexpr Word<Isolation> kIsolation[] = {{Isolation::agreed, "agreed"}, {Isolation::kernel, "kernel"}, {Isolation::separate, "separate"}};
+constexpr Word<Network>   kNetwork[]   = {{Network::none, "none"}, {Network::named, "named"}, {Network::all, "all"}};
+constexpr Word<Changes>   kChanges[]   = {{Changes::discard, "discard"}, {Changes::branch, "branch"}, {Changes::keep, "keep"}};
+constexpr Word<Life>      kLife[]      = {{Life::run, "run"}, {Life::task, "task"}, {Life::agent, "agent"}};
+constexpr Word<Kernel>    kKernel[]    = {{Kernel::outer, "outer"}, {Kernel::own_linux, "linux"}};
+
+template <class E, std::size_t N>
+std::string_view word(const Word<E> (&words)[N], E value) { return std::ranges::find(words, value, &Word<E>::value)->word; }
+
+// Reads one object, and says the first thing that does not read.
+class Reading {
+public:
+    explicit Reading(const Json& json) : json_(json) {
+        if (!json.is_object()) wrong_ = "it is not an object";
+    }
+    template <class T>
+    void take(const char* name, T& into) {
+        if (const Json* v = at(name)) {
+            try { into = v->get<T>(); } catch (const Json::exception&) { wrong(name); }
+        }
+    }
+    template <class T>
+    void take(const char* name, std::optional<T>& into) {
+        T value {};
+        if (!at(name)) return;
+        take(name, value);
+        into = std::move(value);
+    }
+    template <class E, std::size_t N>
+    void take(const char* name, const Word<E> (&words)[N], E& into) {
+        std::string text;
+        if (!at(name)) return;
+        take(name, text);
+        const auto it = std::ranges::find(words, text, &Word<E>::word);
+        if (it == std::end(words)) wrong(name);
+        else into = it->value;
+    }
+    const Json* at(const char* name) const {
+        if (!wrong_.empty()) return nullptr;
+        const auto it = json_.find(name);
+        return it == json_.end() || it->is_null() ? nullptr : &*it;
+    }
+    void wrong(std::string_view name) { if (wrong_.empty()) wrong_ = std::format("`{}` does not read", name); }
+    const std::string& wrong() const { return wrong_; }
+private:
+    const Json& json_;
+    std::string wrong_;
+};
+
+}  // namespace
+
+Started started_through(std::span<const Through> through, const std::string& path, const std::vector<std::string>& arguments) {
+    if (through.empty()) return {path, arguments};
+    Started out;
+    for (const auto& one : through | std::views::reverse) out.arguments.append_range(one.command);
+    out.path = out.arguments.front();
+    out.arguments.push_back(path);
+    out.arguments.append_range(arguments | std::views::drop(1));
+    return out;
+}
+
+bool by_a_proxy(const subos::Environment& e) {
+    return e.network == Network::named || (e.network == Network::all && e.kernel != Kernel::outer);
+}
+
+std::string_view begin_of(std::string_view text, std::size_t most) {
+    if (text.size() <= most) return text;
+    while (most > 0 && (static_cast<unsigned char>(text[most]) & 0xc0) == 0x80) --most;
+    return text.substr(0, most);
+}
+
+std::string in_short(std::string_view text, std::size_t most) {
+    const auto line = text.substr(0, text.find_first_of("\r\n"));
+    if (line.size() == text.size() && line.size() <= most) return std::string{line};
+    return std::string{begin_of(line, most > 3 ? most - 3 : 0)} + "...";
+}
+
+bool is_text(std::string_view text) {
+    const Json one(std::string{text});
+    return one.dump(-1, ' ', false, Json::error_handler_t::ignore) == one.dump(-1, ' ', false, Json::error_handler_t::replace);
+}
+
+std::string called(std::string_view path) {
+    if (const auto slash = path.rfind('/'); slash != path.npos) path.remove_prefix(slash + 1);
+    for (const std::string_view end : {".oke", ".okb", ".exe", ".toml"})
+        if (path.size() > end.size() && path.ends_with(end)) path.remove_suffix(end.size());
+    return std::string{path};
+}
+
+int status_of(const Ending& ending) {
+    switch (ending.how) {
+        case How::returned: return ending.status;
+        case How::refused: return ending.status ? ending.status : kFailed;
+        case How::terminated:
+        case How::memory:
+        case How::time: return 128 + (ending.status > 0 && ending.status < 128 ? ending.status : 9);
+        case How::not_known: break;
+    }
+    return kFailed;
+}
+
+std::string_view name_of(State state) { return word(kStates, state); }
+std::string_view name_of(How how) { return word(kHows, how); }
+std::string_view name_of(Outcome outcome) { return word(kOutcomes, outcome); }
+
+std::optional<Outcome> Record::decided_already() const {
+    if (!undecided()) return std::nullopt;
+    if ((branches.front().began.empty() && !started) || (ending && ending->how == How::refused)) return Outcome::none;
+    return environment.changes == Changes::discard ? std::optional{Outcome::dropped} : std::nullopt;
+}
+
+bool Record::happen(Happened what) {
+    const auto to = [&](State next) { state = next; return true; };
+    // One that was lost is what it was, once its supervisor or its unit is found again.
+    if (state == State::lost && what != Happened::not_told && what != Happened::ended) state = before;
+    switch (what) {
+        case Happened::started:
+            if (state == State::preparing) return to(State::running);
+            return state != State::ended;    // said again by a supervisor that found the manager again
+        case Happened::found: return state != State::ended;
+        case Happened::paused: return state == State::running && to(State::paused);
+        case Happened::resumed: return state == State::paused && to(State::running);
+        case Happened::stop_asked: return state != State::ended && to(State::stopping);
+        case Happened::ended: return state != State::ended && to(State::ended);
+        case Happened::not_told:
+            if (state == State::ended) return false;
+            if (state != State::lost) before = state;
+            return to(State::lost);
+    }
+    return false;
+}
+
+Json to_json(std::span<const Through> through) {
+    Json out = Json::array();
+    for (const auto& one : through) {
+        out.push_back({{"name", one.name}, {"command", one.command}});
+        if (!one.kernel.empty()) out.back()["kernel"] = one.kernel;
+    }
+    return out;
+}
+
+std::vector<Through> read_through(const Json& json) {
+    std::vector<Through> out;
+    if (json.is_array())
+        for (const auto& one : json) {
+            Through t;
+            Reading r {one};
+            r.take("name", t.name);
+            r.take("command", t.command);
+            r.take("kernel", t.kernel);
+            if (t.command.empty() != t.kernel.empty()) out.push_back(std::move(t));
+        }
+    return out;
+}
+
+Json to_json(const Problems& problems) {
+    Json out = Json::array();
+    for (const auto& p : problems) {
+        Json one {{"where", p.where}, {"what", p.what}};
+        if (!p.help.empty()) one["help"] = p.help;
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+Problems read_problems(const Json& json) {
+    Problems out;
+    if (json.is_array())
+        for (const auto& one : json) {
+            Problem p;
+            Reading r {one};
+            r.take("where", p.where);
+            r.take("what", p.what);
+            r.take("help", p.help);
+            out.push_back(std::move(p));
+        }
+    return out;
+}
+
+Json to_json(const Environment& e) {
+    Json out {{"name", e.name}, {"kernel", word(kKernel, e.kernel)}, {"network", word(kNetwork, e.network)},
+              {"isolation", word(kIsolation, e.isolation)}, {"changes", word(kChanges, e.changes)}, {"life", word(kLife, e.life)}};
+    Json places = Json::array();
+    for (const auto& p : e.places) {
+        Json one {{"at", p.at}, {"from", p.from}, {"write", p.write}};
+        if (!p.hidden.empty()) one["hidden"] = p.hidden;
+        if (!p.read_only.empty()) one["read_only"] = p.read_only;
+        places.push_back(std::move(one));
+    }
+    if (!places.empty()) out["places"] = std::move(places);
+    if (!e.tools.empty()) out["tools"] = e.tools;
+    if (!e.devices.empty()) out["devices"] = e.devices;
+    if (!e.hosts.empty()) out["hosts"] = e.hosts;
+    if (e.limits.memory_bytes) out["memory"] = *e.limits.memory_bytes;
+    if (e.limits.processors) out["processors"] = *e.limits.processors;
+    if (e.limits.time) out["seconds"] = e.limits.time->count();
+    return out;
+}
+
+std::expected<Environment, std::string> read_environment(const Json& json) {
+    Environment e;
+    Reading r {json};
+    r.take("name", e.name);
+    r.take("kernel", kKernel, e.kernel);
+    r.take("network", kNetwork, e.network);
+    r.take("isolation", kIsolation, e.isolation);
+    r.take("changes", kChanges, e.changes);
+    r.take("life", kLife, e.life);
+    r.take("tools", e.tools);
+    r.take("devices", e.devices);
+    r.take("hosts", e.hosts);
+    r.take("memory", e.limits.memory_bytes);
+    r.take("processors", e.limits.processors);
+    std::optional<std::int64_t> seconds;
+    r.take("seconds", seconds);
+    if (seconds) e.limits.time = std::chrono::seconds{*seconds};
+    if (const auto* places = r.at("places"); places && places->is_array())
+        for (const auto& one : *places) {
+            Place p;
+            Reading of {one};
+            of.take("at", p.at);
+            of.take("from", p.from);
+            of.take("write", p.write);
+            of.take("hidden", p.hidden);
+            of.take("read_only", p.read_only);
+            if (!of.wrong().empty()) r.wrong("places");
+            e.places.push_back(std::move(p));
+        }
+    if (!r.wrong().empty()) return std::unexpected(r.wrong());
+    return e;
+}
+
+Json to_json(const Record& r) {
+    Json out {{"run", r.id}, {"actor", r.actor}, {"agent", r.agent}, {"path", r.path}, {"arguments", r.arguments},
+              {"work", r.work}, {"files", r.files}, {"detached", r.detached}, {"environment", to_json(r.environment)},
+              {"state", word(kStates, r.state)}, {"asked", r.asked}};
+    if (r.parent) out["parent"] = *r.parent;
+    if (!r.through.empty()) out["through"] = to_json(r.through);
+    if (!r.notes.empty()) out["notes"] = to_json(r.notes);
+    if (r.state == State::lost) out["before"] = word(kStates, r.before);
+    if (r.tried) out["tried"] = true;
+    if (!r.once.empty()) out["once"] = r.once;
+    if (r.beside) out["beside"] = *r.beside;
+    if (!r.may.empty()) out["may"] = r.may;
+    if (r.stopped) out["stopped"] = true;
+    if (!r.hide_secrets_in.empty()) out["hide_secrets_in"] = r.hide_secrets_in;
+    if (r.terminal) out["terminal"] = true;
+    if (!r.reference.empty()) out["reference"] = r.reference;
+    if (!r.belonging.empty()) out["belonging"] = r.belonging;
+    if (r.started) out["started"] = r.started;
+    if (r.over) out["over"] = r.over;
+    if (r.shares) out["shares"] = *r.shares;
+    if (!r.copies.empty()) out["copies"] = r.copies;
+    if (!r.keys.empty()) out["keys"] = r.keys;
+    if (!r.tools.empty()) out["tools"] = r.tools;
+    if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
+    if (r.still) out["still"] = true;
+    if (!r.branches.empty()) {
+        Json branches = Json::array();
+        for (const auto& b : r.branches) {
+            Json one {{"at", b.at}, {"began", b.began}};
+            if (b.changed) one["changed"] = *b.changed;
+            if (!b.marked.empty()) one["marked"] = b.marked;
+            branches.push_back(std::move(one));
+        }
+        out["branches"] = std::move(branches);
+        out["outcome"]  = word(kOutcomes, r.outcome);
+    }
+    if (r.ending) {
+        Json ending {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
+        if (!r.ending->why.empty()) ending["why"] = to_json(r.ending->why);
+        out["ending"] = std::move(ending);
+    }
+    return out;
+}
+
+std::expected<Record, std::string> read_record(const Json& json) {
+    Record out;
+    Reading r {json};
+    r.take("run", out.id);
+    r.take("parent", out.parent);
+    r.take("actor", out.actor);
+    r.take("agent", out.agent);
+    r.take("path", out.path);
+    r.take("arguments", out.arguments);
+    if (const auto* through = r.at("through")) out.through = read_through(*through);
+    r.take("work", out.work);
+    r.take("files", out.files);
+    r.take("hide_secrets_in", out.hide_secrets_in);
+    r.take("detached", out.detached);
+    r.take("state", kStates, out.state);
+    r.take("before", kStates, out.before);
+    r.take("tried", out.tried);
+    r.take("once", out.once);
+    r.take("may", out.may);
+    r.take("stopped", out.stopped);
+    r.take("beside", out.beside);
+    r.take("reference", out.reference);
+    r.take("belonging", out.belonging);
+    r.take("asked", out.asked);
+    r.take("started", out.started);
+    r.take("over", out.over);
+    r.take("terminal", out.terminal);
+    r.take("shares", out.shares);
+    r.take("copies", out.copies);
+    r.take("keys", out.keys);
+    r.take("tools", out.tools);
+    r.take("elsewhere", out.elsewhere);
+    r.take("still", out.still);
+    r.take("outcome", kOutcomes, out.outcome);
+    if (const auto* branches = r.at("branches"); branches && branches->is_array())
+        for (const auto& one : *branches) {
+            Branch b;
+            Reading of {one};
+            of.take("at", b.at);
+            of.take("began", b.began);
+            of.take("marked", b.marked);
+            of.take("changed", b.changed);
+            if (!of.wrong().empty()) r.wrong("branches");
+            out.branches.push_back(std::move(b));
+        }
+    if (const auto* notes = r.at("notes")) out.notes = read_problems(*notes);
+    if (const auto* environment = r.at("environment")) {
+        auto read = read_environment(*environment);
+        if (!read) return std::unexpected(std::format("`environment`: {}", read.error()));
+        out.environment = std::move(*read);
+    }
+    if (const auto* ending = r.at("ending")) {
+        out.ending.emplace();
+        Reading of {*ending};
+        of.take("how", kHows, out.ending->how);
+        of.take("status", out.ending->status);
+        if (const auto* why = of.at("why")) out.ending->why = read_problems(*why);
+        if (!of.wrong().empty()) r.wrong("ending");
+    }
+    if (out.id == 0) r.wrong("run");
+    if (!r.wrong().empty()) return std::unexpected(r.wrong());
+    return out;
+}
+
+}  // namespace luban

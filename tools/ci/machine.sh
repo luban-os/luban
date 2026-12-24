@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What a machine's Linux starts with where the system outside it is none (modules/guard/src/kit.cppm): the loader of images,
+# What a machine's Linux starts with where the system outside it is none (modules/machine/src/kit.cppm): the loader of images,
 # as openkal-image releases it, and the maker of terminals, from ohal (tools/ci/ohal.sh). Each is one
 # file for a Linux of its processor:
 #   tools/ci/machine.sh <out> <processor>...     gives <out>/<processor>/programs/machine/{okrun,openhal-terminal}

@@ -1,16 +1,24 @@
-# Luban OS: four programs (apps/), each an ok image, the same bytes on every system, over the libraries they share
+# Luban OS: four programs (apps/), each an ok image, the same bytes on every system, over the modules they share
 # (modules/), each of which depends only on those named before it (docs/91-architecture.md):
 #
-#   exec      what a file is, and what starts it here: formats and runners; nothing else is known to it
-#   model     runs, environments and what a program needs, as data, and the rules between them
-#   link      how the programs speak: the questions, the handles beside them, streams and terminals
-#   guard     holds one run: its directories, its start, its machine
-#   changes   what a run changed: looked at, taken, dropped
+#   home          luban's own: the directory of each person, its programs, its services, the files a person writes
+#   runner        what a file is, and what starts it here
+#   run           a run as it is written down: its record, the table of all, what happened, what it uses
+#   authority     what can be asked of luban, and who may ask it
+#   environment   what environment a run is to have: from what is asked, defined and known
+#   ipc           how the programs speak: questions, the handles beside them, streams and terminals
+#   secrets       keys and passwords taken out of text, and put back
+#   provision     that environment as a run is given it: its directories, its network, its variables
+#   machine       a run in a machine of its own, over luban-os/mvm
+#   supervisor    holds one run from its start to its end
+#   changes       what a run changed: looked at, taken, dropped
 #
-# native/ is a workspace of its own and no member of this one: nothing here builds it (native/README.md).
+# A module is luban.<directory>.<file>; the one that gives a directory its name is luban.<directory>. native/ is a workspace
+# of its own and no member of this one: nothing here builds it (native/README.md).
 [workspace]
 members = [
-    "modules/exec", "modules/model", "modules/link", "modules/guard", "modules/changes",
+    "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
 ]
 

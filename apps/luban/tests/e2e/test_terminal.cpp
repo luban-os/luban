@@ -1,7 +1,7 @@
 // A run that goes on by itself has a terminal, which a person comes to and leaves as often as they like. The person's
 // own terminal is made here the same way, on the same bus.
 import std;
-import luban.run.test.terminal;
+import luban.test.terminal;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
@@ -91,11 +91,11 @@ UTest Terminal__WhoInterruptsDoesNotWaitForALook{"Terminal.WhoInterruptsDoesNotW
         expect(heard) << screen.shown();
         expect(eq(screen.ends(), 7));
     }
-    expect(eventually([&] { return me.of(1).outcome == run::Outcome::none; })) << "it is found out later";
+    expect(eventually([&] { return me.of(1).outcome == luban::Outcome::none; })) << "it is found out later";
 }};
 
-// The guard of a run that is asked for in another is the service's to start, and the terminal is whoever asks': where that is of
-// use to the programs at it alone, the guard is started there.
+// The supervisor of a run that is asked for in another is the service's to start, and the terminal is whoever asks':
+// where that is of use to the programs at it alone, the supervisor is started there.
 UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-PARENT"}, [] {
     const AtATerminal me;
     auto words = luban_command();

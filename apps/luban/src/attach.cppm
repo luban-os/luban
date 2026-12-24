@@ -1,13 +1,13 @@
-// luban.run.attach: a person at the terminal of a run that goes on by itself. The terminal is one a provider makes
+// luban.cli.attach: a person at the terminal of a run that goes on by itself. The terminal is one a provider makes
 // (openhal, chapter 10): what was written last is shown, then what is written, and what is typed is the program's.
 // Leaving ends nothing.
-export module luban.run.attach;
+export module luban.cli.attach;
 
 import std;
-import luban.run.asking;
+import luban.ipc.client;
 import luban.run.record;
 
-export namespace luban::run {
+export namespace luban {
 
 // Until the run has ended, and then its status; or until the person leaves, and then 0.
 int attach(Outside& manager, RunId run, bool json);
@@ -20,19 +20,19 @@ std::optional<std::size_t> leaves(std::string_view keys);
 // of the terminal the run is on. `held` keeps a sequence that is cut at the end until the rest of it has come.
 std::string without_window_changes(std::string_view written, std::string& held);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.telling;
-import luban.run.terminal;
+import luban.cli.output;
+import luban.ipc.terminal;
 import luban.xbus.node;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.terminal;
 import openkal.stream;
 import openkal.types;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -144,7 +144,7 @@ std::string without_window_changes(std::string_view written, std::string& held) 
 }
 
 int attach(Outside& manager, RunId run, bool json) {
-    const auto refuse = [&](const Problems& why) { return run::refuse("this is not at its terminal", why, json) == kAsked ? kAsked : kFailed; };
+    const auto refuse = [&](const Problems& why) { return luban::refuse("this is not at its terminal", why, json) == kAsked ? kAsked : kFailed; };
     const auto of = std::format("run {}", run);
     const auto known = [&] { return manager.ask("show", {{"run", run}}).and_then([&](const Json& j) -> std::expected<Record, Problems> {
         auto r = read_record(j);
@@ -219,4 +219,4 @@ int attach(Outside& manager, RunId run, bool json) {
     return 0;
 }
 
-}  // namespace luban::run
+}  // namespace luban

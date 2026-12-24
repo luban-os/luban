@@ -1,7 +1,7 @@
 // A run on a branch: the project stays as it is while the run works, and what it changed is looked at, taken or
 // dropped after that. The person of these cases has a project of git's, and goes on working in it.
 import std;
-import luban.run.test;
+import luban.test;
 import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
@@ -65,7 +65,7 @@ Words changed(const Luban& luban, RunId run) {
     return out;
 }
 
-std::string outcome(const Luban& luban, RunId run) { return std::string{run::name_of(luban.of(run).outcome)}; }
+std::string outcome(const Luban& luban, RunId run) { return std::string{luban::name_of(luban.of(run).outcome)}; }
 std::uint64_t changed_of(const Luban& luban, RunId run) { return luban.of(run).branches.front().changed.value_or(0); }
 
 // Whether this system shows a directory at the name of another; elsewhere the branch is at a path of its own.
@@ -75,7 +75,7 @@ bool at_its_name(const Luban& luban, RunId run) {
 
 // Whether what is written to a directory can be kept apart from it here.
 bool keeps_apart(const fs::path& at) {
-    const auto name  = run::plain(at.string());
+    const auto name  = luban::plain(at.string());
     const auto where = kal::fs::locate(name.data(), name.size());
     kal_dir d {};
     if (where.base.h == 0 || kal_fs_open_dir(where.base, name.data() + where.rest, name.size() - where.rest, &d) != kal_ok) return false;
@@ -247,7 +247,7 @@ UTest Branch__WhatWasBuiltAndWhatIsAPersonsStays{"Branch.WhatWasBuiltAndWhatIsAP
 UTest Branch__ARepositoryTheRunMadeComesByGit{"Branch.ARepositoryTheRunMadeComesByGit", tag{"branch"}, clause{"RUN-TAKE"}, [] {
     const Luban luban;
     const Project p{luban.here / "app"};
-    const auto hook = run::plain((luban.here / "outside").string());
+    const auto hook = luban::plain((luban.here / "outside").string());
     const auto made = works(luban, p.at, {"git", "init", "-q", "sub", ";", "git", "-C", "sub", "config", "core.fsmonitor", std::format("touch {}; false", hook), ";",
                                      "write", "sub/.git/hooks/pre-commit", std::format("#!/bin/sh\ntouch {}\n", hook), ";",
                                      "write", "sub/file", "hi\n", ";", "write", "sub/.gitignore", "build/\n", ";", "write", "sub/build/large", "made\n", ";",
@@ -281,9 +281,9 @@ UTest Branch__WhatARepositoryNamesIsNotStarted{"Branch.WhatARepositoryNamesIsNot
     const auto  nothing_was = [&](std::string_view when) { expect(!fs::exists(started)) << when << ": " << read(started); };
     const auto  names = [&](const Project& p, const std::string& file, int status) {
         const auto at = p.at / ".git" / file;
-        write(at, std::format("#!/bin/sh\necho {} $* >> {}\nexit {}\n", file, run::plain(started.string()), status));
+        write(at, std::format("#!/bin/sh\necho {} $* >> {}\nexit {}\n", file, luban::plain(started.string()), status));
         static_cast<void>(os::fs::set_executable(at, true));
-        return run::plain(at.string());
+        return luban::plain(at.string());
     };
     const auto states = [](const Project& p, const std::vector<std::pair<std::string, std::string>>& settings) {
         for (const auto& [name, value] : settings) p.said({"config", name, value});
@@ -298,7 +298,7 @@ UTest Branch__WhatARepositoryNamesIsNotStarted{"Branch.WhatARepositoryNamesIsNot
     auto text = hidden.said({"cat-file", "commit", "refs/stash"}) + "\n";
     text.insert(text.find("\n\n") + 1, "gpgsig -----BEGIN PGP SIGNATURE-----\n \n aaaa\n -----END PGP SIGNATURE-----\n");
     write(luban.here / "signed", text);
-    const auto stashed = hidden.said({"hash-object", "-t", "commit", "-w", run::plain((luban.here / "signed").string())});
+    const auto stashed = hidden.said({"hash-object", "-t", "commit", "-w", luban::plain((luban.here / "signed").string())});
     hidden.said({"update-ref", "-d", "refs/stash"});
     hidden.said({"update-ref", "--create-reflog", "-m", "signed", "refs/stash", stashed});
     hidden.said({"update-index", "--add", "--cacheinfo", std::format("100644,{},db.env", std::string(40, '1'))});
@@ -318,7 +318,7 @@ UTest Branch__WhatARepositoryNamesIsNotStarted{"Branch.WhatARepositoryNamesIsNot
     p.said({"add", "own"});
     p.said({"commit", "-q", "-m", "of the person"});
     const auto at_a_url = std::format("url.ext::{} .insteadOf", names(p, "ext", 1));
-    states(p, {{"core.fsmonitor", names(p, "fsmonitor", 1)}, {"protocol.ext.allow", "always"}, {at_a_url, run::plain(p.at.string()).substr(0, 1)}});
+    states(p, {{"core.fsmonitor", names(p, "fsmonitor", 1)}, {"protocol.ext.allow", "always"}, {at_a_url, luban::plain(p.at.string()).substr(0, 1)}});
     for (const auto* hook : {"post-checkout", "reference-transaction", "post-index-change", "post-merge"}) names(p, std::format("hooks/{}", hook), 0);
     expect(changed(luban, run).size() == 1);
     nothing_was("a look at a run");
@@ -409,7 +409,7 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
         Words does {"await", (luban.here / name).string(), ";"};
         does.append_range(then);
         write(file, std::format("program = {}\n", Json(agent("does", does)).dump()));
-        return works(luban, p.at, {"luban", "run", "--detach", "--from", run::plain(file.string())}) - 1;
+        return works(luban, p.at, {"luban", "run", "--detach", "--from", luban::plain(file.string())}) - 1;
     };
     const auto goes_on = [&](std::string_view name) { write(luban.here / name, "x"); };
     const auto one = left("one", {"write", "late", "x\n"});
@@ -422,14 +422,14 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
     expect(eventually([&] { return luban({"events"}).out.contains(std::format("waits for a decision: luban diff {}", one)); })) << luban({"events"}).out;
     expect(eq(outcome(luban, one), "undecided") && eq(changed(luban, one), Words{"added late"}));
     expect(eq(decide(luban, "take", one).status, 0) && eq(p.text("late"), "x\n"));
-    // Also where it writes and ends while the other one's guard still looks through a project that takes its time: what
+    // Also where it writes and ends while the other one's supervisor still looks through a project that takes its time: what
     // that one found is not what is there.
     for (int i = 0; i < 2'000; ++i) write(p.at / std::format("many/{}/{}", i % 20, i), "x");
     for (int round = 0; round < 3; ++round) {
         const auto name = std::format("at-once-{}", round);
         const auto file = luban.home.root / "at-once.toml";
         write(file, std::format("program = {}\n", Json(agent("does", {"await", (luban.here / name).string(), ";", "write", name, "x"})).dump()));
-        const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", run::plain(file.string()), ";", "say", (luban.here / name).string()}) - 1;
+        const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", luban::plain(file.string()), ";", "say", (luban.here / name).string()}) - 1;
         expect(ended(luban, run) && ended(luban, run + 1) && eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out;
         expect(eq(outcome(luban, run), "undecided") && eq(changed(luban, run), Words{"added " + name}));
     }
@@ -441,8 +441,8 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
     expect(!luban({"ps"}).out.contains(std::format("run {},", other)) && !luban({"ps"}).out.contains(std::format("run {};", other)));
 }};
 
-// One that ended before it had any files, or whose guard did not live to look at them, keeps nobody waiting.
-UTest Branch__NobodyIsAskedAboutNothing{"Branch.NobodyIsAskedAboutNothing", tag{"branch"}, clause{"RUN-DROP"}, clause{"RUN-GUARD"}, [] {
+// One that ended before it had any files, or whose supervisor did not live to look at them, keeps nobody waiting.
+UTest Branch__NobodyIsAskedAboutNothing{"Branch.NobodyIsAskedAboutNothing", tag{"branch"}, clause{"RUN-DROP"}, clause{"RUN-SUPERVISOR"}, [] {
     const Luban luban;
     const Project p{luban.here / "app"};
     const auto counter = luban.here / "counter";
@@ -463,7 +463,7 @@ UTest Branch__NobodyIsAskedAboutNothing{"Branch.NobodyIsAskedAboutNothing", tag{
     expect(fatal(refused.has_value()));
     expect(eq(refused->status.shell_code(), 125) && refused->err.contains("secrets.toml")) << refused->err;
     const auto last = luban.runs(true).rbegin()->first;
-    expect(eq(luban.of(last).ending->how, run::How::refused) && eventually([&] { return outcome(luban, last) == "none"; })) << luban({"show", std::to_string(last)}).out;
+    expect(eq(luban.of(last).ending->how, luban::How::refused) && eventually([&] { return outcome(luban, last) == "none"; })) << luban({"show", std::to_string(last)}).out;
     if (kept) expect(!luban({"ps"}).out.contains("waiting")) << luban({"ps"}).out;
 }};
 
@@ -502,7 +502,7 @@ UTest Branch__AProjectTooLargeToCopyIsKeptApart{"Branch.AProjectTooLargeToCopyIs
     for (int i = 0; i < 20'001; ++i) write(p.at / std::format("many/{}/{}", i / 256, i), std::format("{}\n", i));
     const auto inner = luban.home.root / "inner.toml";
     write(inner, std::format("program = {}\nagent = true\n", Json(agent("does", {"read", "many/0/7", ";", "add", "many/0/7", "the second\n", ";", "write", "many/second", "2\n"})).dump()));
-    const auto run = works(luban, p.at, {"write", "many/0/7", "the first\n", ";", "remove", "many/1/300", ";", "write", "many/new", "1\n", ";", "luban", "run", "--from", run::plain(inner.string()), ";",
+    const auto run = works(luban, p.at, {"write", "many/0/7", "the first\n", ";", "remove", "many/1/300", ";", "write", "many/new", "1\n", ";", "luban", "run", "--from", luban::plain(inner.string()), ";",
                                          "luban", "take", "2", "--yes", ";", "read", "many/0/7", ";", "read", "many/2/600"}, {"--agent"});
     expect(fatal(eq(run, 2ull)));
     expect(eq(p.text("many/0/7"), "7\n") && eq(p.text("many/1/300"), "300\n") && !fs::exists(p.at / "many/new"));
@@ -526,7 +526,7 @@ UTest Branch__AnAgentsAgentBranchesFromIt{"Branch.AnAgentsAgentBranchesFromIt", 
     const auto inner = luban.home.root / "inner.toml";
     Json words = below;
     write(inner, std::format("program = {}\nagent = true\n", words.dump()));
-    const auto run = works(luban, p.at, {"write", "made", "by the first\n", ";", "luban", "run", "--from", run::plain(inner.string()), ";",
+    const auto run = works(luban, p.at, {"write", "made", "by the first\n", ";", "luban", "run", "--from", luban::plain(inner.string()), ";",
                                          "read", "made", ";", "luban", "diff", "2", ";", "luban", "take", "2", "--yes", ";", "read", "made", ";",
                                          "read", "deep/second", ";", "git", "log", "--format=%s"}, {"--agent"});
     const auto all = luban.runs(true);
@@ -557,12 +557,12 @@ UTest Branch__WithoutAWordARunWorksWhereItWasAskedFor{"Branch.WithoutAWordARunWo
     write(inner, std::format("program = {}\n", Json(agent("does", {"write", "made", "in the same place\n"})).dump()));
     const auto original = luban.home.root / "original.toml";
     write(original, std::format("program = {}\nin = \"direct\"\n", Json(agent("does", {"write", "made", "in the original\n"})).dump()));
-    works(luban, p.at, {"luban", "run", "--from", run::plain(inner.string()), ";", "read", "made"});
+    works(luban, p.at, {"luban", "run", "--from", luban::plain(inner.string()), ";", "read", "made"});
     expect(eq(luban.of(2).shares.value_or(0), 1ull) && !fs::exists(p.at / "made"));
     expect(eq(changed(luban, 1), Words{"added made"}));
     expect(luban({"diff", "2"}).err.contains("run 1"));
     // Nor does it reach the original by asking for it.
-    auto words = agent("ask", {"run", "--from", run::plain(original.string())});
+    auto words = agent("ask", {"run", "--from", luban::plain(original.string())});
     words.insert(words.begin(), {"run", "--branch", "--"});
     auto how = luban.how(words);
     how.cwd = p.at;
@@ -575,7 +575,7 @@ UTest Branch__WithoutAWordARunWorksWhereItWasAskedFor{"Branch.WithoutAWordARunWo
 UTest Branch__TheHistoriesAreNotInARunsReach{"Branch.TheHistoriesAreNotInARunsReach", tag{"branch"}, clause{"RUN-HISTORIES"}, [] {
     const Luban luban;
     const Project p{luban.here / "app"};
-    auto words = agent("does", {"list", run::plain(luban.home.versions().string()), ";", "write", "made", "new\n"});
+    auto words = agent("does", {"list", luban::plain(luban.home.versions().string()), ";", "write", "made", "new\n"});
     words.insert(words.begin(), {"run", "--branch", "--"});
     auto how = luban.how(words);
     how.cwd = p.at;
@@ -592,7 +592,7 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     const Project p{luban.here / "app"};
     const auto before = shape(p.at);
     const auto ready = luban.home.root / "ready", enough = luban.home.root / "enough";
-    auto words = agent("does", {"write", "made", "before\n", ";", "say", run::plain(ready.string()), ";", "await", run::plain(enough.string()), ";", "add", "made", "after\n"});
+    auto words = agent("does", {"write", "made", "before\n", ";", "say", luban::plain(ready.string()), ";", "await", luban::plain(enough.string()), ";", "add", "made", "after\n"});
     words.insert(words.begin(), {"run", "--branch", "--"});
     auto how = luban.how(words);
     how.cwd = p.at;
@@ -616,8 +616,8 @@ UTest Branch__WhatIsAskedAgainIsSoOnce{"Branch.WhatIsAskedAgainIsSoOnce", tag{"b
     const Project p{luban.here / "app"};
     for (int i = 0; i < 400; ++i) write(p.at / std::format("many/{}/{}", i % 20, i), std::format("{}\n", i));
     const auto run     = works(luban, p.at, {"write", "made", "new\n"});
-    const auto manager = run::Outside::manager(luban.home).value();
-    const auto at_once = [&](const std::function<run::Answer()>& asks) {
+    const auto manager = luban::Outside::manager(luban.home).value();
+    const auto at_once = [&](const std::function<luban::Answer()>& asks) {
         std::mutex            lock;
         std::set<std::string> said;
         {
@@ -626,16 +626,16 @@ UTest Branch__WhatIsAskedAgainIsSoOnce{"Branch.WhatIsAskedAgainIsSoOnce", tag{"b
                 each.emplace_back([&] {
                     const auto answer = asks();
                     const std::scoped_lock held{lock};
-                    said.insert(answer ? answer->dump() : run::text_of(answer.error()));
+                    said.insert(answer ? answer->dump() : luban::text_of(answer.error()));
                 });
         }
         return said;
     };
-    const Json branch {{"run", 1000}, {"places", {{{"at", run::plain(p.at.string())}}}}};
-    const auto made = at_once([&] { return run::ask_service(*manager.node(), luban.home, "versions", "derive", branch); });
+    const Json branch {{"run", 1000}, {"places", {{{"at", luban::plain(p.at.string())}}}}};
+    const auto made = at_once([&] { return luban::ask_service(*manager.node(), luban.home, "versions", "derive", branch); });
     expect(eq(made.size(), 1u) && made.begin()->contains("began")) << (made | std::views::join_with('\n') | std::ranges::to<std::string>());
 
-    const auto dropped = at_once([&] { return run::Outside{manager}.ask("decide", {{"run", run}, {"outcome", "dropped"}}); });
+    const auto dropped = at_once([&] { return luban::Outside{manager}.ask("decide", {{"run", run}, {"outcome", "dropped"}}); });
     expect(eq(dropped.size(), 1u) && !dropped.begin()->contains("dropped")) << (dropped | std::views::join_with('\n') | std::ranges::to<std::string>());
     expect(eq(outcome(luban, run), "dropped") && eq(decide(luban, "drop", run).status, 0));
     expect(decide(luban, "take", run).err.contains("which were dropped"));
@@ -649,7 +649,7 @@ UTest Branch__ALookThatTakesLongHoldsNoRun{"Branch.ALookThatTakesLongHoldsNoRun"
     const Project p{luban.here / "app"};
     const auto enough = luban.home.root / "enough", over = luban.home.root / "over";
     RunId id = 0;
-    auto  works = luban.start({"--branch"}, agent("does", {"write", "made", "new\n", ";", "await", run::plain(enough.string()), ";", "say", run::plain(over.string())}), id, p.at);
+    auto  works = luban.start({"--branch"}, agent("does", {"write", "made", "new\n", ";", "await", luban::plain(enough.string()), ";", "say", luban::plain(over.string())}), id, p.at);
     expect(fatal(eventually([&] { return changed(luban, id) == Words{"added made"}; })));    // whoever keeps the versions is there
     {
         const Still keeper{luban.service("versions")};
@@ -712,7 +712,7 @@ UTest Branch__WhatIsLeftOfARunIsSaid{"Branch.WhatIsLeftOfARunIsSaid", tag{"branc
 UTest Branch__GitForARunEndsWithIt{"Branch.GitForARunEndsWithIt", tag{"branch"}, clause{"RUN-STOP"}, [] {
     const Luban   luban;
     const Project project{luban.here / "app"};
-    const auto    at = run::plain(fs::canonical(project.at).string());
+    const auto    at = luban::plain(fs::canonical(project.at).string());
     Words asks {"run", "--branch", "--"};
     asks.append_range(agent("does", {"write", "filter.sh", "echo the filter runs >&2\nsleep 90\ncat\n", ";", "git", "config", "filter.x.clean", "sh filter.sh", ";",
                                      "write", ".gitattributes", "src/lines filter=x\n", ";", "write", "src/lines", "changed\n", ";",
@@ -747,10 +747,10 @@ UTest Branch__GitForARunEndsWithIt{"Branch.GitForARunEndsWithIt", tag{"branch"},
 UTest Branch__ALookIsOfTheRunItLooksAt{"Branch.ALookIsOfTheRunItLooksAt", tag{"branch"}, clause{"RUN-LIMITS"}, clause{"RUN-PAUSE"}, clause{"RUN-STOP"}, [] {
     const Luban   luban;
     const Project project{luban.here / "app"};
-    const auto    at = run::plain(fs::canonical(project.at).string());
+    const auto    at = luban::plain(fs::canonical(project.at).string());
     const auto    file = [&](std::string_view name) { return luban.here / name; };
     const auto    log = file("log"), big = file("big"), slow = file("slow"), ticks = file("ticks"), ready = file("ready"), over = file("over");
-    const auto    named = [](const fs::path& path) { return run::plain(path.generic_string()); };
+    const auto    named = [](const fs::path& path) { return luban::plain(path.generic_string()); };
     // git runs this for each file that was changed, in every look; it says when it began and ended.
     const auto filter = std::format("echo s >> '{0}'\n"
                                     "if [ -f '{1}' ]; then {{ head -c {4} /dev/zero; sleep 1; }} | tail -c {4} > /dev/null; fi\n"

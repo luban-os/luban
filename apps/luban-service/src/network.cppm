@@ -1,24 +1,24 @@
-// luban.run.network: the program that connects to hosts for runs whose environment names them. It is asked by the
+// luban.service.network: the program that connects to hosts for runs whose environment names them. It is asked by the
 // manager alone, which has judged by then; it has the network, and nothing of the runs. What a run is given is the
 // end of a connection within this computer: nothing that could be connected to anywhere else. It is started when it
 // is needed and ends when it carries nothing.
-export module luban.run.network;
+export module luban.service.network;
 
 import std;
-import luban.run.home;
-import luban.run.serving;
+import luban.home;
+import luban.ipc.service;
 
-export namespace luban::run {
+export namespace luban {
 
 std::expected<void, std::string> serve_network(const Home& home, Over& over);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.asking;
-import luban.run.proxy;
-import luban.run.relay;
+import luban.ipc.client;
+import luban.provision.proxy;
+import luban.ipc.relay;
 import luban.xbus.node;
 import mcpplibs.os.ipc;
 import mcpplibs.tinyhttps;
@@ -26,7 +26,7 @@ import openkal.conn;
 import openkal.stream;
 import openkal.types;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -122,4 +122,4 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
     return {};
 }
 
-}  // namespace luban::run
+}  // namespace luban

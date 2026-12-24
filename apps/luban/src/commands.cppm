@@ -1,38 +1,38 @@
-// luban.run.commands: what a person types. The commands of runs are answered here; every other one is
+// luban.cli.commands: what a person types. The commands of runs are answered here; every other one is
 // `luban-native`'s and is handed to it as it was typed, with this program's streams and its status.
-export module luban.run.commands;
+export module luban.cli.commands;
 
 import std;
 
-export namespace luban::run {
+export namespace luban {
 
 // The words after the program's name; the status it ends with.
 int luban(std::vector<std::string> words);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.asking;
-import luban.run.attach;
-import luban.run.choice;
-import luban.run.description;
-import luban.run.explained;
-import luban.run.guard;
-import luban.run.home;
-import luban.run.first;
-import luban.run.lent;
-import luban.run.packages;
-import luban.run.places;
-import luban.run.programs;
+import luban.ipc.client;
+import luban.cli.attach;
+import luban.environment.choice;
+import luban.environment.request;
+import luban.provision.explained;
+import luban.supervisor;
+import luban.home;
+import luban.ipc.protocol;
+import luban.ipc.streams;
+import luban.environment.packages;
+import luban.provision.places;
+import luban.home.programs;
 import luban.run.record;
-import luban.run.system;
-import luban.run.changes;
-import luban.run.git_there;
-import luban.run.telling;
-import luban.run.terminal;
-import luban.run.through;
-import luban.run.tree;
+import luban.cli.system;
+import luban.cli.changes;
+import luban.cli.git_there;
+import luban.cli.output;
+import luban.ipc.terminal;
+import luban.environment.launch;
+import luban.cli.command_tree;
 import luban.subos.core;
 import luban.subos.core.path;
 import openas;
@@ -46,7 +46,7 @@ import mcpplibs.os.interrupt;
 import mcpplibs.os.process;
 import mcpplibs.os.terminal;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -155,29 +155,29 @@ int not_started(const Problems& why, const Wanted& w, bool json) {
     return status == kAsked ? kAsked : w.request.path.empty() ? kNotFound : kFailed;
 }
 
-// This program is the guard of a run it asked for in another: what it was told, and where that luban is at home.
-int guard_here(const Json& told) {
+// This program is the supervisor of a run it asked for in another: what it was told, and where that luban is at home.
+int supervisor_here(const Json& told) {
     const Home home {.root = told.at("home").at("root").get<std::string>(), .person_home = told.at("home").at("person").get<std::string>()};
     const auto record = read_record(told);
     if (!record) return misunderstood(record.error()), kFailed;
     auto post = Post::open(home);
-    if (!post) return say("this guard found no manager", post.error()), kFailed;
-    return guard(home, *post, *record, variables());
+    if (!post) return say("this supervisor found no manager", post.error()), kFailed;
+    return supervise(home, *post, *record, variables());
 }
 
-// A run asked for inside another, or one that goes on by itself: the manager starts its guard. At a terminal that is for the
-// programs at it alone, that of one inside is this program.
+// A run asked for inside another, or one that goes on by itself: the manager starts its supervisor. At a terminal that
+// is for the programs at it alone, that of one inside is this program.
 int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     auto with = to_json(w.request);
     with["variables"] = variables();
     if (const auto size = w.detached ? os::terminal::size() : std::nullopt) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
     const bool here = !w.detached && !w.request.beside && at_one_of_its_own();
-    if (here) with["own_guard"] = true;
+    if (here) with["own_supervisor"] = true;
     std::optional<Lent> streams;
     if (!w.detached && !here) streams.emplace();
     const auto started = outside.ask("start", with, streams ? streams->handles() : Handles{});
     if (!started) return not_started(started.error(), w, json);
-    if (here) return guard_here(*started);
+    if (here) return supervisor_here(*started);
     const auto id = started->at("run").get<RunId>();
     if (w.detached) {
         if (json) std::println("{}", started->dump());
@@ -322,22 +322,22 @@ int run(const Typed& t) {
     if (!begun) return not_started(begun.error(), *w, t.json());
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
-    return guard(*home, *post, *record, variables());
+    return supervise(*home, *post, *record, variables());
 }
 
-// The guard of a run asked for elsewhere.
-int guard_of(const std::string& number) {
+// The supervisor of a run asked for elsewhere.
+int supervisor_of(const std::string& number) {
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
     auto post = Post::open(*home);
-    if (!post) return say("this guard found no manager", post.error()), kFailed;
+    if (!post) return say("this supervisor found no manager", post.error()), kFailed;
     RunId id = 0;
     std::from_chars(number.data(), number.data() + number.size(), id);
     const auto taken = post->manager().ask("take", {{"run", id}});
     if (!taken) return say(std::format("run {} is not there", number), taken.error()), kFailed;
     const auto record = read_record(*taken);
     if (!record) return kFailed;
-    return guard(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
+    return supervise(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
 }
 
 // ── what a person reads ──────────────────────────────────────────────
@@ -454,7 +454,7 @@ int show(const Typed& t) {
     for (const auto& n : r->notes) std::println("note: {}", line_of(n));
     if (shown->contains("wrote_last")) std::println("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
     if (r->state == State::lost)
-        std::println("Its guard is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
+        std::println("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
     if (away) std::println("next: {}    {}", line_of(*away), away->why);
     return 0;
@@ -611,7 +611,7 @@ int hand_on(const std::vector<std::string>& words) {
 // Of luban's own commands, and then of those that are luban-native's.
 int help(const Typed& t) {
     if (t.json()) return give(description());
-    std::print("{}", run::help(nullptr, t.has("--all")));
+    std::print("{}", luban::help(nullptr, t.has("--all")));
     std::println("");
     std::fflush(nullptr);
     return hand_on({"--help"});
@@ -632,7 +632,7 @@ bool of_a_system(std::string_view command, std::span<const std::string> rest) {
 }  // namespace
 
 int luban(std::vector<std::string> words) {
-    if (words.size() == 2 && words.front() == "__guard") return guard_of(words[1]);
+    if (words.size() == 2 && words.front() == "__supervise") return supervisor_of(words[1]);
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
 
     // The command is the first word that is no option: `--as` and its like, before it, are luban-native's.
@@ -662,7 +662,7 @@ int luban(std::vector<std::string> words) {
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
     const auto t = read_line(rest);
     if (!t) return misunderstood(t.error().what, t.error().command), name == "run" ? kFailed : kNo;
-    if (t->has("--help")) return std::print("{}", run::help(&*t, true)), 0;
+    if (t->has("--help")) return std::print("{}", luban::help(&*t, true)), 0;
     if (t->command == "skill run") return run_skill(*t);
     if (const auto status = of_the_system(*t)) return *status;
     if (name == "run") return run(*t);
@@ -674,4 +674,4 @@ int luban(std::vector<std::string> words) {
     return act(*t);
 }
 
-}  // namespace luban::run
+}  // namespace luban

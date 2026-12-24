@@ -1,0 +1,24 @@
+[package]
+namespace   = "luban"
+name        = "run"
+version     = "0.1.0"
+description = "A run as it is written down: its record, the table of all, what happened, what it uses"
+license     = "Apache-2.0"
+
+[targets.run]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+nlohmann.json.workspace    = true
+luban.subos-core.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

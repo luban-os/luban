@@ -1,5 +1,5 @@
 [package]
-namespace   = "luban.run"
+namespace   = "luban"
 name        = "changes"
 version     = "0.1.0"
 description = "What a run changed on its branches: looked at, taken, dropped"
@@ -12,9 +12,12 @@ kind = "lib"
 sources = ["src/*.cppm"]
 
 [dependencies]
-luban.run.model = { path = "../model" }
-luban.run.link = { path = "../link" }
-mcpplibs.os.workspace = true
+luban.home                 = { path = "../home" }
+luban.run                  = { path = "../run" }
+luban.environment          = { path = "../environment" }
+luban.ipc                  = { path = "../ipc" }
+luban.provision            = { path = "../provision" }
+mcpplibs.os.workspace      = true
 luban.subos-core.workspace = true
 
 [dev-dependencies]

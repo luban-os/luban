@@ -1,9 +1,9 @@
-# What it does not do itself it hands to `luban-native` (host/luban).
+# What it does not do itself it hands to `luban-native` (native/).
 [package]
-namespace   = "luban.run"
+namespace   = "luban"
 name        = "cli"
 version     = "0.1.0"
-description = "luban, what a person types, and the guard of the run it waits for"
+description = "luban, what a person types, and the supervisor of the run it waits for"
 license     = "Apache-2.0"
 
 [targets.luban]
@@ -14,10 +14,14 @@ main = "src/main.cpp"
 sources = ["src/*.cppm"]
 
 [dependencies]
-luban.run.model = { path = "../../modules/model" }
-luban.run.link  = { path = "../../modules/link" }
-luban.run.guard = { path = "../../modules/guard" }
-luban.run.changes = { path = "../../modules/changes" }
+luban.home                 = { path = "../../modules/home" }
+luban.run                  = { path = "../../modules/run" }
+luban.authority            = { path = "../../modules/authority" }
+luban.environment          = { path = "../../modules/environment" }
+luban.ipc                  = { path = "../../modules/ipc" }
+luban.provision            = { path = "../../modules/provision" }
+luban.supervisor           = { path = "../../modules/supervisor" }
+luban.changes              = { path = "../../modules/changes" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true
@@ -26,12 +30,11 @@ luban.xbus.workspace       = true
 luban.climodel.workspace   = true
 luban.subos-core.workspace = true
 
+[dev-dependencies]
+luban.test-support       = { path = "tests/support" }
+luban.agentsys.workspace = true
+mcpplibs.mtest.workspace = true
+
 [test]
 programs = "directory"
 discover = ["tests/**/*.cpp", "!tests/support/**"]
-
-[dev-dependencies]
-mcpplibs.mtest.workspace = true
-# What the test programs share; and the other two programs, which the cases that run luban for real start with it.
-luban.run.test-support = { path = "tests/support" }
-luban.agentsys.workspace = true

@@ -1,14 +1,14 @@
-// luban.run.branches: a run that has branches, as whoever asks for its changes finds it: its record, its repositories, what
-// changed in it, and what of that git ignores. Looking (luban.run.diff) and taking (luban.run.take) begin here. Nothing in
+// luban.changes.branches: a run that has branches, as whoever asks for its changes finds it: its record, its repositories, what
+// changed in it, and what of that git ignores. Looking (luban.changes.diff) and taking (luban.changes.take) begin here. Nothing in
 // these modules speaks to a person: what is to be said is in what they answer.
-export module luban.run.branches;
+export module luban.changes.branches;
 
 import std;
-export import luban.run.asking;
-export import luban.run.git;
+export import luban.ipc.client;
+export import luban.changes.git;
 import luban.subos.core.path;
 
-export namespace luban::run {
+export namespace luban {
 
 // What could not be done, and every reason.
 struct Refused {
@@ -76,16 +76,16 @@ private:
     std::string at_;
 };
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.places;
-import luban.run.programs;
-import luban.run.project;
+import luban.provision.places;
+import luban.home.programs;
+import luban.environment.project;
 import luban.run.record;
 
-namespace luban::run {
+namespace luban {
 
 namespace fs = std::filesystem;
 
@@ -201,4 +201,4 @@ Room::~Room() {
     fs::remove(fs::path(at_).parent_path(), ignored);    // the last one out
 }
 
-}  // namespace luban::run
+}  // namespace luban

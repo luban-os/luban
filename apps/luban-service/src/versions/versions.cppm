@@ -1,0 +1,886 @@
+// luban.service.versions: the program that keeps the histories of the directories runs have branches of. Looking
+// through a directory and copying it is its work and nobody else's: the manager asks it and goes on with its own.
+// A run holds its directories itself, so this program may end at any moment, and does when nobody asks; the next
+// one goes on from what is on the disk. Whose run is meant and who may ask is settled by the manager, which is the
+// only one to ask here.
+//
+// Of some files a branch is given marks in place of the secrets, and the versions and the person's directory keep the secrets
+// (luban.service.versions.hidden_files). Such a file is never removed by taking what a run did: it did not see what goes with it.
+export module luban.service.versions;
+
+import std;
+import luban.home;
+import luban.ipc.service;
+
+export namespace luban {
+
+// Until nobody has asked for a while. 0 as well where another keeps them already; else why it cannot.
+std::expected<void, std::string> keep_versions(const Home& home, Over& over);
+
+}  // namespace luban
+
+module :private;
+
+import luban.service.versions.git_index;
+import luban.ipc.client;
+import luban.service.versions.hidden_files;
+import luban.provision.places;
+import luban.environment.project;
+import luban.run.record;
+import luban.journal;
+import luban.subos.core.path;
+import luban.xbus.node;
+import luban.xfs;
+import openkal.fs;
+import openkal.types;
+
+namespace luban {
+
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+
+constexpr auto kIdle = 5s;
+
+// What a directory's history is called: for a person by its last name, and by a digest of all of it.
+std::string history_of(std::string_view at) {
+    const auto name = at.substr(at.rfind('/') + 1);
+    return std::format("{}-{}", begin_of(name, 40), xfs::ContentId::of(at).text().substr(7, 16));
+}
+
+std::string branch_of(RunId run) { return std::format("run-{}", run); }
+
+std::unexpected<Problems> wrong(const std::string& at, const xfs::Error& error) { return refused(at, error.what); }
+
+// Another handle of a directory, to be given away.
+Handle given(kal_dir directory) {
+    kal_dir out {};
+    if (kal_fs_open_dir(directory, ".", 1, &out) != kal_ok) return {};
+    return Handle(static_cast<std::intptr_t>(out.h), kal::kind::dir);
+}
+xfs::Directory taken(Handle handle) { return xfs::Directory{kal_dir{static_cast<std::uintptr_t>(handle.release())}}; }
+
+Json to_json(const std::vector<xfs::Change>& changes) {
+    Json out = Json::array();
+    for (const auto& c : changes) {
+        Json one {{"path", c.path}, {"what", xfs::name_of(c.what)}};
+        if ((c.after ? c.after : c.before)->kind == xfs::Kind::directory) one["directory"] = true;
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+Json to_json(const std::vector<xfs::Note>& notes) {
+    Json out = Json::array();
+    for (const auto& n : notes) out.push_back({{"path", n.path}, {"what", n.what}});
+    return out;
+}
+
+class Versions {
+public:
+    Versions(Home home, xfs::Store store, std::string key) : home_(std::move(home)), store_(std::move(store)), hiding_(home_, std::move(key)) {}
+    void run(Over& over);
+
+private:
+    struct Place {
+        std::string              at;
+        std::vector<std::string> hidden, read_only;
+        std::string              version;    // to branch from; empty: as the directory is now
+    };
+    struct Question {
+        RunId                run { 0 };
+        std::optional<RunId> of;    // another run whose branch is meant: the one branched, or taken into
+        std::vector<Place>   places;
+        Json                 more;
+    };
+    using Working = std::shared_ptr<xfs::WorkingDirectory>;
+    using Verb    = Answer (Versions::*)(const Question&, Handles& brought, Handles& out);
+
+    // The verbs.
+    Answer look(const Question& q, Handles&, Handles&);
+    Answer derive(const Question& q, Handles&, Handles& out);
+    Answer files(const Question& q, Handles&, Handles& out);
+    Answer began(const Question& q, Handles&, Handles& out);
+    Answer commit(const Question& q, Handles&, Handles&);
+    Answer changes(const Question& q, Handles&, Handles&);
+    Answer texts(const Question& q, Handles&, Handles&);
+    Answer meet(const Question& q, Handles&, Handles&);
+    Answer merge(const Question& q, Handles& brought, Handles&);
+    Answer write(const Question& q, Handles&, Handles&);
+    Answer drop(const Question& q, Handles&, Handles&);
+
+    // The history of a directory as it is for a run. `as_it_is`: of the files that were to be hidden, those git has secrets of.
+    xfs::Result<xfs::Scope> scope_of(const std::string& at, RunId run, std::shared_ptr<std::vector<std::string>> as_it_is = {}) {
+        return store_.scope(history_of(at), hiding_.rules(run), hiding_.filter(at, run, std::move(as_it_is)));
+    }
+    // What a branch begins with. What is hidden in it is meant by the names somebody gave and by those their links lead to: these
+    // may be files no history had before, and the version is made with them.
+    struct Begin {
+        xfs::Version version;
+        Led          led;
+        Json         notes = Json::array();
+    };
+    std::expected<Begin, Problems>        begin_with(const Question& q, const Place& p, const std::optional<xfs::Version>& kept, const Working& owner);
+    std::expected<xfs::Version, Problems> with_carried(xfs::Scope& scope, const std::string& at, xfs::Version version, kal_dir from, RunId run);
+    std::expected<Working, Problems>      working(RunId run, const std::string& at);
+    std::expected<xfs::Version, Problems> began_with(xfs::Scope& scope, RunId run, const std::string& at);
+    std::expected<xfs::Version, Problems> recorded(xfs::Scope& scope, const std::string& at, std::string label, Json* notes);
+    std::expected<std::vector<xfs::Change>, Problems> changed(RunId run, const std::string& at, Json* into);
+    Json repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come);
+    Json        named(const std::string& at, const xfs::WorkingDirectory& work) const;
+    Json        of_git(const Question& q);
+    std::mutex& one_at_a_time(const std::string& at);
+    void over_with(xfs::Scope& scope, RunId run);
+    void attend(xbus::Call call, Verb verb);
+    void collect();
+
+    Home       home_;
+    xfs::Store store_;
+    Hiding     hiding_;
+    std::shared_ptr<xbus::Node> node_;
+    mutable std::mutex lock_;       // of the maps
+    std::shared_mutex using_;    // of the store: every question shares it, and collecting has it alone
+    std::mutex opening_;    // a branch is opened once
+    Turns      turns_;      // of the runs whose branches are made
+    std::map<std::string, std::mutex>                 looking_;
+    std::map<std::pair<RunId, std::string>, Working>  open_;
+    std::map<std::pair<RunId, std::string>, std::map<std::string, xfs::Change, std::less<>>> last_;    // changes as they were told
+    std::map<std::string, xfs::Directory>             laid_;
+    std::atomic<bool> dropped_ { false };
+    std::atomic<int>  attending_ { 0 };
+    std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
+};
+
+std::mutex& Versions::one_at_a_time(const std::string& at) {
+    const std::scoped_lock held{lock_};
+    return looking_[at];
+}
+
+// The directory of that name in the system, as the system finds it: a person said it.
+xfs::Result<xfs::Directory> named_directory(std::string_view name) {
+    const auto at = kal::fs::locate(name.data(), name.size());
+    return xfs::open_directory(xfs::trusted(at.base), name.substr(at.rest));
+}
+
+// The name a directory has in the system; none where the handle is all there is of it.
+std::optional<std::string> own_name(kal_dir directory) {
+    std::string name(32 * 1024, '\0');
+    const auto  n = kal_fs_resolved_name(directory, ".", 1, name.data(), name.size());
+    if (n <= 0 || n > static_cast<kal_intptr>(name.size())) return std::nullopt;
+    name.resize(static_cast<std::size_t>(n));
+    const auto at = kal::fs::locate(name.data(), name.size());
+    if (at.base.h == 0) return std::nullopt;
+    const auto node = [](kal_dir base, std::string_view beneath) {
+        auto info = kal::fs::info_for_caller();
+        const bool known = kal_fs_info(base, beneath.data(), beneath.size(), 0, kal::fs::field::identity, &info) == kal_ok;
+        return known && (info.identity[0] != 0 || info.identity[1] != 0) ? std::optional{std::pair{info.identity[0], info.identity[1]}} : std::nullopt;
+    };
+    const auto rest = std::string_view{name}.substr(at.rest);
+    const auto there = node(at.base, rest.empty() ? "." : rest), given = node(directory, ".");
+    return there && there == given ? std::optional{plain(name)} : std::nullopt;
+}
+
+// A branch by the name it stands for, and by its own where it has one: a copy is a directory like any other, and so is
+// what some systems keep changes apart in.
+Json Versions::named(const std::string& at, const xfs::WorkingDirectory& work) const {
+    Json out {{"at", at}};
+    if (auto own = own_name(work.directory())) out["path"] = std::move(*own);
+    return out;
+}
+
+// The branch of a run, opened from the disk, or with its directory from whoever supervises the run and has it in use.
+std::expected<Versions::Working, Problems> Versions::working(RunId run, const std::string& at) {
+    const std::scoped_lock one{opening_};
+    const auto key = std::pair{run, at};
+    if (const std::scoped_lock held{lock_}; open_.contains(key)) return open_.at(key);
+    auto scope = scope_of(at, run);
+    if (!scope) return wrong(at, scope.error());
+    auto work = scope->working(branch_of(run));
+    if (!work && work.error().cause == xfs::Cause::busy) {
+        auto said = node_->call_with(std::format("supervisor/{}", run), Json{{"do", "files"}}.dump(), {}, 10s);
+        if (!said) return refused(std::format("run {}", run), "still has a program that holds its files, and nobody who gives them", std::format("luban stop {}", run));
+        std::string body;
+        Handles     brought;
+        for (auto& reply : *said) {
+            body += reply.body;
+            std::ranges::move(reply.handles, std::back_inserter(brought));
+        }
+        const auto names = answer_of(body);
+        for (std::size_t i = 0; names && i < names->size() && i < brought.size(); ++i)
+            if ((*names)[i] == at) work = scope->working(branch_of(run), taken(std::move(brought[i])));
+    }
+    if (!work) return wrong(at, work.error());
+    const auto kept = hiding_.given(*scope, at, *work);
+    if (!kept) return std::unexpected(kept.error());
+    hiding_.keep(run, at, *kept);
+    auto shared = std::make_shared<xfs::WorkingDirectory>(std::move(*work));
+    const std::scoped_lock held{lock_};
+    return open_.emplace(key, std::move(shared)).first->second;
+}
+
+std::expected<xfs::Version, Problems> Versions::began_with(xfs::Scope& scope, RunId run, const std::string& at) {
+    auto version = scope.kept(branch_of(run));
+    if (!version) return wrong(at, version.error());
+    if (!*version) return refused(std::format("run {}", run), std::format("has no branch of {}", at));
+    return std::move(**version);
+}
+
+// The directory a person has, as a version.
+std::expected<xfs::Version, Problems> Versions::recorded(xfs::Scope& scope, const std::string& at, std::string label, Json* notes) {
+    const auto from = named_directory(at);
+    if (!from) return wrong(at, from.error());
+    const std::scoped_lock one{one_at_a_time(at)};
+    auto now = scope.record(from->get(), std::move(label));
+    if (!now) return wrong(at, now.error());
+    if (notes) *notes = to_json(now->notes);
+    return std::move(now->version);
+}
+
+// ── a run begins ─────────────────────────────────────────────────────
+
+// How much there is to copy, where nothing is known of a directory yet.
+Answer Versions::look(const Question& q, Handles&, Handles&) {
+    Json out = Json::array();
+    for (const auto& p : q.places) {
+        auto scope = scope_of(p.at, q.run);
+        if (!scope) return wrong(p.at, scope.error());
+        const auto last = scope->recorded();
+        if (!last) return wrong(p.at, last.error());
+        Json one {{"at", p.at}, {"known", last->has_value()}};
+        if (!*last) {
+            std::uint64_t files = 0, bytes = 0;
+            const auto top = named_directory(p.at);
+            std::vector<std::string> todo(top ? 1 : 0);
+            while (!todo.empty()) {
+                const auto directory = std::move(todo.back());
+                todo.pop_back();
+                const auto names = xfs::list(top->get(), directory);
+                if (!names) continue;    // recording says what cannot be read
+                for (const auto& [entry, info] : *names) {
+                    if (info.node == xfs::Node::directory) todo.push_back(directory.empty() ? entry : directory + "/" + entry);
+                    else ++files, bytes += info.size;
+                }
+            }
+            one["files"] = files;
+            one["bytes"] = bytes;
+        }
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+// The links of a version and what they say.
+std::expected<std::map<std::string, std::string>, Problems> links_in(xfs::Scope& scope, const std::string& at, const xfs::Version& version) {
+    const auto all = scope.compare(xfs::Version{}, version);
+    if (!all) return wrong(at, all.error());
+    std::map<std::string, std::string> out;
+    for (const auto& c : *all) {
+        if (c.after->kind != xfs::Kind::link) continue;
+        auto says = contents_of(scope, c.after->content);
+        if (!says) return wrong(at, says.error());
+        out.emplace(c.path, std::move(*says));
+    }
+    return out;
+}
+
+// Files that go along beside the histories and are hidden from this run: whoever asked for it has them in its directory and in no
+// version, and what is turned back has to be in one.
+std::expected<xfs::Version, Problems> Versions::with_carried(xfs::Scope& scope, const std::string& at, xfs::Version version, kal_dir from, RunId run) {
+    auto names = carried_beneath(from, hiding_.names_of(run));
+    if (names.empty()) return version;
+    const auto all = scope.compare(xfs::Version{}, version);
+    if (!all) return wrong(at, all.error());
+    for (const auto& c : *all) std::erase(names, c.path);    // hidden from that one as well: it is in the version as it is, and there with marks
+    if (names.empty()) return version;
+    auto with = scope.merge(version, version, version, version.label, {.ours = {}, .theirs = {}, .made = std::move(names), .in = from});
+    if (!with) return wrong(at, with.error());
+    return std::move(with->version);
+}
+
+std::expected<Versions::Begin, Problems> Versions::begin_with(const Question& q, const Place& p, const std::optional<xfs::Version>& kept, const Working& owner) {
+    std::error_code   none;
+    const std::vector tops {p.at, plain(std::filesystem::weakly_canonical(p.at, none).string())};
+    Begin             out;
+    while (true) {
+        auto scope = scope_of(p.at, q.run);
+        if (!scope) return wrong(p.at, scope.error());
+        std::expected<xfs::Version, Problems> version = std::unexpected(Problems{});
+        if (kept) version = *kept;
+        else if (!owner) version = recorded(*scope, p.at, std::format("before run {}", q.run), &out.notes);
+        else {
+            const auto id = xfs::ContentId::parse(p.version);
+            auto       of = id ? scope->version(*id) : xfs::Result<xfs::Version>{xfs::fail(xfs::Cause::invalid, "names no version")};
+            if (!of) return wrong(p.at, of.error());
+            version = with_carried(*scope, p.at, std::move(*of), owner->directory(), q.run);
+        }
+        if (!version) return std::unexpected(version.error());
+        out.version = std::move(*version);
+        auto names = hiding_.names_of(q.run);
+        if (names.empty()) return out;
+        const auto links = links_in(*scope, p.at, out.version);
+        if (!links) return std::unexpected(links.error());
+        // What somebody typed, for what they are told; and all there is by now, of which there may be more with each version.
+        const auto typed = names | std::views::filter([](const std::string& n) { return !n.starts_with('/'); }) | std::ranges::to<std::vector>();
+        out.led          = led(typed, *links, tops);
+        const auto more  = led(names, *links, tops).to;
+        if (more.empty()) return out;
+        names.append_range(more | std::views::keys);
+        hiding_.name(q.run, std::move(names));
+        if (kept) return out;    // it was made with them
+    }
+}
+
+// A branch of each place, for the run and called after it. Asked again, after one of the programs between ended,
+// the answer is the branch there is.
+Answer Versions::derive(const Question& q, Handles&, Handles& out) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
+    if (auto read = hiding_.read_rules(); !read) return std::unexpected(read.error());
+    Json files = Json::array();
+    bool made_now = false;
+    for (const auto& p : q.places) {
+        const auto name = branch_of(q.run);
+        auto       scope = scope_of(p.at, q.run);
+        if (!scope) return wrong(p.at, scope.error());
+        auto began = scope->kept(name);
+        if (!began) return wrong(p.at, began.error());
+        std::expected<Working, Problems> work = std::unexpected(Problems{});
+        if (*began) work = working(q.run, p.at);
+        Working owner;
+        if (!work && !p.version.empty()) {
+            auto of = working(q.of.value_or(0), p.at);
+            if (!of) return std::unexpected(of.error());
+            owner = std::move(*of);
+            // What was hidden from whoever asked is hidden from this one, whatever has become of it there.
+            hiding_.keep(q.run, p.at, hiding_.kept(q.of.value_or(0), p.at));
+        }
+        auto begin = begin_with(q, p, work ? *began : std::nullopt, owner);
+        if (!begin) return std::unexpected(begin.error());
+        const auto as_it_is = std::make_shared<std::vector<std::string>>();
+        scope = scope_of(p.at, q.run, as_it_is);
+        if (!scope) return wrong(p.at, scope.error());
+        if (!work) {
+            const auto from = owner ? xfs::open_directory(owner->directory(), "") : named_directory(p.at);
+            if (!from) return wrong(p.at, from.error());
+            if (auto kept = scope->keep(name, begin->version); !kept) return wrong(p.at, kept.error());
+            auto made = scope->derive(begin->version, name, {.unseen = p.hidden, .read_only = p.read_only, .only = {}}, from->get());
+            if (!made) return wrong(p.at, made.error());
+            work = std::make_shared<xfs::WorkingDirectory>(std::move(*made));
+            made_now = true;
+            const std::scoped_lock held{lock_};
+            open_.insert_or_assign({q.run, p.at}, *work);
+        }
+        const auto given_marks = hiding_.given(*scope, p.at, **work);
+        if (!given_marks) return std::unexpected(given_marks.error());
+        hiding_.keep(q.run, p.at, *given_marks);
+        for (const auto& path : (*work)->unplaced()) begin->notes.push_back({{"path", path}, {"what", "cannot be held here beside another name"}});
+        auto notes = hiding_.told_first(q.run, p.at, *given_marks, *as_it_is, begin->led);
+        notes.insert(notes.end(), begin->notes.begin(), begin->notes.end());
+        Json one = named(p.at, **work);
+        one.update({{"began", begin->version.id.text()}, {"marked", *given_marks | std::views::keys | std::ranges::to<std::vector>()}, {"hiding", hiding_.names_of(q.run)}, {"notes", std::move(notes)}});
+        files.push_back(std::move(one));
+        out.push_back(given((*work)->directory()));
+    }
+    if (made_now)
+        for (auto& note : of_git(q)) files.front()["notes"].push_back(std::move(note));
+    return files;
+}
+
+// Of the files that are hidden and that git tracks in the repository at the project's top: git is told that they are not there,
+// and whoever started the run that git has them.
+Json Versions::of_git(const Question& q) {
+    const auto& top  = q.places.front();
+    const auto  work = top.hidden.empty() ? std::unexpected(Problems{}) : working(q.run, top.at);
+    if (!work) return Json::array();
+    // The repository is in the project, or in another directory that is branched, which a file or a link there names.
+    const auto                 here = (*work)->directory();
+    const auto                 info = xfs::look(here, ".git");
+    std::optional<std::string> named;
+    if (info && info->node == xfs::Node::link) named = xfs::read_link(here, ".git").transform([&](std::string to) { return beneath(std::move(to), top.at); }).value_or("");
+    if (info && info->node == xfs::Node::file && info->size < 4096) named = named_in(xfs::read_text(here, ".git").value_or(""), top.at).value_or("");
+    auto git = beneath(given(here), ".git");
+    if (named) {
+        const auto in    = std::ranges::find_if(q.places, [&](const Place& p) { return subos::below(*named, p.at).has_value(); });
+        const auto other = in == q.places.end() ? std::unexpected(Problems{}) : working(q.run, in->at);
+        if (!other) return Json::array();
+        const auto rest = *subos::below(*named, in->at);
+        git = beneath(given((*other)->directory()), rest.empty() ? "." : rest);
+    }
+    if (!git.valid()) return Json::array();
+    const auto absent = tell_git((*work)->directory(), kal_dir{static_cast<std::uintptr_t>(git.value())}, top.hidden, home_.versions());
+    if (absent.names.empty()) return Json::array();
+    const auto more = absent.names.size() - 1;
+    return Json::array({{{"path", absent.names.front()},
+                         {"what", std::format("{}not there for the run, which finds what was committed of {} in the repository{}", more == 0 ? "is " : std::format("and {} more are ", more), more == 0 ? "it" : "them",
+                                              absent.known ? "" : "; git there takes them for removed")}}});
+}
+
+// The directories themselves, for another program that is to work where the run does.
+Answer Versions::files(const Question& q, Handles&, Handles& out) {
+    Json names = Json::array();
+    for (const auto& p : q.places) {
+        auto work = working(q.run, p.at);
+        if (!work) return std::unexpected(work.error());
+        names.push_back(named(p.at, **work));
+        out.push_back(given((*work)->directory()));
+    }
+    return names;
+}
+
+// The same as they were when the run began: to be read.
+Answer Versions::began(const Question& q, Handles&, Handles& out) {
+    Json names = Json::array();
+    for (const auto& p : q.places) {
+        // With what was hidden from the run then: its branch says that.
+        if (auto work = working(q.run, p.at); !work) return std::unexpected(work.error());
+        auto scope = scope_of(p.at, q.run);
+        if (!scope) return wrong(p.at, scope.error());
+        const auto version = began_with(*scope, q.run, p.at);
+        if (!version) return std::unexpected(version.error());
+        auto laid = scope->freeze(*version);
+        if (!laid) return wrong(p.at, laid.error());
+        names.push_back({{"at", p.at}});
+        out.push_back(given(laid->get()));
+        const std::scoped_lock held{lock_};
+        laid_.insert_or_assign(history_of(p.at) + version->id.text(), std::move(*laid));
+    }
+    return names;
+}
+
+Answer Versions::commit(const Question& q, Handles&, Handles&) {
+    Json out = Json::array();
+    for (const auto& p : q.places) {
+        auto work = working(q.run, p.at);
+        if (!work) return std::unexpected(work.error());
+        const auto done = (*work)->commit(q.more.value("label", std::string{}));
+        if (!done) return wrong(p.at, done.error());
+        out.push_back({{"at", p.at}, {"version", done->version.id.text()}});
+    }
+    return out;
+}
+
+// ── what a run changed ───────────────────────────────────────────────
+
+std::expected<std::vector<xfs::Change>, Problems> Versions::changed(RunId run, const std::string& at, Json* into) {
+    auto scope = scope_of(at, run);
+    if (!scope) return wrong(at, scope.error());
+    const auto from = began_with(*scope, run, at);
+    if (!from) return std::unexpected(from.error());
+    auto work = working(run, at);
+    if (!work) return std::unexpected(work.error());
+    auto now = (*work)->changes(*from);
+    if (!now) return wrong(at, now.error());
+    if (into) {
+        Json left = Json::array();
+        for (const auto& r : now->refused) left.push_back({{"path", r.path}, {"why", xfs::name_of(r.why)}});
+        *into = {{"at", at}, {"changes", to_json(now->changes)}, {"left", std::move(left)}, {"notes", to_json(now->notes)}};
+    }
+    {
+        auto by_path = now->changes | std::views::transform([](const auto& c) { return std::pair{c.path, c}; })
+                     | std::ranges::to<std::map<std::string, xfs::Change, std::less<>>>();
+        const std::scoped_lock held{lock_};
+        last_.insert_or_assign({run, at}, std::move(by_path));
+    }
+    return std::move(now->changes);
+}
+
+// The repositories the run's directories held when it began, and of each whether what it says of its commits and
+// branches is another now; and those the run made. `changed`: every name that differs, from the root; `come`: what differs in
+// the project.
+Json Versions::repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come) {
+    Json out = Json::array();
+    std::set<std::string> known;
+    const auto text_at = [&](const std::string& name) -> std::optional<std::string> {
+        for (const auto& p : q.places) {
+            const auto rest = subos::below(name, p.at);
+            if (!rest) continue;
+            auto       scope = scope_of(p.at, q.run);
+            const auto from  = scope ? scope->kept(branch_of(q.run)) : xfs::Result<std::optional<xfs::Version>>{std::nullopt};
+            const auto laid  = from && *from ? scope->freeze(**from) : xfs::Result<xfs::Directory>{xfs::Directory{}};
+            const auto text  = laid && *laid ? xfs::read_text(laid->get(), *rest) : xfs::Result<std::string>{""};
+            if (text && !text->empty()) return *text;
+        }
+        return std::nullopt;
+    };
+    const auto& top   = q.places.front();
+    auto        scope = scope_of(top.at, q.run);
+    const auto  from  = scope ? scope->kept(branch_of(q.run)) : xfs::Result<std::optional<xfs::Version>>{std::nullopt};
+    const auto  all   = from && *from ? scope->compare(xfs::Version{}, **from) : xfs::Result<std::vector<xfs::Change>>{};
+    if (!all) return out;
+    for (const auto& c : *all) {
+        if (c.path != ".git" && !c.path.ends_with("/.git")) continue;
+        const auto at  = c.path == ".git" ? top.at : std::format("{}/{}", top.at, c.path.substr(0, c.path.size() - 5));
+        known.insert(at);
+        std::string own = at + "/.git";
+        if (c.after->kind == xfs::Kind::file)
+            if (const auto text = text_at(own))
+                if (const auto named = named_in(*text, at)) own = *named;
+        std::string shared = own;
+        if (const auto common = text_at(own + "/commondir")) shared = beneath(common->substr(0, common->find_first_of("\r\n")), own);
+        const auto beneath_it = [&](const std::string& directory) {
+            const auto it = changed.lower_bound(directory + "/");
+            return it != changed.end() && it->starts_with(directory + "/");
+        };
+        const bool moved = std::ranges::any_of(std::array{own, shared}, [&](const auto& git) {
+            return changed.contains(git + "/HEAD") || changed.contains(git + "/packed-refs") || beneath_it(git + "/refs") || beneath_it(git + "/reftable");
+        });
+        out.push_back({{"at", at}, {"git", own}, {"moved", moved}});
+    }
+    // One the run made is a directory with a HEAD in it. Where `.git` is a file the repository lies elsewhere, as that of a
+    // submodule does: git makes it again from what is committed.
+    for (const auto& c : come) {
+        const auto at = c.path == ".git" ? top.at : c.path.ends_with("/.git") ? std::format("{}/{}", top.at, c.path.substr(0, c.path.size() - 5)) : std::string{};
+        if (at.empty() || known.contains(at) || !c.after || c.after->kind != xfs::Kind::directory || !changed.contains(at + "/.git/HEAD")) continue;
+        if (c.path != ".git" && of_a_repository(c.path.substr(0, c.path.size() - 5))) continue;    // within another's own
+        out.push_back({{"at", at}, {"git", at + "/.git"}, {"moved", true}, {"new", true}});
+    }
+    return out;
+}
+
+Answer Versions::changes(const Question& q, Handles&, Handles&) {
+    Json out {{"places", Json::array()}};
+    std::set<std::string>    names;
+    std::vector<xfs::Change> of_the_project;
+    for (const auto& p : q.places) {
+        Json one;
+        auto all = changed(q.run, p.at, &one);
+        if (!all) return std::unexpected(all.error());
+        for (const auto& c : *all) names.insert(p.at + "/" + c.path);
+        // What differs in a repository's own directory is told as that, not by name.
+        if (out["places"].empty()) {
+            out["places"].push_back(std::move(one));
+            of_the_project = std::move(*all);
+        }
+    }
+    out["repositories"] = repositories(q, names, of_the_project);
+    return out;
+}
+
+// How files of the project differ, in the order they are asked for.
+Answer Versions::texts(const Question& q, Handles&, Handles&) {
+    constexpr std::uint64_t kMost = 4 << 20;
+    const auto& at = q.places.front().at;
+    auto scope = scope_of(at, q.run);
+    if (!scope) return wrong(at, scope.error());
+    auto work = working(q.run, at);
+    if (!work) return std::unexpected(work.error());
+    const bool known = [&] { const std::scoped_lock held{lock_}; return last_.contains({q.run, at}); }();
+    if (!known)
+        if (const auto all = changed(q.run, at, nullptr); !all) return std::unexpected(all.error());
+    const auto kept = hiding_.kept(q.run, at);
+    Json out = Json::array();
+    for (const auto& path : q.more.value("paths", std::vector<std::string>{})) {
+        std::optional<xfs::Change> change;
+        {
+            const std::scoped_lock held{lock_};
+            const auto& last = last_.at({q.run, at});
+            if (const auto it = last.find(path); it != last.end()) change = it->second;
+        }
+        Json one {{"path", path}};
+        const bool secret = kept.contains(path);
+        const auto text_of = [&](const std::optional<xfs::Entry>& entry, bool now) -> std::optional<std::string> {
+            if (!entry || entry->kind == xfs::Kind::directory) return "";
+            if (entry->size > kMost) return std::nullopt;
+            if (now && entry->kind == xfs::Kind::link) return xfs::read_link((*work)->directory(), path).transform([](auto t) { return t + "\n"; }).value_or("");
+            if (now) return xfs::read_text((*work)->directory(), path).value_or("");
+            auto source = scope->content(entry->content);
+            std::string all;
+            std::vector<std::byte> piece(1 << 16);
+            for (std::size_t n = 1; source && n != 0;) {
+                n = (*source)->read(piece).value_or(0);
+                all.append(reinterpret_cast<const char*>(piece.data()), n);
+            }
+            return entry->kind == xfs::Kind::link ? all + "\n" : all;
+        };
+        if (change) {
+            auto before = text_of(change->before, false), after = text_of(change->after, true);
+            // Of a file the run has with marks, marks are shown on both sides.
+            for (auto* side : {&before, &after})
+                if (secret && *side) *side = hiding_.shown(q.run, at, path, **side);
+            const auto lines  = before && after ? xfs::difference(*before, *after) : std::nullopt;
+            if (lines) one.update({{"text", lines->text}, {"added", lines->added}, {"removed", lines->removed}});
+            one["what"] = xfs::name_of(change->what);
+        }
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+// ── its changes are taken, or dropped ────────────────────────────────
+
+// A taking that is under way: into whose branch, or a person's directory (0), and the versions that were made for it. What is
+// written is one of these and nothing else, whoever asks. It is on the disk, for this program ends while a person thinks.
+struct Under_way {
+    RunId       into { 0 };
+    std::string ours, theirs, merged;
+
+    static std::optional<Under_way> read(const std::filesystem::path& file) {
+        const auto text = read_file(file);
+        const auto json = text && *text ? read_json(**text) : Json{};
+        if (!json.is_object()) return std::nullopt;
+        return Under_way{json.value("into", RunId{0}), json.value("ours", std::string{}), json.value("theirs", std::string{}), json.value("merged", std::string{})};
+    }
+    std::expected<void, std::string> write(const std::filesystem::path& file) const {
+        std::error_code ignored;
+        std::filesystem::create_directories(file.parent_path(), ignored);
+        return write_file(file, Json{{"into", into}, {"ours", ours}, {"theirs", theirs}, {"merged", merged}}.dump());
+    }
+};
+
+// The name what was merged is kept under until it is written.
+std::string merged_for(RunId run) { return std::format("merged-{}", run); }
+
+std::unexpected<Problems> no_taking(RunId run) {
+    return refused(std::format("run {}", run), "is taken by nobody now, or another taking of it began since", std::format("luban take {}", run));
+}
+
+// Both sides as versions, and what each changed since the run began: the run's branch, and the directory of whoever
+// takes, which is a person's or the branch of the run that asks (`of`).
+Answer Versions::meet(const Question& q, Handles&, Handles&) {
+    const auto& at = q.places.front().at;
+    auto scope = scope_of(at, q.run);
+    if (!scope) return wrong(at, scope.error());
+    const auto from = began_with(*scope, q.run, at);
+    if (!from) return std::unexpected(from.error());
+    auto work = working(q.run, at);
+    if (!work) return std::unexpected(work.error());
+    const auto theirs = (*work)->commit(std::format("run {}", q.run));
+    if (!theirs) return wrong(at, theirs.error());
+    std::expected<xfs::Version, Problems> ours = std::unexpected(Problems{});
+    if (q.of) {
+        auto own = working(*q.of, at);
+        if (!own) return std::unexpected(own.error());
+        auto done = (*own)->commit(std::format("before run {} was taken", q.run));
+        if (!done) return wrong(at, done.error());
+        ours = with_carried(*scope, at, std::move(done->version), (*own)->directory(), q.run);
+    } else {
+        ours = recorded(*scope, at, std::format("before run {} was taken", q.run), nullptr);
+    }
+    if (!ours) return std::unexpected(ours.error());
+    const auto come = scope->compare(*from, theirs->version), mine = scope->compare(*from, *ours);
+    if (!come) return wrong(at, come.error());
+    if (!mine) return wrong(at, mine.error());
+    std::set<std::string> names;
+    for (const auto& c : *come) names.insert(at + "/" + c.path);
+    for (const auto& p : q.places | std::views::drop(1)) {
+        const auto all = changed(q.run, p.at, nullptr);
+        if (!all) return std::unexpected(all.error());
+        for (const auto& c : *all) names.insert(p.at + "/" + c.path);
+    }
+    Json left = Json::array();
+    for (const auto& r : theirs->refused) left.push_back({{"path", r.path}, {"why", xfs::name_of(r.why)}});
+    const auto secrets = hiding_.kept(q.run, at);
+    const Under_way under_way {.into = q.of.value_or(0), .ours = ours->id.text(), .theirs = theirs->version.id.text(), .merged = {}};
+    if (const auto kept = under_way.write(home_.under_way(q.run)); !kept) return refused(std::format("run {}", q.run), std::format("cannot be taken: {}", kept.error()));
+    const auto marks = secrets | std::views::values | std::views::join | std::views::transform(&Secret::mark) | std::ranges::to<std::set<std::string>>();
+    return Json{{"notes", of_marks(*scope, secrets, *come, *mine)}, {"marks", marks}, {"at", at}, {"ours", ours->id.text()}, {"theirs", theirs->version.id.text()}, {"come", to_json(*come)},
+                {"mine", to_json(*mine)}, {"left", std::move(left)}, {"repositories", repositories(q, names, *come)}};
+}
+
+std::expected<xfs::Version, Problems> version_in(xfs::Scope& scope, const std::string& at, const std::string& text) {
+    const auto id = xfs::ContentId::parse(text);
+    auto version  = id ? scope.version(*id) : xfs::Result<xfs::Version>{xfs::fail(xfs::Cause::invalid, std::format("`{}` names no version", text))};
+    if (!version) return wrong(at, version.error());
+    return std::move(*version);
+}
+
+// One version of the two: by file, but for the names whoever takes has settled otherwise.
+Answer Versions::merge(const Question& q, Handles& brought, Handles&) {
+    const auto& at = q.places.front().at;
+    auto scope = scope_of(at, q.run);
+    if (!scope) return wrong(at, scope.error());
+    auto under_way = Under_way::read(home_.under_way(q.run));
+    if (!under_way || under_way->into != q.of.value_or(0) || under_way->ours != q.more.value("ours", std::string{}) || under_way->theirs != q.more.value("theirs", std::string{})) return no_taking(q.run);
+    const auto from = began_with(*scope, q.run, at);
+    const auto ours = version_in(*scope, at, under_way->ours), theirs = version_in(*scope, at, under_way->theirs);
+    for (const auto* v : {&from, &ours, &theirs})
+        if (!*v) return std::unexpected(v->error());
+    const auto settled = q.more.value("settled", Json::object());
+    const auto made    = brought.empty() ? xfs::Directory{} : taken(std::move(brought.front()));
+    const auto names   = [&](const char* of) { return settled.value(of, std::vector<std::string>{}); };
+    auto       here = names("ours"), of_git = made ? names("made") : std::vector<std::string>{};
+    // A file the run had with marks is not removed, and is not what git has of it either: that would be the marks.
+    auto work = working(q.run, at);
+    if (!work) return std::unexpected(work.error());
+    std::vector<std::string> stay, replaced;    // of those that stay, those where the run has a directory now
+    if (const auto marked = (*work)->given() | std::views::transform(&xfs::GivenFile::path) | std::ranges::to<std::set<std::string>>(); !marked.empty()) {
+        const auto come = scope->compare(*from, *theirs);
+        if (!come) return wrong(at, come.error());
+        for (const auto& c : *come) {
+            if (!is_gone(c) || !marked.contains(c.path)) continue;
+            if (c.after && c.after->kind == xfs::Kind::directory && !std::ranges::contains(here, c.path)) replaced.push_back(c.path);
+            stay.push_back(c.path);
+        }
+        here.append_range(stay);
+        std::erase_if(of_git, [&](const std::string& name) { return marked.contains(name); });
+    }
+    const auto merged = scope->merge(*from, *ours, *theirs, std::format("run {} taken", q.run), {.ours = std::move(here), .theirs = names("theirs"), .made = std::move(of_git), .in = made.get()});
+    if (!merged) return wrong(at, merged.error());
+    const auto change = scope->compare(*ours, merged->version);
+    if (!change) return wrong(at, change.error());
+    Json conflicts = Json::array();
+    for (const auto& c : merged->conflicts) {
+        Json one {{"path", c.path}, {"clash", xfs::name_of(c.clash)}};
+        // The directory of one that stays cannot become something else, whichever side is chosen.
+        if (const auto it = std::ranges::find_if(stay, [&](const std::string& s) { return s.starts_with(c.path + "/"); }); it != stay.end()) one["holds"] = *it;
+        conflicts.push_back(std::move(one));
+    }
+    // What the run made beneath the name of a file that stays has no place here: it is left by whoever says so, and not unsaid.
+    for (const auto& path : replaced) conflicts.push_back({{"path", path}, {"clash", xfs::name_of(xfs::Clash::kinds)}, {"holds", path}});
+    // It is held by its name until it is written: nothing else holds it.
+    if (const auto kept = scope->keep(merged_for(q.run), merged->version); !kept) return wrong(at, kept.error());
+    under_way->merged = merged->version.id.text();
+    if (const auto kept = under_way->write(home_.under_way(q.run)); !kept) return refused(std::format("run {}", q.run), std::format("cannot be taken: {}", kept.error()));
+    return Json{{"merged", merged->version.id.text()}, {"conflicts", std::move(conflicts)}, {"changes", to_json(*change)}};
+}
+
+Answer Versions::write(const Question& q, Handles&, Handles&) {
+    const auto& at = q.places.front().at;
+    auto scope = scope_of(at, q.run);
+    if (!scope) return wrong(at, scope.error());
+    const auto under_way = Under_way::read(home_.under_way(q.run));
+    if (!under_way || under_way->merged.empty() || under_way->into != q.of.value_or(0) || under_way->ours != q.more.value("ours", std::string{}) || under_way->merged != q.more.value("merged", std::string{})) return no_taking(q.run);
+    const auto ours = version_in(*scope, at, under_way->ours), merged = version_in(*scope, at, under_way->merged);
+    if (!ours) return std::unexpected(ours.error());
+    if (!merged) return std::unexpected(merged.error());
+    Working        own;
+    xfs::Directory theirs;
+    if (q.of) {
+        auto work = working(*q.of, at);
+        if (!work) return std::unexpected(work.error());
+        own = std::move(*work);
+        hiding_.hand_on(q.run, *q.of, at, [&](const std::string& path) { return xfs::read_text(own->directory(), path).value_or(""); });
+    } else {
+        auto to = named_directory(at);
+        if (!to) return wrong(at, to.error());
+        theirs = std::move(*to);
+    }
+    const std::scoped_lock one{one_at_a_time(at)};
+    const auto time = q.more.value("fresh", true) ? xfs::Time::of_the_writing : xfs::Time::of_the_version;
+    const auto written = own ? scope->write_back(*merged, *own, *ours, time) : scope->write_back(*merged, theirs.get(), *ours, time);
+    if (own) {
+        // What came with marks is hidden from now on from all that comes of the run it was written to, wherever it goes there.
+        const auto now = hiding_.given(*scope, at, *own);
+        if (!now) return std::unexpected(now.error());
+        hiding_.keep(*q.of, at, *now);
+    }
+    if (!written) return wrong(at, written.error());
+    // What was taken last can be looked at again. It is written once.
+    static_cast<void>(scope->keep("taken", *merged));
+    over_with(*scope, q.run);
+    return Json{{"written", written->written.size()}, {"removed", written->removed.size()}, {"before", written->before.id.text()}, {"notes", to_json(written->notes)}};
+}
+
+// Nothing is under way of a run's changes any more.
+void Versions::over_with(xfs::Scope& scope, RunId run) {
+    std::error_code ignored;
+    std::filesystem::remove(home_.under_way(run), ignored);
+    static_cast<void>(scope.release(merged_for(run)));
+}
+
+// Nothing of a run's branches is left, but for what else has the same contents.
+Answer Versions::drop(const Question& q, Handles&, Handles&) {
+    for (const auto& p : q.places) {
+        auto scope = scope_of(p.at, q.run);
+        if (!scope) return wrong(p.at, scope.error());
+        {
+            const std::scoped_lock held{lock_};
+            open_.erase({q.run, p.at});
+            last_.erase({q.run, p.at});
+        }
+        if (auto gone = scope->drop(branch_of(q.run)); !gone) return wrong(p.at, gone.error());
+        if (auto gone = scope->release(branch_of(q.run)); !gone) return wrong(p.at, gone.error());
+        over_with(*scope, q.run);
+    }
+    hiding_.forget(q.run);
+    dropped_ = true;
+    return Json::object();
+}
+
+// ── asked and answered ───────────────────────────────────────────────
+
+void Versions::attend(xbus::Call call, Verb verb) {
+    ++attending_;
+    std::thread([this, call = std::move(call), verb]() mutable {
+        auto    brought = call.take_handles();
+        Handles out;
+        Answer  said = refused("the question", "does not read");
+        try {
+            const auto json = read_json(call.body());
+            Question q {.run = json.at("run").get<RunId>(), .of = std::nullopt, .places = {}, .more = json};
+            if (const auto of = json.find("of"); of != json.end() && !of->is_null()) q.of = of->get<RunId>();
+            for (const auto& p : json.at("places"))
+                q.places.push_back({.at = p.at("at").get<std::string>(), .hidden = p.value("hidden", std::vector<std::string>{}),
+                                    .read_only = p.value("read_only", std::vector<std::string>{}), .version = p.value("version", std::string{})});
+            for (const auto& one : json.value("hiding", Json::array())) hiding_.name(one.at("run").get<RunId>(), one.at("in").get<std::vector<std::string>>());
+            const std::shared_lock use{using_};
+            if (!q.places.empty()) said = (this->*verb)(q, brought, out);
+        } catch (const Json::exception& e) {
+            said = refused("the question", e.what());
+        }
+        answer_call(call, said, std::move(out));
+        asked_ = Clock::now().time_since_epoch().count();
+        --attending_;
+    }).detach();
+}
+
+void Versions::run(Over& over) {
+    auto node = xbus::Node::connect({.name = "luban-versions", .router = name_in(home_.bus()), .patient = true});
+    if (!node) return;
+    node_ = std::move(*node);
+    constexpr std::pair<std::string_view, Verb> verbs[] = {
+        {"look", &Versions::look}, {"derive", &Versions::derive}, {"files", &Versions::files}, {"began", &Versions::began},
+        {"commit", &Versions::commit}, {"changes", &Versions::changes}, {"texts", &Versions::texts}, {"meet", &Versions::meet},
+        {"merge", &Versions::merge}, {"write", &Versions::write}, {"drop", &Versions::drop}};
+    for (const auto& [name, verb] : verbs)
+        static_cast<void>(node_->offer(std::format("versions/{}", name), {}, [this, verb](xbus::Call c) { attend(std::move(c), verb); }));
+    // Last: who hears this may ask for the rest.
+    static_cast<void>(node_->offer("versions/hello", {}, [](xbus::Call c) {
+        c.reply(body_of(Json{{"protocol", kProtocol}}));
+        c.end();
+    }));
+    const auto since = [&] { return Clock::now().time_since_epoch() - Clock::duration{asked_.load()}; };
+    while (!over.within(100ms)) {
+        if (attending_ > 0 || since() < kIdle) continue;
+        if (!dropped_) break;
+        collect();    // what is asked meanwhile waits for it
+    }
+    for (const auto& [name, verb] : verbs) node_->withdraw(std::format("versions/{}", name));
+    node_->withdraw("versions/hello");
+    // What was asked before the names went is answered.
+    std::this_thread::sleep_for(50ms);
+    while (attending_ > 0) std::this_thread::sleep_for(10ms);
+    node_->close();
+}
+
+// What no version holds any more. One that ends before it was done leaves it to the next that drops something.
+void Versions::collect() {
+    const std::unique_lock alone{using_};
+    dropped_ = false;
+    {
+        const std::scoped_lock held{lock_};
+        open_.clear();
+        laid_.clear();
+    }
+    if (const auto done = store_.collect(); !done)
+        luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
+                                                 .fields = {{"what", "versions not collected"}, {"why", done.error().what}}});
+}
+
+}  // namespace
+
+std::expected<void, std::string> keep_versions(const Home& home, Over& over) {
+    const auto at = home.versions().string();
+    std::error_code ec;
+    std::filesystem::create_directories(home.versions(), ec);
+    const auto directory = named_directory(at);
+    if (!directory) return std::unexpected(std::format("{} cannot be opened: {}", at, directory.error().what));
+    auto store = xfs::Store::open(directory->get());
+    if (!store) return std::unexpected(std::format("{} cannot be opened: {}", at, store.error().what));
+    auto key = secrets_key(home);
+    if (!key) return std::unexpected(std::format("the key of the marks cannot be had: {}", key.error()));
+    Versions{home, std::move(*store), std::move(*key)}.run(over);
+    return {};
+}
+
+}  // namespace luban

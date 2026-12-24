@@ -1,10 +1,10 @@
 # What the cases that run luban for real share: the luban under test with a home of its own, projects of git's, and
 # the agents, which are the test program again.
 [package]
-namespace   = "luban.run"
+namespace   = "luban"
 name        = "test-support"
 version     = "0.1.0"
-description = "What the tests of luban's runs share"
+description = "What the cases that run luban share"
 license     = "Apache-2.0"
 
 [targets.test-support]
@@ -14,9 +14,11 @@ kind = "lib"
 sources = ["*.cppm"]
 
 [dependencies]
-luban.run.model = { path = "../../../../modules/model" }
-luban.run.link  = { path = "../../../../modules/link" }
-mcpplibs.mtest.workspace   = true
+luban.home                 = { path = "../../../../modules/home" }
+luban.run                  = { path = "../../../../modules/run" }
+luban.ipc                  = { path = "../../../../modules/ipc" }
+mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 luban.xbus.workspace       = true
 luban.subos-core.workspace = true
+mcpplibs.mtest.workspace   = true

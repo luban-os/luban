@@ -1,15 +1,15 @@
-// luban.run.take: what a run changed on its branch, taken or dropped by whoever asked for the run. A person takes it into
+// luban.changes.take: what a run changed on its branch, taken or dropped by whoever asked for the run. A person takes it into
 // their directory, and a program in a run into the branch that run works on: to it that is its directory, and the same
 // words do it.
 //
-// What is committed git brings (luban.run.git); the rest is merged by file with what the run began with. Everything
+// What is committed git brings (luban.changes.git); the rest is merged by file with what the run began with. Everything
 // that both sides changed and that does not join is said before anything is written.
-export module luban.run.take;
+export module luban.changes.take;
 
 import std;
-export import luban.run.branches;
+export import luban.changes.branches;
 
-export namespace luban::run {
+export namespace luban {
 
 struct Taking {
     bool files { false };      // the files alone, without the commits
@@ -44,17 +44,17 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
 // What goes is told in words: `3 files and its commits`. The answer is the manager's; nothing: they did not agree.
 std::expected<std::optional<Json>, Refused> drop(Outside& outside, RunId run, const Agree<std::string>& agree);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.home;
-import luban.run.places;
+import luban.home;
+import luban.provision.places;
 import luban.run.record;
 import luban.subos.core.path;
 import mcpplibs.os.dirs;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -231,4 +231,4 @@ std::expected<std::optional<Json>, Refused> drop(Outside& outside, RunId run, co
     return std::move(*done);
 }
 
-}  // namespace luban::run
+}  // namespace luban

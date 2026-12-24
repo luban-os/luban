@@ -2,8 +2,8 @@
 // its programs see and what a person does with it are what they are where this system holds a program itself. Where no
 // machine can be made these cases are skipped, with what is missing; LUBAN_E2E_MACHINE says that they are not to be.
 import std;
-import luban.run.first;
-import luban.run.test.terminal;
+import luban.ipc.protocol;
+import luban.test.terminal;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
@@ -192,7 +192,7 @@ UTest Machine__ItsToolsAreThereAsHere{"Machine.ItsToolsAreThereAsHere", tag{"mac
     const auto one = [](Json entry) { return Json{{"type", "program"}, {"versions", {{"1", std::move(entry)}}}}; };
     write(home / ".xlings.json", Json{{"versions", {{"tool", one({{"path", image.parent_path().string()}, {"file", "tool.oke"}, {"format", "ok"}})},
                                                     {"greets", one({{"path", script.parent_path().string()}, {"alias", {"greets --root=${XLINGS_DYNAMIC_SUBOS_DIR}"}}, {"envs", {{"GREETS", "says"}}}})}}}}.dump());
-    me.more.emplace_back("XLINGS_HOME", run::plain(home.string()));
+    me.more.emplace_back("XLINGS_HOME", luban::plain(home.string()));
     // Without the system's directories, the tools are all there is.
     me.both("only", "base = \"none\"\ntools = [\"xim:tool\"]\n");
     const Words steps {"list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"};
@@ -305,14 +305,14 @@ UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsLis
 
 UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
     const Anywhere me;
-    const auto     project = run::in_a_machine(run::plain(me.project.string()));
+    const auto     project = luban::in_a_machine(luban::plain(me.project.string()));
     const auto     said    = me.there(agent("does", {"where", ";", "read", "file", ";", "write", "file", "changed\n", ";", "write", "made", "there\n", ";", "read", "file", ";",
                                                      "variable", "HOME", ";", "variable", "LUBAN_HOME"}));
     expect(fatal(eq(said.status, 0))) << said.out << said.err;
     const auto told = lines(said.out);
     expect(fatal(eq(told.size(), 5uz))) << said.out;
     expect(eq(told[0], project) && eq(told[1], "original") && eq(told[2], "changed") && told[3].starts_with('/')) << said.out;
-    expect(eq(project != run::plain(me.project.string()), said.err.contains(std::format("at {}", project)))) << "it is said where the project is: " << said.err;
+    expect(eq(project != luban::plain(me.project.string()), said.err.contains(std::format("at {}", project)))) << "it is said where the project is: " << said.err;
     // What it changed is on its branch, and comes with a word.
     const auto id = std::to_string(me.last());
     expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.project / "made"));
@@ -346,7 +346,7 @@ UTest Machine__OneThatIsEndedOutrightIsOver{"Machine.OneThatIsEndedOutrightIsOve
     RunId counting = 0;
     auto  works  = there.start({"--in", "box"}, agent("count", {"tally"}), counting);
     const auto number = std::to_string(counting);
-    // Once its program has started its guard waits for how that ends.
+    // Once its program has started its supervisor waits for how that ends.
     expect(fatal(eventually([&] { return read(me.home.run(counting) / "machine/log").contains("first program after"); })));
     std::this_thread::sleep_for(1s);
     const auto began  = std::chrono::steady_clock::now();
@@ -418,7 +418,7 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
     }
     auto screen = me.at({81, 25}, {"attach", id});
     expect(screen.shows("<one> 70x20")) << screen.shown();
-    std::this_thread::sleep_for(500ms);    // the size goes to the guard, and from it into the machine
+    std::this_thread::sleep_for(500ms);    // the size goes to the supervisor, and from it into the machine
     screen.types("two\r");
     expect(screen.shows("<two> 81x25")) << screen.shown();
     // Another program, at a terminal of its own beside it.

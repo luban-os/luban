@@ -1,5 +1,5 @@
 [package]
-namespace   = "luban.run"
+namespace   = "luban"
 name        = "init"
 version     = "0.1.0"
 description = "luban-init: the first program in an environment and in a machine, and what starts the services and sees to them"
@@ -13,10 +13,11 @@ main = "src/main.cpp"
 sources = ["src/*.cppm"]
 
 [dependencies]
-luban.run.exec = { path = "../../modules/exec" }
-luban.run.model = { path = "../../modules/model" }
-luban.run.link = { path = "../../modules/link" }
+luban.home                 = { path = "../../modules/home" }
+luban.runner               = { path = "../../modules/runner" }
+luban.ipc                  = { path = "../../modules/ipc" }
+luban.provision            = { path = "../../modules/provision" }
 mcpplibs.openkal.workspace = true
-mcpplibs.os.workspace = true
-luban.xbus.workspace = true
-luban.journal.workspace = true
+mcpplibs.os.workspace      = true
+luban.xbus.workspace       = true
+luban.journal.workspace    = true

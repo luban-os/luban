@@ -1,5 +1,5 @@
 [package]
-namespace   = "luban.run"
+namespace   = "luban"
 name        = "service"
 version     = "0.1.0"
 description = "luban-service: the bus, the manager of runs, the versions of files and the network, a process each"
@@ -10,21 +10,26 @@ kind = "bin"
 main = "src/main.cpp"
 
 [build]
-sources = ["src/*.cppm"]
+sources = ["src/**/*.cppm"]
 
 [dependencies]
-luban.run.model = { path = "../../modules/model" }
-luban.run.link = { path = "../../modules/link" }
-mcpplibs.openkal.workspace = true
-mcpplibs.os.workspace = true
+luban.home                   = { path = "../../modules/home" }
+luban.run                    = { path = "../../modules/run" }
+luban.authority              = { path = "../../modules/authority" }
+luban.environment            = { path = "../../modules/environment" }
+luban.ipc                    = { path = "../../modules/ipc" }
+luban.secrets                = { path = "../../modules/secrets" }
+luban.provision              = { path = "../../modules/provision" }
+mcpplibs.openkal.workspace   = true
+mcpplibs.os.workspace        = true
 mcpplibs.tinyhttps.workspace = true
-openlifa.openas.workspace = true
-openbus.openbus.workspace = true
-luban.xbus.workspace = true
-luban.journal.workspace = true
-luban.sha.workspace = true
-luban.subos-core.workspace = true
-luban.xfs.workspace = true
+openlifa.openas.workspace    = true
+openbus.openbus.workspace    = true
+luban.xbus.workspace         = true
+luban.journal.workspace      = true
+luban.sha.workspace          = true
+luban.subos-core.workspace   = true
+luban.xfs.workspace          = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

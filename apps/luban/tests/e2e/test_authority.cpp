@@ -2,7 +2,7 @@
 // the owner let answer; the admin may nearly all its owner may; nobody answers for themselves, nobody starts one that may
 // do more; whoever sees what runs may stop it, and anybody may stop everything.
 import std;
-import luban.run.test;
+import luban.test;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 
@@ -53,14 +53,14 @@ RunId changed_in(const Luban& luban, const fs::path& app, std::vector<std::strin
 }
 
 // An answer as a line, whichever side it has.
-std::string said(const std::expected<Json, run::Problems>& answer) { return answer ? answer->dump() : run::text_of(answer.error()); }
+std::string said(const std::expected<Json, luban::Problems>& answer) { return answer ? answer->dump() : luban::text_of(answer.error()); }
 
 // What the manager answers the person, who may ask in the place of a run.
-auto in_place_of(const run::Outside& outside, RunId asker) {
+auto in_place_of(const luban::Outside& outside, RunId asker) {
     return [&outside, asker](std::string_view verb, RunId of, Json with = Json::object()) mutable {
         with["run"] = of;
         with["for"] = asker;
-        return const_cast<run::Outside&>(outside).ask(verb, with);
+        return const_cast<luban::Outside&>(outside).ask(verb, with);
     };
 }
 
@@ -87,15 +87,15 @@ UTest Authority__OneYesIsOneTaking{"Authority.OneYesIsOneTaking", tag{"authority
     expect(fatal(inner != all.end()));
     const auto of = inner->first, asker = *inner->second.parent;
     write(luban.home.root / "may.toml", "cap = \"external\"\n");
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     auto ask = in_place_of(*manager, asker);
     // That it comes into one's own hands is no act: the parts are what is asked about, once.
     const auto yourself = ask("bring", of);
     expect(fatal(yourself.has_value() && yourself->value("yourself", false))) << said(yourself);
     const auto asked = ask("meet", of);
-    expect(fatal(!asked.has_value() && run::question_in(asked.error())));
-    expect(eq(luban({"allow", std::to_string(*run::question_in(asked.error()))}).status, 0));
+    expect(fatal(!asked.has_value() && luban::question_in(asked.error())));
+    expect(eq(luban({"allow", std::to_string(*luban::question_in(asked.error()))}).status, 0));
     const auto met = ask("meet", of);
     expect(fatal(met.has_value())) << said(met);
     const Json joins {{"ours", met->at("ours")}, {"theirs", met->at("theirs")}, {"settled", {{"ours", Json::array()}, {"theirs", Json::array()}, {"made", Json::array()}}}};
@@ -106,10 +106,10 @@ UTest Authority__OneYesIsOneTaking{"Authority.OneYesIsOneTaking", tag{"authority
     expect(fatal(written.has_value())) << said(written);
     for (const auto& [verb, with] : {std::pair{"merge", &joins}, std::pair{"write", &writes}}) {
         const auto again = ask(verb, of, *with);
-        expect(!again.has_value() && run::question_in(again.error())) << verb << " after the writing is another taking";
+        expect(!again.has_value() && luban::question_in(again.error())) << verb << " after the writing is another taking";
     }
     const auto decided = ask("decide", of, {{"outcome", "taken"}});
-    expect(decided.has_value() && luban.of(of).outcome == run::Outcome::taken) << said(decided);
+    expect(decided.has_value() && luban.of(of).outcome == luban::Outcome::taken) << said(decided);
     write(over, ".");
     static_cast<void>(works->wait());
 }};
@@ -120,13 +120,13 @@ UTest Authority__OnlyWhatWasMadeForItIsWritten{"Authority.OnlyWhatWasMadeForItIs
     const auto  app = luban.here / "app";
     write(app / "file", "original\n");
     const auto one = changed_in(luban, app, {"write", "one", "1\n"}), two = changed_in(luban, app, {"write", "two", "2\n"});
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     const auto ask = [&](std::string_view verb, RunId of, Json with = Json::object()) {
         with["run"] = of;
         return manager->ask(verb, with);
     };
-    const auto refused = [](const auto& answer) { return !answer.has_value() && run::text_of(answer.error()).contains("is taken by nobody now, or another taking of it began since"); };
+    const auto refused = [](const auto& answer) { return !answer.has_value() && luban::text_of(answer.error()).contains("is taken by nobody now, or another taking of it began since"); };
     const auto met = ask("meet", one), other = ask("meet", two);
     expect(fatal(met.has_value() && other.has_value())) << said(met) << said(other);
     const auto joins  = [&](const Json& theirs) { return Json{{"ours", met->at("ours")}, {"theirs", theirs}, {"settled", {{"ours", Json::array()}, {"theirs", Json::array()}, {"made", Json::array()}}}}; };
@@ -162,18 +162,18 @@ UTest Authority__AYesForOneWayOfTakingIsNoneForAnother{"Authority.AYesForOneWayO
             if (r.actor.contains("agent:dev")) asker = id;
         return asker != 0;
     })));
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     auto ask = in_place_of(*manager, asker);
     const auto plain = ask("bring", of);
-    expect(fatal(!plain.has_value() && run::question_in(plain.error())));
-    expect(eq(luban({"allow", std::to_string(*run::question_in(plain.error()))}).status, 0));
+    expect(fatal(!plain.has_value() && luban::question_in(plain.error())));
+    expect(eq(luban({"allow", std::to_string(*luban::question_in(plain.error()))}).status, 0));
     // What was let is not what would overwrite what the person has; nor the parts, where the asker chooses the way.
     for (const auto& way : {Json{{"theirs", true}, {"ignored", true}}, Json{{"ignored", true}}, Json{{"marks", true}}}) {
         const auto other = ask("bring", of, way);
-        expect(!other.has_value() && run::question_in(other.error())) << way.dump() << said(other);
+        expect(!other.has_value() && luban::question_in(other.error())) << way.dump() << said(other);
     }
-    expect(eq(read(app / "file"), "original\n") && luban.of(of).outcome == run::Outcome::undecided);
+    expect(eq(read(app / "file"), "original\n") && luban.of(of).outcome == luban::Outcome::undecided);
     const auto again = ask("bring", of);
     expect(again.has_value() && eq(again->value("status", -1), 0) && eq(read(app / "file"), "of the run\n")) << said(again);
     static_cast<void>(luban({"stop", "--now", std::to_string(asker)}));
@@ -185,15 +185,15 @@ UTest Authority__AWordThatIsNoDecisionDropsNothing{"Authority.AWordThatIsNoDecis
     const auto  app = luban.here / "app";
     write(app / "file", "original\n");
     const auto of = changed_in(luban, app, {"write", "file", "of the run\n"});
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     for (const auto* word : {"none", "kept", ""}) {
         const auto said_to = manager->ask("decide", {{"run", of}, {"outcome", word}});
-        expect(!said_to.has_value() && run::text_of(said_to.error()).contains("is neither")) << word << ' ' << said(said_to);
+        expect(!said_to.has_value() && luban::text_of(said_to.error()).contains("is neither")) << word << ' ' << said(said_to);
     }
     expect(luban.of(of).waits() && luban({"diff", std::to_string(of)}).out.contains("file"));
     const auto dropped = manager->ask("decide", {{"run", of}, {"outcome", "dropped"}});
-    expect(dropped.has_value() && luban.of(of).outcome == run::Outcome::dropped) << said(dropped);
+    expect(dropped.has_value() && luban.of(of).outcome == luban::Outcome::dropped) << said(dropped);
 }};
 
 UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedOnce", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-ADMIN-MAY"}, [] {
@@ -327,14 +327,14 @@ UTest Authority__TheAdminTakesChangesAndAsksWhereTheyWouldBeLost{"Authority.TheA
     expect(eq(takes.status, 0) && eq(read(app / "first"), "of the run\n") && questions(luban).empty()) << takes.out << takes.err;
     const Words drops {"drop", "--yes", std::to_string(second)};
     const auto  dropped = asks(luban, "admin", drops, direct);
-    expect(eq(dropped.status, kAsked) && luban.of(second).outcome == run::Outcome::undecided) << dropped.err;
+    expect(eq(dropped.status, kAsked) && luban.of(second).outcome == luban::Outcome::undecided) << dropped.err;
     // A program beside its environment has all a person may: that is asked for as well.
     const auto marks = luban.here / "marks";
     Words      beside {"run", "--beside", "--"};
     beside.append_range(agent("mark", {marks.string()}));
     const auto asked = asks(luban, "admin", beside);
     expect(eq(asked.status, kAsked) && asked.err.contains("beside") && size_of(marks) == 0u) << asked.err;
-    expect(eq(luban({"allow", "1"}).status, 0) && eq(asks(luban, "admin", drops, direct).status, 0) && luban.of(second).outcome == run::Outcome::dropped);
+    expect(eq(luban({"allow", "1"}).status, 0) && eq(asks(luban, "admin", drops, direct).status, 0) && luban.of(second).outcome == luban::Outcome::dropped);
     expect(eq(luban({"allow", "2"}).status, 0) && eq(asks(luban, "admin", beside).status, 0) && eventually([&] { return size_of(marks) == 1; }));
 }};
 
@@ -557,12 +557,12 @@ UTest Authority__WhatWasNotWrittenDidNotHappen{"Authority.WhatWasNotWrittenDidNo
         return asker != 0;
     })));
     const auto bring = [&](Json with = Json::object()) {
-        auto manager = run::Outside::manager(luban.home);
+        auto manager = luban::Outside::manager(luban.home);
         expect(fatal(manager.has_value()));
         return in_place_of(*manager, asker)("bring", of, std::move(with));
     };
     const auto asked = bring();
-    expect(fatal(!asked.has_value() && run::question_in(asked.error()))) << said(asked);
+    expect(fatal(!asked.has_value() && luban::question_in(asked.error()))) << said(asked);
     luban.end("runs");
     expect(fatal(eq(questions(luban).size(), 1uz))) << "the question is there for the manager that comes after";
 
@@ -576,7 +576,7 @@ UTest Authority__WhatWasNotWrittenDidNotHappen{"Authority.WhatWasNotWrittenDidNo
         fs::rename(aside, file);
     };
     const auto cannot = [](const auto& answer) {
-        return !answer.has_value() && !run::question_in(answer.error()) && run::text_of(answer.error()).contains("cannot be written, and nothing is done");
+        return !answer.has_value() && !luban::question_in(answer.error()) && luban::text_of(answer.error()).contains("cannot be written, and nothing is done");
     };
     block();
     for (const auto* word : {"allow", "deny"}) {
@@ -703,21 +703,21 @@ UTest Authority__SoMuchWaitsForTheOwnerAndNoMore{"Authority.SoMuchWaitsForTheOwn
             if (r.actor.contains("agent:dev")) asker = id;
         return asker != 0;
     })));
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     const auto restart = [&](int n) { return manager->ask("service-restart", {{"name", std::format("service-{}", n)}, {"for", asker}}); };
     for (int i = 1; i <= 20; ++i) {
         const auto one = restart(i);
-        expect(fatal(!one.has_value() && run::question_in(one.error()))) << i << ' ' << said(one);
+        expect(fatal(!one.has_value() && luban::question_in(one.error()))) << i << ' ' << said(one);
     }
     const auto more = restart(21);
-    expect(!more.has_value() && !run::question_in(more.error()) && run::text_of(more.error()).contains("20 questions of yours wait already")) << said(more);
+    expect(!more.has_value() && !luban::question_in(more.error()) && luban::text_of(more.error()).contains("20 questions of yours wait already")) << said(more);
     // Asked again it is the same question, and one that is answered makes room.
     const auto same = restart(1);
-    expect(!same.has_value() && run::question_in(same.error())) << said(same);
+    expect(!same.has_value() && luban::question_in(same.error())) << said(same);
     expect(eq(questions(luban).size(), 20uz) && eq(luban({"deny", "1"}).status, 0));
     const auto room = restart(21);
-    expect(!room.has_value() && run::question_in(room.error())) << said(room);
+    expect(!room.has_value() && luban::question_in(room.error())) << said(room);
     write(luban.here.parent_path() / "dev.enough", "");
     static_cast<void>(works->wait());
 }};
@@ -735,7 +735,7 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
     const auto starts = [&](const std::string& name) {
         // Not in the project: an agent works on a branch of that.
         const auto ready = luban.here.parent_path() / (name + "-ready"), over = luban.here.parent_path() / (name + "-over");
-        const auto waits = std::format("alias.waits=!while [ ! -f '{}' ]; do sleep 0.05; done", run::plain(over.generic_string()));
+        const auto waits = std::format("alias.waits=!while [ ! -f '{}' ]; do sleep 0.05; done", luban::plain(over.generic_string()));
         Words      steps {"luban", "run", "--detach", "--", "git", "-c", waits, "waits", ";", "luban", "run", "--detach", "--"};
         steps.append_range(agent("does", {"await", over.string()}));
         steps.append_range(Words{";", "say", ready.string(), ";", "await", over.string()});
@@ -749,19 +749,19 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
         return out;
     };
     auto first = starts("first"), second = starts("second");
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     const auto beside = [&](RunId from, int n) {
         const auto program = agent("exit", {std::to_string(n)});
-        return manager->ask("start", {{"path", program.front()}, {"arguments", program}, {"work", run::plain(luban.here.string())}, {"line", Json::object()}, {"beside", true}, {"for", from}});
+        return manager->ask("start", {{"path", program.front()}, {"arguments", program}, {"work", luban::plain(luban.here.string())}, {"line", Json::object()}, {"beside", true}, {"for", from}});
     };
-    const auto asked = [](const auto& answer) { return !answer.has_value() && run::question_in(answer.error()).has_value(); };
+    const auto asked = [](const auto& answer) { return !answer.has_value() && luban::question_in(answer.error()).has_value(); };
     for (int n = 1; n <= 20; ++n) {
         const auto one = beside(n <= 15 ? first.git : first.other, n);
         expect(fatal(asked(one))) << n << ' ' << said(one);
     }
     const auto more = beside(first.other, 21);
-    expect(!asked(more) && !more.has_value() && run::text_of(more.error()).contains("20 questions of yours wait already")) << said(more);
+    expect(!asked(more) && !more.has_value() && luban::text_of(more.error()).contains("20 questions of yours wait already")) << said(more);
     // Another run of the person's asks for itself: it is another agent, whose questions are its own.
     expect(asked(beside(second.git, 1)) && asked(beside(second.git, 30)));
     expect(eq(questions(luban).size(), 22uz));
@@ -796,7 +796,7 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
     expect(ended(luban, one) && eq(questions(luban).size(), 20uz));
     auto [two, two_program] = works("two");
     const auto full = beside(two, 200);
-    expect(!full.has_value() && run::text_of(full.error()).contains("20 questions of yours wait already")) << said(full);
+    expect(!full.has_value() && luban::text_of(full.error()).contains("20 questions of yours wait already")) << said(full);
     write(luban.here.parent_path() / "two.enough", "");
     static_cast<void>(two_program.wait());
 }};
@@ -819,7 +819,7 @@ UTest Authority__WhatWasWrittenIsForWhoeverMayComeToIt{"Authority.WhatWasWritten
     expect(fatal(eq(luban(above).status, 0)));
     const auto child = luban.runs(true).rbegin()->first;
     expect(fatal(ended(luban, child) && luban.of(child).parent.has_value()));
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     for (const auto asker : {child, *luban.of(child).parent}) {
         const auto seen = in_place_of(*manager, asker)("show", child, {{"last", true}});
@@ -829,7 +829,7 @@ UTest Authority__WhatWasWrittenIsForWhoeverMayComeToIt{"Authority.WhatWasWritten
     write(luban.home.root / "may.toml", "grants = [\"agent:dev=read#runs\", \"agent:dev=read#agents\", \"agent:lead=external#runs\", \"agent:lead=read#agents\"]\n");
     for (const auto* name : {"dev", "lead"}) expect(fatal(eq(luban({"agent", "new", name}).status, 0)));
 
-    const auto file = run::plain(session.string());
+    const auto file = luban::plain(session.string());
     expect(asks(luban, "dev", {"sessions"}).out.contains("a.md"));
     const auto kept = asks(luban, "dev", {"sessions", file});
     expect(ne(kept.status, 0) && !kept.out.contains(talked) && !kept.err.contains(talked) && kept.err.contains("come to a run's terminal")) << kept.out << kept.err;
@@ -858,13 +858,13 @@ UTest Authority__WhatAProgramAskedStaysForItsNextRun{"Authority.WhatAProgramAske
         const auto counter = luban.here.parent_path() / std::format("counter-{}", ++runs);
         RunId      id      = 0;
         auto       program = luban.start({}, agent("count", {counter.string()}), id);
-        auto       manager = run::Outside::manager(luban.home);
+        auto       manager = luban::Outside::manager(luban.home);
         expect(fatal(manager.has_value()));
         std::vector<std::uint32_t> out;
         for (int n = first; n <= last; ++n) {
             const auto what = agent("exit", {std::to_string(n)});
-            const auto said = manager->ask("start", {{"path", what.front()}, {"arguments", what}, {"work", run::plain(luban.here.string())}, {"line", Json::object()}, {"beside", true}, {"for", id}});
-            out.push_back(said ? 0 : run::question_in(said.error()).value_or(9999));
+            const auto said = manager->ask("start", {{"path", what.front()}, {"arguments", what}, {"work", luban::plain(luban.here.string())}, {"line", Json::object()}, {"beside", true}, {"for", id}});
+            out.push_back(said ? 0 : luban::question_in(said.error()).value_or(9999));
         }
         write(counter.string() + ".enough", "");
         static_cast<void>(program.wait());
@@ -933,7 +933,7 @@ UTest Authority__WhateverIsAskedIsAnsweredWithinItsRights{"Authority.WhateverIsA
     };
     const auto marks = (luban.here / "marks").string();
     const auto git_of = [&](const fs::path& at, Words words) {
-        Words all {"now", run::plain(at.string())};
+        Words all {"now", luban::plain(at.string())};
         all.append_range(words);
         return Json{{"run", run}, {"words", all}}.dump();
     };
@@ -950,10 +950,10 @@ UTest Authority__WhateverIsAskedIsAnsweredWithinItsRights{"Authority.WhateverIsA
         expect(ne(said.status, 0) && said.out.contains("is taken by luban")) << part << said.out;
         expect(raw("dev", part, Json{{"run", run}}.dump()).out.contains("is not there for whoever asks")) << part;
     }
-    expect(raw("admin", "decide", Json{{"run", run}, {"outcome", "taken"}}.dump()).out.contains("is taken by luban") && luban.of(run).outcome == run::Outcome::undecided);
+    expect(raw("admin", "decide", Json{{"run", run}, {"outcome", "taken"}}.dump()).out.contains("is taken by luban") && luban.of(run).outcome == luban::Outcome::undecided);
     expect(raw("dev", "bring", Json{{"run", run}}.dump()).out.contains("is not there for whoever asks") && eq(read(app / "file"), "original\n"));
     const auto takes = asks(luban, "admin", {"take", std::to_string(run)});
-    expect(eq(takes.status, 0) && takes.out.contains("taken: 1 file") && eq(read(app / "file"), "of the run\n") && luban.of(run).outcome == run::Outcome::taken) << takes.out << takes.err;
+    expect(eq(takes.status, 0) && takes.out.contains("taken: 1 file") && eq(read(app / "file"), "of the run\n") && luban.of(run).outcome == luban::Outcome::taken) << takes.out << takes.err;
 
     // It is decided about once it changes no more: whoever answers has read all of it.
     Words stays {"run", "--detach", "--branch", "--"};
@@ -974,17 +974,17 @@ UTest Authority__WhateverIsAskedIsAnsweredWithinItsRights{"Authority.WhateverIsA
     const auto itself = agent("exit", {"0"});
     const auto own    = luban.here / "own";
     fs::create_directories(own);
-    const auto beside = Json{{"path", itself.front()}, {"arguments", itself}, {"work", run::plain(own.string())}, {"line", {{"in", "branch"}}}, {"beside", true}}.dump();
+    const auto beside = Json{{"path", itself.front()}, {"arguments", itself}, {"work", luban::plain(own.string())}, {"line", {{"in", "branch"}}}, {"beside", true}}.dump();
     expect(raw("dev", "start", beside).out.contains("question 1") && raw("dev", "start", beside).out.contains("question 1"));
     expect(eq(luban({"allow", "1"}).status, 0));
-    write(own / ".git", "gitdir: " + run::plain((other / ".git").string()) + "\n");
+    write(own / ".git", "gitdir: " + luban::plain((other / ".git").string()) + "\n");
     const auto leads = raw("dev", "start", beside);
     expect(ne(leads.status, 0) && leads.out.contains("question 2")) << leads.out;
     fs::remove(own / ".git");
     expect(eq(raw("dev", "start", beside).status, 0));
 
     // Nobody begins as an agent they do not know of.
-    const Json as_admin {{"path", itself.front()}, {"arguments", itself}, {"work", run::plain(luban.here.string())}, {"line", {{"as", "admin"}}}};
+    const Json as_admin {{"path", itself.front()}, {"arguments", itself}, {"work", luban::plain(luban.here.string())}, {"line", {{"as", "admin"}}}};
     const auto passes = raw("dev", "start", as_admin.dump(), {"--in", "direct"});
     expect(ne(passes.status, 0) && passes.out.contains("agent admin is not there for whoever asks")) << passes.out;
 

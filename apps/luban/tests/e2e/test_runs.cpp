@@ -1,7 +1,7 @@
 // Runs, for real: this test program plays the agents, and the luban built beside it runs them, each case with a
 // home and a manager of its own. The same image is what every system runs.
 import std;
-import luban.run.test;
+import luban.test;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
@@ -72,7 +72,7 @@ UTest Run__WhatDoesNotStartIsExplained{"Run.WhatDoesNotStartIsExplained", tag{"r
     expect(eq(luban({"run", "--as", "nobody", "x"}).status, 125));
     // What was refused after a run was asked for is written down as that.
     for (const auto& r : luban.runs(true) | std::views::values)
-        expect(eq(r.ending->how, How::refused) && !r.ending->why.empty()) << run::to_json(r).dump();
+        expect(eq(r.ending->how, How::refused) && !r.ending->why.empty()) << luban::to_json(r).dump();
 }};
 
 // Asked for as text, it is started with the words it was given or not at all.
@@ -182,7 +182,7 @@ UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}
     expect(eq(luban.of(two).state, State::ended));
 }};
 
-UTest Run__ARunWithoutItsGuardIsStillStopped{"Run.ARunWithoutItsGuardIsStillStopped", tag{"run"}, clause{"RUN-GUARD"}, [] {
+UTest Run__ARunWithoutItsSupervisorIsStillStopped{"Run.ARunWithoutItsSupervisorIsStillStopped", tag{"run"}, clause{"RUN-SUPERVISOR"}, [] {
     const Luban luban;
     const auto counter = luban.here / "counter";
     RunId id = 0;
@@ -219,7 +219,7 @@ UTest Run__BothMayBeGoneAndNothingIsClaimed{"Run.BothMayBeGoneAndNothingIsClaime
     expect(fatal(told));
     std::this_thread::sleep_for(3s);
     const auto r = luban.of(id);
-    expect(r.state == State::running || r.state == State::lost) << run::name_of(r.state);
+    expect(r.state == State::running || r.state == State::lost) << luban::name_of(r.state);
     std::ofstream{counter.string() + std::string{kEnough}} << ".";
     expect(comes_to_stay(counter));
     if (r.state == State::running) expect(ended(luban, id) && eq(luban.of(id).ending->how, How::not_known));
@@ -283,12 +283,12 @@ UTest Run__NobodyPassesForAnother{"Run.NobodyPassesForAnother", tag{"run"}, clau
     expect(counts(counter) && eq(luban.of(other).state, State::running));
 
     // At the bus itself a name of one run's reaches nothing of another's or of the person's.
-    auto node = luban::xbus::Node::connect({.name = "impostor", .router = run::name_in(luban.home.door(other)), .telemetry = false});
+    auto node = luban::xbus::Node::connect({.name = "impostor", .router = luban::name_in(luban.home.door(other)), .telemetry = false});
     expect(fatal(node.has_value())) << (node ? "" : node.error());
     expect((*node)->call("outside/hello", "{}").has_value());
     const auto root = (*node)->root();
     const auto host = root.substr(0, root.find("/run/"));
-    for (const auto& path : {host + "/runs/list", host + "/runs/stop", host + std::format("/run/{}/outside/list", other + 1), host + std::format("/guard/{}", other)})
+    for (const auto& path : {host + "/runs/list", host + "/runs/stop", host + std::format("/run/{}/outside/list", other + 1), host + std::format("/supervisor/{}", other)})
         expect(!(*node)->call(path, std::format("{{\"run\": {}}}", other)).has_value()) << path;
 }};
 
@@ -390,7 +390,7 @@ UTest Run__TheCommandsOfASystemStayWhatTheyWere{"Run.TheCommandsOfASystemStayWha
     }
     expect(luban.runs(true).empty()) << "none of them is a run";
     // A program that is on the path is meant, or the system of its name where there is one.
-    luban.more.emplace_back("XLINGS_HOME", run::plain((luban.here / "xlings").string()));
+    luban.more.emplace_back("XLINGS_HOME", luban::plain((luban.here / "xlings").string()));
     expect(eq(luban({"run", "git", "--version", "--"}).status, 0));
     fs::create_directories(luban.here / "xlings" / "subos" / "git");
     expect(eq(luban({"run", "git", "--version", "--"}).status, 126));
@@ -415,7 +415,7 @@ fs::path of_another_system(const fs::path& file) {
 
 UTest Run__AProgramOfAnotherSystemIsStartedByItsRunner{"Run.AProgramOfAnotherSystemIsStartedByItsRunner", tag{"run"}, clause{"RUN-RUNNER"}, [] {
     const Luban luban;
-    const auto  tool = run::plain(of_another_system(luban.here / "tool").string());
+    const auto  tool = luban::plain(of_another_system(luban.here / "tool").string());
     const auto  none = luban({"run", tool, "one"});
     expect(eq(none.status, 126) && none.err.contains("a program for OpenBSD (x86_64)") && none.err.contains("runners")) << none.err;
 
@@ -449,7 +449,7 @@ UTest Run__AWindowsProgramRunsHere{"Run.AWindowsProgramRunsHere", tag{"run"}, cl
     Luban luban;
     // Of nobody, and begun once: wine makes what its programs take for a Windows in its first minute.
     luban.more = {{"WINEPREFIX", (luban.here / "wine").string()}, {"WINEDEBUG", "-all"}};
-    const auto file = run::plain(exe);
+    const auto file = luban::plain(exe);
     const bool here = os::env::system().value_or("") == "windows";
     auto       how  = luban.how({"run", file, "--version"});
     const auto said = os::process::run(how, os::process::bounds{.hard = 300s});
@@ -458,7 +458,7 @@ UTest Run__AWindowsProgramRunsHere{"Run.AWindowsProgramRunsHere", tag{"run"}, cl
     expect(fatal(eq(said->status.shell_code(), 0) && ge(text.size(), 2uz))) << said->out << said->err;
     expect(text[0].starts_with("okrun ") && text[1].starts_with("openkal ")) << said->out;
     const auto r = luban.runs(true).rbegin()->second;
-    expect(eq(r.path, file) && (here ? r.through.empty() : r.through.size() == 1 && r.through[0].name == "wine")) << run::to_json(r).dump();
+    expect(eq(r.path, file) && (here ? r.through.empty() : r.through.size() == 1 && r.through[0].name == "wine")) << luban::to_json(r).dump();
     // How it ends is its own as well.
     expect(eq(luban({"run", file, "there-is-no-such.oke"}).status, 127));
 }};
@@ -551,7 +551,7 @@ UTest Run__WhyAServiceCannotServeIsSaid{"Run.WhyAServiceCannotServeIsSaid", tag{
 UTest Run__WhyNoServiceCanBeStartedIsSaid{"Run.WhyNoServiceCanBeStartedIsSaid", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const auto said_by = [](const Luban& luban, const std::vector<std::string>& command, std::string_view what) {
         auto how = luban.how({"ps"}, command);
-        how.env.emplace_back(std::string{run::kPrograms}, std::nullopt);
+        how.env.emplace_back(std::string{luban::kPrograms}, std::nullopt);
         const auto from = std::chrono::steady_clock::now();
         const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
         expect(fatal(done.has_value()));
@@ -569,7 +569,7 @@ UTest Run__WhyNoServiceCanBeStartedIsSaid{"Run.WhyNoServiceCanBeStartedIsSaid", 
     const Luban half;
     const auto  whole = luban_command().back(), alone = (half.here / fs::path{whole}.filename()).string();
     fs::copy_file(whole, alone);
-    said_by(half, {run::plain(os::env::loader().value().string()), alone}, "is not there");
+    said_by(half, {luban::plain(os::env::loader().value().string()), alone}, "is not there");
 }};
 
 // A question whose answer is lost with the bus is asked again, and what it asked for is done once.
@@ -608,18 +608,18 @@ UTest Run__WhatIsAskedAgainIsDoneOnce{"Run.WhatIsAskedAgainIsDoneOnce", tag{"run
 UTest Run__WhatIsAskedAtOnceIsDoneOnce{"Run.WhatIsAskedAtOnceIsDoneOnce", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;
     expect(luban.runs(true).empty());    // the first question starts the manager
-    const auto manager = run::Outside::manager(luban.home).value();
+    const auto manager = luban::Outside::manager(luban.home).value();
     const auto itself  = agent("exit", {"0"});
-    const Json ask {{"path", itself.front()}, {"arguments", itself}, {"work", run::plain(luban.here.string())}, {"line", {{"in", "direct"}, {"detached", true}}}, {"once", "the same"}, {"variables", os::env::variables()}};
+    const Json ask {{"path", itself.front()}, {"arguments", itself}, {"work", luban::plain(luban.here.string())}, {"line", {{"in", "direct"}, {"detached", true}}}, {"once", "the same"}, {"variables", os::env::variables()}};
     std::mutex            lock;
     std::multiset<RunId>  told;
     std::set<std::string> wrong;
     {
         std::vector<std::jthread> each;
         for (int i = 0; i < 8; ++i)
-            each.emplace_back([&, asks = run::Outside{manager}]() mutable {
+            each.emplace_back([&, asks = luban::Outside{manager}]() mutable {
                 const auto said   = asks.ask("start", ask);
-                const auto record = said ? run::read_record(*said) : std::unexpected(run::text_of(said.error()));
+                const auto record = said ? luban::read_record(*said) : std::unexpected(luban::text_of(said.error()));
                 const std::scoped_lock held{lock};
                 if (record) told.insert(record->id);
                 else wrong.insert(record.error());
@@ -641,7 +641,7 @@ UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns"
     expect(!init.empty() && ne(luban.service("bus"), std::uint64_t{0}) && ne(luban.service("runs"), std::uint64_t{0}));
     // A second one at the same home goes at once; the first goes on.
     // By the loader of this test: a package's may be made for luban alone.
-    const std::vector<std::string> another {run::plain(os::env::loader().value().string()), run::plain((directories().back() / "luban-init.oke").string())};
+    const std::vector<std::string> another {luban::plain(os::env::loader().value().string()), luban::plain((directories().back() / "luban-init.oke").string())};
     const auto two = os::process::run(luban.how({"services"}, another), os::process::bounds{.hard = 60s});
     expect(fatal(two.has_value()));
     expect(eq(two->status.shell_code(), 0) && eq(read(luban.home.bus() / "init"), init)) << two->err;
@@ -704,7 +704,7 @@ UTest Run__ARunThatIsOverLeavesNothingOnTheBus{"Run.ARunThatIsOverLeavesNothingO
     expect(eq(luban({"run", (luban.here / "notes").string()}).status, 126)) << "one that was never started";
     RunId id = 0;
     auto works = luban.start({}, agent("count", {(luban.here / "count").string()}), id);
-    auto manager = run::Outside::manager(luban.home);
+    auto manager = luban::Outside::manager(luban.home);
     expect(fatal(manager.has_value()));
     const auto offered = [&](const std::string& pattern) {
         const auto found = manager->node()->resolve(pattern);

@@ -1,0 +1,27 @@
+[package]
+namespace   = "luban"
+name        = "ipc"
+version     = "0.1.0"
+description = "How the programs of luban speak: questions, handles, streams, terminals"
+license     = "Apache-2.0"
+
+[targets.ipc]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.run                  = { path = "../run" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+openbus.openbus.workspace  = true
+luban.xbus.workspace       = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

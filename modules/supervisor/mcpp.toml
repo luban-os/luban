@@ -1,0 +1,24 @@
+[package]
+namespace   = "luban"
+name        = "supervisor"
+version     = "0.1.0"
+description = "Holds one run from its start to its end"
+license     = "Apache-2.0"
+
+[targets.supervisor]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.run                  = { path = "../run" }
+luban.environment          = { path = "../environment" }
+luban.ipc                  = { path = "../ipc" }
+luban.provision            = { path = "../provision" }
+luban.machine              = { path = "../machine" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+luban.xbus.workspace       = true
+luban.subos-core.workspace = true

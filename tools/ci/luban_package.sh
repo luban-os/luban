@@ -12,7 +12,7 @@
 #   bin/luban-native      what runs do not do yet (native/tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #
-# A run whose environment is another kernel's needs, beside the loader (modules/guard/src/kit.cppm):
+# A run whose environment is another kernel's needs, beside the loader (modules/machine/src/kit.cppm):
 #   bin/mvm.oke           the machine's program (tools/ci/mvm.sh), taken from beside <luban.oke>
 #   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal) of this system: -kvm on Linux, static and linked with
 #                         glibc (it includes linux/landlock.h, which the musl toolchain's kernel headers, 4.19, do not

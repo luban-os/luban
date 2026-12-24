@@ -1,27 +1,27 @@
-// luban.run.git_there: `luban __git`, git where a run worked. The manager of runs starts it for whoever asks, with their
-// streams, in an environment that is the run's, only to be read; what may be asked there is luban.run.git's to say.
-export module luban.run.git_there;
+// luban.cli.git_there: `luban __git`, git where a run worked. The manager of runs starts it for whoever asks, with their
+// streams, in an environment that is the run's, only to be read; what may be asked there is luban.changes.git's to say.
+export module luban.cli.git_there;
 
 import std;
 
-export namespace luban::run {
+export namespace luban {
 
 // `<run> <began|now> <directory> <git's words>`: git, started where a run worked, with this program's streams.
 int git_of_a_run(const std::vector<std::string>& words);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.asking;
-import luban.run.branches;
-import luban.run.git;
-import luban.run.home;
-import luban.run.lent;
-import luban.run.places;
-import luban.run.project;
+import luban.ipc.client;
+import luban.changes.branches;
+import luban.changes.git;
+import luban.home;
+import luban.ipc.streams;
+import luban.provision.places;
+import luban.environment.project;
 import luban.run.record;
-import luban.run.variables;
+import luban.provision.variables;
 import luban.subos.core;
 import luban.subos.core.path;
 import luban.xbus.node;
@@ -29,7 +29,7 @@ import openkal.types;
 import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
 
-namespace luban::run {
+namespace luban {
 
 namespace os = mcpplibs::os;
 
@@ -54,7 +54,7 @@ int git_of_a_run(const std::vector<std::string>& words) {
     }
     // Any program in a run may ask for this, with whatever words.
     if (!is_asked_there(when, std::span{words}.subspan(3))) return say("git was not started", {{"these words", "are none that are asked where a run worked", {}}}), kFailed;
-    // Whoever asked for this may ask it to end, and does when they end (luban.run.manager).
+    // Whoever asked for this may ask it to end, and does when they end (luban.service.runs.manager).
     const auto asked = os::interrupt::token();
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
@@ -111,4 +111,4 @@ int git_of_a_run(const std::vector<std::string>& words) {
     return ended && ended->how == subos::Exit::How::returned ? ended->status : kFailed;
 }
 
-}  // namespace luban::run
+}  // namespace luban

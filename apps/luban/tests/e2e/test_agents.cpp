@@ -4,8 +4,8 @@ import std;
 import luban.agentsys.home;
 import luban.agentsys.memory;
 import luban.agentsys.skills;
-import luban.run.test;
-import luban.run.test.terminal;
+import luban.test;
+import luban.test.terminal;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 
@@ -137,7 +137,7 @@ UTest Agent__ItIsToldWhatHappens{"Agent.ItIsToldWhatHappens", tag{"agents"}, cla
 
 UTest Agent__NothingIsTypedWhereAPersonIs{"Agent.NothingIsTypedWhereAPersonIs", tag{"agents"}, clause{"RUN-EVENTS"}, [] {
     const LookedAfter luban;
-    const auto manager = run::Outside::manager(luban.home).value();
+    const auto manager = luban::Outside::manager(luban.home).value();
     const Words comes {luban.home.root.string(), luban.here.string(), "attach", std::to_string(luban.admin())};
     Screen     at {*manager.node(), luban.home, 100, {}, child_command("person", comes)};
     at.types("a word of a person\r");
@@ -193,17 +193,17 @@ UTest Agent__WhatAgentProgramsWroteDownIsFound{"Agent.WhatAgentProgramsWroteDown
     Luban luban;
     const auto itself = luban.scratch->at / "person";
     luban.more.insert(luban.more.end(), {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}});
-    if (const auto cache = run::loaders_cache(run::plain(mcpplibs::os::env::get("HOME").value_or(""))); !cache.empty()) luban.more.emplace_back(run::kLoadersCache, cache);
+    if (const auto cache = luban::loaders_cache(luban::plain(mcpplibs::os::env::get("HOME").value_or(""))); !cache.empty()) luban.more.emplace_back(luban::kLoadersCache, cache);
     write(itself / ".omp/agent/sessions/one/first.jsonl", "{\"said\":\"earlier\"}\n");
     write(luban.home.programs() / "talker.toml", "sessions = \"~/.talker\"\n");
     write(itself / ".talker/a.md", "what was talked of\n");
     const auto all = luban({"sessions"});
     expect(all.out.contains("omp") && all.out.contains("first.jsonl") && all.out.contains("talker")) << all.out << all.err;
-    const auto file = run::plain((itself / ".omp/agent/sessions/one/first.jsonl").string());
+    const auto file = luban::plain((itself / ".omp/agent/sessions/one/first.jsonl").string());
     const auto one  = luban({"sessions", file});
     expect(one.out.contains("earlier") && one.out.contains("nothing in it is said by this system") && read(luban.home.journal()).contains("a session was read")) << one.out << one.err;
     // Nothing but what is listed is read, and one that has no such task sees none of it.
-    expect(ne(luban({"sessions", run::plain((itself / ".gitconfig").string())}).status, 0));
+    expect(ne(luban({"sessions", luban::plain((itself / ".gitconfig").string())}).status, 0));
     expect(eq(luban({"agent", "new", "dev"}).status, 0));
     Words asks {"run", "--as", "dev", "--"};
     asks.append_range(agent("ask", {"sessions"}));
@@ -263,7 +263,7 @@ UTest Agent__WhatDidNotSolveStandsLower{"Agent.WhatDidNotSolveStandsLower", tag{
     const auto event = *it;
     const auto print = agents::print_of(event["kind"].get<std::string>(), event["place"].get<std::string>(), {}, event["what"].get<std::string>());
     const auto marks = luban.here / "marks";
-    write(luban.here / "run.sh", std::format("#!/bin/sh\necho one >> {}\n", run::plain(marks.string())));
+    write(luban.here / "run.sh", std::format("#!/bin/sh\necho one >> {}\n", luban::plain(marks.string())));
     write(luban.here / "about.toml", std::format("version = \"1\"\neffect = \"reversible\"\n[for]\nproblems = [\"{}\"]\n", print));
     expect(eq(luban({"skill", "new", "mend", "--description", "When it returns 3", "--run", "run.sh", "--about", "about.toml"}).status, 0));
     agents::Tracks tracks;

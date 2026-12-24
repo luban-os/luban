@@ -1,12 +1,12 @@
 // What is said to git, and to the shell it starts the other side with.
 import std;
-import luban.run.git;
-import luban.run.places;
-import luban.run.project;
+import luban.changes.git;
+import luban.provision.places;
+import luban.environment.project;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
-using namespace luban::run;
+using namespace luban;
 
 UTest Git__WordsComeThroughAShellAsTheyAre{"Git.WordsComeThroughAShellAsTheyAre", tag{"run"}, clause{"RUN-TAKE"}, [] {
     expect(eq(for_a_shell({"git", "a b", "", "it's", "$HOME;`x`\\"}), "'git' 'a b' '' 'it'\\''s' '$HOME;`x`\\'"));

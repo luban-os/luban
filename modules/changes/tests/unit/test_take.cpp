@@ -1,10 +1,10 @@
 // What is left out of a taking because git ignores it.
 import std;
-import luban.run.branches;
+import luban.changes.branches;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
-using namespace luban::run;
+using namespace luban;
 using Names = std::vector<std::string>;
 
 UTest Take__ADirectoryGoesWithAllThatIsInIt{"Take.ADirectoryGoesWithAllThatIsInIt", tag{"run"}, clause{"RUN-TAKE"}, [] {

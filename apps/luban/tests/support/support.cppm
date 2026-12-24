@@ -1,11 +1,11 @@
 // What the cases that run luban for real share: the luban under test with a home of its own, and the agents, which are
 // this test program again.
-export module luban.run.test;
+export module luban.test;
 
 import std;
-export import luban.run.asking;
-export import luban.run.home;
-export import luban.run.programs;
+export import luban.ipc.client;
+export import luban.home;
+export import luban.home.programs;
 export import luban.run.record;
 export import mcpplibs.mtest;
 export import mcpplibs.os.process;
@@ -25,10 +25,9 @@ export namespace testing {
 using mcpplibs::mtest::child, mcpplibs::mtest::child_command, mcpplibs::mtest::skip;
 using mcpplibs::mtest::eq, mcpplibs::mtest::ne, mcpplibs::mtest::expect, mcpplibs::mtest::fatal;
 using std::chrono_literals::operator""s, std::chrono_literals::operator""ms;
-using luban::run::Json, luban::run::Record, luban::run::RunId, luban::run::State, luban::run::How;
+using luban::Json, luban::Record, luban::RunId, luban::State, luban::How;
 namespace os  = mcpplibs::os;
 namespace fs  = std::filesystem;
-namespace run = luban::run;
 using os::process::process, os::process::spawn_options, os::process::stdio;
 
 bool eventually(const std::function<bool()>& holds, std::chrono::milliseconds most = 15s) {
@@ -63,9 +62,9 @@ std::vector<std::string> luban_command() {
     const auto* given = std::getenv("MCPP_BIN_LUBAN");
     if (!given) skip("the program is given by `mcpp test`");
     std::vector<std::string> out;
-    if (const auto* named = std::getenv("RUN_TEST_LOADER")) out.push_back(run::plain(named));
-    else if (const auto loader = os::env::loader()) out.push_back(run::plain(loader->string()));
-    out.push_back(run::plain(given));
+    if (const auto* named = std::getenv("RUN_TEST_LOADER")) out.push_back(luban::plain(named));
+    else if (const auto loader = os::env::loader()) out.push_back(luban::plain(loader->string()));
+    out.push_back(luban::plain(given));
     return out;
 }
 
@@ -94,7 +93,7 @@ int count(const fs::path& file, const std::function<bool()>& over = [] { return 
 
 spawn_options again(std::string_view child, std::vector<std::string> words) {
     auto command = child_command(child, words);
-    spawn_options how {.program = run::plain(command.front()), .args = {command.begin() + 1, command.end()}};
+    spawn_options how {.program = luban::plain(command.front()), .args = {command.begin() + 1, command.end()}};
     how.in = how.out = how.err = stdio::null;
     return how;
 }
@@ -164,16 +163,16 @@ const child kAsk{"ask", [](std::vector<std::string> a) {
 }};
 // Asks what no command of luban's would: a verb, and the words of the question as they are given.
 const child kRaw{"raw", [](std::vector<std::string> a) {
-    auto outside = run::Outside::of_this_run();
+    auto outside = luban::Outside::of_this_run();
     if (!outside || !*outside) return 99;
-    run::Handles streams;
-    for (const auto s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(run::Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
+    luban::Handles streams;
+    for (const auto s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(luban::Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
     // One that is given in a file may be longer than a command line.
     const auto body = a.at(1).starts_with('@') ? read(a.at(1).substr(1)) : a.at(1);
     auto said = (*outside)->node()->call_with("outside/" + a.at(0), body, std::move(streams), 30s);
     if (!said) return std::println("not answered: {}", said.error().message), 98;
-    const auto answer = run::joined(*said, nullptr);
-    std::println("{}", answer ? answer->dump() : run::text_of(answer.error()));
+    const auto answer = luban::joined(*said, nullptr);
+    std::println("{}", answer ? answer->dump() : luban::text_of(answer.error()));
     return answer ? 0 : 1;
 }};
 // The same, and works until it is ended.
@@ -207,7 +206,7 @@ const child kAtOnce{"at-once", [](std::vector<std::string> a) {
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
     auto command = child_command(name, words);
     if (os::env::loader()) command.erase(command.begin());
-    command.front() = run::plain(command.front());
+    command.front() = luban::plain(command.front());
     return command;
 }
 
@@ -216,7 +215,7 @@ std::vector<std::string> agent(std::string_view name, std::vector<std::string> w
 // A directory that goes with the case, in no repository: the one a test runner gives may lie in this one, and a project
 // begins at the first repository above.
 struct Scratch {
-    fs::path at {fs::path{run::plain(fs::canonical(fs::temp_directory_path()).string())}
+    fs::path at {fs::path{luban::plain(fs::canonical(fs::temp_directory_path()).string())}
                  / std::format("luban-{:08x}{:08x}", std::random_device{}(), std::random_device{}())};
     Scratch() { fs::create_directories(at); }
     Scratch(const Scratch&) = delete;
@@ -305,7 +304,7 @@ void write(const fs::path& file, std::string_view text) {
 std::map<std::string, std::string> shape(const fs::path& top) {
     std::map<std::string, std::string> out;
     for (fs::recursive_directory_iterator it {top}, end; it != end; ++it) {
-        const auto name = run::plain(it->path().lexically_relative(top).generic_string());
+        const auto name = luban::plain(it->path().lexically_relative(top).generic_string());
         if (it->is_symlink()) out[name] = "-> " + fs::read_symlink(it->path()).string();
         else if (it->is_directory()) out[name] = "directory";
         else out[name] = std::format("{} {}", it->last_write_time().time_since_epoch().count(), read(it->path()));
@@ -401,7 +400,7 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     // Their terminal obeys sequences where it is asked to, on a system that has to ask.
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
-    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{run::kPrograms}, programs()}};
+    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
     if (why || !started) return 99;
@@ -457,7 +456,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
     const auto starts = [&](std::vector<std::string> command, std::ranges::input_range auto&& words, stdio input) {
         spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
         how.args.append_range(words);
-        if (home) how.env.emplace_back(run::kHome, *home);
+        if (home) how.env.emplace_back(luban::kHome, *home);
         for (const auto& [name, value] : set) how.env.emplace_back(name, value);
         how.in  = input;
         how.out = how.err = stdio::inherit;
@@ -491,7 +490,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (fs::directory_iterator it {word(1), why}, end; !why && it != end; it.increment(why)) names.push_back(it->path().filename().string());
             std::ranges::sort(names);
             for (const auto& n : names) std::println("{}", n);
-        } else if (what == "where") std::println("{}", run::plain(fs::current_path().string()));
+        } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
@@ -565,7 +564,7 @@ struct Said {
 class Luban {
 public:
     std::shared_ptr<const Scratch> scratch {std::make_shared<Scratch>()};
-    run::Home home {scratch->at / "home"};
+    luban::Home home {scratch->at / "home"};
     fs::path  here {scratch->at / "work"};    // where its commands are given
 
     Luban() {
@@ -580,7 +579,7 @@ public:
         spawn_options o {.program = command.front(), .args = {command.begin() + 1, command.end()}};
         o.args.append_range(words);
         o.cwd = here;
-        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_NATIVE", std::nullopt}, {"RUN_TEST", "given"}, {std::string{run::kPrograms}, programs()}};
+        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_NATIVE", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
         for (const auto& [name, value] : of_nobody()) o.env.emplace_back(name, value);
         for (const auto& [name, value] : more) o.env.emplace_back(name, value);
         return o;
@@ -621,7 +620,7 @@ public:
     std::map<RunId, Record> runs(bool all) const {
         std::map<RunId, Record> out;
         for (const auto& one : listed(all)) {
-            const auto r = run::read_record(one);
+            const auto r = luban::read_record(one);
             expect(fatal(r.has_value())) << one.dump();
             out.emplace(r->id, *r);
         }
@@ -658,7 +657,7 @@ public:
     void lives_in(const fs::path& itself) {
         more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}, {"XLINGS_HOME", ""}};
         // The loader's cache is found by the home directory where nothing else says where it is.
-        if (const auto cache = run::loaders_cache(run::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(run::kLoadersCache, cache);
+        if (const auto cache = luban::loaders_cache(luban::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(luban::kLoadersCache, cache);
     }
 
     std::vector<std::pair<std::string, std::string>> more;

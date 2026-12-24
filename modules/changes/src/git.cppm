@@ -1,4 +1,4 @@
-// luban.run.git: what a run committed, brought into the repository of whoever takes its changes. Each repository is
+// luban.changes.git: what a run committed, brought into the repository of whoever takes its changes. Each repository is
 // asked by a git of its own, in its own place: the person's git fetches, and the run's side is answered where the
 // run worked, by `git upload-pack`, which git holds to be safe to ask of a repository one does not trust. Commits,
 // branches and tags come this way; settings and hooks, which git would run, do not.
@@ -6,12 +6,12 @@
 // What happens to the names is what happens to files: changed on one side, that side has it; changed on both, git
 // merges the commits of the branch that is checked out, and says of any other that both changed it. All of it is
 // found out before any of it is done. A repository the run made comes the same way, into one that git makes here.
-export module luban.run.git;
+export module luban.changes.git;
 
 import std;
 export import luban.run.record;
 
-export namespace luban::run {
+export namespace luban {
 
 class Git {
 public:
@@ -24,7 +24,7 @@ public:
     // The one on the person's path; nothing where there is none.
     static std::optional<Git> found();
     // It works in the person's repository, as that says it is to; and it is asked something, for which it starts nothing that the
-    // repository names (luban.run.project).
+    // repository names (luban.environment.project).
     Ran operator()(const std::string& at, std::vector<std::string> words, std::string_view input = {}) const;
     Ran asked(const std::string& at, std::vector<std::string> words, std::string_view input = {}) const;
     // Another program that answers as git does.
@@ -95,15 +95,15 @@ std::expected<std::vector<std::string>, std::string> commits_of(const Repository
 // Words as one that a shell reads as them again.
 std::string for_a_shell(const std::vector<std::string>& words);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.project;
+import luban.environment.project;
 import mcpplibs.os.env;
 import mcpplibs.os.process;
 
-namespace luban::run {
+namespace luban {
 
 namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
@@ -562,4 +562,4 @@ std::expected<std::vector<std::string>, std::string> commits_of(const Repository
     return parts(said.out, '\n');
 }
 
-}  // namespace luban::run
+}  // namespace luban

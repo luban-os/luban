@@ -1,13 +1,13 @@
-// luban.run.agents_system: luban as the system its agents are in (luban.agentsys.system): every question of theirs is one
+// luban.agent.system: luban as the system its agents are in (luban.agentsys.system): every question of theirs is one
 // to the manager of runs, asked as any program outside of every run asks it, or in the place of a run, which may do less.
-export module luban.run.agents_system;
+export module luban.agent.system;
 
 import std;
 export import luban.agentsys.system;
-import luban.run.home;
+import luban.home;
 import luban.xbus.node;
 
-export namespace luban::run {
+export namespace luban {
 
 namespace agents = luban::agentsys;
 
@@ -46,26 +46,26 @@ private:
 // Who asked, as the manager says it with each question it hands on.
 agents::Asker asker_in(const agents::Json& with);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.asking;
-import luban.run.choice;
-import luban.run.description;
+import luban.ipc.client;
+import luban.environment.choice;
+import luban.environment.request;
 import luban.run.events;
-import luban.run.places;
+import luban.provision.places;
 import luban.run.record;
-import luban.run.surroundings;
-import luban.run.terminal;
-import luban.run.through;
-import luban.run.unsaid;
+import luban.environment.contents;
+import luban.ipc.terminal;
+import luban.environment.launch;
+import luban.secrets.unsaid;
 import luban.journal;
 import luban.subos.core;
 import mcpplibs.os.env;
 import openas;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -243,14 +243,14 @@ agents::Happened Agents_system::events(std::uint64_t since, agents::As as) {
 void Agents_system::told_up_to(std::uint64_t id) { static_cast<void>(ask("told", {{"up_to", id}})); }
 
 void Agents_system::happened(agents::Weight weight, std::string_view kind, std::string place, std::string what) {
-    static_cast<void>(ask("happened", run::to_json(Event{.weight = static_cast<Weight>(weight), .kind = std::string{kind}, .place = std::move(place), .what = std::move(what)})));
+    static_cast<void>(ask("happened", luban::to_json(Event{.weight = static_cast<Weight>(weight), .kind = std::string{kind}, .place = std::move(place), .what = std::move(what)})));
 }
 
 void Agents_system::note(agents::Json what) { luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = std::move(what)}); }
 
 std::optional<agents::Tail> Agents_system::end_of(const std::filesystem::path& directory, std::string_view beneath, std::size_t most) {
-    return run::end_of(plain(directory.string()), beneath, most).transform([](End end) { return agents::Tail{std::move(end.text), end.whole}; });
+    return luban::end_of(plain(directory.string()), beneath, most).transform([](End end) { return agents::Tail{std::move(end.text), end.whole}; });
 }
-std::string Agents_system::without_secrets(std::string_view text) { return run::without_secrets(home_, text); }
+std::string Agents_system::without_secrets(std::string_view text) { return luban::without_secrets(home_, text); }
 
-}  // namespace luban::run
+}  // namespace luban

@@ -1,11 +1,11 @@
-// luban.run.diff: what a run changed on its branches: the files, how each differs, and what was committed. What git ignores
+// luban.changes.diff: what a run changed on its branches: the files, how each differs, and what was committed. What git ignores
 // is counted and not told, as taking leaves it.
-export module luban.run.diff;
+export module luban.changes.diff;
 
 import std;
-export import luban.run.branches;
+export import luban.changes.branches;
 
-export namespace luban::run {
+export namespace luban {
 
 struct Diff {
     struct Commits {
@@ -23,14 +23,14 @@ struct Diff {
 };
 std::expected<Diff, Refused> diff(Outside& outside, RunId run);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.project;
+import luban.environment.project;
 import luban.subos.core.path;
 
-namespace luban::run {
+namespace luban {
 
 std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
     constexpr std::string_view kNotKnown = "what the run changed is not known", kNoTexts = "how the files differ is not known";
@@ -89,4 +89,4 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
     return out;
 }
 
-}  // namespace luban::run
+}  // namespace luban

@@ -1,28 +1,35 @@
 # AGENTS.md
 
-`luban-os/luban` is Luban OS (README.md): environments, systems and machines over xlings. Design:
-xlings' `.agents/docs/2026-12-11-ecosystem-unified-design.md` (supplement three: the split),
-`2026-10-12-luban-os-architecture-design.md` and `2026-12-12-luban-repos-and-desktop-design.md`.
+`luban-os/luban` is Luban OS ([README.md](README.md)): four programs over the modules they share, and the place where
+subsystems that do not know each other are joined. How it is put together:
+[docs/91-architecture.md](docs/91-architecture.md).
+
+## Layout
+
+```
+apps/      the programs, each by its name; the cases that run luban for real are apps/luban/tests/e2e
+modules/   what they share: home runner run authority environment ipc secrets provision machine supervisor changes
+tests/     e2e/ the checks of the installed package; ledgers/ the requirements
+docs/      for who uses it, in English and in docs/zh/; 91 is for developers
+tools/     lint.py with allowed.txt; ci/
+native/    what was before runs, a workspace of its own with rules of its own (native/AGENTS.md); nothing new goes there
+```
 
 ## Rules
 
-- **Luban runs xlings, never links it** (D72): no `xlings.*` import, no path or git dependency on
-  xlings; the service talks to the `xlings` beside `luban` through its interface and JSON events
-  (`os/service/src/port.cppm`). What it shares with xlings is base's; the devices are ohal's; the
-  desktop is xdesk's, taken from the index (`tools/lint.sh`, layers).
-- **C headers** only in a binding (`*/*/src/native`, `os/window/src`, `os/vm/src/native`); no
-  preprocessor branch elsewhere: `if constexpr` over `mcpplibs.os`' constants.
-- **What is kept for a released older part** lives in `os/compat` (`luban::compat`), each entry with
-  its test and when it goes (`docs/specs/upgrade-and-compatibility.md`).
-- **Default output is the conclusion and the next step**; agent mode never waits for input.
-- **Tests** are mcpplibs.mtest programs (`tests/unit`, `tests/e2e`) with `clause{"ID"}` over
-  `tests/ledgers/luban.txt`; e2e cases drive an xlings program (`$XLINGS_BIN`) in `luban.testkit`'s
-  isolated homes and never a person's. Every push runs the set `ci`; the scripts that boot systems
-  (`tests/e2e/*.sh`) and the ledger are the integration workflow's.
-- **Privacy**: nothing identifies a person (`tools/lint.sh`).
-- **Releases** are paused (xlings' design 2026-12-05 §3.6): `tools/luban_release.sh` (luban built
-  here, static on Linux, with `luban-init`), `tools/luban_os_release.sh`, `tools/cursors_release.sh`
-  when they resume. The integration workflow builds the release's luban and runs it with an xlings
-  candidate (`tools/ci/xlings_candidate.sh`), its C++ cases and its host-matrix scenarios.
-- Commits: `<type>(<scope>): <description>`; CI passes on Linux x86_64, macOS and Windows (aarch64 when
-  xim:mesa has an aarch64 artifact).
+- **A name says what a thing is about**, one word for one thing. A module is `luban.<directory>.<file>`; the one that gives
+  a directory its name is `luban.<directory>`. All of it is in the namespace `luban`.
+- **A module depends only on those named before it** in the manifest at the root. What two programs need is a module; what
+  one alone needs is that program's.
+- **A subsystem is joined in one place** (`tools/allowed.txt`): mvm in `modules/machine`, agentsys in `apps/luban-agent`, xfs
+  in `modules/provision` and the service `versions`. Never openhal, ohal, xlings or a system.
+- **No header, no preprocessor, no question which system this is**: what can be done is asked of openkal and mcpplibs.os.
+- **A module is one `.cppm`**: its interface first, the rest after `module :private;`. It answers with data and with reasons;
+  only the programs, and `supervisor` on the streams of its run, speak to a person.
+- **What a run wrote decides nothing outside of it**: a name in a directory runs write in is opened by handles, through no
+  link, and git is started there with `kGit` alone.
+- **Tests** are mcpplibs.mtest programs with `clause{"ID"}` over `tests/ledgers/`: unit tests beside their module, cases that
+  start programs beside the program. A correction has a case that fails without it. They use homes of their own, and never a
+  person's.
+- **Documents** state what is so, in both languages. A README has at most 50 lines. Nothing identifies a person.
+- Commits: `<type>(<scope>): <description>`; one pull request, green on Linux, macOS and Windows.

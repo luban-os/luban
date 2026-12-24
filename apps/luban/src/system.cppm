@@ -1,37 +1,37 @@
-// luban.run.system: the commands about the system and those who work on it: who one is here and what waits, what may be
+// luban.cli.system: the commands about the system and those who work on it: who one is here and what waits, what may be
 // done, the agents that have a name and the one that looks after the system, what happened, what is known, and luban's
 // services. Each asks the luban outside of a run, or the manager of this home, which judges it and answers.
-export module luban.run.system;
+export module luban.cli.system;
 
 import std;
-export import luban.run.tree;
+export import luban.cli.command_tree;
 
-export namespace luban::run {
+export namespace luban {
 
 // The status of the command; nothing where it is none of these.
 std::optional<int> of_the_system(const Typed& t);
 // `luban show` of one that is no run.
 int show(const Typed& t, std::string_view kind, const std::string& name);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.asking;
-import luban.run.attach;
-import luban.run.home;
-import luban.run.known;
-import luban.run.places;
-import luban.run.services;
-import luban.run.telling;
-import luban.run.verbs;
+import luban.ipc.client;
+import luban.cli.attach;
+import luban.home;
+import luban.environment.catalog;
+import luban.provision.places;
+import luban.home.services;
+import luban.cli.output;
+import luban.authority.verbs;
 import luban.xbus.node;
 import openas;
 import openbus;
 import mcpplibs.os.env;
 import mcpplibs.os.terminal;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -701,4 +701,4 @@ std::optional<int> of_the_system(const Typed& t) {
     return one == std::end(all) ? std::nullopt : std::optional{one->second(t)};
 }
 
-}  // namespace luban::run
+}  // namespace luban

@@ -1,29 +1,29 @@
-// luban.run.agents: the agents of this system (luban.agentsys) as a service: it answers what the manager of runs is asked
+// luban.agent.agents: the agents of this system (luban.agentsys) as a service: it answers what the manager of runs is asked
 // about them and hands on, with who asked; it hears what happened, and what agents were let do. It is started when it is
 // asked for, and with the others for as long as there is an agent that is always there. It asks the system's services, and
 // none of them needs it.
-export module luban.run.agents;
+export module luban.agent.agents;
 
 import std;
-import luban.run.home;
-import luban.run.serving;
+import luban.home;
+import luban.ipc.service;
 
-export namespace luban::run {
+export namespace luban {
 
 std::expected<void, std::string> serve_agents(const Home& home, Over& over);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
 import luban.agentsys.agents;
-import luban.run.agents_system;
-import luban.run.asking;
-import luban.run.verbs;
+import luban.agent.system;
+import luban.ipc.client;
+import luban.authority.verbs;
 import luban.subos.core;
 import luban.xbus.node;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -145,4 +145,4 @@ std::expected<void, std::string> serve_agents(const Home& home, Over& over) {
     return {};
 }
 
-}  // namespace luban::run
+}  // namespace luban

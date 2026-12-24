@@ -1,0 +1,315 @@
+// luban.authority.may: whether somebody may do what they ask of luban, by openas's rules (its chapter 5). What a run can reach
+// is settled by its environment, beyond which nothing here lets it. Within that, what it does to itself and to the runs
+// it asked for is its own; what is done to anything else needs a grant that names the place.
+//
+// Nobody starts one that may do more than they may: what an actor may is what it was given, as far as the one that
+// started it may as well, up to the owner, who may all beneath the cap. What goes with being the admin is data like any
+// grant: `[admin]` of may.toml.
+export module luban.authority.may;
+
+import std;
+export import luban.home;
+export import luban.home.terms;
+export import luban.authority.verbs;
+import openas;
+
+export namespace luban {
+
+// `[admin]` of may.toml: what the agent `admin` may where somebody else is whose system this is. Without a word of it,
+// nearly all its owner may. It asks first for a program beside its environment, which has all a person may, and for what
+// cannot be had back: an agent that is removed, a branch that is dropped before anybody decided on it.
+struct Admin {
+    openas::Cap              may { openas::Effect::external };    // the highest effect it has, unasked, on what is not its own
+    std::vector<std::string> asks { "run.beside", "agent.remove", "run.drop" };    // of what is not its own, asked for first
+    std::vector<std::string> never;                               // not let at all; both name verbs, or `<word>.*`
+};
+
+// `may.toml` of luban's directory, which a person writes and luban does not: `owner`, whose system this is (`person`,
+// or an agent that has a name); `cap`, the highest effect anybody but a person who is the owner may have, or `none`;
+// `[admin]`; `grants`, each as openas writes one.
+struct May {
+    openas::Actor              owner {openas::Kind::person, {}, {}};
+    openas::Cap                cap;
+    Admin                      admin;
+    std::vector<openas::Grant> grants;
+    bool                       strict { false };    // a cap or a grant is stated: what a run does to its own is judged too
+};
+std::expected<May, Problems> read_may(const Home& home);
+std::expected<May, Problems> read_may(std::string_view toml);
+
+// The places there are that are not a host: what is in one is at `<place>/<its name>`.
+namespace at {
+inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills";
+}
+
+// A grant that holds, and where it comes from.
+struct Given {
+    openas::Grant grant;
+    enum class By : std::uint8_t { written, answered, built_in, passed } by { By::written };
+    std::uint32_t ran { 0 };    // how often it was used
+    std::vector<std::string> except {};    // verbs, or `<word>.*`, it leaves to the owner where they are on another's
+};
+// Those of the file, and those that go with being the admin.
+std::vector<Given> given_by(const May& may);
+
+// What is asked, as it is judged.
+struct Act {
+    const Verb& verb;
+    std::string place;            // what it is done to: `runs/12`, `github.com`; empty: nothing but the run itself
+    bool        own { true };     // it is the asker's own: its run, one it asked for
+    bool        known { false };  // it is not, and whoever asks knows of it: what they would have made
+};
+
+enum class Says : std::uint8_t {
+    yes,
+    ask,     // whoever may answers it
+    no,
+    none     // there is no such thing for whoever asks
+};
+struct Ruling {
+    Says                     says { Says::no };
+    std::vector<std::size_t> by;      // the grants it is let by, whose uses are counted: its own, and those of whoever is above it
+    std::string              why;     // of a no
+};
+
+// A function of what it is given.
+Ruling rule(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& who, std::chrono::sys_seconds now);
+// Whether it may look at a place that is not its own.
+bool sees(const May& may, std::span<const Given> given, std::string_view place, const openas::Actor& who, std::chrono::sys_seconds now);
+bool is_owner(const May& may, const openas::Actor& who);
+// The name of the agent somebody is; empty where they are none, or have none.
+std::string name_of_agent(const openas::Actor& who);
+// Whether `answering` may answer what `asking` asks: the owner, or whoever the owner let answer for it, as far as that
+// one may itself; the admin unless [admin] says otherwise. With which of `given` let it.
+std::optional<std::vector<std::size_t>> answers(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& asking, const openas::Actor& answering, std::chrono::sys_seconds now);
+// What an answer lets: that, by that one, there.
+openas::Grant grant_of(const Act& act, const openas::Actor& who);
+
+}  // namespace luban
+
+module :private;
+
+import luban.home.config;
+
+namespace luban {
+
+namespace {
+
+using std::chrono::sys_seconds;
+
+// A grant by a name alone is for whoever has that name, whoever started them; `person` is for any.
+bool names(const openas::Grant& g, const openas::Actor& who) {
+    return g.actor.via.empty() && g.actor.kind == who.kind && (g.actor.name == who.name || (g.actor.name.empty() && who.kind == openas::Kind::person));
+}
+
+openas::Actor above(const openas::Actor& who) {
+    auto out = openas::parse(who.via.back()).value_or(openas::Actor{});
+    out.via.assign(who.via.begin(), who.via.end() - 1);
+    return out;
+}
+
+// Whether a verb is one of those named, each by itself or as `<word>.*`.
+bool among(std::span<const std::string> named, std::string_view verb) {
+    return std::ranges::any_of(named, [&](std::string_view one) { return one == verb || (one.ends_with(".*") && verb.starts_with(one.substr(0, one.size() - 1))); });
+}
+
+// Whether `never` of [admin] keeps somebody from it: the admin, and whoever it started. Stopping is kept from nobody.
+bool barred(const May& may, const Verb& verb, const openas::Actor& who) {
+    if (verb.stops || !among(may.admin.never, verb.name)) return false;
+    for (auto link = who;; link = above(link)) {
+        if (link.kind == openas::Kind::agent && link.name == kAdmin && !is_owner(may, link)) return true;
+        if (link.via.empty()) return false;
+    }
+}
+
+// Whether an approval is for the questions of that one (openas 5.9): anyone's, or those of an actor of that name,
+// whoever started it, and of what acts for one.
+bool for_questions_of(const openas::Grant& g, const openas::Actor& asking) {
+    return g.answers && (*g.answers == "*" || *g.answers == openas::short_form(asking) || std::ranges::contains(asking.via, *g.answers));
+}
+
+class Judging {
+public:
+    Judging(const May& may, std::span<const Given> given, const Act& act, sys_seconds now) : may_(may), given_(given), act_(act), now_(now) {}
+
+    // Whether it may, and by which grant.
+    std::optional<Ruling> lets(const openas::Actor& who, bool look = false) const {
+        if (is_owner(may_, who)) return Ruling{Says::yes, {}, {}};
+        // Its grant, with what those above it are let the same by.
+        const auto with = [&](std::size_t one, std::optional<Ruling> above) {
+            if (above) above->by.insert(above->by.begin(), one);
+            return above;
+        };
+        const auto by = [&](auto&& holds) { return std::ranges::find_if(given_, [&](const Given& g) { return usable(g, look) && holds(g); }); };
+        // The owner's word about exactly this one, whoever is above it.
+        if (const auto g = by([&](const Given& g) { return g.by != Given::By::passed && !g.grant.actor.via.empty() && g.grant.actor == who; }); g != given_.end())
+            return Ruling{Says::yes, {index(g)}, {}};
+        // What it was given by its name, or by the one that started it: as far as that one may.
+        const auto its = by([&](const Given& g) { return names(g.grant, who) || (g.by == Given::By::passed && g.grant.actor == who); });
+        if (its != given_.end())
+            if (auto let = with(index(its), who.via.empty() ? Ruling{Says::yes, {}, {}} : lets(above(who), look))) return let;
+        // What is its own it may as the one above it may; what is not goes to nobody that was not named.
+        if (act_.own && !look)
+            for (auto up = who; !up.via.empty();) {
+                up = above(up);
+                const auto from_above = by([&](const Given& g) { return names(g.grant, up) || g.grant.actor == up; });
+                if (from_above != given_.end())
+                    if (auto let = up.via.empty() ? Ruling{Says::yes, {index(from_above)}, {}} : lets(up)) return let;
+            }
+        return std::nullopt;
+    }
+
+    // Whether it may answer that question for the owner: by an approval it holds, as everyone above it does
+    // (openas 5.10). With which.
+    std::optional<std::vector<std::size_t>> approves(const openas::Actor& asking, const openas::Actor& who) const {
+        if (is_owner(may_, who)) return std::vector<std::size_t>{};
+        const auto holds = [&](const Given& g) { return for_questions_of(g.grant, asking) && !among(g.except, act_.verb.name) && in_force(g) && covered(g); };
+        // The owner's word about exactly this one, whoever is above it.
+        const auto exactly = std::ranges::find_if(given_, [&](const Given& g) { return g.by != Given::By::passed && !g.grant.actor.via.empty() && g.grant.actor == who && holds(g); });
+        if (exactly != given_.end()) return std::vector{index(exactly)};
+        const auto one = std::ranges::find_if(given_, [&](const Given& g) { return (names(g.grant, who) || g.grant.actor == who) && holds(g); });
+        if (one == given_.end()) return std::nullopt;
+        auto by = who.via.empty() ? std::vector<std::size_t>{} : approves(asking, above(who));
+        if (by) by->push_back(index(one));
+        return by;
+    }
+
+private:
+    bool in_force(const Given& g) const { return g.grant.holds_at(now_) && g.grant.within(g.ran); }
+    bool there(const Given& g) const { return g.grant.reaches(act_.place.empty() ? std::nullopt : std::optional<std::string_view>{act_.place}); }
+    bool covered(const Given& g) const { return there(g) && act_.verb.effect <= g.grant.effect && g.grant.covers(act_.verb.name); }
+    bool usable(const Given& g, bool look) const {
+        if (g.grant.answers || !in_force(g)) return false;
+        // What lies outside of whoever asks is had where it was named, and not where it is left to the owner.
+        if (!act_.own && (g.grant.places.empty() || (!look && among(g.except, act_.verb.name)))) return false;
+        // What goes with being the admin names places for what is another's: its own is wherever it is, a host too.
+        if (!(act_.own && g.by == Given::By::built_in) && !there(g)) return false;
+        return look || (act_.verb.effect <= g.grant.effect && g.grant.covers(act_.verb.name));
+    }
+    std::size_t index(auto it) const { return static_cast<std::size_t>(it - given_.begin()); }
+
+    const May&             may_;
+    std::span<const Given> given_;
+    const Act&             act_;
+    sys_seconds            now_;
+};
+
+}  // namespace
+
+std::expected<May, Problems> read_may(std::string_view toml) {
+    Written file {toml};
+    May     out;
+    const auto cap = [](Written& table, std::string_view name, openas::Cap& into) {
+        const auto word = table.word(name);
+        if (!word) return false;
+        if (*word == "none") into = openas::Cap::none();
+        else if (const auto effect = openas::parse_effect(*word)) into = {*effect};
+        else table.say(name, std::format("is `{}`, which is no effect", *word), "none, read, reversible, irreversible, external");
+        return true;
+    };
+    const bool capped = cap(file, "cap", out.cap);
+    {
+        auto admin = file.table(kAdmin);
+        static_cast<void>(cap(admin, "may", out.admin.may));
+        for (const auto& [name, into] : {std::pair{"asks", &out.admin.asks}, {"never", &out.admin.never}}) {
+            auto said = admin.words(name);
+            if (!said) continue;
+            for (const auto& one : *said)
+                if (std::ranges::none_of(kVerbs, [&](const Verb& v) { return among(std::span{&one, 1}, v.name); }))
+                    admin.say(name, std::format("holds `{}`, which is no verb", one), "a verb as `luban help --json` names it, or a word and `.*`, as in run.*");
+            *into = std::move(*said);
+        }
+    }
+    if (const auto owner = file.word("owner")) {
+        const auto who = openas::parse(*owner);
+        if (who && who->via.empty() && (who->kind == openas::Kind::person || (who->kind == openas::Kind::agent && !who->name.empty()))) out.owner = *who;
+        else file.say("owner", std::format("is `{}`, which is nobody whose system it can be", *owner), "person, or agent:<name>, as in agent:admin");
+    }
+    const auto grants = file.words("grants");
+    for (const auto& text : grants.value_or(std::vector<std::string>{})) {
+        if (auto grant = openas::parse_grant(text)) out.grants.push_back(std::move(*grant));
+        else file.say("grants", std::format("holds `{}`, which does not read", text), "<actor>=<effect>[@<verb>,...][#<place>,...], as in agent:dev=external@connect#github.com");
+    }
+    out.strict = capped || grants;
+    auto wrong = file.problems();
+    if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    return out;
+}
+
+std::expected<May, Problems> read_may(const Home& home) {
+    const auto file = home.root / "may.toml";
+    const auto text = read_file(file);
+    if (!text) return std::unexpected(Problems{{file.string(), text.error(), {}}});
+    if (!*text) return May{};
+    auto may = read_may(std::string_view{**text});
+    if (may) return may;
+    for (auto& p : may.error()) p.where = std::format("{}: {}", file.string(), p.where);
+    return may;
+}
+
+std::vector<Given> given_by(const May& may) {
+    std::vector<Given> out;
+    for (const auto& g : may.grants) out.push_back({g, Given::By::written, 0});
+    const std::vector<std::string> everywhere {std::string{at::runs}, std::string{at::agents}, std::string{at::services}, std::string{at::questions}, std::string{at::memory}, std::string{at::skills}};
+    // What goes with being the admin: to look after all there is, and to answer for the owner as far.
+    if (const auto most = may.admin.may.effect) {
+        const openas::Actor admin {openas::Kind::agent, std::string{kAdmin}, {}};
+        out.push_back({{.actor = admin, .effect = *most, .places = everywhere}, Given::By::built_in, 0, may.admin.asks});
+        out.push_back({{.actor = admin, .effect = *most, .answers = "*"}, Given::By::built_in, 0, may.admin.asks});
+    }
+    // A person whose system it is not looks at all of it.
+    if (may.owner.kind != openas::Kind::person) out.push_back({{.actor = {openas::Kind::person, {}, {}}, .effect = openas::Effect::read, .places = everywhere}, Given::By::built_in, 0});
+    return out;
+}
+
+std::string name_of_agent(const openas::Actor& who) { return who.kind == openas::Kind::agent && is_agents_name(who.name) ? who.name : std::string{}; }
+
+bool is_owner(const May& may, const openas::Actor& who) {
+    if (!who.via.empty() || who.kind != may.owner.kind) return false;
+    return may.owner.name.empty() || may.owner.name == who.name;
+}
+
+bool sees(const May& may, std::span<const Given> given, std::string_view place, const openas::Actor& who, sys_seconds now) {
+    // What all agents here can do is there for each of them; and an agent, with what is kept under its name, for itself.
+    if (place == at::skills || place.starts_with("skills/")) return true;
+    if (const auto name = name_of_agent(who); !name.empty() && std::format("{}/", place).starts_with(std::format("{}/{}/", at::agents, name))) return true;
+    const Act looking {.verb = verb("run.show"), .place = std::string{place}, .own = false};
+    return Judging{may, given, looking, now}.lets(who, true).has_value();
+}
+
+Ruling rule(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& who, sys_seconds now) {
+    const auto refuse = [](std::string why) { return Ruling{Says::no, {}, std::move(why)}; };
+    if (is_owner(may, who)) {
+        if (who.kind == openas::Kind::person || may.cap.allows(act.verb.effect)) return {Says::yes, {}, {}};
+        return refuse(std::format("has an effect ({}) nobody may have here", openas::name(act.verb.effect)));
+    }
+    if (act.verb.owners) return refuse(std::format("is the owner's to say: {}", openas::short_form(may.owner)));
+    if (barred(may, act.verb, who)) return refuse("is never let to the admin, or to what it started: `never` of [admin] in may.toml");
+    // The cap and the grants of a file are for programs: a person at this computer has what is their own.
+    if (act.own && (act.verb.stops || !may.strict || (who.kind == openas::Kind::person && who.via.empty()))) return {Says::yes, {}, {}};
+    if (!act.own && !act.known && !sees(may, given, act.place, who, now)) return {Says::none, {}, {}};
+    // Whoever sees what runs may stop it (openas 5.11): it takes nothing away that was made.
+    if (act.verb.stops) return {Says::yes, {}, {}};
+    if (!may.cap.allows(act.verb.effect)) return refuse(std::format("has an effect ({}) no program may have here", openas::name(act.verb.effect)));
+    if (auto let = Judging{may, given, act, now}.lets(who)) return std::move(*let);
+    if (act.own && !openas::asks_first(act.verb.effect)) return {Says::yes, {}, {}};
+    return {Says::ask, {}, {}};
+}
+
+std::optional<std::vector<std::size_t>> answers(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& asking, const openas::Actor& answering, sys_seconds now) {
+    if (is_owner(may, answering)) return std::vector<std::size_t>{};
+    // Nobody answers for themselves, for whom they started or for whom they were started by. An agent is its name: what
+    // it asks is its own in whichever run it asks.
+    if (openas::acts_for(asking, answering) || openas::acts_for(answering, asking)) return std::nullopt;
+    if (const auto name = name_of_agent(asking); !name.empty() && name == name_of_agent(answering)) return std::nullopt;
+    if (!may.cap.allows(act.verb.effect) || barred(may, act.verb, answering)) return std::nullopt;
+    return Judging{may, given, act, now}.approves(asking, answering);
+}
+
+openas::Grant grant_of(const Act& act, const openas::Actor& who) {
+    openas::Grant out {.actor = who, .effect = act.verb.effect, .scope = {std::string{act.verb.name}}};
+    if (!act.place.empty()) out.places = {act.place};
+    return out;
+}
+
+}  // namespace luban

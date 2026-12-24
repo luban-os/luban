@@ -1,11 +1,11 @@
 // What the agents answer is what is handed on to them, word by word.
 import std;
 import luban.agentsys.agents;
-import luban.run.verbs;
+import luban.authority.verbs;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
-using namespace luban::run;
+using namespace luban;
 
 UTest Agents__WhatIsHandedOnIsWhatTheyAnswer{"Agents.WhatIsHandedOnIsWhatTheyAnswer", tag{"run"}, clause{"RUN-AGENTS"}, [] {
     for (const auto word : luban::agentsys::Agents::asks()) expect(ask_of(word) && eq(ask_of(word)->service, "agents")) << word;

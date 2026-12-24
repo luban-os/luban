@@ -1,11 +1,11 @@
-// luban.run.changes: the commands `diff`, `take` and `drop`: what a run changed (luban.run.diff, luban.run.take), told to a
+// luban.cli.changes: the commands `diff`, `take` and `drop`: what a run changed (luban.changes.diff, luban.changes.take), told to a
 // person or to a program, and the person's word on it.
-export module luban.run.changes;
+export module luban.cli.changes;
 
 import std;
-export import luban.run.take;
+export import luban.changes.take;
 
-export namespace luban::run {
+export namespace luban {
 
 struct Told {
     bool yes { false };     // without asking
@@ -17,17 +17,17 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json);
 int do_take(Outside& outside, RunId run, const Taking& how, const Told& told);
 int do_drop(Outside& outside, RunId run, const Told& told);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.diff;
-import luban.run.lent;
-import luban.run.telling;
+import luban.changes.diff;
+import luban.ipc.streams;
+import luban.cli.output;
 import mcpplibs.os.env;
 import mcpplibs.os.terminal;
 
-namespace luban::run {
+namespace luban {
 
 namespace {
 
@@ -175,4 +175,4 @@ int do_drop(Outside& outside, RunId run, const Told& told) {
     return told.json ? give(**done) : 0;
 }
 
-}  // namespace luban::run
+}  // namespace luban

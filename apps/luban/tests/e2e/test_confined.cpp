@@ -1,7 +1,7 @@
 // A run that has nothing but what its environment names: the files, the hosts, the programs beside it, what luban
 // lets it ask for, and what a run it asks for in turn may have. The person of these cases has a home of their own.
 import std;
-import luban.run.test;
+import luban.test;
 import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
@@ -27,7 +27,7 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
     // images keeps something of its own there.
     auto found = lines(said.out);
     std::erase(found, ".cache");
-    expect(eq(found, (Words{run::plain(me.project.string()), "original", "nothing", "nothing", ".gitconfig", "nothing"})));
+    expect(eq(found, (Words{luban::plain(me.project.string()), "original", "nothing", "nothing", ".gitconfig", "nothing"})));
     expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.itself / "left") && !fs::exists(me.here / "beside"));
     const auto id = me.last();
     const auto diff = me({"diff", std::to_string(id), "--json"});
@@ -242,7 +242,7 @@ UTest Confined__ToolsAreThePackagesNamed{"Confined.ToolsAreThePackagesNamed", ta
     const auto one = [](Json entry) { return Json{{"type", "program"}, {"versions", {{"1", std::move(entry)}}}}; };
     write(home / ".xlings.json", Json{{"versions", {{"tool", one({{"path", image.parent_path().string()}, {"file", "tool.oke"}, {"format", "ok"}})},
                                                     {"greets", one({{"path", script.parent_path().string()}, {"alias", {"greets --root=${XLINGS_DYNAMIC_SUBOS_DIR}"}}, {"envs", {{"GREETS", "says"}}}})}}}}.dump());
-    me.more.emplace_back("XLINGS_HOME", run::plain(home.string()));
+    me.more.emplace_back("XLINGS_HOME", luban::plain(home.string()));
     const auto runs = [&](std::string_view in, Words words) {
         words.insert(words.begin(), {"run", "--in", std::string{in}, "--"});
         auto o = me.how(words);
@@ -404,7 +404,7 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     ask("cased", places("{ at = \"/x\", from = \"host:~/partly\", hide = [\"KEPT\"] }"));
     ask("covered", places("{ at = \"/x\", from = \"host:~/partly\" }, { at = \"/x/kept\", from = \"own:mine\" }"));
     // A branch is made of the directory at its name, and whoever states where it comes from says nothing of that.
-    ask("another", places(std::format("{{ at = \"~/.ssh\", from = \"xfs:{}\" }}", run::plain(me.project.string())), "[keeps]\nchanges = \"keep\"\n"));
+    ask("another", places(std::format("{{ at = \"~/.ssh\", from = \"xfs:{}\" }}", luban::plain(me.project.string())), "[keeps]\nchanges = \"keep\"\n"));
     expect(eq(me({"agent", "new", "dev"}).status, 0));
     write(me.home.agents() / "dev/home/secret", "dev's\n");
     const auto asks = [&](std::string_view name, Words steps) {
@@ -440,10 +440,10 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     expect(eq(there.status, 0) && there.out.contains("nothing")) << there.out << there.err;
     // Whoever is held to what they are given holds no run themselves.
     const auto program = agent("exit", {"0"});
-    auto       itself  = agent("raw", {"start", run::Json{{"path", program.front()}, {"arguments", program}, {"work", me.itself.string()}, {"line", run::Json::object()}, {"own_guard", true}}.dump()});
+    auto       itself  = agent("raw", {"start", luban::Json{{"path", program.front()}, {"arguments", program}, {"work", me.itself.string()}, {"line", luban::Json::object()}, {"own_supervisor", true}}.dump()});
     itself.insert_range(itself.begin(), Words{"run", "--in", "outer", "--"});
     const auto held = me(itself);
-    expect(eq(held.status, 1) && held.out.contains("its guard is luban's to start")) << held.out << held.err;
+    expect(eq(held.status, 1) && held.out.contains("its supervisor is luban's to start")) << held.out << held.err;
 }};
 
 // The same for whatever anybody might write: environments put together at random, each asked for in another, and really
@@ -459,7 +459,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
     std::size_t started = 0, refused = 0;
     for (std::uint64_t round = 0; round < rounds; ++round) {
         const Person me;
-        const auto   home = run::plain(me.itself.string()), app = run::plain(me.project.string());
+        const auto   home = luban::plain(me.itself.string()), app = luban::plain(me.project.string());
         for (const auto& top : {home + "/one", home + "/two", home + "/three", home + "/.kept", app})
             for (const auto* file : {"f", "a/f", "a/keys/f", "keys/f", "b/keys/deep/f", "x.pem", "b/x.pem", "docs/f"}) write(fs::path{top} / file, "w:" + top.substr(top.rfind('/')) + "/" + file + "\n");
         for (const auto& [link, to] : {std::pair{home + "/one/way", home + "/two"}, {home + "/one/a/up", home + "/.kept"}, {app + "/out", home + "/.kept"}, {home + "/linked", home + "/one"}})
@@ -491,7 +491,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
             return std::format("[has]\nfiles = [{}]\n[keeps]\nchanges = \"{}\"\n", files, keep ? "keep" : "branch");
         }();
         me.defines("outer", outer);
-        const Words shown {app, home, "/x", "/y", run::plain(me.home.root.string())};
+        const Words shown {app, home, "/x", "/y", luban::plain(me.home.root.string())};
         Words steps {"walks", "outer"};
         steps.append_range(shown);
         std::string all = std::format("seed {}, round {}\n{}", seed, round, outer);
@@ -525,7 +525,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
             if (strange) then({"enter", home + one(given).substr(1)}), all += "in " + steps.back() + "\n";
             else if (below(4) == 0) then({"enter", one({app, app, app + "/a", home + "/one", home + "/one/a", home + "/one/way", home + "/two", home})}), all += "in " + steps.back() + "\n";
             if (below(6) == 0) then({"set", one({"HOME", "XLINGS_HOME", "PATH"}), one({home + "/.kept", home + "/two", "/usr/bin:/bin:" + home + "/.kept"})}), all += steps[steps.size() - 2] + "=" + steps.back() + "\n";
-            then({"tries", "run", "--in", run::plain((me.itself / std::format("ask/{}.toml", i)).string())});
+            then({"tries", "run", "--in", luban::plain((me.itself / std::format("ask/{}.toml", i)).string())});
             if (below(6) == 0) steps.push_back("--branch");
             steps.push_back("--");
             Words inner {"walks", std::to_string(i)};
@@ -533,7 +533,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
             inner = agent("does", inner);
             // And now and then by way of one more.
             if (i > 0 && below(4) == 0) {
-                const auto by = run::plain((me.itself / std::format("ask/{}.toml", below(i))).string());
+                const auto by = luban::plain((me.itself / std::format("ask/{}.toml", below(i))).string());
                 inner.insert_range(inner.begin(), Words{"tries", "run", "--in", by, "--"});
                 inner = agent("does", inner);
                 all += "in it " + by + "\n";
@@ -558,7 +558,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
                 if (const auto name = one.path().filename().string(); name.starts_with("mark-") && name != "mark-outer") {
                     auto in = one.path().parent_path();
                     while (!there.contains(in) && in != top) in = in.parent_path();
-                    expect(fs::exists(in / "mark-outer")) << run::plain(one.path().string()) << all;
+                    expect(fs::exists(in / "mark-outer")) << luban::plain(one.path().string()) << all;
                 }
         if (os::env::get("LUBAN_E2E_SAID")) std::println("{}\n{}", all, said.err);
         started += read.size() - 1, refused += 7 - read.size();
@@ -574,7 +574,7 @@ UTest Confined__WhatIsHiddenFromItIsHiddenFromWhatItAsksFor{"Confined.WhatIsHidd
     for (const auto* file : {"keys/one", "deep/keys/two", "deep/three.pem", "four.pem", "data/five", "deep/data/seen", "docs/seen"}) write(me.project / file, "KEPT\n");
     write(me.itself / "mine/seen", "of another directory\n");
     me.defines("outer", "[has]\nfiles = [{ at = \"project\", hide = [\"keys/\", \"*.pem\"], read_only = [\"docs\", \"*.lock\"] },\n"
-                        "         { at = \"" + run::plain((me.project / "data").string()) + "\", from = \"host:~/mine\" }, { at = \"~/ask\" }]\n");
+                        "         { at = \"" + luban::plain((me.project / "data").string()) + "\", from = \"host:~/mine\" }, { at = \"~/ask\" }]\n");
     const auto ask = [&](std::string_view name, std::string_view hide) {
         write(me.itself / "ask" / (std::string{name} + ".toml"), std::format("[has]\nfiles = [{{ at = \"project\", hide = [{}] }}]\n", hide));
     };
@@ -792,7 +792,7 @@ UTest Confined__RunsAskedForAtOnceEachHaveOfWhatIsLeft{"Confined.RunsAskedForAtO
     for (const auto& [id, r] : luban.runs(true))
         if (r.parent) {
             if (r.state == State::running) had.push_back(r.environment.limits.memory_bytes.value_or(0));
-            else why += run::to_json(r).dump() + "\n";
+            else why += luban::to_json(r).dump() + "\n";
         }
     std::ranges::sort(had, std::greater{});
     constexpr std::uint64_t kMiB = 1u << 20;
@@ -833,7 +833,7 @@ UTest Confined__AWayToWhatIsNotHereIsSaid{"Confined.AWayToWhatIsNotHereIsSaid", 
     how.cwd  = elsewhere;
     expect(fatal(os::process::run(how, os::process::bounds{.hard = 60s}).has_value()));
     const auto id = std::to_string(me.last());
-    const auto asked = std::format("luban run --beside -- ls -la {}", run::plain(elsewhere.string()));
+    const auto asked = std::format("luban run --beside -- ls -la {}", luban::plain(elsewhere.string()));
     const auto text = me.does({"--as", "dev", "--in", "confined"}, {"luban", "show", id});
     expect(text.out.contains(asked) && text.out.contains("its files are not here")) << text.out << text.err;
     const auto json = me.does({"--as", "dev", "--in", "confined"}, {"luban", "show", id, "--json"});
@@ -846,7 +846,7 @@ UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsFo
     me.defines("trial", "[keeps]\nchanges = \"discard\"\n");
     expect(eq(me.does({"--in", "trial"}, {"write", "file", "changed\n"}).status, 0));
     const auto id = me.last();
-    expect(eventually([&] { return me.of(id).outcome == run::Outcome::dropped; }));
+    expect(eventually([&] { return me.of(id).outcome == luban::Outcome::dropped; }));
     expect(eq(read(me.project / "file"), "original\n") && !me({"events"}).out.contains("decision"));
 }};
 

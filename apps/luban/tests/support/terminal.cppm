@@ -1,9 +1,9 @@
 // What the cases with a terminal share: one that is made as a run's own is, on the same bus, and a person at it.
-export module luban.run.test.terminal;
+export module luban.test.terminal;
 
 import std;
-export import luban.run.test;
-export import luban.run.terminal;
+export import luban.test;
+export import luban.ipc.terminal;
 export import luban.xbus.node;
 
 export namespace testing {
@@ -13,9 +13,9 @@ namespace xbus = luban::xbus;
 // A terminal with a person at it, who starts one program there.
 class Screen {
 public:
-    Screen(xbus::Node& bus, const run::Home& home, RunId number, run::TerminalSize size, const std::vector<std::string>& command)
-        : bus_(bus), at_(run::terminal_of(number)) {
-        auto started = run::start_on_a_terminal(home, number, size, command);
+    Screen(xbus::Node& bus, const luban::Home& home, RunId number, luban::TerminalSize size, const std::vector<std::string>& command)
+        : bus_(bus), at_(luban::terminal_of(number)) {
+        auto started = luban::start_on_a_terminal(home, number, size, command);
         if (!started) skip(started.error());
         program_ = std::move(*started);
         expect(fatal(eventually([&] { return there(); })));
@@ -66,10 +66,10 @@ private:
 struct AtATerminal : Luban {
     fs::path where = here;    // the directory the person is in
     // The first question starts the manager, which is the luban under test and not this program.
-    run::Outside manager {(static_cast<void>(runs(true)), run::Outside::manager(home).value())};
+    luban::Outside manager {(static_cast<void>(runs(true)), luban::Outside::manager(home).value())};
     mutable RunId last { 100 };    // of this person's own terminals, which are no runs
 
-    Screen at(run::TerminalSize size, std::vector<std::string> words) const {
+    Screen at(luban::TerminalSize size, std::vector<std::string> words) const {
         words.insert_range(words.begin(), std::vector<std::string>{home.root.string(), where.string()});
         return {*manager.node(), home, ++last, size, child_command("person", words)};
     }

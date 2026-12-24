@@ -1,7 +1,7 @@
 // A project's keys and a run on a branch. The files are as they are, unless whoever starts the run names those whose
 // secrets it is to have as marks; the person's directory and what is taken into it keep the keys.
 import std;
-import luban.run.test;
+import luban.test;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
@@ -75,7 +75,7 @@ UTest Secrets__AKeyStaysHereWhileARunWorksOnItsFile{"Secrets.AKeyStaysHereWhileA
     expect(!seen.contains(kKey) && seen.contains("API_KEY=<secret:openai:") && seen.contains("MODE=a")) << seen;
     expect(seen.contains(kShown) && seen.contains("example.env holds secrets that git has as well")) << "what git has is in every clone: " << seen;
     expect(seen.contains(".evn has no secret that luban knows")) << "a name that hides nothing is said: " << seen;
-    expect(eq(std::string{run::name_of(luban.of(first).outcome)}, "none")) << "what was given and not touched is no change";
+    expect(eq(std::string{luban::name_of(luban.of(first).outcome)}, "none")) << "what was given and not touched is no change";
 
     const auto mark = mark_in(seen);
     const auto [second, unused] = ran(luban, p.at, {"write", ".env", std::format("API_KEY={}\nMODE=b\n", mark), ";",
@@ -109,7 +109,7 @@ UTest Secrets__WhatIsHiddenFromAnAgentIsHiddenFromWhatItAsksFor{"Secrets.WhatIsH
     write(inner, std::format("program = {}\nagent = true\nhide_secrets_in = [\"local.env\"]\n",
                              Json(agent("does", {"read", ".env", ";", "read", "local.env", ";", "write", ".env", std::format("API_KEY={}\nMODE=c\n", mark)})).dump()));
     const auto outer = first + 1;
-    const auto [run, out] = ran(luban, p.at, {"luban", "run", "--from", run::plain(inner.string()), ";", "luban", "take", std::to_string(outer + 1), "--yes", "--ignored",
+    const auto [run, out] = ran(luban, p.at, {"luban", "run", "--from", luban::plain(inner.string()), ";", "luban", "take", std::to_string(outer + 1), "--yes", "--ignored",
                                               ";", "read", ".env"}, {"--agent", "--hide-secrets-in", ".env"});
     expect(fatal(eq(luban.runs(true).size(), 3uz))) << out;
     expect(out.contains(std::format("API_KEY={}\nMODE=c", mark)) && !out.contains(kKey)) << out;
@@ -256,7 +256,7 @@ UTest Secrets__WhatIsHiddenStaysHiddenWhateverStandsAroundIt{"Secrets.WhatIsHidd
     // Nor does it come back by what it asks for: one of them wrote around it, another took it out and was taken first, and
     // whoever kept what was hidden ended meanwhile.
     const auto outer = luban.runs(true).rbegin()->first + 1;
-    const auto taken = run::plain((luban.home.root / "taken").string()), on = run::plain((luban.home.root / "on").string());
+    const auto taken = luban::plain((luban.home.root / "taken").string()), on = luban::plain((luban.home.root / "on").string());
     auto       steps = asks_for({"write", ".env", std::format("note {}\n", mark)});
     steps.push_back(";");
     steps.append_range(asks_for({"write", ".env", "MODE=b\n"}));
@@ -280,7 +280,7 @@ UTest Secrets__OneMayHideWhatItSeesItself{"Secrets.OneMayHideWhatItSeesItself", 
     // Its steps are its own, not those of the one that asks: they are in a file.
     const auto inner = luban.home.root / "inner.toml";
     write(inner, std::format("program = {}\nagent = true\nfiles = \"branch\"\nhide_secrets_in = [\".env\"]\n", Json(agent("does", {"read", ".env", ";", "add", ".env", "MORE=1\n"})).dump()));
-    const Words steps {"luban", "run", "--from", run::plain(inner.string()), ";", "luban", "take", "2", "--yes", "--ignored", ";", "read", ".env"};
+    const Words steps {"luban", "run", "--from", luban::plain(inner.string()), ";", "luban", "take", "2", "--yes", "--ignored", ";", "read", ".env"};
     const auto [run, seen] = ran(luban, p.at, steps, {"--agent", "--branch"});
     expect(seen.contains("DB_PASSWORD=<secret:") && !seen.contains(".env has no secret")) << seen;
     expect(seen.contains(std::format("DB_PASSWORD={}\nMODE=a\nMORE=1\n", kWord))) << "whoever asked has it as it was, with what was added: " << seen;
@@ -361,7 +361,7 @@ UTest Secrets__WhatWasTakenOutStaysHidden{"Secrets.WhatWasTakenOutStaysHidden", 
     const Words hiding {"--agent", "--hide-secrets-in", "db.env"};
     const auto  mark = mark_in(ran(luban, p.at, {"read", "db.env"}, hiding).second);
     const auto  outer = luban.runs(true).rbegin()->first + 1;
-    const auto  taken = run::plain((luban.home.root / "taken").string()), on = run::plain((luban.home.root / "on").string());
+    const auto  taken = luban::plain((luban.home.root / "taken").string()), on = luban::plain((luban.home.root / "on").string());
     auto        steps = asks_for({"write", "db.env", "MODE=a\n"});
     steps.append_range(Words{";", "luban", "take", std::to_string(outer + 1), "--yes", ";", "say", taken, ";", "await", on, ";", "luban", "diff", std::to_string(outer)});
     std::jthread ends {[&] {

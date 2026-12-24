@@ -86,7 +86,7 @@ log "luban run -- true"
 out=$(as_person "$luban" run -- true 2>&1) || fail "luban run -- true (exit $?): $out"
 echo "$out"
 
-# A run that outlives the command: its guard is this program started by itself, and the manager of runs one of the
+# A run that outlives the command: its supervisor is this program started by itself, and the manager of runs one of the
 # services luban-init started.
 log "luban run --detach -- sleep 300"
 out=$(as_person "$luban" run --detach -- sleep 300 2>&1) || fail "luban run --detach (exit $?): $out"

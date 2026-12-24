@@ -1,26 +1,26 @@
-// luban.run.bus: the bus (openbus) as a service. Whoever has this home meets here, by names. Each run has a door of its
+// luban.service.bus: the bus (openbus) as a service. Whoever has this home meets here, by names. Each run has a door of its
 // own, by which its programs reach what is offered to that run and nothing else; who comes through one is known by the
 // door, and by nothing it says. What is said passes through and is not read.
-export module luban.run.bus;
+export module luban.service.bus;
 
 import std;
-import luban.run.home;
-import luban.run.serving;
+import luban.home;
+import luban.ipc.service;
 
-export namespace luban::run {
+export namespace luban {
 
 std::expected<void, std::string> serve_bus(const Home& home, Over& over);
 
-}  // namespace luban::run
+}  // namespace luban
 
 module :private;
 
-import luban.run.asking;
+import luban.ipc.client;
 import luban.run.record;
 import luban.xbus.node;
 import luban.xbus.router;
 
-namespace luban::run {
+namespace luban {
 
 using namespace std::chrono_literals;
 
@@ -63,4 +63,4 @@ std::expected<void, std::string> serve_bus(const Home& home, Over& over) {
     return {};
 }
 
-}  // namespace luban::run
+}  // namespace luban

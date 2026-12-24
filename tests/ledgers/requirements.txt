@@ -44,7 +44,7 @@ RUN-DETACHED
 # where nothing runs. One that cannot serve is not started for ever, and whoever needs it is told why. Without the program
 # that holds a run, it is still found, paused and stopped; where both are gone nothing is claimed
 RUN-SERVICES
-RUN-GUARD
+RUN-SUPERVISOR
 RUN-LOST
 
 # how a run ended is told by the one that saw it, and asked of nobody else
