@@ -205,7 +205,7 @@ void Manager::finish(RunId id, const Ending& ending) {
     const bool last  = std::ranges::none_of(runs, [&](const Record& o) { return o.active() && o.shares.value_or(o.id) == owner; });
     const bool alone = std::ranges::none_of(runs, [&](const Record& o) { return o.shares == owner; });
     std::string to_decide;
-    if (const auto* whose = board_.table.find(owner); whose && whose->waits()) {
+    if (const auto* whose = board_.table.find(owner); whose && whose->undecided()) {
         const auto nothing = alone ? board_.held[id].nothing : std::nullopt;
         const auto already = nothing.value_or(false) ? std::optional{Outcome::none} : whose->decided_already();
         if (!last) board_.change(owner, [](Record& r) { for (auto& b : r.branches) b.changed.reset(); });    // more of it may
@@ -1257,7 +1257,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
             if (const auto already = record.decided_already()) becomes(id, *already);    // another manager did not come to it
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
-            if (!record.active() && !record.waits()) ended.push_back(id);
+            if (!record.active() && !record.undecided()) ended.push_back(id);
         for (std::size_t i = 0; i + kEnded < ended.size(); ++i) board_.table.forget(ended[i]);
     }
     offer("runs/", std::nullopt);

@@ -41,8 +41,8 @@ RUN-LEFT
 RUN-DETACHED
 
 # any of luban's services may end at any time: the runs go on, and it is there again for the next question; none is left
-# where nothing runs. Without the program that holds a run, it is still found, paused and stopped; where both are gone
-# nothing is claimed
+# where nothing runs. One that cannot serve is not started for ever, and whoever needs it is told why. Without the program
+# that holds a run, it is still found, paused and stopped; where both are gone nothing is claimed
 RUN-SERVICES
 RUN-GUARD
 RUN-LOST

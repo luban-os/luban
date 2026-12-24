@@ -874,9 +874,9 @@ std::expected<void, std::string> keep_versions(const Home& home, Over& over) {
     std::error_code ec;
     std::filesystem::create_directories(home.versions(), ec);
     const auto directory = named_directory(at);
-    if (!directory) return std::unexpected(directory.error().what);
+    if (!directory) return std::unexpected(std::format("{} cannot be opened: {}", at, directory.error().what));
     auto store = xfs::Store::open(directory->get());
-    if (!store) return std::unexpected(std::format("the versions cannot be opened: {}", store.error().what));
+    if (!store) return std::unexpected(std::format("{} cannot be opened: {}", at, store.error().what));
     auto key = secrets_key(home);
     if (!key) return std::unexpected(std::format("the key of the marks cannot be had: {}", key.error()));
     Versions{home, std::move(*store), std::move(*key)}.run(over);

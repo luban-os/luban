@@ -614,10 +614,12 @@ int list_services(const Json& listed) {
     Rows rows {{"SERVICE", "STATE", "SINCE", "PROGRAM", "STARTED AGAIN", "WHAT"}};
     for (const auto& one : listed) {
         const bool runs = one.value("running", false);
-        rows.push_back({word(one, "name"), runs ? "running" : "not needed", runs ? since(one.value("since", std::int64_t{0}), now()) : "",
+        rows.push_back({word(one, "name"), runs ? "running" : one.contains("fails") ? "fails" : "not needed", runs ? since(one.value("since", std::int64_t{0}), now()) : "",
                         runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", std::to_string(one.value("again", 0)), word(one, "called")});
     }
     table(rows);
+    for (const auto& one : listed)
+        if (one.contains("fails")) std::println("{} cannot be had: {}", word(one, "called"), word(one, "fails"));
     return 0;
 }
 

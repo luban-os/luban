@@ -504,6 +504,49 @@ UTest Run__AnyServiceMayEndAndIsThereAgain{"Run.AnyServiceMayEndAndIsThereAgain"
     expect(eq(luban.of(id).ending->how, How::returned)) << "what it ended with is known through all of it";
 }};
 
+// One that is held up is ended, and another takes its place. That it did not end when it was asked to is written down once,
+// however long it takes: the journal holds so much, and what is written over and over takes the place of what happened.
+UTest Run__AServiceThatDoesNotEndIsSaidOnce{"Run.AServiceThatDoesNotEndIsSaidOnce", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    const auto before = luban.service("runs");
+    const auto said   = [&] { return std::ranges::count_if(lines(read(luban.home.journal())), [](const std::string& l) { return l.contains("did not end when it was asked to"); }); };
+    std::optional<process> again;
+    {
+        const Still held{before};
+        auto how = luban.how({"services", "restart", "runs"});
+        how.in = how.out = how.err = stdio::null;
+        auto started = process::spawn(how);
+        expect(fatal(started.has_value()));
+        again.emplace(std::move(*started));
+        expect(eventually([&] { return said() > 0; }, 20s));
+        std::this_thread::sleep_for(500ms);
+    }
+    expect(eq(again->wait()->shell_code(), 0) && eq(said(), 1));
+    const auto now = luban.service("runs");
+    expect(now != 0 && now != before && eventually([&] { return luban.of(id).state == State::running; }));
+    write(counter.string() + std::string{kEnough}, ".");
+    expect(eq(works.wait()->shell_code(), 0));
+}};
+
+// One that cannot serve says why, and whoever asked is told that at once; as soon as it can, it is there.
+UTest Run__WhyAServiceCannotServeIsSaid{"Run.WhyAServiceCannotServeIsSaid", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto  place = luban.home.root / "runs";
+    write(place, "no directory\n");
+    const auto from = std::chrono::steady_clock::now();
+    const auto said = luban({"ps"});
+    expect(eq(said.status, 1) && said.err.contains("runs cannot be made")) << said.err;
+    expect(std::chrono::steady_clock::now() - from < 8s) << "nobody waits for it";
+    const auto listed = luban({"services"}).out;
+    expect(listed.contains("fails") && listed.contains("runs cannot be made")) << listed;
+    fs::remove(place);
+    expect(eventually([&] { return luban({"ps"}).status == 0; }, 40s));
+}};
+
 // A question whose answer is lost with the bus is asked again, and what it asked for is done once.
 UTest Run__WhatIsAskedAgainIsDoneOnce{"Run.WhatIsAskedAgainIsDoneOnce", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;

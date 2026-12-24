@@ -262,6 +262,29 @@ void end_abruptly(const std::string& number) {
 }
 void kill(process& program) { end_abruptly(std::to_string(program.id())); }
 
+// One program stands still for as long as this is there, as one that is stuck: what it is asked for is not answered.
+class Still {
+public:
+    explicit Still(std::uint64_t number) : number_(std::to_string(number)) {
+        expect(fatal(ne(number, std::uint64_t{0}))) << "none of that name runs";    // to `kill`, 0 is every program of a group
+        const auto said = turn("-STOP", "NtSuspendProcess");
+        expect(fatal(eq(said.status, 0))) << said.out << said.err;
+    }
+    ~Still() { static_cast<void>(turn("-CONT", "NtResumeProcess")); }
+    Still(const Still&) = delete;
+
+private:
+    // Windows has a call for it and no program.
+    Answer turn(const char* signal, const char* call) const {
+        const auto here = fs::temp_directory_path();
+        if (os::env::system().value_or("") != "windows") return program("kill", here, {signal, number_}, false);
+        return program("powershell", here, {"-NoProfile", "-NonInteractive", "-Command",
+                                            std::format("$q = [char]34; $of = Add-Type -PassThru -Name Still -MemberDefinition ('[DllImport(' + $q + 'ntdll.dll' + $q + ')] "
+                                                        "public static extern int {0}(IntPtr program);'); exit $of::{0}((Get-Process -Id {1}).Handle)", call, number_)}, false);
+    }
+    std::string number_;
+};
+
 // What git says there; the case ends when git does not do it.
 std::string git(const fs::path& at, std::vector<std::string> words) {
     std::string said;

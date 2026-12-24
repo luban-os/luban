@@ -71,7 +71,7 @@ UTest Record__ItWaitsForAWordOnItsChanges{"Record.ItWaitsForAWordOnItsChanges", 
     r.ending  = Ending{How::returned, 0, {}};
     expect(r.waits() && !r.decided_already());
     r.environment.changes = subos::Changes::discard;
-    expect(r.decided_already() == Outcome::dropped);
+    expect(r.decided_already() == Outcome::dropped && !r.waits() && r.undecided()) << "what is left to do is nobody's to say";
     r.environment.changes = subos::Changes::branch;
     r.branches.front().began.clear();
     expect(r.decided_already() == Outcome::none);

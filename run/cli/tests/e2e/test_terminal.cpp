@@ -3,7 +3,6 @@
 import std;
 import luban.run.test.terminal;
 import mcpplibs.mtest;
-import mcpplibs.os.env;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -68,7 +67,6 @@ UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{
 
 // Interrupted once more when its program has ended, a run is over: what it changed is found out later.
 UTest Terminal__WhoInterruptsDoesNotWaitForALook{"Terminal.WhoInterruptsDoesNotWaitForALook", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-STOP"}, [] {
-    if (os::env::system().value_or("") == "windows") skip("nothing holds a program still from outside there");
     AtATerminal me;
     me.where = me.here / "app";
     write(me.where / "file", "original\n");
@@ -77,22 +75,22 @@ UTest Terminal__WhoInterruptsDoesNotWaitForALook{"Terminal.WhoInterruptsDoesNotW
     auto screen = me.at({80, 20}, words);
     expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
     static_cast<void>(me({"diff", "1"}));    // whoever keeps the versions is there
-    const auto keeper = std::to_string(me.service("versions"));
-    static_cast<void>(program("kill", me.here, {"-STOP", keeper}, false));
-    screen.types("one\r");
-    expect(screen.shows("<one>")) << screen.shown();
-    screen.types("end\r");
-    expect(screen.shows("<end>")) << screen.shown();
-    // Typed until it is heard: before the end of its program was seen it is the program that is interrupted.
-    bool heard = false;
-    for (int i = 0; i < 10 && !heard; ++i) {
-        std::this_thread::sleep_for(500ms);
-        screen.types("\x03");
-        heard = screen.shows("what run 1 changed was not waited for", 2s);
+    {
+        const Still keeper{me.service("versions")};
+        screen.types("one\r");
+        expect(screen.shows("<one>")) << screen.shown();
+        screen.types("end\r");
+        expect(screen.shows("<end>")) << screen.shown();
+        // Typed until it is heard: before the end of its program was seen it is the program that is interrupted.
+        bool heard = false;
+        for (int i = 0; i < 10 && !heard; ++i) {
+            std::this_thread::sleep_for(500ms);
+            screen.types("\x03");
+            heard = screen.shows("what run 1 changed was not waited for", 2s);
+        }
+        expect(heard) << screen.shown();
+        expect(eq(screen.ends(), 7));
     }
-    expect(heard) << screen.shown();
-    expect(eq(screen.ends(), 7));
-    static_cast<void>(program("kill", me.here, {"-CONT", keeper}, false));
     expect(eventually([&] { return me.of(1).outcome == run::Outcome::none; })) << "it is found out later";
 }};
 

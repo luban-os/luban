@@ -259,7 +259,8 @@ xlings is installed it prepares what the systems of `luban new` need as well.
 
 Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network, the
 agents. They are started where they are needed and end when nothing is asked of them, so there is nothing to start or
-to stop. One that fails is started again, and what runs goes on meanwhile.
+to stop. One that fails is started again, and what runs goes on meanwhile. One that cannot serve, for want of room or
+of a right, says why to whoever needs it, and `luban services` shows that.
 
 ```bash
 luban services                     # which run

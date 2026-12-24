@@ -438,7 +438,7 @@ int show(const Typed& t) {
     if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
         rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
-                                              : std::string{name_of(r->outcome)}});
+                                              : std::string{name_of(r->decided_already().value_or(r->outcome))}});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});
     if (!r->terminal) rows.push_back({"output", "goes to where it was started, and is not kept"});
     if (r->started) rows.push_back({"for", since(r->started, r->over ? r->over : now())});

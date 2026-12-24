@@ -467,6 +467,32 @@ UTest Branch__NobodyIsAskedAboutNothing{"Branch.NobodyIsAskedAboutNothing", tag{
     if (kept) expect(!luban({"ps"}).out.contains("waiting")) << luban({"ps"}).out;
 }};
 
+// Where the versions cannot be kept no branch is made. Whoever asks for one is told why and need not wait for it, the program that
+// cannot serve is not started for ever, and what is written down of it leaves room for what happened. Once it can serve it does.
+UTest Branch__WhyNoneCanBeMadeIsSaid{"Branch.WhyNoneCanBeMadeIsSaid", tag{"branch"}, clause{"RUN-SERVICES"}, clause{"RUN-DROP"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(luban.home.versions(), "no directory\n");
+    auto words = agent("exit", {"0"});
+    words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd = p.at;
+    const auto asks = [&] {
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        return Answer{done->status.shell_code(), done->out, done->err};
+    };
+    const auto from   = std::chrono::steady_clock::now();
+    const auto before = asks();
+    expect(eq(before.status, 125) && before.err.contains("versions cannot be opened")) << before.err;
+    expect(std::chrono::steady_clock::now() - from < 8s) << "it is known at once";
+    expect(eq(asks().status, 125) && lines(read(luban.home.journal())).size() < 60) << lines(read(luban.home.journal())).size();
+    const auto listed = luban({"ps", "--all"}).out;
+    expect(listed.contains("not started") && !listed.contains("waiting")) << listed;
+    fs::remove(luban.home.versions());
+    expect(eventually([&] { return asks().status == 0; }, 40s));
+}};
+
 // One with more files than a branch is copied for is read where a version of it lies, and what is written is kept
 // apart: all a run does with a branch it does with that one, and so does the run it asks for.
 UTest Branch__AProjectTooLargeToCopyIsKeptApart{"Branch.AProjectTooLargeToCopyIsKeptApart", tag{"branch"}, clause{"RUN-BRANCH"}, clause{"RUN-SUB-AGENT"}, [] {
@@ -619,22 +645,20 @@ UTest Branch__WhatIsAskedAgainIsSoOnce{"Branch.WhatIsAskedAgainIsSoOnce", tag{"b
 // What a run changed is looked at when its program has ended, and that takes as long as it takes: here for ever. Whoever asks the
 // run to end then does not wait for it, and finds what changed when it can be looked at.
 UTest Branch__ALookThatTakesLongHoldsNoRun{"Branch.ALookThatTakesLongHoldsNoRun", tag{"branch"}, clause{"RUN-STOP"}, clause{"RUN-VERSIONS"}, [] {
-    if (os::env::system().value_or("") == "windows") skip("nothing holds a program still from outside there");
     const Luban luban;
     const Project p{luban.here / "app"};
-    const auto enough = luban.home.root / "enough";
-    const auto still  = [&](const char* how, const std::string& number) { static_cast<void>(program("kill", luban.here, {how, number}, false)); };
+    const auto enough = luban.home.root / "enough", over = luban.home.root / "over";
     RunId id = 0;
-    auto  works = luban.start({"--branch"}, agent("does", {"write", "made", "new\n", ";", "await", run::plain(enough.string())}), id, p.at);
-    expect(eq(changed(luban, id), Words{"added made"}));    // whoever keeps the versions is there
-    const auto keeper = std::to_string(luban.service("versions"));
-    still("-STOP", keeper);
-    write(enough, ".");
-    expect(!works.wait_for(700ms).value_or(std::nullopt)) << "it looks at what changed";
-    expect(eq(luban({"stop", std::to_string(id)}).status, 0));
-    const auto ended = works.wait_for(5s);
-    expect(ended && *ended && eq((*ended)->shell_code(), 0)) << "its status is that of its program";
-    still("-CONT", keeper);
+    auto  works = luban.start({"--branch"}, agent("does", {"write", "made", "new\n", ";", "await", run::plain(enough.string()), ";", "say", run::plain(over.string())}), id, p.at);
+    expect(fatal(eventually([&] { return changed(luban, id) == Words{"added made"}; })));    // whoever keeps the versions is there
+    {
+        const Still keeper{luban.service("versions")};
+        write(enough, ".");
+        expect(eventually([&] { return fs::exists(over); }) && !works.wait_for(700ms).value_or(std::nullopt)) << "it looks at what changed";
+        expect(eq(luban({"stop", std::to_string(id)}).status, 0));
+        const auto ended = works.wait_for(5s);
+        expect(ended && *ended && eq((*ended)->shell_code(), 0)) << "its status is that of its program";
+    }
     expect(eq(luban.of(id).state, State::ended) && eq(changed(luban, id), Words{"added made"}) && eq(outcome(luban, id), "undecided"));
 }};
 

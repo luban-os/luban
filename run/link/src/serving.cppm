@@ -40,7 +40,6 @@ int serve_one_of(std::span<const Serves> all);
 
 module :private;
 
-import luban.journal;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import openkal.stream;
@@ -73,9 +72,7 @@ int serve_one_of(std::span<const Serves> all) {
         alone = lock::acquire(file, lock::kind::exclusive, false);
     }
     const auto served = alone ? one->serve(*home, over) : std::unexpected(std::format("another one has {}", file.string()));
-    if (!served)
-        luban::journal::append(home->journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
-                                                 .fields = {{"service", one->name}, {"what", "did not serve"}, {"why", served.error()}}});
+    if (!served) std::println(std::cerr, "{}", served.error());    // the last of what it writes is why: luban-init says so
     return served ? 0 : 1;
 }
 

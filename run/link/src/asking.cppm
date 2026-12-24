@@ -85,8 +85,13 @@ xbus::Address stream_in(const std::filesystem::path& directory);
 // Starts luban-init for the services of a home (luban.run.services), as a program of its own: no terminal, no stream
 // and no unit of the caller's. Harmless where one runs.
 std::expected<void, std::string> start_services(const Home& home);
+// Why there is no such service: nobody answers yet, or it `fails`: it ends each time it is started, and says why.
+struct Missing {
+    std::string why;
+    bool        fails { false };
+};
 // Until a service answers, which luban-init is asked for where it does not.
-std::expected<void, std::string> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience);
+std::expected<void, Missing> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience);
 // One service asks another, which luban-init is asked for when nobody answers, and again when it has gone.
 Answer ask_service(xbus::Node& node, const Home& home, std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
 
@@ -264,17 +269,19 @@ std::expected<void, std::string> start_services(const Home& home) {
     return {};
 }
 
-std::expected<void, std::string> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience) {
+std::expected<void, Missing> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience) {
     const auto  hello = std::format("{}/hello", service(name)->path);
     std::string why   = "nobody answers";
     for (const auto until = Clock::now() + patience; Clock::now() < until; std::this_thread::sleep_for(3ms)) {
         const auto met = node.call(hello, "{}", 2s);
         if (met) return {};
         why = met.error().message;
-        if (met.error().code == openbus::ErrorCode::not_found || met.error().code == openbus::ErrorCode::gone)
-            static_cast<void>(node.call("init/start", Json{{"name", name}}.dump(), 2s));
+        if (met.error().code != openbus::ErrorCode::not_found && met.error().code != openbus::ErrorCode::gone) continue;
+        const auto asked = node.call("init/start", Json{{"name", name}}.dump(), 2s);
+        const auto said  = asked && !asked->empty() ? answer_of(asked->front()) : Answer{nothing()};
+        if (said && said->contains("fails")) return std::unexpected(Missing{said->value("fails", std::string{}), true});
     }
-    return std::unexpected(why);
+    return std::unexpected(Missing{why});
 }
 
 Turns::Turn::Turn(Turns& of, std::string word) : of_(of), word_(std::move(word)) {
@@ -305,7 +312,7 @@ Answer ask_service(xbus::Node& node, const Home& home, std::string_view name, st
         const auto code = said.error().code;
         if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || (attempt >= 3 && Clock::now() > until))
             return refused(called, said.error().message, std::format("see the end of {}", home.journal().string()));
-        if (const auto s = have_service(node, name, kPatience); !s) return refused(called, std::format("cannot be had: {}", s.error()));
+        if (const auto s = have_service(node, name, kPatience); !s) return refused(called, std::format("cannot be had: {}", s.error().why));
     }
 }
 
@@ -391,7 +398,8 @@ std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patienc
             // For a moment at a time: a luban-init that is ending starts nothing, and the bus goes with it.
             const auto had = have_service(*node_, "runs", std::min(1000ms, std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now())));
             if (had) return {};
-            why = had.error();
+            why = had.error().why;
+            if (had.error().fails) break;
         } else if (home_ && Clock::now() - away > 300ms) {
             static_cast<void>(start_services(*home_));    // nobody else may be there to
             away = Clock::now();
