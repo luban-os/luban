@@ -53,8 +53,8 @@ public:
     bool sees(std::string_view place, const openas::Actor& who, std::span<const Given> passed);
     // Whether it is let as things are: nobody is asked where it is not, and what a yes is counted where it is.
     bool let_now(const Act& act, const openas::Actor& who, std::span<const Given> passed);
-    // What a program without a name of its own asked is gone once the runs at the top it came of are over: nobody waits
-    // for the answer any more. Those that went now, as they are told.
+    // What waits once the runs at the top it came of are over: a program may be started again and asks the same, so the last
+    // of these stay; an agent without a name of its own is another one then. Those that went now, as they are told.
     std::vector<Json> gone_with_their_runs();
 
     // What waits and what was let: all there is for whoever sees questions, and else their own.
@@ -72,6 +72,11 @@ private:
     bool open(const Question& q) const;    // a grant that still lets something, or a question that waits
     // Whether it is an agent's that has a name: it asks again in its next run.
     bool named(const openas::Actor& who) const { return who.kind == openas::Kind::agent && is_agent(home_, who.name); }
+    // Whether it is there for one run only: an agent without a name of its own is called by its run's number, and what it
+    // starts acts for it.
+    bool of_one_run(const openas::Actor& who) const;
+    // Whether a question waits, and no run it came of is at work.
+    bool left(const Question& q) const;
     // What is remembered. It is changed in a copy, which holds once it is written: what is not written did not happen.
     struct Book {
         std::uint32_t                        next { 1 };
@@ -104,7 +109,7 @@ constexpr std::size_t kRead   = 4000;    // bytes: who answers a question has re
 constexpr std::size_t kShown  = 64 << 10;    // bytes: of what a program that would be started would have, likewise
 // Questions that wait at once, of one asker and in all: the owner answers them one by one. One asker is one run a person
 // started, with all that comes of it, and one agent that has a name.
-constexpr std::ptrdiff_t kOfOne = 20, kWaiting = 200;
+constexpr std::ptrdiff_t kOfOne = 20, kWaiting = 200, kLeft = 20;    // the last: of runs that are over
 constexpr std::string_view kAnswered = "was answered already, and is the owner's to change";
 constexpr std::string_view kStates[] = {"waits", "let", "denied"};
 
@@ -220,7 +225,7 @@ std::expected<void, Problems> Authority::judge(const Act& act, const openas::Act
     if (same != book_.all.end() && same->state == Question::State::denied)
         return refused(std::string{act.verb.name}, std::format("was denied: question {}", same->id));
     // Looked at while this is held, so that none is added once those of its run are gone.
-    if (top && !named(who) && at_work && !at_work(*top))
+    if (top && of_one_run(who) && at_work && !at_work(*top))
         return refused(std::string{act.verb.name}, "needs the owner's word, and the run it comes of is over: nobody is there to have the answer");
     if (same == book_.all.end()) {
         for (auto at = what.find(kItsNumber); at != what.npos; at = what.find(kItsNumber)) what.replace(at, kItsNumber.size(), std::to_string(book_.next));
@@ -232,7 +237,7 @@ std::expected<void, Problems> Authority::judge(const Act& act, const openas::Act
             || (named(who) && of_one([&](const Question& q) { return q.who.kind == who.kind && q.who.name == who.name; }))
             || (!top && !named(who) && of_one([&](const Question& q) { return q.who == who; })))
             return refused(std::string{act.verb.name}, std::format("needs the owner's word, and {} questions of yours wait already", kOfOne), "`luban deny <number>` takes one back");
-        if (std::ranges::count_if(book_.all, waits) >= kWaiting)
+        if (std::ranges::count_if(book_.all, [&](const Question& q) { return waits(q) && !left(q); }) >= kWaiting)
             return refused(std::string{act.verb.name}, std::format("needs the owner's word, and {} questions wait already", kWaiting), "`luban may` lists them");
         auto shown = would ? would() : Json{};
         if (const auto size = shown.dump(-1, ' ', false, Json::error_handler_t::replace).size(); size > kShown)
@@ -272,12 +277,27 @@ bool Authority::let_now(const Act& act, const openas::Actor& who, std::span<cons
     return !use(next, ruling.by, given) || keep(std::move(next)).has_value();
 }
 
+bool Authority::of_one_run(const openas::Actor& who) const {
+    constexpr std::string_view kAgent = "agent:";
+    const auto                 without = [&](std::string_view name) { return !is_agent(home_, name); };
+    return (who.kind == openas::Kind::agent && without(who.name))
+           || std::ranges::any_of(who.via, [&](std::string_view one) { return one.starts_with(kAgent) && without(one.substr(kAgent.size())); });
+}
+
+bool Authority::left(const Question& q) const {
+    return q.state == Question::State::waits && !q.of.empty() && !named(q.who) && at_work && std::ranges::none_of(q.of, at_work);
+}
+
 std::vector<Json> Authority::gone_with_their_runs() {
     const std::scoped_lock held{lock_};
-    Book              next = book_;
-    std::vector<Json> gone;
+    Book                    next = book_;
+    std::vector<Json>       gone;
+    std::set<std::uint32_t> go;
+    auto                    stay = kLeft;
+    for (const auto& q : next.all | std::views::reverse)
+        if (left(q) && (of_one_run(q.who) || stay-- <= 0)) go.insert(q.id);
     std::erase_if(next.all, [&](const Question& q) {
-        if (q.state != Question::State::waits || q.of.empty() || named(q.who) || !at_work || std::ranges::any_of(q.of, at_work)) return false;
+        if (!go.contains(q.id)) return false;
         auto one     = to_json(q);
         one["state"] = "gone";
         gone.push_back(std::move(one));

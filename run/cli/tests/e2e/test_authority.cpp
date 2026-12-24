@@ -705,8 +705,8 @@ UTest Authority__SoMuchWaitsForTheOwnerAndNoMore{"Authority.SoMuchWaitsForTheOwn
     static_cast<void>(works->wait());
 }};
 
-// One asker is one run a person started, whatever its programs are called, and one agent that has a name. What a program
-// without a name of its own asked waits no longer than that run goes on: nobody is there to have the answer.
+// One asker is one run a person started, whatever its programs are called, and one agent that has a name. What an agent
+// without a name of its own asked, and what it started, waits no longer than that run goes on: the next one is another.
 UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPersonStarted", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
     const Luban luban;
     // A run of the person's with two programs beneath it that are not called the same, which goes on until it is told.
@@ -716,13 +716,14 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
         process  program;
     };
     const auto starts = [&](const std::string& name) {
-        const auto ready = luban.here / (name + "-ready"), over = luban.here / (name + "-over");
+        // Not in the project: an agent works on a branch of that.
+        const auto ready = luban.here.parent_path() / (name + "-ready"), over = luban.here.parent_path() / (name + "-over");
         const auto waits = std::format("alias.waits=!while [ ! -f '{}' ]; do sleep 0.05; done", run::plain(over.generic_string()));
         Words      steps {"luban", "run", "--detach", "--", "git", "-c", waits, "waits", ";", "luban", "run", "--detach", "--"};
         steps.append_range(agent("does", {"await", over.string()}));
         steps.append_range(Words{";", "say", ready.string(), ";", "await", over.string()});
         RunId id      = 0;
-        auto  program = luban.start({}, agent("does", steps), id);
+        auto  program = luban.start({"--agent"}, agent("does", steps), id);
         expect(fatal(eventually([&] { return fs::exists(ready); }, 60s)));
         Top out {.id = id, .over = over, .program = std::move(program)};
         for (const auto& [n, r] : luban.runs(true))
@@ -744,9 +745,9 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
     }
     const auto more = beside(first.other, 21);
     expect(!asked(more) && !more.has_value() && run::text_of(more.error()).contains("20 questions of yours wait already")) << said(more);
-    // Another run of the person's asks for itself; the same as one of the first's is the same question.
+    // Another run of the person's asks for itself: it is another agent, whose questions are its own.
     expect(asked(beside(second.git, 1)) && asked(beside(second.git, 30)));
-    expect(eq(questions(luban).size(), 21uz));
+    expect(eq(questions(luban).size(), 22uz));
 
     // Whoever waits for an answer that nobody waits for any more is told.
     auto how = luban.how({"may", "2", "--wait"});
@@ -759,7 +760,7 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
     const auto told = waits->wait_for(20s);
     expect(told.has_value() && *told && eq((*told)->shell_code(), 1)) << "it waits still";
     if (!told || !*told) waits->kill();
-    expect(eventually([&] { return questions(luban).size() == 2; })) << questions(luban).size() << "the one the second asked too, and its own";
+    expect(eventually([&] { return questions(luban).size() == 2; })) << questions(luban).size() << "those of the second";
     write(second.over, ".");
     static_cast<void>(second.program.wait());
     expect(eventually([&] { return questions(luban).empty(); })) << questions(luban).size();
@@ -829,6 +830,40 @@ UTest Authority__WhatWasWrittenIsForWhoeverMayComeToIt{"Authority.WhatWasWritten
         const auto seen = asks(luban, "dev", how);
         expect(eq(seen.status, 0) && !seen.out.contains(mark) && seen.out.contains("whoever may come to its terminal")) << seen.out << seen.err;
     }
+}};
+
+// A person reads what a program could not do, answers, and starts it again: what it asked is there still, the last of it.
+UTest Authority__WhatAProgramAskedStaysForItsNextRun{"Authority.WhatAProgramAskedStaysForItsNextRun", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    // One run of the same program, which asks for these; the number of the question each came to, 0 where it was let.
+    int runs = 0;
+    const auto asks = [&](int first, int last) {
+        const auto counter = luban.here.parent_path() / std::format("counter-{}", ++runs);
+        RunId      id      = 0;
+        auto       program = luban.start({}, agent("count", {counter.string()}), id);
+        auto       manager = run::Outside::manager(luban.home);
+        expect(fatal(manager.has_value()));
+        std::vector<std::uint32_t> out;
+        for (int n = first; n <= last; ++n) {
+            const auto what = agent("exit", {std::to_string(n)});
+            const auto said = manager->ask("start", {{"path", what.front()}, {"arguments", what}, {"work", run::plain(luban.here.string())}, {"line", Json::object()}, {"beside", true}, {"for", id}});
+            out.push_back(said ? 0 : run::question_in(said.error()).value_or(9999));
+        }
+        write(counter.string() + ".enough", "");
+        static_cast<void>(program.wait());
+        expect(fatal(ended(luban, id)));
+        return out;
+    };
+    const auto first = asks(1, 12);
+    expect(eq(first.front(), 1u) && eq(first.back(), 12u) && eq(questions(luban).size(), 12uz));
+    expect(eq(asks(3, 3), (std::vector<std::uint32_t>{3})) && eq(questions(luban).size(), 12uz)) << "asked again it is the same";
+    expect(eq(luban({"allow", "3"}).status, 0));
+    expect(eq(asks(3, 3), (std::vector<std::uint32_t>{0})) && eq(questions(luban).size(), 11uz)) << "it was let, once";
+    // Of runs that are over the last twenty stay.
+    expect(eq(asks(13, 28).back(), 28u));
+    expect(eventually([&] { return questions(luban).size() == 20; })) << questions(luban).size();
+    const auto stay = questions(luban) | std::views::transform([](const Json& q) { return q["question"].get<int>(); }) | std::ranges::to<std::set<int>>();
+    expect(stay.contains(28) && !stay.contains(1) && eq(*stay.begin(), 9)) << "the first of them go";
 }};
 
 // What a run was passed on is its own, and that of those above it: another that is called the same has nothing of it.
