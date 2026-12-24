@@ -14,24 +14,6 @@ namespace {
 
 using Words = std::vector<std::string>;
 
-// The same asked of luban six times at once; how many of them ended well.
-const child kAtOnce{"at-once", [](std::vector<std::string> words) {
-    const auto command = luban_command();
-    std::vector<process> all;
-    for (int i = 0; i < 6; ++i) {
-        spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-        how.args.append_range(words);
-        how.in = stdio::null;
-        how.out = how.err = stdio::inherit;
-        if (auto started = process::spawn(how)) all.push_back(std::move(*started));
-    }
-    int well = 0;
-    for (auto& one : all)
-        if (const auto ended = one.wait(); ended && ended->success()) ++well;
-    std::println("well {}", well);
-    return 0;
-}};
-
 }  // namespace
 
 UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
@@ -405,7 +387,7 @@ UTest Confined__RunsAskedForAtOnceEachHaveOfWhatIsLeft{"Confined.RunsAskedForAtO
     Words each {"6", "run", "--in", "direct", "--"};
     each.append_range(agent("count", {counter}));
     Words all {"run", "--in", "direct", "--memory", "8G", "--time", "1h", "--"};
-    all.append_range(agent("atonce", each));
+    all.append_range(agent("at-once", each));
     auto how = luban.how(all);
     how.in = how.out = how.err = stdio::null;
     auto works = process::spawn(how);
@@ -501,10 +483,10 @@ UTest Confined__RunsThatBeginAtOnceEachReachLuban{"Confined.RunsThatBeginAtOnceE
     Words inner {"run", "--in", "confined", "--"};
     inner.append_range(agent("ask", {"ps"}));
     Words all {"run", "--in", "confined", "--"};
+    inner.insert(inner.begin(), "6");
     all.append_range(agent("at-once", inner));
     auto how = me.how(all);
     how.cwd = me.project;
     const auto done = os::process::run(how, os::process::bounds{.hard = 120s});
     expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
-    expect(done->out.contains("well 6")) << done->out << done->err;
 }};

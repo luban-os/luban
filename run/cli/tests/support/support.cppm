@@ -184,9 +184,9 @@ const child kSend{"send", [](std::vector<std::string> a) {
     return count(a.at(0));
 }};
 
-// Asks the luban it can reach for the same thing so many times at once: `atonce <n> <words>`; 0 where every one ended
-// well.
-const child kAtOnce{"atonce", [](std::vector<std::string> a) {
+// Asks the luban it can reach for the same thing so many times at once: `at-once <n> <words>`; as many as did not end
+// well is its status.
+const child kAtOnce{"at-once", [](std::vector<std::string> a) {
     auto command = luban_command();
     spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.args.append_range(a | std::views::drop(1));
