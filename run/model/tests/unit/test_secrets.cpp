@@ -42,6 +42,17 @@ UTest Secrets__AKeyIsKnownByHowItBegins{"Secrets.AKeyIsKnownByHowItBegins", tag{
         expect(eq(taken(text), Words{})) << text;
 }};
 
+// An AWS key id is a word of 20 capitals and digits; `Basic` stands before a secret in an authorization header alone.
+UTest Secrets__AWordThatOnlyBeginsLikeAKeyStays{"Secrets.AWordThatOnlyBeginsLikeAKeyStays", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    const auto id = two("AK", "IAIOSFODNN7EXAMPLE"), basic = two("dXNlcjpw", "YXNzd29yZA==");
+    for (const auto& text : {id, "the id " + id + " is old.", "(" + id + ")", "AWS_ACCESS_KEY_ID=" + id + "\n"}) expect(eq(taken(text), Words{id})) << text;
+    for (const auto& text : {"Authorization: Basic " + basic, "curl -H 'authorization: Basic " + basic + "' x", "{\"Proxy-Authorization\": \"Basic " + basic + "\"}"})
+        expect(eq(taken(text), Words{basic})) << text;
+    for (const auto& text : {std::string{"# Basic OrderProcessingPipeline"}, std::string{"ASIAN_RESTAURANT_CATEGORIES"}, std::string{"ASIA_SOUTHEAST_REGION"},
+                             std::string{"Authorization: Basic authentication_is_Required_here"}, two("ASIA", "NRESTAURANTCATEGORIES"), id + "_REGION", "OLD_" + id, id + "a"})
+        expect(eq(taken(text), Words{})) << text;
+}};
+
 UTest Secrets__APrivateKeyIsHiddenBetweenItsLines{"Secrets.APrivateKeyIsHiddenBetweenItsLines", tag{"run"}, clause{"RUN-SECRETS"}, [] {
     const std::string body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\nVJTUt9Us8cKjMzEfYyjiWA4R4ZjkGZ0m2Z3Qe5Nq0m3D2hQ1Vn7\nabc=";
     const std::string key  = two("-----BEGIN RSA PRIVATE", " KEY-----\n") + body + two("\n-----END RSA PRIVATE", " KEY-----\n");
@@ -68,6 +79,31 @@ UTest Secrets__AValueUnderATellingName{"Secrets.AValueUnderATellingName", tag{"r
     expect(eq(taken("machine example.org login me password s3cret\n"), Words{"s3cret"}));
     expect(eq(taken("url = postgres://me:p4ss-word@db.example.org:5432/x"), Words{"p4ss-word"}));
     expect(eq(shown("TOKEN=abc123def # ours\n").substr(shown("TOKEN=abc123def # ours\n").find('#')), "# ours\n"));
+    // A line of a file and a sentence alike.
+    for (const auto& [text, value] : {std::pair{"password=hunter2", "hunter2"}, std::pair{"the login takes password=hunter2 for now", "hunter2"},
+                                      std::pair{"DB_PASSWORD=\"correct horse battery\"", "correct horse battery"},
+                                      std::pair{"run it with DB_PASSWORD=\"correct horse battery\" set", "correct horse battery"},
+                                      std::pair{"api_key: 9f8a7b6c5d4e3f2a1b0c", "9f8a7b6c5d4e3f2a1b0c"}, std::pair{"then api_key: 9f8a7b6c5d4e3f2a1b0c, as told", "9f8a7b6c5d4e3f2a1b0c"},
+                                      std::pair{"MY_TOKEN=abc123def456", "abc123def456"}, std::pair{"set MY_TOKEN=abc123def456 first", "abc123def456"},
+                                      std::pair{"ENCRYPTION_KEY=9f8a7b6c5d4e3f2a1b0c", "9f8a7b6c5d4e3f2a1b0c"}, std::pair{"password = hunter2", "hunter2"}})
+        expect(eq(taken(text), Words{value})) << text;
+}};
+
+// Without quotes a value ends with its word. A password or a secret on a line of its own may be words: it ends with the line.
+UTest Secrets__AValueWithoutQuotesEndsWithItsWordOrItsLine{"Secrets.AValueWithoutQuotesEndsWithItsWordOrItsLine", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    const std::string lesson = "SORT_KEY=created_at is the only column with an index";
+    expect(eq(shown(lesson), lesson));
+    for (const auto& [before, value, after] : {std::tuple{"API_TOKEN=", "abc123def456", " was rotated on Monday"}, std::tuple{"DEPLOY_KEY=", "9f8a7b6c5d4e", " is in the vault"},
+                                               std::tuple{"export API_KEY=", "q1w2e3r4t5", " ./serve --port 80"}, std::tuple{"- PASSWORD=", "s3cr3tpw", " is the old one"}}) {
+        const auto text = std::format("{}{}{}", before, value, after);
+        const auto out  = hidden(text, kKey);
+        expect(fatal(eq(out.found.size(), std::size_t{1}))) << text;
+        expect(eq(out.found[0].value, std::string{value}) && eq(out.text, std::format("{}{}{}", before, out.found[0].mark, after))) << out.text;
+    }
+    for (const auto& [text, value] : {std::pair{"PASSWORD=correct horse battery", "correct horse battery"}, std::pair{"DB_PASS=correct horse battery\r\nA=1\n", "correct horse battery"},
+                                      std::pair{"SECRET=keyboard cat # ours", "keyboard cat"}, std::pair{"PASSWORD=correct, horse battery", "correct, horse battery"},
+                                      std::pair{"API_TOKEN=Bearer abc123def456", "abc123def456"}, std::pair{"AUTH_TOKEN=Token abc123def456\n", "abc123def456"}})
+        expect(eq(taken(text), Words{value})) << text;
 }};
 
 UTest Secrets__OrdinaryCodeUnderSuchNamesStays{"Secrets.OrdinaryCodeUnderSuchNamesStays", tag{"run"}, clause{"RUN-SECRETS"}, [] {
@@ -78,7 +114,9 @@ UTest Secrets__OrdinaryCodeUnderSuchNamesStays{"Secrets.OrdinaryCodeUnderSuchNam
              "{\"password\": \"\"}", "label: { password: \"Password\" }", "kind = { Token = \"Identifier\" }", "PASSWORD=$OTHER", "API_TOKEN=${{ secrets.TOKEN }}",
              "API_KEY=<your key>", "PASSWORD=********", "max_tokens: 4096", "\"js-tokens\": \"^4.0.0\"", "ID_TOKEN:\"IdToken\"", "token_file = \"/etc/token\"",
              "PWD=/home/dev/project", "PUBLIC_KEY=ssh-ed25519", "// the password of the account", "Set a password to continue.",
-             "see https://example.org/a:b/c@d and git@example.org:me/repo.git"})
+             "see https://example.org/a:b/c@d and git@example.org:me/repo.git", "password=password,", "    password=password, user=user)",
+             "primary_key=user.id,", "    primary_key=user.id, index=True)", "SORT_KEY=created_at", "CACHE_KEY=deps-v2", "CACHE_KEY=\"deps-v2\"", "PARTITION_KEY=12345678",
+             "const accessToken = response2", "token: previousToken2", "api_key = settings2"})
         expect(eq(taken(text), Words{})) << text;
 }};
 

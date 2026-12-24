@@ -3,10 +3,12 @@
 // the secret back from the mark, and whoever had the text can put it back.
 //
 // A secret is known by how it begins, by the name it stands under, or by looking random; the rules are data
-// (luban.run.facts, and `secrets.toml` in luban's home, which adds to them). It does not promise to find every one. A
-// password of plain words under no telling name, a key that is all hexadecimal digits, one that is shorter than 32
-// characters and begins like none that is known, one broken over lines, one in a file that is not text: these pass.
-// Where the two cannot be had, ordinary code stays as it is and a secret is missed.
+// (luban.run.facts, and `secrets.toml` in luban's home, which adds to them). A sentence and a file are filtered alike:
+// without quotes a value ends at white space, and only a password or the like, on a line `NAME=` of its own, is taken
+// with the words that follow it to the end of the line. It does not promise to find every one. A password of plain
+// words under no telling name, a key that is all hexadecimal digits, one that is shorter than 32 characters and begins
+// like none that is known, one broken over lines, one in a file that is not text: these pass. Where the two cannot be
+// had, ordinary code stays as it is and a secret is missed.
 export module luban.run.secrets;
 
 import std;
@@ -19,9 +21,11 @@ struct Secret_rules {
     struct Form {
         std::string kind, begins, after;    // `after`: stands before it
         std::size_t least { 0 };
+        std::string header, of;    // the header `after` stands in; what the key is made of
     };
     std::vector<Form>        forms;
-    std::vector<std::string> names, env_names;    // endings of names that hold a secret
+    std::vector<std::string> names, env_names, weak_names;    // endings of names that hold a secret, or may
+    std::vector<std::string> made_names;    // endings of those whose value a program makes
 };
 
 // Luban's rules and what `own`, the text of a person's secrets.toml, adds to them.
@@ -121,6 +125,24 @@ bool not_words(std::string_view rest) {
     return false;
 }
 
+bool of_capitals(char c) { return is_upper(c) || is_digit(c); }
+
+// Whether `after`, at `at`, stands in the header of that name.
+bool in_header(std::string_view text, std::size_t at, std::string_view header) {
+    constexpr std::size_t kBack = 48;
+    auto before = text.substr(at - std::min(at, kBack), std::min(at, kBack));
+    if (const auto line = before.rfind('\n'); line != before.npos) before.remove_prefix(line + 1);
+    return small(before).contains(header);
+}
+
+// Whether `value`, at `from`, is made as its form says.
+bool made_of(std::string_view text, std::size_t from, std::string_view value, const Secret_rules::Form& form) {
+    if (form.of == "base64") return std::ranges::all_of(value, [](char c) { return is_alnum(c) || c == '+' || c == '/' || c == '='; });
+    if (form.of != "capitals") return true;
+    const auto of_a_word = [&](std::size_t i) { return i < text.size() && (is_alnum(text[i]) || text[i] == '_'); };
+    return value.size() == form.least && std::ranges::all_of(value, of_capitals) && !of_a_word(from + value.size()) && !(from > 0 && text[from - 1] == '_');
+}
+
 // A run of characters that was read to its end: none of it is read again for another beginning within it.
 struct Read_run {
     std::size_t from { 0 }, to { 0 };
@@ -138,16 +160,19 @@ void by_form(std::string_view text, std::size_t at, const Secret_rules& rules, R
     for (const auto& form : rules.forms) {
         std::size_t from = at;
         if (!form.after.empty()) {
-            if (!text.substr(at).starts_with(form.after)) continue;
+            if (!text.substr(at).starts_with(form.after) || (!form.header.empty() && !in_header(text, at, form.header))) continue;
             from += form.after.size();
         }
         if (!text.substr(from).starts_with(form.begins)) continue;
         const std::size_t begun = from + form.begins.size();
-        std::size_t       to    = form.after.empty() ? words.end(text, begun, of_a_key) : wide.end(text, begun, [](char c) { return of_a_key(c) || of_base64(c); });
+        // A word of capitals has its length: what stands after it is looked at, not taken.
+        std::size_t       to    = form.of == "capitals" ? std::min(from + form.least, text.size())
+                                  : form.after.empty()  ? words.end(text, begun, of_a_key)
+                                                        : wide.end(text, begun, [](char c) { return of_a_key(c) || of_base64(c); });
         to                      = std::min(std::max(to, begun), from + kValueMost);
         while (to > from && text[to - 1] == '.') --to;
         const auto value = text.substr(from, to - from);
-        if (value.size() < form.least || !not_words(value.substr(std::min(value.size(), form.begins.size())))) continue;
+        if (value.size() < form.least || !made_of(text, from, value, form) || !not_words(value.substr(std::min(value.size(), form.begins.size())))) continue;
         // A web token has three parts, and its first is short.
         if (const auto dot = value.substr(0, kLineMost * 2).find('.'); form.kind == "jwt" && (dot == value.npos || value.find('.', dot + 1) == value.npos)) continue;
         out.push_back({from, to, form.kind, 3});
@@ -236,6 +261,34 @@ bool same_word(std::string_view value, std::string_view name) {
     return a == b;
 }
 
+// A name or a number as code and tools write them: words of letters, each with a few digits after it at most, and
+// numbers, joined by `_`, `-` or `.`: `user.id`, `deps-v2`, `response2`. What is made at random mixes the two.
+bool is_a_name(std::string_view value) {
+    std::size_t letters = 0, digits = 0;
+    for (const char c : value) {
+        if (c == '_' || c == '-' || c == '.') letters = 0, digits = 0;
+        else if (is_digit(c)) {
+            if (++digits > 4 && letters > 0) return false;
+        } else if (!(is_lower(c) || is_upper(c)) || digits > 0 || ++letters > 24) return false;
+    }
+    return !value.empty();
+}
+
+// What the name a value stands under says of it.
+struct Under {
+    std::string_view name;
+    bool             line { false };    // the whole line is `NAME=value`
+    bool             weak { false };    // much that is no secret is named so
+    bool             made { false };    // a program makes what is kept under it
+};
+
+// Whether the first word of a line is an argument in code and the line goes on as code does: `password=password,`.
+bool is_an_argument(std::string_view word, std::string_view rest) {
+    std::size_t size = word.size();
+    while (size > 0 && (word[size - 1] == ',' || word[size - 1] == ')')) --size;
+    return size < word.size() && is_a_name(word.substr(0, size)) && (rest.empty() || rest.contains('='));
+}
+
 // Where the name that ends before `at` begins and ends; nothing where no name stands there.
 std::optional<std::pair<std::size_t, std::size_t>> name_before(std::string_view text, std::size_t at) {
     std::size_t to = at;
@@ -255,8 +308,14 @@ bool begins_a_line(std::string_view text, std::size_t line, std::size_t name) {
     return before.empty() || before == "export " || before == "set " || before == "ENV ";
 }
 
-// The value that begins at `from`, under a name. `env`: the whole line is `NAME=value`. Gives where to go on.
-std::size_t value_at(std::string_view text, std::size_t from, std::string_view name, bool env, std::vector<Span>& out) {
+// A variable of an environment, written as one is, in a sentence too: `DB_PASSWORD="..."`.
+bool is_a_variable(std::string_view name) {
+    return std::ranges::all_of(name, [](char c) { return is_upper(c) || is_digit(c) || c == '_'; }) && std::ranges::any_of(name, is_upper);
+}
+
+// The value that begins at `from`, under a name. Gives where to go on.
+std::size_t value_at(std::string_view text, std::size_t from, const Under& under, std::vector<Span>& out) {
+    const auto [name, line, weak, made] = under;
     const char quote = from < text.size() ? text[from] : '\0';
     if (quote == '"' || quote == '\'' || quote == '`') {
         const std::size_t first = from + 1;
@@ -264,22 +323,36 @@ std::size_t value_at(std::string_view text, std::size_t from, std::string_view n
         while (to < text.size() && to - first < kValueMost && text[to] != quote && text[to] != '\n') to += text[to] == '\\' && to + 1 < text.size() ? 2 : 1;
         if (to >= text.size() || text[to] != quote) return std::min(to, text.size());
         const auto value = text.substr(first, to - first);
-        if (value.size() < 4 || is_placeholder(value) || same_word(value, name)) return to;
+        if (value.size() < 4 || is_placeholder(value) || same_word(value, name) || (weak && is_a_name(value))) return to;
         // In code a string under such a name is often a name itself, a label or a place.
         const bool mixed = has_letter(value) && (has_digit(value) || value.size() >= 16 || std::ranges::any_of(value, [](char c) { return std::string_view{"!@#$%^&*+=~?"}.contains(c); }));
         const bool place = value.starts_with('/') || value.starts_with("./") || value.starts_with("http");
-        if (env || (value.size() >= 6 && mixed && !place && !value.contains(' ') && !value.contains("\\n"))) out.push_back({first, to, "key", 1});
+        if (line || (value.size() >= 6 && mixed && !place && !value.contains(' ') && !value.contains("\\n"))) out.push_back({first, to, "key", 1});
         return to;
     }
+    // The word of a scheme stands before what a program made and is none of it: `TOKEN=Bearer ...`.
+    if (line && made)
+        for (const std::string_view scheme : {"Bearer ", "Basic ", "Token "})
+            if (text.substr(from).starts_with(scheme)) {
+                from += scheme.size();
+                break;
+            }
     std::size_t to = from;
-    if (env) {
-        while (to < text.size() && to - from < kValueMost && text[to] != '\n' && !(text[to] == '#' && to > from && is_blank(text[to - 1]))) ++to;
-        const std::size_t next = to;
-        while (to > from && (is_blank(text[to - 1]) || text[to - 1] == '\r')) --to;
-        const auto value = text.substr(from, to - from);
-        const bool code  = value.contains('(') || value.ends_with(';') || value.starts_with('[');
-        if (value.size() >= 4 && !code && !is_placeholder(value) && !same_word(value, name)) out.push_back({from, to, "key", 1});
-        return std::max(next, from);
+    if (line) {
+        // A word of the line, or all of it up to a comment where a person may have written words.
+        const auto ends = [&](std::size_t i) { return text[i] == '\n' || (text[i] == '#' && i > from && is_blank(text[i - 1])); };
+        while (to < text.size() && to - from < kValueMost && !ends(to) && !is_blank(text[to]) && text[to] != '\r') ++to;
+        const auto  word = text.substr(from, to - from);
+        std::size_t all  = to;
+        while (all < text.size() && all - from < kValueMost && !ends(all)) ++all;
+        const std::size_t next = all;
+        while (all > from && (is_blank(text[all - 1]) || text[all - 1] == '\r')) --all;
+        if (is_an_argument(word, text.substr(to, all - to))) return to;
+        const std::size_t end   = made || weak ? to : all;
+        const auto        value = text.substr(from, end - from);
+        const bool        code  = value.contains('(') || value.ends_with(';') || value.starts_with('[');
+        if (value.size() >= 4 && !code && !is_placeholder(value) && !same_word(value, name) && !(weak && is_a_name(value))) out.push_back({from, end, "key", 1});
+        return std::max(made || weak ? to : next, from);
     }
     constexpr std::string_view kEnds = " \t\r\n,;()[]{}<>\"'`";
     while (to < text.size() && to - from < kValueMost && !kEnds.contains(text[to])) ++to;
@@ -287,7 +360,7 @@ std::size_t value_at(std::string_view text, std::size_t from, std::string_view n
     // What goes on with a bracket is a call, a list or a type; with a point, a member of something.
     const bool code = (to < text.size() && std::string_view{"([<{"}.contains(text[to])) || value.contains('.') || value.contains("::") || value.contains("->") ||
                       value.ends_with(':') || value.starts_with('&') || value.starts_with('*') || value.starts_with('/');
-    if (value.size() >= 6 && !code && has_digit(value) && has_letter(value) && !is_placeholder(value) && !same_word(value, name))
+    if (value.size() >= 6 && !code && has_digit(value) && has_letter(value) && !(made && is_a_name(value)) && !is_placeholder(value) && !same_word(value, name))
         out.push_back({from, to, "key", 1});
     return to;
 }
@@ -306,9 +379,16 @@ std::size_t by_name(std::string_view text, std::size_t at, std::size_t line, con
     const auto name = small(said);
     std::size_t value = at + 1;
     while (value < text.size() && is_blank(text[value])) ++value;
-    const bool env = c == '=' && to == at && value == at + 1 && begins_a_line(text, line, from);
-    if (!ends_in(name, rules.names) && !(env && ends_in(name, rules.env_names) && !name.contains("public"))) return at + 1;
-    return std::max(value_at(text, value, name, env, out), at + 1);
+    const bool assigns = c == '=' && to == at && value == at + 1;
+    const bool begins  = assigns && begins_a_line(text, line, from);
+    const bool told = ends_in(name, rules.names), kept = !name.contains("public");
+    const bool also = begins && kept && ends_in(name, rules.env_names);
+    const bool weak = !told && !also && begins && kept && ends_in(name, rules.weak_names);
+    if (!told && !also && !weak) return at + 1;
+    // A variable in quotes is an assignment wherever it stands.
+    const bool quoted = value < text.size() && (text[value] == '"' || text[value] == '\'');
+    const Under under {name, begins || (assigns && quoted && is_a_variable(said)), weak, ends_in(name, rules.made_names)};
+    return std::max(value_at(text, value, under, out), at + 1);
 }
 
 // `machine example.com login me password s3cret`, as `.netrc` writes it.
@@ -445,13 +525,16 @@ std::expected<Secret_rules, Problems> read_secret_rules(std::string_view own) {
         Written file {text};
         for (auto& one : file.tables("form")) {
             Secret_rules::Form form {.kind = one.word("kind").value_or("key"), .begins = one.word("begins").value_or(""),
-                                     .after = one.word("after").value_or(""), .least = one.number("least").value_or(0)};
+                                     .after = one.word("after").value_or(""), .least = one.number("least").value_or(0),
+                                     .header = small(one.word("header").value_or("")), .of = one.word("of").value_or("")};
             if (form.begins.empty() && form.after.empty()) one.say("begins", "is not stated");
             if (form.least < 8) one.say("least", "is less than 8");
             if (!std::ranges::all_of(form.kind, [](char c) { return is_alnum(c) || c == '-'; })) one.say("kind", "has other than letters, digits and `-`");
+            if (!form.of.empty() && form.of != "capitals" && form.of != "base64") one.say("of", "is neither `capitals` nor `base64`");
             out.forms.push_back(std::move(form));
         }
-        for (const auto& [word, into] : {std::pair{"names", &out.names}, std::pair{"env_names", &out.env_names}})
+        for (const auto& [word, into] : {std::pair{"names", &out.names}, std::pair{"env_names", &out.env_names},
+                                         std::pair{"weak_names", &out.weak_names}, std::pair{"made_names", &out.made_names}})
             for (auto& one : file.words(word).value_or(std::vector<std::string>{})) into->push_back(std::move(one));
         for (auto& p : file.problems()) {
             p.where = std::format("secrets.toml: {}", p.where);
