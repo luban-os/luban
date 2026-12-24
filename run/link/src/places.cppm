@@ -495,7 +495,7 @@ Summary summary_of(const Json& changes) {
             if (l.value("why", std::string{}) == "carried") out.kept.push_back(l.value("path", std::string{}));
     for (const auto& r : changes.value("repositories", Json::array())) out.commits = out.commits || r.value("moved", false);
     out.text = out.files == 0 ? "" : std::format("{} file{}", out.files, out.files == 1 ? "" : "s");
-    if (out.commits) out.text += out.text.empty() ? "commits or branches" : " and what is committed";
+    if (out.commits) out.text += out.text.empty() ? "what is committed" : " and what is committed";
     return out;
 }
 

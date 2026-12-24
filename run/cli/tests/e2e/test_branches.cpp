@@ -291,10 +291,69 @@ UTest Branch__ARunThatChangesNothingLeavesNothing{"Branch.ARunThatChangesNothing
     expect(eventually([&] { return outcome(luban, run) == "none"; }));
     expect(!luban({"ps"}).out.contains("waiting"));
     expect(luban({"diff", std::to_string(run)}).err.contains("changed nothing"));
+    // Whoever goes by the events is told of a decision only where there is one to make.
+    expect(!luban({"events"}).out.contains("decision"));
     const auto left = works(luban, p.at, {"write", "made", "new\n"});
     expect(luban({"ps"}).out.contains(std::format("run {}", left)));
+    expect(luban({"events"}).out.contains(std::format("what it changed waits for a decision: luban diff {}", left)));
     expect(ne(luban({"drop", std::to_string(left)}).status, 0)) << "nobody has agreed";
     expect(eq(decide(luban, "drop", left).status, 0) && !luban({"ps"}).out.contains("waiting"));
+}};
+
+// Something it asked for may work on there when it has ended itself: what is on the branch is known when that ends too.
+UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{"branch"}, clause{"RUN-SUB-AGENT"}, clause{"RUN-DROP"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto left = [&](std::string_view name, Words then) {
+        const auto file = luban.home.root / std::format("{}.toml", name);
+        Words does {"await", (luban.here / name).string(), ";"};
+        does.append_range(then);
+        write(file, std::format("program = {}\n", Json(agent("does", does)).dump()));
+        return works(luban, p.at, {"luban", "run", "--detach", "--from", run::plain(file.string())}) - 1;
+    };
+    const auto goes_on = [&](std::string_view name) { write(luban.here / name, "x"); };
+    const auto one = left("one", {"write", "late", "x\n"});
+    expect(ended(luban, one) && eq(luban.of(one + 1).shares.value_or(0), one) && eq(luban.of(one + 1).state, State::running));
+    expect(!luban({"events"}).out.contains("decision")) << luban({"events"}).out;
+    expect(!luban({"show", std::to_string(one)}).out.contains("0 files")) << "there may be more yet";
+    const auto early = decide(luban, "take", one);
+    expect(ne(early.status, 0) && early.err.contains(std::format("run {} still works on", one + 1))) << early.err;
+    goes_on("one");
+    expect(eventually([&] { return luban({"events"}).out.contains(std::format("waits for a decision: luban diff {}", one)); })) << luban({"events"}).out;
+    expect(eq(outcome(luban, one), "undecided") && eq(changed(luban, one), Words{"added late"}));
+    expect(eq(decide(luban, "take", one).status, 0) && eq(p.text("late"), "x\n"));
+    // And where nothing had changed, nothing waits.
+    const auto other = left("other", {"read", "late"});
+    expect(ended(luban, other));
+    goes_on("other");
+    expect(eventually([&] { return outcome(luban, other) == "none"; })) << luban({"show", std::to_string(other)}).out;
+    expect(!luban({"ps"}).out.contains("waiting"));
+}};
+
+// One that ended before it had any files, or whose guard did not live to look at them, keeps nobody waiting.
+UTest Branch__NobodyIsAskedAboutNothing{"Branch.NobodyIsAskedAboutNothing", tag{"branch"}, clause{"RUN-DROP"}, clause{"RUN-GUARD"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({"--branch"}, agent("count", {counter.string()}), id, p.at);
+    expect(fatal(counts(counter)));
+    const bool kept = whole(luban.of(id));
+    kill(works);
+    write(counter.string() + std::string{kEnough}, ".");
+    if (kept) expect(eventually([&] { return outcome(luban, id) == "none"; })) << luban({"show", std::to_string(id)}).out;
+
+    write(luban.home.root / "secrets.toml", "this = does not read\n");
+    auto words = agent("does", {"write", "made", "x"});
+    words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd = p.at;
+    const auto refused = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(refused.has_value()));
+    expect(eq(refused->status.shell_code(), 125) && refused->err.contains("secrets.toml")) << refused->err;
+    const auto last = luban.runs(true).rbegin()->first;
+    expect(eq(luban.of(last).ending->how, run::How::refused) && eventually([&] { return outcome(luban, last) == "none"; })) << luban({"show", std::to_string(last)}).out;
+    if (kept) expect(!luban({"ps"}).out.contains("waiting")) << luban({"ps"}).out;
 }};
 
 // One with more files than a branch is copied for is read where a version of it lies, and what is written is kept

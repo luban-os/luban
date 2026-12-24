@@ -136,6 +136,8 @@ private:
     void look();
     void settle(RunId id, bool by_its_guard = false);
     void finish(RunId id, const Ending& ending);
+    void becomes(RunId id, Outcome outcome);    // of what it changed, where nobody has to say so
+    void look_at_its_changes(RunId id);         // of one that has ended, and on whose branches nobody works any more
     bool idle();
 
     Board     board_;
@@ -193,14 +195,29 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     const auto& r = *board_.table.find(id);
     board_.note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
+    // What becomes of the branches it worked on is somebody's to say once nobody works on them, but where nothing on
+    // them changed or all of it was to be forgotten. Where its guard did not look, it is found now: whoever waits for
+    // the run need not wait for that.
+    const auto owner = r.shares.value_or(id);
+    const bool last  = std::ranges::none_of(board_.table.all() | std::views::values, [&](const Record& o) { return o.active() && o.shares.value_or(o.id) == owner; });
+    std::string to_decide;
+    if (const auto* whose = board_.table.find(owner); whose && whose->waits()) {
+        const auto nothing = board_.held[id].nothing;
+        const auto already = nothing.value_or(false) ? std::optional{Outcome::none} : whose->decided_already();
+        if (!last) board_.change(owner, [](Record& r) { for (auto& b : r.branches) b.changed.reset(); });    // more of it may
+        else if (already) becomes(owner, *already);
+        else if (!nothing) later([this, owner] { look_at_its_changes(owner); });
+        else to_decide = std::format("; what it changed waits for a decision: luban diff {}", id);
+    }
     const bool well = r.ending->how == How::returned && r.ending->status == 0;
     if (!well && !r.stopped) {
         std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
         for (const auto& p : r.ending->why) why += std::format("; {} {}", p.where, p.what);
+        if (r.terminal) why += std::format("; what it wrote last: luban show {}", id);
         // Whoever waited for it has its status: it is news where nobody did.
-        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}{}", id, line_of(r), why, r.terminal ? std::format("; what it wrote last: luban show {}", id) : ""));
+        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}{}", id, line_of(r), why, to_decide));
     } else {
-        happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), r.waits() ? ", and what it changed waits for a decision" : ""));
+        happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), to_decide));
     }
     later([this, id] {
         withdraw(id);    // however far its way came
@@ -212,9 +229,7 @@ void Manager::finish(RunId id, const Ending& ending) {
     if (r.terminal) later([this, id] { static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, id, kLast)))); });
     // What an environment had of its own goes with the last run in it, and what the run was given of its parent's
     // limit is the parent's again.
-    const auto owner = r.shares.value_or(id);
-    if (std::ranges::none_of(board_.table.all() | std::views::values, [&](const Record& o) { return o.active() && o.shares.value_or(o.id) == owner; }))
-        later([this, owner] { forget_own(board_.home, owner); });
+    if (last) later([this, owner] { forget_own(board_.home, owner); });
     if (r.parent && r.environment.limits.memory_bytes) later([this, parent = *r.parent] { static_cast<void>(board_.share_out(parent)); });
     // And the questions nobody waits for any more.
     later([this] {
@@ -228,6 +243,22 @@ void Manager::finish(RunId id, const Ending& ending) {
         }
         board_.held.erase(it);
     }
+}
+
+void Manager::becomes(RunId id, Outcome outcome) {
+    later([this, id, word = name_of(outcome)] { static_cast<void>(files_.decide(id, {{"outcome", word}})); });
+}
+
+void Manager::look_at_its_changes(RunId id) {
+    const auto found = files_.about("changes", id, Json::object(), {}, {});
+    if (!found) return;    // whoever asks for them is told why
+    const auto told = summary_of(*found);
+    if (told.files == 0 && !told.commits) return static_cast<void>(files_.decide(id, {{"outcome", name_of(Outcome::none)}}));
+    const std::scoped_lock held{board_.lock};
+    const auto* r = board_.table.find(id);
+    if (!r || !r->waits()) return;
+    if (told.files != 0) board_.change(id, [&](Record& r) { r.branches.front().changed = told.files; });
+    happened(Weight::later, "changes wait", std::format("{}/{}", at::runs, id), std::format("what run {} ({}) changed waits for a decision: luban diff {}", id, line_of(*r), id));
 }
 
 void Manager::later(std::function<void()> what) {
@@ -524,6 +555,7 @@ bool Manager::may_come_to(const std::string& place, From from) {
 Answer Manager::over(RunId id, const Json& with) {
     {
         const std::scoped_lock held{board_.lock};
+        if (const auto nothing = with.find("nothing"); nothing != with.end() && board_.table.find(id)->active()) board_.held[id].nothing = nothing->get<bool>();
         if (const auto changed = with.value("changed", std::vector<std::uint64_t>{}); !changed.empty())
             board_.change(id, [&](Record& r) {
                 for (std::size_t i = 0; i < r.branches.size() && i < changed.size(); ++i) r.branches[i].changed = changed[i];
@@ -537,19 +569,8 @@ Answer Manager::over(RunId id, const Json& with) {
     };
     const auto told = read_ending(board_.home, id);
     for (const auto until = Clock::now() + 1s; told && !told->left && active() && Clock::now() < until; settle(id, true)) std::this_thread::sleep_for(5ms);
-    bool nothing = false, discarded = false;
-    std::string_view state;
-    {
-        const std::scoped_lock held{board_.lock};
-        const auto& r = *board_.table.find(id);
-        state     = name_of(r.state);
-        discarded = r.waits() && r.environment.changes == subos::Changes::discard;
-        nothing = r.waits() && (with.value("nothing", false) || (r.ending && r.ending->how == How::refused));
-    }
-    // Branches nobody changed are of no use to anybody; whoever waits for the run need not wait for that.
-    if (nothing) later([this, id] { static_cast<void>(files_.decide(id, {{"outcome", name_of(Outcome::none)}})); });
-    else if (discarded) later([this, id] { static_cast<void>(files_.decide(id, {{"outcome", name_of(Outcome::dropped)}})); });
-    return Json{{"state", state}};
+    const std::scoped_lock held{board_.lock};
+    return Json{{"state", name_of(board_.table.find(id)->state)}};
 }
 
 // Its words may hold a key, which whoever reads them has no need of; what else is written of it is its own to know.
@@ -1225,6 +1246,8 @@ std::expected<void, std::string> Manager::run(Over& over) {
     {
         // Those that ended long ago are not told of any more, unless something of them waits for a decision.
         const std::scoped_lock held{board_.lock};
+        for (const auto& [id, record] : board_.table.all())
+            if (const auto already = record.decided_already()) becomes(id, *already);    // another manager did not come to it
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
             if (!record.active() && !record.waits()) ended.push_back(id);

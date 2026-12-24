@@ -224,7 +224,7 @@ std::expected<Record, Problems> Files::with_branches(RunId id, bool to_change) c
     if (r.branches.empty()) return refused(run, "works on the original files: what it changed is changed there");
     if (r.outcome == Outcome::none) return refused(run, "changed nothing");
     if (r.outcome != Outcome::undecided) return refused(run, std::format("had changes, which were {}", name_of(r.outcome)));
-    if (r.branches.front().began.empty()) return refused(run, "has no files yet");
+    if (r.active() && r.branches.front().began.empty()) return refused(run, "has no files yet");
     if (to_change) {
         if (r.active()) return refused(run, std::format("is {}", name_of(r.state)), std::format("luban stop {}, or wait for its end", id));
         for (const auto& other : board_.table.all() | std::views::values)

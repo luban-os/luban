@@ -530,7 +530,7 @@ public:
         return {done->status.shell_code(), done->out, done->err};
     }
     // `luban run` in the background; its number once it is known.
-    process start(std::vector<std::string> options, std::vector<std::string> program, RunId& id) const {
+    process start(std::vector<std::string> options, std::vector<std::string> program, RunId& id, const fs::path& at = {}) const {
         const auto before = runs(true);
         std::vector<std::string> words {"run"};
         words.append_range(options);
@@ -539,6 +539,7 @@ public:
         auto o = how(std::move(words));
         o.in = o.out = o.err = stdio::null;
         o.own_unit = true;
+        if (!at.empty()) o.cwd = at;
         auto started = process::spawn(o);
         expect(fatal(started.has_value())) << (started ? "" : started.error().message());
         const bool known = eventually([&] {

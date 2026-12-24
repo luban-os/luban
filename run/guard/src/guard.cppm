@@ -431,7 +431,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         if (!changes) say(std::format("what run {} changed is not known", record.id), changes.error());
         else {
             const auto told = summary_of(*changes);
-            found["changed"] = std::vector{told.files};
+            if (told.files != 0 || !told.commits) found["changed"] = std::vector{told.files};
             found["nothing"] = told.files == 0 && !told.commits;
             if (told.files != 0 || told.commits)
                 std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);

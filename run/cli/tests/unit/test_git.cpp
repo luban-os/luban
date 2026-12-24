@@ -40,5 +40,5 @@ UTest Git__WhatARunChangedIsCounted{"Git.WhatARunChangedIsCounted", tag{"run"}, 
     expect(eq(of("[]", "[]"), ""));
     expect(eq(of(R"([{"path": "a", "what": "added"}, {"path": "d", "what": "added", "directory": true}, {"path": ".git/index", "what": "changed"}])", "[]"), "1 file"));
     expect(eq(of(R"([{"path": "a"}, {"path": "d/b"}])", R"([{"at": "/x", "moved": true}])"), "2 files and what is committed"));
-    expect(eq(of("[]", R"([{"at": "/x", "moved": true}])"), "commits or branches"));
+    expect(eq(of("[]", R"([{"at": "/x", "moved": true}])"), "what is committed"));
 }};

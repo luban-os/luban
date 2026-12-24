@@ -43,6 +43,7 @@ struct Held {
     std::set<std::string>      reached;      // the hosts it asked for that are written down, each once
     std::uint64_t              looks { 0 };  // the bytes of its memory limit that a look at its files has
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
+    std::optional<bool>        nothing;      // whether its guard, which looked, found nothing changed on its branches
     Taking                     taking;
 };
 

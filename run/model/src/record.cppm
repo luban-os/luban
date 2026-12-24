@@ -120,6 +120,8 @@ struct Record {
     bool active() const { return state != State::ended; }
     // Whether changes of it wait for somebody's word.
     bool waits() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
+    // What becomes of them where nobody has to say so: none could be made, or all of them were to be forgotten.
+    std::optional<Outcome> decided_already() const;
     // Changes the state, and says whether that may happen to it now.
     bool happen(Happened what);
 };
@@ -286,6 +288,12 @@ int status_of(const Ending& ending) {
 std::string_view name_of(State state) { return word(kStates, state); }
 std::string_view name_of(How how) { return word(kHows, how); }
 std::string_view name_of(Outcome outcome) { return word(kOutcomes, outcome); }
+
+std::optional<Outcome> Record::decided_already() const {
+    if (!waits()) return std::nullopt;
+    if ((branches.front().began.empty() && !started) || (ending && ending->how == How::refused)) return Outcome::none;
+    return environment.changes == Changes::discard ? std::optional{Outcome::dropped} : std::nullopt;
+}
 
 bool Record::happen(Happened what) {
     const auto to = [&](State next) { state = next; return true; };

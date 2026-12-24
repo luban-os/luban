@@ -64,8 +64,21 @@ UTest Record__ItWaitsForAWordOnItsChanges{"Record.ItWaitsForAWordOnItsChanges", 
     expect(r.waits());
     for (const auto known : {Outcome::none, Outcome::taken, Outcome::dropped}) {
         r.outcome = known;
-        expect(!r.waits()) << name_of(known);
+        expect(!r.waits() && !r.decided_already()) << name_of(known);
     }
+    // Nobody has to say so where all of it was to be forgotten, or where there never was anything.
+    r.outcome = Outcome::undecided;
+    r.ending  = Ending{How::returned, 0, {}};
+    expect(r.waits() && !r.decided_already());
+    r.environment.changes = subos::Changes::discard;
+    expect(r.decided_already() == Outcome::dropped);
+    r.environment.changes = subos::Changes::branch;
+    r.branches.front().began.clear();
+    expect(r.decided_already() == Outcome::none);
+    r.started = 1;
+    expect(!r.decided_already()) << "it was started, and worked somewhere";
+    r.ending = Ending{How::refused, 126, {}};
+    expect(r.decided_already() == Outcome::none);
 }};
 
 UTest Record__WhatDoesNotReadIsSaid{"Record.WhatDoesNotReadIsSaid", tag{"run"}, clause{"RUN-RECORD"}, [] {

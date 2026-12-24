@@ -565,7 +565,7 @@ UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsFo
     expect(eq(me.does({"--in", "trial"}, {"write", "file", "changed\n"}).status, 0));
     const auto id = me.last();
     expect(eventually([&] { return me.of(id).outcome == run::Outcome::dropped; }));
-    expect(eq(read(me.project / "file"), "original\n"));
+    expect(eq(read(me.project / "file"), "original\n") && !me({"events"}).out.contains("decision"));
 }};
 
 // A filter of the run's own repository is started by luban's git as well: what it finds there is what the run finds.
