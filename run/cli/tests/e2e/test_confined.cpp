@@ -39,19 +39,21 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
 // An environment of xlings has a home and a `/tmp` of its own beneath the directory the tools are in.
 UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnotherEnvironmentIsNotThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     Person     me;
-    const auto box = me.itself / ".xlings/subos/box", other = me.itself / ".xlings/subos/other";
+    const auto box = me.itself / ".xlings/subos/box", other = me.itself / ".xlings/subos/other", current = me.itself / ".xlings/subos/current";
     write(other / "bin/tool", "another tool\n");
-    // The one programs are found in is the one that is there.
-    me.more.emplace_back("PATH", os::env::join_list(std::array{box / "bin", fs::path{"/usr/bin"}, fs::path{"/bin"}}));
+    // The one programs are found in is there, by the name the path has for it and by its own.
+    fs::create_directories(box);
+    fs::create_directory_symlink("box", current);
+    me.more.emplace_back("PATH", os::env::join_list(std::array{current / "bin", fs::path{"/usr/bin"}, fs::path{"/bin"}}));
     write(box / "home/notes", "a note\n");
     write(box / "tmp/notes", "a note\n");
     write(box / "bin/tool", "a tool\n");
     write(me.itself / ".xlings/.xlings.json", "{}\n");
     write(me.itself / ".m2/settings.xml", "a password\n");
     write(me.itself / ".m2/repository/one", "a library\n");
-    const Words looks {"read", (other / "bin/tool").string(), ";", "read", (box / "home/notes").string(), ";", "read", (box / "tmp/notes").string(), ";", "read", (box / "bin/tool").string(), ";", "read", (me.itself / ".xlings/.xlings.json").string(), ";",
+    const Words looks {"read", (other / "bin/tool").string(), ";", "read", (current / "bin/tool").string(), ";", "read", (current / "home/notes").string(), ";", "read", (box / "home/notes").string(), ";", "read", (box / "tmp/notes").string(), ";", "read", (box / "bin/tool").string(), ";", "read", (me.itself / ".xlings/.xlings.json").string(), ";",
                        "read", (me.itself / ".m2/settings.xml").string(), ";", "read", (me.itself / ".m2/repository/one").string()};
-    const Words sees {"nothing", "nothing", "nothing", "a tool", "{}", "nothing", "a library"};
+    const Words sees {"nothing", "a tool", "nothing", "nothing", "nothing", "a tool", "{}", "nothing", "a library"};
     const auto  said = me.does({"--in", "confined"}, looks);
     expect(eq(lines(said.out), sees)) << said.out << said.err;
     // Neither from a run it asks for, nor by another name.
