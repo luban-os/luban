@@ -31,5 +31,5 @@ native/    what was before runs, a workspace of its own with rules of its own (n
 - **Tests** are mcpplibs.mtest programs with `clause{"ID"}` over `tests/ledgers/`: unit tests beside their module, cases that
   start programs beside the program. A correction has a case that fails without it. They use homes of their own, and never a
   person's.
-- **Documents** state what is so, in both languages. A README has at most 50 lines. Nothing identifies a person.
+- **Documents** state what is so, in both languages. Each package has a README of at most 50 lines. Nothing identifies a person.
 - Commits: `<type>(<scope>): <description>`; one pull request, green on Linux, macOS and Windows.
