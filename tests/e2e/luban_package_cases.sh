@@ -40,14 +40,18 @@ image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/
 image="$top/lib/$image/luban.oke"
 [[ -f "$image" ]] || fail "the launch record names no image of the package"
 
+# The loader for a machine's Linux, which is a program for Linux as any other: the package's own on a Linux.
+arch=$(basename "$(dirname "$image")")
+linux="$top/lib/$arch/machine/okrun"; [[ -f "$linux" ]] || linux="$top/bin/okrun"
+
 # What carried the test image here keeps no permissions.
 chmod +x "$cases"
 if [[ -n "$windows" ]]; then
-    MCPP_BIN_LUBAN=$(cygpath -m "$image"); RUN_TEST_LOADER=$(cygpath -m "$top/bin/luban$exe")
+    MCPP_BIN_LUBAN=$(cygpath -m "$image"); RUN_TEST_LOADER=$(cygpath -m "$top/bin/luban$exe"); LUBAN_LOADER=$(cygpath -m "$linux")
 else
-    MCPP_BIN_LUBAN=$image; RUN_TEST_LOADER=$top/bin/okrun
+    MCPP_BIN_LUBAN=$image; RUN_TEST_LOADER=$top/bin/okrun; LUBAN_LOADER=$linux
 fi
-export MCPP_BIN_LUBAN RUN_TEST_LOADER
+export MCPP_BIN_LUBAN RUN_TEST_LOADER LUBAN_LOADER
 # The test image is started by the runner's okrun, not by the one the package holds.
 runner=$(command -v okrun) || fail "no okrun on the path"
 unset LUBAN_HOME LUBAN_NATIVE LUBAN_OUTSIDE
@@ -66,6 +70,12 @@ if [[ "$(uname -s)" == Linux ]]; then
     skipped=$(grep -E 'skip[^A-Za-z]*Confined\.' "$root/cases.log" | grep -vF 'Confined.ToolsAreThePackagesNamed' || true)
     [[ -z "$skipped" ]] || fail "a case of confinement was skipped on Linux: $skipped"
     grep -qF 'Confined.' "$root/cases.log" || fail "no case of confinement was run"
+fi
+# Where a machine can be made, those of one run; they that compare it with a confined run need a system that holds one.
+if [[ -n "${LUBAN_E2E_MACHINE:-}" ]]; then
+    for one in IsTheSameOnEverySystem AProgramForLinuxRunsHere ATerminalProgramWorksInIt; do
+        grep -qE "^ *ok +Machine\.$one" "$root/cases.log" || fail "Machine.$one did not pass"
+    done
 fi
 ((status == 0)) || fail "the cases ended with $status"
 log "PASS: $name"

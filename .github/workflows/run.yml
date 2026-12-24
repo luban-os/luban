@@ -121,7 +121,7 @@ jobs:
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
-  # record, the images above, luban-native, openhal-terminal and, on Linux, what makes a machine
+  # record, the images above, luban-native, openhal-terminal and what makes a machine
   # (tools/ci/luban_package.sh). Nothing is published.
   package:
     name: package (${{ matrix.host }})
@@ -231,6 +231,18 @@ jobs:
           vmlinuz=$(find "$HOME/.xlings/data/xpkgs/xim-x-linux-kernel-virt/$kernel" -type f -name vmlinuz -print -quit)
           [ -n "$vmlinuz" ] || { echo "::error::no vmlinuz in linux-kernel-virt@$kernel"; exit 1; }
           echo "LUBAN_KERNEL=$vmlinuz" >> "$GITHUB_ENV"
+          echo "LUBAN_E2E_MACHINE=1" >> "$GITHUB_ENV"
+
+      # A Windows runner has its hypervisor's platform switched on. The Linux is the same package's.
+      - name: A Linux from its release (Windows)
+        if: matrix.host == 'windows-x86_64'
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/linux.tar.gz" https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r3/linux-kernel-virt-6.12.112-r3-linux-x86_64.tar.gz
+          echo "6d009f49f23554d61239deea0bca9389c5cb42cb8cbbc2f1171dc46e7ec1ef44  $(cygpath "$RUNNER_TEMP")/linux.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/linux" && tar -xzf "$(cygpath "$RUNNER_TEMP")/linux.tar.gz" -C "$(cygpath "$RUNNER_TEMP")/linux" --exclude='vmlinuz-virt'
+          vmlinuz=$(find "$(cygpath "$RUNNER_TEMP")/linux" -type f -name vmlinuz -print -quit)
+          [ -n "$vmlinuz" ] || { echo "::error::no vmlinuz in the archive"; exit 1; }
+          echo "LUBAN_KERNEL=$(cygpath -m "$vmlinuz")" >> "$GITHUB_ENV"
           echo "LUBAN_E2E_MACHINE=1" >> "$GITHUB_ENV"
 
       - run: bash tests/e2e/luban_package_test.sh package/luban-*

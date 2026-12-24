@@ -49,15 +49,19 @@ if [[ -z "$windows" ]]; then
     [[ -f "$top/bin/okrun" && ! -L "$top/bin/okrun" ]] || fail "the package has no bin/okrun"
     [[ -L "$top/bin/luban" && "$(readlink "$top/bin/luban")" == okrun ]] || fail "bin/luban is no link to okrun beside it"
 fi
-if [[ "$(uname -s)" == Linux ]]; then
-    for file in bin/mvm.oke bin/openhal-cpu-kvm; do
-        [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
-    done
-fi
 image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
 [[ -n "$image" && -f "$top/lib/$image/luban.oke" ]] || fail "the launch record names no image of the package"
 for file in luban-init.oke luban-service.oke luban-agent.oke; do
     [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
+done
+# What makes a machine: where the system is no Linux, the machine's own programs as well.
+case "$(uname -s)" in
+    Linux)  parts=(bin/openhal-cpu-kvm) ;;
+    Darwin) parts=(bin/openhal-cpu-hvf "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
+    *)      parts=(bin/openhal-cpu-whp.exe "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
+esac
+for file in bin/mvm.oke "${parts[@]}"; do
+    [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
 
 # A person with nothing: an empty home, and the system's own programs.
@@ -130,17 +134,15 @@ if [[ -z "$windows" ]]; then
     log "openhal-terminal --check"
     as_person "$top/bin/openhal-terminal" --check || fail "openhal-terminal cannot make a terminal here"
 fi
-# A Linux of its own for a run. mvm and the processors' provider are found beside the loader; a kernel
-# is what the person installs.
+# A Linux of its own for a run. All that makes a machine is the package's; a kernel is what the person installs.
+mkdir -p "$root/home/.luban/environments"
+printf '[has]\nkernel = "linux"\n' > "$root/home/.luban/environments/box.toml"
+log "with no kernel, a machine says that alone is missing"
+out=$(unset LUBAN_KERNEL; as_person "$luban" run --in box -- "$top/bin/mvm.oke" --version 2>&1) && fail "a machine was made with no kernel: $out"
+echo "$out"
+grep -q "has no Linux kernel" <<<"$out" || fail "luban does not say that a kernel is missing: $out"
+! grep -qE "needs mvm|needs a processors|needs a loader|cannot be given the loader" <<<"$out" || fail "what the package holds is not found: $out"
 if [[ "$(uname -s)" == Linux ]]; then
-    mkdir -p "$root/home/.luban/environments"
-    printf '[has]\nkernel = "linux"\n' > "$root/home/.luban/environments/box.toml"
-    log "with no kernel, a machine says that alone is missing"
-    out=$(as_person "$luban" run --in box -- true 2>&1) && fail "a machine was made with no kernel: $out"
-    echo "$out"
-    grep -q "has no Linux kernel" <<<"$out" || fail "luban does not say that a kernel is missing: $out"
-    ! grep -qE "needs mvm|needs a processors|cannot be given the loader" <<<"$out" || fail "what the package holds is not found: $out"
-
     kvm=; [[ -r /dev/kvm && -w /dev/kvm ]] && kvm=1
     if [[ -n "${REQUIRE_MACHINE:-}" ]]; then
         [[ -n "${KERNEL_HOME:-}" && -n "$kvm" ]] || fail "no machine can be run here: KERNEL_HOME=${KERNEL_HOME:-unset}, /dev/kvm $(ls -l /dev/kvm 2>&1)"

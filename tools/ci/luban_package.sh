@@ -12,11 +12,14 @@
 #   bin/luban-native      Luban OS's own program (tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #
-# A run whose environment is another kernel's needs, beside the loader (run/guard/src/kit.cppm), on Linux:
+# A run whose environment is another kernel's needs, beside the loader (run/guard/src/kit.cppm):
 #   bin/mvm.oke           the machine's program (run/tools/ci/mvm.sh), taken from beside <luban.oke>
-#   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal), static. Linked with glibc: it includes
-#                         linux/landlock.h, which the musl toolchain's kernel headers (4.19) do not have.
-# Another system has no provider in ohal, and its package neither of the two.
+#   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal) of this system: -kvm on Linux, static and linked with
+#                         glibc (it includes linux/landlock.h, which the musl toolchain's kernel headers, 4.19, do not
+#                         have), -hvf on macOS, signed for its hypervisor, -whp on Windows
+#   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals
+#                         (run/tools/ci/machine.sh), taken from beside <luban.oke>
+# The Linux itself is a package of its own, linux-kernel-virt.
 #
 #   tools/ci/luban_package.sh <out-dir> <luban.oke> <loader>
 #
@@ -32,11 +35,8 @@ loader=${3:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 fail() { echo "[luban-package] $*" >&2; exit 1; }
 [[ -f "$image" ]] || fail "no image at $image"
 for other in luban-init luban-service luban-agent; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
-mvm=
-if [[ "$(uname -s)" == Linux ]]; then
-    mvm="$(dirname "$image")/mvm.oke"
-    [[ -f "$mvm" ]] || fail "no mvm.oke beside $image"
-fi
+mvm="$(dirname "$image")/mvm.oke"
+[[ -f "$mvm" ]] || fail "no mvm.oke beside $image"
 # A packed okrun holds the program as bin/okrun (bin/okrun.exe, or okrun.exe alone on Windows), with a
 # launcher script beside bin/ that is not the loader.
 if [[ -d "$loader" ]]; then
@@ -49,19 +49,24 @@ fi
 [[ "$(head -c 2 "$loader")" != "#!" ]] || fail "$loader is a script, not the loader"
 absolute() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 image=$(absolute "$image"); loader=$(absolute "$loader")
-[[ -z "$mvm" ]] || mvm=$(absolute "$mvm")
+mvm=$(absolute "$mvm")
 mkdir -p "$outdir"; outdir=$(cd "$outdir" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
 arch=$(uname -m); [[ "$arch" == arm64 ]] && arch=aarch64
 exe=; target=
 case "$(uname -s)" in
-    Linux)  plat="linux-$arch"; target="$arch-linux-musl" ;;
-    Darwin) plat=macosx-arm64 ;;
-    MINGW*|MSYS*|CYGWIN*) plat=windows-x86_64; exe=.exe ;;
+    Linux)  plat="linux-$arch"; target="$arch-linux-musl"; provider=cpu-kvm ;;
+    Darwin) plat=macosx-arm64; provider=cpu-hvf ;;
+    MINGW*|MSYS*|CYGWIN*) plat=windows-x86_64; exe=.exe; provider=cpu-whp ;;
     *) fail "unknown host $(uname -s)" ;;
 esac
 python=python3; [[ -z "$exe" ]] || python=python
+if [[ -z "$target" ]]; then
+    for program in okrun openhal-terminal; do
+        [[ -f "$(dirname "$image")/machine/$program" ]] || fail "no machine/$program beside $image"
+    done
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -110,14 +115,19 @@ ohal_program() {    # package, the target's directory under target/, mcpp's opti
     fi
     built+=("$file")
 }
-if [[ -n "$target" ]]; then ohal_program terminal "$target" --target "$target"
-else ohal_program terminal ""; fi
-[[ -z "$mvm" ]] || ohal_program cpu-kvm "" --static    # by whichever C library the build of this processor takes
+if [[ -n "$target" ]]; then
+    ohal_program terminal "$target" --target "$target"
+    ohal_program "$provider" "" --static    # by whichever C library the build of this processor takes
+else
+    ohal_program terminal ""
+    ohal_program "$provider" ""
+fi
+[[ "$plat" != macosx-* ]] || bash "$ohal/tools/sign-macos.sh" "${built[1]}"
 
 "$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
-outdir, top, arch, exe, loader, image, native, mvm, terminal, *provider = sys.argv[1:]
+outdir, top, arch, exe, loader, image, native, mvm, terminal, provider = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 loader = pathlib.Path(loader).read_bytes()
 # Windows gives an ordinary user no link: there the name is a copy of the loader.
@@ -130,9 +140,10 @@ files = [
     (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
     (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
 ]
-if mvm:
-    files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))
-    files.append(("bin/openhal-cpu-kvm", 0o755, pathlib.Path(provider[0]).read_bytes()))
+files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))
+files.append((f"bin/{pathlib.Path(provider).name}", 0o755, pathlib.Path(provider).read_bytes()))
+if "-linux-" not in top:
+    files += [(f"lib/{arch}/machine/{name}", 0o755, pathlib.Path(image).parent.joinpath("machine", name).read_bytes()) for name in ("okrun", "openhal-terminal")]
 if exe:
     out = pathlib.Path(outdir) / f"{top}.zip"
     with zipfile.ZipFile(out, "w") as z:
