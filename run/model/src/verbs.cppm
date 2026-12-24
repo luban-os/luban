@@ -90,7 +90,7 @@ constexpr std::string_view kAgents = "agents";
 constexpr Ask kAsks[] = {
     {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
     {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"},         {"connect", "connect"},
-    {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"},
+    {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"}, {"bring", "run.take"},
     {"drop", "run.drop"},     {"may", "may.list"},          {"allow", "may.allow"},       {"deny", "may.deny"},
     {"services", "service.list"},     {"service-restart", "service.restart"},     {"events", "events"},
     {"mine", "me", kAgents},          {"as", "run.start", kAgents},

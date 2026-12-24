@@ -270,9 +270,9 @@ bool is_owner(const May& may, const openas::Actor& who) {
 }
 
 bool sees(const May& may, std::span<const Given> given, std::string_view place, const openas::Actor& who, sys_seconds now) {
-    // What all agents here can do is there for each of them, and what is kept under an agent's own name for that one.
+    // What all agents here can do is there for each of them; and an agent, with what is kept under its name, for itself.
     if (place == at::skills || place.starts_with("skills/")) return true;
-    if (const auto name = name_of_agent(who); !name.empty() && place.starts_with(std::format("{}/{}/", at::agents, name))) return true;
+    if (const auto name = name_of_agent(who); !name.empty() && std::format("{}/", place).starts_with(std::format("{}/{}/", at::agents, name))) return true;
     const Act looking {.verb = verb("run.show"), .place = std::string{place}, .own = false};
     return Judging{may, given, looking, now}.lets(who, true).has_value();
 }

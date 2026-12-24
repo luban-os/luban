@@ -326,3 +326,174 @@ UTest Authority__WhoeverAsksIsToldWhoTheyAre{"Authority.WhoeverAsksIsToldWhoThey
     expect(fatal(help.is_object() && help["verbs"].size() > 30uz));
     for (const auto& step : json["next"]) expect(eq(step["request"][0], "luban"));
 }};
+
+// What somebody lets is what they read, all of it, and nothing else that is asked for in its place.
+UTest Authority__AnAnswerLetsWhatWasRead{"Authority.AnAnswerLetsWhatWasRead", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-BESIDE"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    const auto starts = [&](Words options, Words program) {
+        options.insert(options.begin(), "run");
+        options.push_back("--");
+        options.append_range(program);
+        return asks(luban, "dev", options);
+    };
+    const auto first = starts({"--beside"}, agent("does", {"variable", "RUN_TEST", ";", "where"}));
+    expect(eq(first.status, kAsked) && first.err.contains("does variable RUN_TEST \";\" where") && first.err.contains("may do all that its owner may")) << first.err;
+    const auto one = luban({"may", "1"});
+    expect(eq(one.status, kAsked) && one.out.contains("network") && one.out.contains("program") && !luban({"may"}).out.contains("network")) << one.out;
+    // Nothing in a word moves what stands beside it on whoever's terminal it is read.
+    const auto moves = starts({"--beside"}, agent("does", {"write", "x", "a\x1b[2K\rstart true"}));
+    expect(moves.err.contains("\\u001b[2K\\r") && !moves.err.contains('\x1b')) << moves.err;
+    expect(eq(starts({}, agent("does", {"write", "x", "a\x1b[2K"})).status, 0));
+    const auto shown = luban({"show", std::to_string(luban.runs(true).rbegin()->first)});
+    expect(shown.out.contains("a\\x1b[2K") && !shown.out.contains('\x1b')) << shown.out;
+    // What nobody would read to its end is not asked; what is let anyway is not held to that.
+    const auto much = starts({"--beside"}, agent("does", {"write", "x", std::string(6000, 'x')}));
+    expect(eq(much.status, 125) && much.err.contains("nobody reads more")) << much.err;
+    expect(eq(starts({}, agent("does", {"write", "x", std::string(6000, 'x')})).status, 0));
+    // It has the variables of the system it is started in, and not those of whoever asked: one of them can be a program.
+    expect(eq(luban({"allow", "1"}).status, 0));
+    const auto runs = starts({"--beside"}, agent("does", {"variable", "RUN_TEST", ";", "where"}));
+    expect(eq(runs.status, 0) && runs.out.contains("unset")) << runs.out << runs.err;
+    expect(starts({}, agent("does", {"variable", "RUN_TEST"})).out.contains("given"));
+    // Of its own as well, where that is asked about.
+    write(luban.home.root / "may.toml", "cap = \"external\"\n");
+    const auto mark = luban.here / "mark";
+    expect(eq(starts({}, agent("exit", {"0"})).status, kAsked) && eq(luban({"allow", "3"}).status, 0));
+    expect(eq(starts({}, agent("mark", {mark.string()})).status, kAsked) && !fs::exists(mark)) << "that was not what was let";
+    expect(eq(starts({}, agent("exit", {"0"})).status, 0));
+}};
+
+// What a run was passed on is its own, and that of those above it: another that is called the same has nothing of it.
+UTest Authority__WhatIsPassedOnIsOfThatRun{"Authority.WhatIsPassedOnIsOfThatRun", tag{"authority"}, clause{"RUN-MAY"}, [] {
+    const Luban luban;
+    Works one{luban};
+    const auto over = (luban.here / "over").string();
+    Words has {"luban", "run", "--detach", "--may", "reversible@run.*#runs", "--"}, has_not {"luban", "run", "--"}, lets {"luban", "run", "--may", "reversible@run.*#runs", "--"};
+    has.append_range(agent("count", {over}));
+    for (auto* words : {&has_not, &lets}) words->append_range(agent("ask", {"pause", one.number()}));
+    const auto as_admin = [&](Words steps) {
+        Words all {"run", "--as", "admin", "--in", "direct", "--"};
+        all.append_range(agent("does", std::move(steps)));
+        return luban(all);
+    };
+    Words both = has;
+    both.push_back(";");
+    both.append_range(has_not);
+    const auto said = as_admin(both);
+    expect(ne(said.status, 0) && said.err.contains("is not there for whoever asks") && counts(one.counter)) << said.out << said.err;
+    expect(eq(as_admin(lets).status, 0) && stays(one.counter));
+    write(over + ".enough", "");
+}};
+
+// Any program in a run may ask, with whatever words: it is told no more, and nothing is done, than for luban's own.
+UTest Authority__WhateverIsAskedIsAnsweredWithinItsRights{"Authority.WhateverIsAskedIsAnsweredWithinItsRights", tag{"authority"}, clause{"RUN-NOT-ITS-HANDS"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app", other = luban.here / "other";
+    for (const auto& at : {app, other}) {
+        fs::create_directories(at);
+        git(at, {"init", "-q"});
+        write(at / "file", "original\n");
+        git(at, {"add", "."});
+        git(at, {"commit", "-q", "-m", "of " + at.filename().string()});
+    }
+    Words changes {"run", "--branch", "--"};
+    changes.append_range(agent("does", {"write", "file", "of the run\n"}));
+    auto how = luban.how(changes);
+    how.cwd = app;
+    expect(fatal(eq(os::process::run(how, os::process::bounds{.hard = 60s}).value().status.shell_code(), 0)));
+    const auto run = luban.runs(true).rbegin()->first;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+
+    const auto raw = [&](const std::string& name, std::string asked, const std::string& body, Words options = {}) {
+        Words all {"run", "--as", name};
+        all.append_range(options);
+        all.push_back("--");
+        all.append_range(agent("raw", {std::move(asked), body}));
+        return luban(all);
+    };
+    const auto marks = (luban.here / "marks").string();
+    const auto git_of = [&](const fs::path& at, Words words) {
+        Words all {"now", run::plain(at.string())};
+        all.append_range(words);
+        return Json{{"run", run}, {"words", all}}.dump();
+    };
+    // Of git, what taking asks and no more; where the run worked, and nowhere else.
+    const auto runs_it = raw("admin", "git", git_of(app, {"-c", "alias.x=!echo x >> " + marks, "x"}));
+    expect(!fs::exists(marks) && runs_it.err.contains("asked where a run worked")) << runs_it.out << runs_it.err;
+    const auto elsewhere = raw("admin", "git", git_of(other, {"ls-files", "-o", "-z"}));
+    expect(elsewhere.err.contains("is no directory on a branch")) << elsewhere.out << elsewhere.err;
+    expect(raw("admin", "git", git_of(app, {"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"})).out.contains("file"));
+
+    // What the person's run changed luban takes, for one that may; the parts of it, with what is written, are nobody's else.
+    for (const auto* part : {"meet", "merge", "write"}) {
+        const auto said = raw("admin", part, Json{{"run", run}}.dump());
+        expect(ne(said.status, 0) && said.out.contains("is taken by luban")) << part << said.out;
+        expect(raw("dev", part, Json{{"run", run}}.dump()).out.contains("is not there for whoever asks")) << part;
+    }
+    expect(raw("admin", "decide", Json{{"run", run}, {"outcome", "taken"}}.dump()).out.contains("is taken by luban") && luban.of(run).outcome == run::Outcome::undecided);
+    expect(raw("dev", "bring", Json{{"run", run}}.dump()).out.contains("is not there for whoever asks") && eq(read(app / "file"), "original\n"));
+    const auto takes = asks(luban, "admin", {"take", std::to_string(run)});
+    expect(eq(takes.status, 0) && takes.out.contains("taken: 1 file") && eq(read(app / "file"), "of the run\n") && luban.of(run).outcome == run::Outcome::taken) << takes.out << takes.err;
+
+    // It is decided about once it changes no more: whoever answers has read all of it.
+    Words stays {"run", "--detach", "--branch", "--"};
+    stays.append_range(agent("count", {(luban.here.parent_path() / "n").string()}));
+    auto goes = luban.how(stays);
+    goes.cwd  = app;
+    expect(fatal(eq(os::process::run(goes, os::process::bounds{.hard = 60s}).value().status.shell_code(), 0)));
+    const auto on = luban.runs(true).rbegin()->first;
+    for (const auto& [asked, more] : {std::pair{"bring", Json::object()}, std::pair{"decide", Json{{"outcome", "dropped"}}}}) {
+        auto of = more;
+        of["run"] = on;
+        const auto said = raw("admin", asked, of.dump());
+        expect(said.out.contains("is running")) << asked << said.out << said.err;
+    }
+    expect(eq(luban({"stop", "--now", std::to_string(on)}).status, 0));
+
+    // What is let is also what it comes to: a file whoever asks may write can lead to another directory than it did.
+    const auto itself = agent("exit", {"0"});
+    const auto own    = luban.here / "own";
+    fs::create_directories(own);
+    const auto beside = Json{{"path", itself.front()}, {"arguments", itself}, {"work", run::plain(own.string())}, {"line", {{"in", "branch"}}}, {"beside", true}}.dump();
+    expect(raw("dev", "start", beside).out.contains("question 1") && raw("dev", "start", beside).out.contains("question 1"));
+    expect(eq(luban({"allow", "1"}).status, 0));
+    write(own / ".git", "gitdir: " + run::plain((other / ".git").string()) + "\n");
+    const auto leads = raw("dev", "start", beside);
+    expect(ne(leads.status, 0) && leads.out.contains("question 2")) << leads.out;
+    fs::remove(own / ".git");
+    expect(eq(raw("dev", "start", beside).status, 0));
+
+    // Nobody begins as an agent they do not know of.
+    const Json as_admin {{"path", itself.front()}, {"arguments", itself}, {"work", run::plain(luban.here.string())}, {"line", {{"as", "admin"}}}};
+    const auto passes = raw("dev", "start", as_admin.dump(), {"--in", "direct"});
+    expect(ne(passes.status, 0) && passes.out.contains("agent admin is not there for whoever asks")) << passes.out;
+
+    // A question that nests deeper than any is none, and the services go on.
+    const auto before = luban.service("runs");
+    write(luban.here / "deep", "{\"run\":" + std::string(200'000, '[') + std::string(200'000, ']') + "}");
+    for (const auto* asked : {"show", "agents", "start"}) {
+        const auto deep = raw("dev", asked, "@" + (luban.here / "deep").string(), {"--in", "direct"});
+        expect(eq(deep.status, 1) && deep.out.contains("does not read")) << asked << deep.out;
+    }
+    expect(eq(luban.service("runs"), before));
+}};
+
+// Many may wait for one answer, and each has it, however closely it comes.
+UTest Authority__EveryoneWhoWaitsHasTheAnswer{"Authority.EveryoneWhoWaitsHasTheAnswer", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "spare"}).status, 0));
+    for (const int question : {1, 2, 3}) {
+        expect(eq(asks(luban, "admin", {"agent", "rm", "--yes", "spare"}).status, kAsked));
+        std::vector<int> ended(4, -1);
+        {
+            std::vector<std::jthread> wait;
+            for (std::size_t i = 0; i < ended.size(); ++i) wait.emplace_back([&, i] { ended[i] = luban({"may", std::to_string(question), "--wait"}).status; });
+            std::this_thread::sleep_for(std::chrono::milliseconds{40 * question});
+            expect(eq(luban({"allow", std::to_string(question)}).status, 0));
+        }
+        expect(eq(ended, std::vector<int>(4, 0))) << question;
+        // It is used, so that the next is another question.
+        expect(eq(asks(luban, "admin", {"agent", "rm", "--yes", "spare"}).status, 0) && eq(luban({"agent", "new", "spare"}).status, 0));
+    }
+}};

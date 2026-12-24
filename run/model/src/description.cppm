@@ -28,8 +28,10 @@ struct Asked {
     bool operator==(const Asked&) const = default;
 };
 
-// Who decides what nobody says; and what luban knows of a program, whose word is weaker than any person's.
-inline constexpr std::string_view kDefault = "the default", kOfAgents = "the default for an agent", kKnown = "what is known of the program";
+// Who decides what nobody says; and what luban says of an agent that has a name and what it knows of a program, whose
+// words are weaker than any person's.
+inline constexpr std::string_view kDefault = "the default", kOfAgents = "the default for an agent", kOfThisAgent = "what is said of the agent here",
+                                  kKnown = "what is known of the program";
 
 // One source and what a person calls it.
 struct Source {

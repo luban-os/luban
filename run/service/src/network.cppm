@@ -91,7 +91,7 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
     const auto connect = [&](xbus::Call call) {
         const Counting count {carrying, last};
         const auto refuse = [&](std::string what) { answer_call(call, refused("the network", std::move(what))); };
-        const auto with = Json::parse(call.body(), nullptr, false);
+        const auto with = read_json(call.body());
         if (!with.is_object()) return refuse("was asked something that does not read");
         const auto host = with.value("host", std::string{});
         const auto far  = connected(host, with.value("port", std::uint16_t{0}), with.value("proxy", std::string{}));

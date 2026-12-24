@@ -19,6 +19,7 @@ struct Step {
 };
 using Steps = std::vector<Step>;
 std::string line_of(const Step& step);
+std::string line_of(const subos::Problem& problem);
 // `next` of an answer, as openas has it (6.6).
 Json to_json(const Steps& steps);
 Steps next_of(const Record& record);
@@ -32,8 +33,8 @@ int give(Json answer, const Steps& next = {});
 
 // ── words for a person ───────────────────────────────────────────────
 
-// Rows with their columns beneath each other.
-void        table(const std::vector<std::vector<std::string>>& rows);
+// Rows with their columns beneath each other, each cell as it can be read.
+void        table(std::vector<std::vector<std::string>> rows);
 std::string bytes(std::uint64_t n);
 std::string since(std::int64_t from, std::int64_t to);
 std::string how(const Ending& ending);
@@ -41,6 +42,10 @@ std::string how(const Ending& ending);
 std::string who_of(std::string_view actor);
 // In at most so many bytes, on one line.
 std::string in_short(std::string_view text, std::size_t most);
+// What a program is started through: its own runner first.
+std::string by_names(std::span<const Through> through);
+// What would run, as it was told (luban.run.explained), and by what each part was decided; the status says whether it can.
+int show_explained(const Record& record, const Json& told);
 // One answer from whoever is at the terminal; nothing where nobody is.
 std::optional<std::string> asked_here(std::string_view question);
 
@@ -71,9 +76,22 @@ std::optional<Step> step_in(const subos::Problem& problem) {
     return Step{problem.where, problem.help | std::views::split(' ') | std::ranges::to<std::vector<std::string>>()};
 }
 
+// Where a place comes from, for a person.
+std::string from_where(const subos::Place& p) {
+    const auto rest = p.from.substr(p.from.find(':') + 1);
+    if (p.from.starts_with("xfs:")) return "a branch of it";
+    if (p.from.starts_with("own:")) return "the run's own";
+    if (p.from.starts_with("apart:")) return "what is written goes with the run";
+    if (p.from.starts_with("empty:")) return "nothing is in it";
+    if (p.from.starts_with("luban:")) return "the way to luban";
+    return rest == p.at ? "" : rest;
+}
+
 }  // namespace
 
 std::string line_of(const Step& step) { return step.words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
+
+std::string line_of(const subos::Problem& p) { return legible(std::format("{} {}{}{}", p.where, p.what, p.help.empty() ? "" : ": ", p.help)); }
 
 Json to_json(const Steps& steps) {
     Json out = Json::array();
@@ -97,7 +115,7 @@ Steps next_of(const Record& r) {
 }
 
 int misunderstood(std::string_view what, std::string_view command) {
-    std::println(std::cerr, "luban: {}", what);
+    std::println(std::cerr, "luban: {}", legible(what));
     if (!command.empty()) std::println(std::cerr, "  luban {} --help", command);
     return kNo;
 }
@@ -124,11 +142,12 @@ int give(Json answer, const Steps& next) {
     return 0;
 }
 
-void table(const std::vector<std::vector<std::string>>& rows) {
+void table(std::vector<std::vector<std::string>> rows) {
     std::vector<std::size_t> width;
-    for (const auto& row : rows)
+    for (auto& row : rows)
         for (std::size_t c = 0; c < row.size(); ++c) {
             if (c == width.size()) width.push_back(0);
+            row[c]   = legible(row[c]);
             width[c] = std::max(width[c], row[c].size());
         }
     for (const auto& row : rows) {
@@ -181,6 +200,34 @@ std::string in_short(std::string_view text, std::size_t most) {
     auto end = std::min(out.size(), most > 3 ? most - 3 : 0);
     while (end > 0 && end < out.size() && (static_cast<unsigned char>(out[end]) & 0xc0) == 0x80) --end;
     return out.substr(0, end) + "...";
+}
+
+std::string by_names(std::span<const Through> through) {
+    return through | std::views::transform([](const Through& t) { return std::format("{}  ({})", t.name, t.command | std::views::join_with(' ') | std::ranges::to<std::string>()); })
+         | std::views::join_with(std::string_view{", then "}) | std::ranges::to<std::string>();
+}
+
+int show_explained(const Record& record, const Json& told) {
+    const auto& e  = record.environment;
+    const auto  by = [&](const char* word) { return told["by"].value(word, "the run it is asked for in"); };
+    std::vector<std::vector<std::string>> rows {{"program", record.path}, {"in", std::format("{}  ({})", e.name, by("in"))}, {"files", std::format("{}  ({})", record.files, by("files"))}};
+    for (std::string_view head = "marks for secrets in"; const auto& one : record.hide_secrets_in) rows.push_back({std::string{std::exchange(head, "")}, one});
+    if (!record.through.empty()) rows.insert(rows.begin() + 1, {"through", by_names(record.through)});
+    if (told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});
+    else rows.push_back({"agent", std::format("{}  ({})", record.agent ? "a new one" : "no", by("agent"))});
+    if (e.limits.memory_bytes) rows.push_back({"memory", std::format("{}  ({})", bytes(*e.limits.memory_bytes), by("memory"))});
+    if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
+    for (std::string_view head = "finds"; const auto& p : e.places) {
+        const auto from = from_where(p);
+        rows.push_back({std::string{std::exchange(head, "")}, std::format("{}  {}{}", p.at, p.write ? "read and written" : "read", from.empty() ? "" : ": " + from)});
+    }
+    if (e.isolation != subos::Isolation::agreed) rows.push_back({"", "nothing else"});
+    rows.push_back({"network", e.network == subos::Network::all ? "all of it" : e.network == subos::Network::none ? "none"
+                                                                              : e.hosts | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()});
+    table(rows);
+    for (const auto& n : record.notes) std::println("note: {}", line_of(n));
+    if (told.contains("missing")) return refuse("this would not run", read_problems(told["missing"]), false);
+    return 0;
 }
 
 std::optional<std::string> asked_here(std::string_view question) {

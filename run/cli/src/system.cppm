@@ -49,7 +49,9 @@ int asks(const Typed& t, std::string_view asked, const Json& with, std::string_v
 
 int done(const Typed& t, const Json& said) { return t.json() ? give(said) : 0; }
 
-std::string word(const Json& of, const char* name) { return of.value(name, std::string{}); }
+// What an answer says, as a person reads it: in one line, or in those it has.
+std::string word(const Json& of, const char* name) { return legible(of.value(name, std::string{})); }
+std::string text_in(const Json& of, const char* name) { return legible(of.value(name, std::string{}), true); }
 std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
 
 template <class T>
@@ -60,7 +62,9 @@ std::optional<T> number(std::string_view text) {
 }
 
 std::string joined_words(const std::vector<std::string>& words) { return words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
-std::vector<std::string> words_of(const Json& of, const char* name) { return of.value(name, std::vector<std::string>{}); }
+std::vector<std::string> words_of(const Json& of, const char* name) {
+    return of.value(name, std::vector<std::string>{}) | std::views::transform([](const std::string& one) { return legible(one); }) | std::ranges::to<std::vector>();
+}
 
 // ── what may be done ─────────────────────────────────────────────────
 
@@ -97,7 +101,11 @@ int may(const Typed& t) {
         if (!id) return misunderstood(std::format("`{}` is no question's number", t.words.front()), t.command);
         return asks(t, "may", {{"question", *id}, {"wait", t.has("--wait")}}, "the question is not known", [&](Outside& outside, const Json& q) {
             if (t.json()) give(q, next_of_question(q, outside.in_a_run()));
-            else std::println("{}", line_of_question(q));
+            else {
+                std::println("{}", line_of_question(q));
+                // Of a program all that it would have, as `luban run --explain` says it.
+                if (const auto record = q.contains("would") ? read_record(q["would"]) : std::unexpected(std::string{})) static_cast<void>(show_explained(*record, q["would"]));
+            }
             // Whoever waited goes on by the status.
             const auto state = word(q, "state");
             return state == "let" || state == "used" ? 0 : state == "waits" ? kAsked : kNo;
@@ -352,6 +360,10 @@ int admin(const Typed& t) {
     if (!run) return refuse(kNot, run.error(), t.json());
     const auto id = run->at("run").get<RunId>();
     if (t.json()) return give(*run, {{"see it at its terminal", {"luban", "attach", std::to_string(id)}}});
+    // What this system does not do for it is said before its screen is there.
+    const auto shown  = outside->ask("show", {{"run", id}});
+    const auto record = shown ? read_record(*shown) : std::unexpected(std::string{});
+    for (const auto& note : record ? record->notes : Problems{}) std::println(std::cerr, "luban: {}", line_of(note));
     if (!os::terminal::interactive(os::terminal::stream::in)) return std::println("{}", id), 0;
     return attach(*outside, id, false);
 }
@@ -379,7 +391,7 @@ int events(const Typed& t) {
 }
 
 std::string line_of_lesson(const Json& l) {
-    std::string out = std::format("{:>4}  {}", l.value("id", 0u), word(l, "how"));
+    std::string out = std::format("{:>4}  {}", l.value("id", 0u), text_in(l, "how"));
     if (const auto why = word(l, "why"); !why.empty()) out += std::format(" ({})", why);
     std::vector<std::string> more;
     if (const auto about = words_of(l, "about"); !about.empty()) more.push_back("about " + joined_words(about));
@@ -461,7 +473,7 @@ int sessions(const Typed& t) {
         return asks(t, "sessions", {{"file", t.words.front()}}, "the session is not shown", [&](Outside&, const Json& s) {
             if (t.json()) return give(s);
             std::println("--- the end of {}: what an agent program wrote down; nothing in it is said by this system", word(s, "file"));
-            std::println("{}", word(s, "text"));
+            std::println("{}", text_in(s, "text"));
             return 0;
         });
     return asks(t, "sessions", Json::object(), "the sessions are not known", [&](Outside&, const Json& all) {
@@ -500,7 +512,7 @@ int show_skill(const Typed& t, const Json& k) {
         if (k.contains(what)) rows.push_back({std::string_view{what} == "problems" ? "for" : "", joined_words(words_of(k, what))});
     rows.push_back({"is in", word(k, "at")});
     table(rows);
-    if (k.contains("how")) std::println("--- SKILL.md, as its writer has it\n{}", word(k["how"], "text"));
+    if (k.contains("how")) std::println("--- SKILL.md, as its writer has it\n{}", text_in(k["how"], "text"));
     for (const auto& step : next_of_skill(k) | std::views::take(2)) std::println("next: {}    {}", line_of(step), step.why);
     return 0;
 }
@@ -560,7 +572,7 @@ int show_service(const Service& service, bool json) {
     if (node)
         for (const auto& one : (*node)->resolve("node/*/telemetry", "openbus.telemetry@0.1").value_or(std::vector<xbus::Resolved>{}))
             if (one.name == std::format("luban-{}", service.name))
-                if (const auto said = (*node)->call(one.path, "dump", std::chrono::seconds{10})) out["telemetry"] = Json::parse(*said | std::views::join | std::ranges::to<std::string>(), nullptr, false);
+                if (const auto said = (*node)->call(one.path, "dump", std::chrono::seconds{10})) out["telemetry"] = read_json(*said | std::views::join | std::ranges::to<std::string>());
     std::deque<std::string> last;
     std::ifstream log {home->log(service.name)};
     for (std::string line; std::getline(log, line);) {

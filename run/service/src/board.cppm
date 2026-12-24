@@ -27,6 +27,7 @@ struct Held {
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it was connected to, each written down once
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
+    RunId                      taking { 0 }; // the run whose changes it was let take, until it has: it is asked about once
 };
 
 class Board {

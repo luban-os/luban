@@ -10,6 +10,11 @@ export namespace luban::run {
 
 using Json     = nlohmann::json;
 using RunId    = std::uint64_t;
+
+// A text of JSON; discarded where it does not read, or nests deeper than anything that is written here: what is made of it
+// is copied and written by functions that call themselves, and any program in a run may send one.
+Json read_json(std::string_view text);
+
 using Problems = std::vector<subos::Problem>;
 
 enum class State : std::uint8_t {
@@ -208,6 +213,13 @@ private:
 };
 
 }  // namespace
+
+Json read_json(std::string_view text) {
+    constexpr int kDeep = 64;
+    bool deeper = false;
+    auto out = Json::parse(text, [&](int depth, Json::parse_event_t, Json&) { return !(deeper = deeper || depth > kDeep); }, false);
+    return deeper ? Json(Json::value_t::discarded) : out;
+}
 
 Started started_through(std::span<const Through> through, const std::string& path, const std::vector<std::string>& arguments) {
     if (through.empty()) return {path, arguments};

@@ -360,7 +360,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         return unit.ask_stop();
     };
     static_cast<void>(manager.node()->offer(std::format("guard/{}", record.id), {}, [unit = *unit, &places, ask_to_end, machine](xbus::Call call) mutable {
-        const auto json = Json::parse(call.body(), nullptr, false);
+        const auto json = read_json(call.body());
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
         if (what == "ask") {
             // On a thread of its own: it asks by the node this is called on.

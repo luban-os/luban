@@ -145,7 +145,7 @@ void offer(xbus::Node& node, std::string_view name, std::function<Answer(const J
         std::thread([answer, then, call = std::move(call)] {
             auto streams = call.take_handles();
             answer_call(call, answered(call.body(), [&](const Json& with) { return answer(with, std::move(streams)); }));
-            if (then) then(Json::parse(call.body(), nullptr, false));
+            if (then) then(read_json(call.body()));
         }).detach();
     }));
 }

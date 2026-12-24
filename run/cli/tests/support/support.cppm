@@ -16,6 +16,7 @@ import mcpplibs.os.ipc;
 import mcpplibs.os.net;
 import mcpplibs.os.terminal;
 import luban.subos.core;
+import openkal.types;
 
 export namespace testing {
 
@@ -158,6 +159,20 @@ const child kAsk{"ask", [](std::vector<std::string> a) {
     if (!started) return 99;
     const auto ended = started->wait();
     return ended ? ended->shell_code() : 98;
+}};
+// Asks what no command of luban's would: a verb, and the words of the question as they are given.
+const child kRaw{"raw", [](std::vector<std::string> a) {
+    auto outside = run::Outside::of_this_run();
+    if (!outside || !*outside) return 99;
+    run::Handles streams;
+    for (const auto s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(run::Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
+    // One that is given in a file may be longer than a command line.
+    const auto body = a.at(1).starts_with('@') ? read(a.at(1).substr(1)) : a.at(1);
+    auto said = (*outside)->node()->call_with("outside/" + a.at(0), body, std::move(streams), 30s);
+    if (!said) return std::println("not answered: {}", said.error().message), 98;
+    const auto answer = run::joined(*said, nullptr);
+    std::println("{}", answer ? answer->dump() : run::text_of(answer.error()));
+    return answer ? 0 : 1;
 }};
 // The same, and works until it is ended.
 const child kSend{"send", [](std::vector<std::string> a) {

@@ -90,6 +90,10 @@ Answer ask_service(xbus::Node& node, const Home& home, std::string_view service,
 // What copies whole directories takes as long as there is to copy.
 inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
 
+// What anybody wrote, as it can be read at a terminal: a program in a run chooses its words and the names of its files, and
+// those could move the cursor, or turn a line around, so that what a person reads is not what is there. `lines`: it may
+// have several, and tells nothing of who wrote each.
+std::string legible(std::string_view text, bool lines = false);
 // Problems in a line; and on the error stream, for a person.
 std::string text_of(const Problems& problems);
 void say(std::string_view what, const Problems& problems);
@@ -146,7 +150,7 @@ std::string body_of(const Answer& answer) {
 }
 
 Answer answer_of(std::string_view body) {
-    auto json = Json::parse(body, nullptr, false);
+    auto json = read_json(body);
     if (json.is_object() && json.contains("said")) return std::move(json["said"]);
     if (json.is_object() && json.contains("why")) return std::unexpected(read_problems(json["why"]));
     return refused("the answer", "does not read");
@@ -162,7 +166,7 @@ Answer joined(std::vector<xbus::Reply>& replies, Handles* brought) {
 }
 
 Answer answered(std::string_view body, const std::function<Answer(const Json&)>& answer) {
-    const auto with = Json::parse(body.empty() ? std::string_view{"{}"} : body, nullptr, false);
+    const auto with = read_json(body.empty() ? std::string_view{"{}"} : body);
     if (!with.is_object()) return refused("the question", "does not read");
     try { return answer(with); } catch (const Json::exception& e) { return refused("the question", std::format("does not read: {}", e.what())); }
 }
@@ -190,11 +194,28 @@ std::string text_of(const Problems& problems) {
     return out;
 }
 
+std::string legible(std::string_view text, bool lines) {
+    const auto at    = [&](std::size_t i) { return i < text.size() ? static_cast<unsigned char>(text[i]) : 0u; };
+    // Of the signs whose first byte is e2, those that end a line or turn it around.
+    const auto turns = [](unsigned sign) { return sign == 0x200e || sign == 0x200f || (sign >= 0x2028 && sign <= 0x202e) || (sign >= 0x2066 && sign <= 0x2069); };
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const auto c = at(i), next = at(i + 1), sign = 0x2000u + ((next & 0x3f) << 6) + (at(i + 2) & 0x3f);
+        if (c == '\t' || (c == '\n' && lines)) out += text[i];
+        else if (c == '\n') out += "\\n";
+        else if (c < 0x20 || c == 0x7f) out += std::format("\\x{:02x}", c);
+        else if (c == 0xc2 && next >= 0x80 && next < 0xa0) out += std::format("\\x{:02x}", next), ++i;
+        else if (c == 0xe2 && turns(sign)) out += std::format("\\u{:04x}", sign), i += 2;
+        else out += text[i];
+    }
+    return out;
+}
+
 void say(std::string_view what, const Problems& problems) {
-    std::println(std::cerr, "luban: {}", what);
+    std::println(std::cerr, "luban: {}", legible(what));
     for (const auto& p : problems) {
-        std::println(std::cerr, "  {} {}", p.where, p.what);
-        if (!p.help.empty()) std::println(std::cerr, "    {}", p.help);
+        std::println(std::cerr, "  {} {}", legible(p.where), legible(p.what, true));
+        if (!p.help.empty()) std::println(std::cerr, "    {}", legible(p.help));
     }
 }
 

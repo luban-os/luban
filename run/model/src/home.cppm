@@ -67,6 +67,9 @@ std::expected<void, std::string> write_file(const std::filesystem::path& file, s
 
 std::int64_t now();    // milliseconds since 1970
 
+// As the system calls whoever runs this program; empty where it does not say.
+std::string persons_name();
+
 }  // namespace luban::run
 
 module :private;
@@ -136,6 +139,12 @@ std::expected<void, std::string> write_file(const std::filesystem::path& file, s
     auto done = os::fs::write(beside, text);
     if (done) done = os::fs::rename(beside, file);
     if (!done) return std::unexpected(done.error().message());
+    return {};
+}
+
+std::string persons_name() {
+    for (const auto name : {"USER", "LOGNAME", "USERNAME"})
+        if (auto value = os::env::get(name); value && !value->empty()) return std::move(*value);
     return {};
 }
 

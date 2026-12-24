@@ -53,8 +53,7 @@ bool Desk::sees(From from, std::string_view place) {
         std::from_chars(text->data(), text->data() + text->size(), id);
         if (id != 0 && is_own(board_, id, from)) return true;
     }
-    if (const auto name = rest(at::agents); name && *name == name_of_agent(who)) return true;
-    const auto passes = passed(board_);
+    const auto passes = passed(board_, from);
     if (const auto text = rest(at::questions)) {
         std::uint32_t id = 0;
         std::from_chars(text->data(), text->data() + text->size(), id);
@@ -72,8 +71,9 @@ Snapshot Desk::snapshot() {
             else if (r.waits()) ++out.undecided;
         }
     }
-    for (const auto& q : authority_.list({openas::Kind::person, {}, {}}, {})["questions"])
-        if (q["state"] == "waits") ++out.questions;
+    if (const auto asked = authority_.list({openas::Kind::person, {}, {}}, {}))
+        for (const auto& q : (*asked)["questions"])
+            if (q["state"] == "waits") ++out.questions;
     std::error_code ec;
     if (const auto space = fs::space(board_.home.root, ec); !ec && space.capacity != 0) {
         out.room  = space.available;
@@ -87,9 +87,11 @@ Snapshot Desk::snapshot() {
 
 Answer Desk::me(From from) {
     const auto who    = asker(board_, from);
-    const auto passes = passed(board_);
+    const auto passes = passed(board_, from);
     Json out {{"who", openas::format(who)}, {"kind", openas::name(who.kind)}, {"name", who.name}, {"for", who.via}};
-    out["may"] = authority_.list(who, passes);
+    auto rights = authority_.list(who, passes);
+    if (!rights) return rights;
+    out["may"] = std::move(*rights);
     const auto may = read_may(board_.home);
     const bool owner = may && is_owner(*may, who);
     const bool all   = owner || authority_.sees(at::runs, who, passes);

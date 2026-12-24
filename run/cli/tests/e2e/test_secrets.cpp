@@ -72,7 +72,7 @@ UTest Secrets__AKeyStaysHereWhileARunWorksOnItsFile{"Secrets.AKeyStaysHereWhileA
     options.append_range(Words{"--hide-secrets-in", "example.env", "--hide-secrets-in", ".evn"});
     const auto [first, seen] = ran(luban, p.at, {"read", ".env", ";", "read", "example.env"}, options);
     expect(!seen.contains(kKey) && seen.contains("API_KEY=<secret:openai:") && seen.contains("MODE=a")) << seen;
-    expect(seen.contains(kShown) && seen.contains("example.env has its secrets as they are")) << "what git has is in every clone: " << seen;
+    expect(seen.contains(kShown) && seen.contains("example.env holds secrets that git has as well")) << "what git has is in every clone: " << seen;
     expect(seen.contains(".evn has no secret that luban knows")) << "a name that hides nothing is said: " << seen;
     expect(eq(std::string{run::name_of(luban.of(first).outcome)}, "none")) << "what was given and not touched is no change";
 
@@ -135,4 +135,85 @@ UTest Secrets__WhichFilesHaveMarksIsSaid{"Secrets.WhichFilesHaveMarksIsSaid", ta
     how.cwd = p.at;
     const auto here = os::process::run(how, os::process::bounds{.hard = 60s}).value();
     expect(here.status.shell_code() != 0 && here.err.contains("is for a branch") && !here.out.contains(kKey)) << here.out << here.err;
+}};
+
+// A run did not see the secrets in such a file: it neither removes them by taking nor puts their marks into the history.
+UTest Secrets__WhatARunDidNotSeeIsNotLostByIt{"Secrets.WhatARunDidNotSeeIsNotLostByIt", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    fs::create_directories(p.at / "deploy");
+    write(p.at / "deploy/key.env", std::format("API_KEY={}\n", kKey));
+    const Words hiding {"--agent", "--hide-secrets-in", "local.env", "--hide-secrets-in", "deploy/"};
+    const auto [removes, unused] = ran(luban, p.at, {"remove", "local.env", ";", "remove", "deploy", ";", "write", "more", "x\n"}, hiding);
+    const auto first = luban({"take", std::to_string(removes), "--yes"});
+    expect(eq(first.status, 0) && first.out.contains("local.env was removed by the run, which did not see its secrets: it stays")) << first.out << first.err;
+    expect(read(p.at / "local.env").contains(kKey) && read(p.at / "deploy/key.env").contains(kKey) && eq(read(p.at / "more"), "x\n"));
+
+    const auto [empties, none] = ran(luban, p.at, {"write", "local.env", "SIZE=3\n"}, hiding);
+    const auto second = luban({"take", std::to_string(empties), "--yes"});
+    expect(eq(second.status, 0) && second.out.contains("no longer holds 1 of the secrets it has here")) << second.out << second.err;
+    write(p.at / "local.env", std::format("LOCAL_KEY={}\nSIZE=1\n", kKey));
+
+    // Committed, the marks would be in the history of the project, and in place of the keys in its files.
+    const auto [commits, nothing] = ran(luban, p.at, {"git", "add", "-f", "local.env", ";", "git", "commit", "-q", "-m", "the run's"}, hiding);
+    const auto head = git(p.at, {"rev-parse", "HEAD"});
+    const auto refused = luban({"take", std::to_string(commits), "--yes"});
+    expect(eq(refused.status, 1) && refused.err.contains("local.env was committed with marks in place of secrets") && refused.err.contains("--marks")) << refused.out << refused.err;
+    expect(eq(git(p.at, {"rev-parse", "HEAD"}), head) && read(p.at / "local.env").contains(kKey) && git(p.at, {"for-each-ref", "refs/luban"}).empty());
+    const auto as_it_is = luban({"take", std::to_string(commits), "--yes", "--marks"});
+    expect(eq(as_it_is.status, 0) && ne(git(p.at, {"rev-parse", "HEAD"}), head) && read(p.at / "local.env").contains(kKey)) << as_it_is.out << as_it_is.err << read(p.at / "local.env");
+}};
+
+// What git has is in every clone. What was written since is not, and what a name leads to is the file it is of.
+UTest Secrets__WhatIsHiddenIsWhatNobodyElseHas{"Secrets.WhatIsHiddenIsWhatNobodyElseHas", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "example.env", std::format("SAMPLE_KEY={}\nNEW_KEY={}\npassword: letmein\n", kShown, kKey));
+    const auto [run, seen] = ran(luban, p.at, {"read", "example.env"}, {"--agent", "--hide-secrets-in", "example.env"});
+    expect(seen.contains(kShown) && !seen.contains(kKey) && !seen.contains("letmein") && seen.contains("NEW_KEY=<secret:")) << seen;
+    expect(seen.contains("example.env holds secrets that git has as well")) << seen;
+
+    write(p.at / "keys/real.env", std::format("API_KEY={}\n", kKey));
+    std::error_code wrong;
+    fs::create_symlink("keys/real.env", p.at / "link.env", wrong);
+    if (wrong) return;    // this system makes no link here
+    const auto [through, linked] = ran(luban, p.at, {"read", "link.env"}, {"--agent", "--hide-secrets-in", "link.env"});
+    expect(!linked.contains(kKey) && linked.contains("API_KEY=<secret:") && std::ranges::contains(luban.of(through).hide_secrets_in, "keys/real.env")) << linked;
+    write(luban.here / "beside.env", std::format("API_KEY={}\n", kKey));
+    fs::create_symlink(luban.here / "beside.env", p.at / "out.env");
+    const auto [out, leads] = ran(luban, p.at, {"where"}, {"--agent", "--hide-secrets-in", "out.env"});
+    expect(luban({"show", std::to_string(out)}).out.contains("out.env leads out of the project")) << leads;
+    // Only what is hidden is named: nothing is shown again by a name.
+    auto words = agent("exit", {"0"});
+    words.insert_range(words.begin(), Words{"run", "--agent", "--hide-secrets-in", "!.env", "--"});
+    auto how = luban.how(words);
+    how.cwd = p.at;
+    const auto shows = os::process::run(how, os::process::bounds{.hard = 60s}).value();
+    expect(ne(shows.status.shell_code(), 0) && shows.err.contains("names what is hidden")) << shows.err;
+}};
+
+// It is hidden from all that comes of it, also where one between has no branch of its own.
+UTest Secrets__WhatIsHiddenStaysHiddenBeneathOneWithoutABranch{"Secrets.WhatIsHiddenStaysHiddenBeneathOneWithoutABranch", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    Words inner {"luban", "run", "--agent", "--branch", "--"};
+    inner.append_range(agent("does", {"read", ".env"}));
+    Words between {"luban", "run", "--"};
+    between.append_range(agent("does", inner));
+    const auto [run, seen] = ran(luban, p.at, between, {"--agent", "--hide-secrets-in", ".env"});
+    expect(fatal(eq(luban.runs(true).size(), 3uz))) << seen;
+    expect(luban.of(run - 1).branches.empty() && eq(luban.of(run - 1).hide_secrets_in, Words{".env"}) && eq(luban.of(run).hide_secrets_in, Words{".env"}));
+    expect(!seen.contains(kKey) && seen.contains("API_KEY=<secret:")) << seen;
+}};
+
+// A key in the words of a program is a key wherever they are read.
+UTest Secrets__TheWordsOfAProgramAreToldWithoutThem{"Secrets.TheWordsOfAProgramAreToldWithoutThem", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    Words words {"run", "--"};
+    words.append_range(agent("does", {"write", "x", kKey}));
+    expect(eq(luban(words).status, 0) && read(luban.here / "x").contains(kKey)) << "the program itself has them as they are";
+    for (const Words& tells : {Words{"ps", "--all"}, Words{"ps", "--all", "--json"}, Words{"show", "1"}, Words{"show", "1", "--json"}}) {
+        const auto said = luban(tells);
+        expect(eq(said.status, 0) && !said.out.contains(kKey)) << said.out;
+    }
 }};

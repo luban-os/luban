@@ -50,12 +50,6 @@ namespace {
 namespace os = mcpplibs::os;
 // ── who, where ───────────────────────────────────────────────────────
 
-std::string person() {
-    for (const auto name : {"USER", "LOGNAME", "USERNAME"})
-        if (const auto value = os::env::get(name); value && !value->empty()) return *value;
-    return {};
-}
-
 std::string here() {
     std::error_code ec;
     return plain(std::filesystem::current_path(ec).string());
@@ -94,7 +88,7 @@ std::expected<Text, int> text_of(const std::string& name) {
 }
 
 std::expected<Wanted, int> wanted(const Typed& t) {
-    Request r {.path = {}, .arguments = t.words, .work = here(), .person = person(), .line = {}, .file = {}, .environment = {}};
+    Request r {.path = {}, .arguments = t.words, .work = here(), .person = persons_name(), .line = {}, .file = {}, .environment = {}};
     if (t.has("--branch")) r.line.files = "branch";
     r.line.in = t.value("--in");
     if (t.has("--agent")) r.line.agent = true;
@@ -129,6 +123,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         if (!is) return say("nothing was started", is.error()), std::unexpected(kFailed);
         r.arguments  = is->at("arguments").get<std::vector<std::string>>();
         r.definition = Text{is->at("file").get<std::string>(), is->at("description").get<std::string>()};
+        r.otherwise  = is->value("otherwise", std::string{});
     }
     if (r.arguments.empty()) return std::unexpected(unread("which program is to run is not said"));
     // One that is not found here may be of the environment's tools.
@@ -146,12 +141,6 @@ std::expected<Wanted, int> wanted(const Typed& t) {
 }
 
 std::vector<std::string> variables() { return os::env::variables(); }
-
-// What a program is started through, for a person: its own runner first.
-std::string by_names(std::span<const Through> through) {
-    return through | std::views::transform([](const Through& t) { return std::format("{}  ({})", t.name, t.command | std::views::join_with(' ') | std::ranges::to<std::string>()); })
-         | std::views::join_with(std::string_view{", then "}) | std::ranges::to<std::string>();
-}
 
 // Why nothing was started, and the status: that of a question, or a shell's own for a program that is nowhere.
 int not_started(const Problems& why, const Wanted& w, bool json) {
@@ -190,56 +179,21 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     return status_of(*record->ending);
 }
 
-// Where a place comes from, for a person.
-std::string from_where(const subos::Place& p) {
-    const auto rest = p.from.substr(p.from.find(':') + 1);
-    if (p.from.starts_with("xfs:")) return "a branch of it";
-    if (p.from.starts_with("own:")) return "the run's own";
-    if (p.from.starts_with("apart:")) return "what is written goes with the run";
-    if (p.from.starts_with("empty:")) return "nothing is in it";
-    if (p.from.starts_with("luban:")) return "the way to luban";
-    return rest == p.at ? "" : rest;
-}
-
-// What would run, as it was told, and by what each part was decided.
-int show_explained(const Record& record, const Json& told, bool json) {
-    if (json) return std::println("{}", told.dump()), told.contains("missing") ? 1 : 0;
-    const auto& e  = record.environment;
-    const auto  by = [&](const char* word) { return told["by"].value(word, "the run it is asked for in"); };
-    std::vector<std::vector<std::string>> rows {{"program", record.path}, {"in", std::format("{}  ({})", e.name, by("in"))}, {"files", std::format("{}  ({})", record.files, by("files"))}};
-    for (std::string_view head = "marks for secrets in"; const auto& one : record.hide_secrets_in) rows.push_back({std::string{std::exchange(head, "")}, one});
-    if (!record.through.empty()) rows.insert(rows.begin() + 1, {"through", by_names(record.through)});
-    if (told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});
-    else rows.push_back({"agent", std::format("{}  ({})", record.agent ? "a new one" : "no", by("agent"))});
-    if (e.limits.memory_bytes) rows.push_back({"memory", std::format("{}  ({})", bytes(*e.limits.memory_bytes), by("memory"))});
-    if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
-    for (std::string_view head = "finds"; const auto& p : e.places) {
-        const auto from = from_where(p);
-        rows.push_back({std::string{std::exchange(head, "")}, std::format("{}  {}{}", p.at, p.write ? "read and written" : "read", from.empty() ? "" : ": " + from)});
-    }
-    if (e.isolation != subos::Isolation::agreed) rows.push_back({"", "nothing else"});
-    rows.push_back({"network", e.network == subos::Network::all ? "all of it" : e.network == subos::Network::none ? "none"
-                                                                              : e.hosts | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()});
-    table(rows);
-    for (const auto& n : record.notes) std::println("note: {} {}{}{}", n.where, n.what, n.help.empty() ? "" : ": ", n.help);
-    if (told.contains("missing")) return refuse("this would not run", read_problems(told["missing"]), false);
-    return 0;
-}
-
 // In a run the manager of runs says it: what is there for that run is known to it alone.
 int explain(const Wanted& w, Outside* outside, bool json) {
     if (outside) {
         const auto told = outside->ask("explain", to_json(w.request));
         if (!told) return refuse("this would not run", told.error(), json);
         const auto record = read_record(*told);
-        return record ? show_explained(*record, *told, json) : (misunderstood(record.error()), kFailed);
+        if (!record) return misunderstood(record.error()), kFailed;
+        return json ? give(*told) + (told->contains("missing") ? 1 : 0) : show_explained(*record, *told);
     }
     const auto home = Home::of_this_person();
     if (!home) return refuse("this would not run", {{"luban's directory", home.error(), {}}}, json);
     auto choice = choose(*home, w.request, {.id = 0, .parent = nullptr, .run = [](RunId) { return nullptr; }});
     if (!choice) return refuse("this would not run", choice.error(), json);
     const auto told = explained(w.request, *choice, *home);
-    return show_explained(choice->record, told, json);
+    return json ? give(told) + (told.contains("missing") ? 1 : 0) : show_explained(choice->record, told);
 }
 
 // Beside the programs of a run that goes on, on its loopback and among them, where it has a luban of its own in
@@ -393,13 +347,11 @@ int ps(const Typed& t) {
         const bool  maybe    = r.belonging == "grouped" && r.active();
         incomplete = incomplete || maybe;
         lost       = lost || r.state == State::lost;
-        auto command = command_of(r);
-        if (command.size() > 60) command = command.substr(0, 57) + "...";
         rows.push_back({std::string(depth * 2, ' ') + std::to_string(id),
                         r.state == State::ended && r.ending ? how(*r.ending) : std::string{name_of(r.state)}, who_of(r.actor), r.environment.name,
                         since(r.started ? r.started : r.asked, r.over ? r.over : now()),
                         use.empty() ? "" : std::format("{}{}", programs, maybe ? "+" : ""), use.contains("memory") ? bytes(use["memory"].get<std::uint64_t>()) : "",
-                        std::move(command)});
+                        in_short(command_of(r), 60)});
         for (const auto& [other, pair] : runs)
             if (pair.first.parent == id) self(other, depth + 1);
     };
@@ -467,8 +419,8 @@ int show(const Typed& t) {
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}", p.value("id", std::uint64_t{0}), p.value("name", std::string{}))});
     table(rows);
     if (r->ending)
-        for (const auto& p : r->ending->why) std::println("  {} {}", p.where, p.what);
-    for (const auto& n : r->notes) std::println("note: {} {}", n.where, n.what);
+        for (const auto& p : r->ending->why) std::println("  {}", line_of(p));
+    for (const auto& n : r->notes) std::println("note: {}", line_of(n));
     if (r->state == State::lost)
         std::println("Its guard is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
@@ -484,7 +436,7 @@ int changes(const Typed& t) {
     if (!outside) return refuse("nothing was done", outside.error(), t.json());
     if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.json());
     if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.json());
-    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.json(), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs")});
+    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.json(), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")});
 }
 
 int come_to(const Typed& t) {

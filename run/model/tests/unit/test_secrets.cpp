@@ -106,6 +106,21 @@ UTest Secrets__AValueWithoutQuotesEndsWithItsWordOrItsLine{"Secrets.AValueWithou
         expect(eq(taken(text), Words{value})) << text;
 }};
 
+// In a file a person named for its secrets nothing is ordinary under a telling name, however plain its words are.
+UTest Secrets__AFileThatWasNamedIsReadMoreStrictly{"Secrets.AFileThatWasNamedIsReadMoreStrictly", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    const auto of = [](std::string_view text, bool named) {
+        return hidden(text, kKey, secret_rules(), named).found | std::views::transform(&Secret::value) | std::ranges::to<Words>();
+    };
+    for (const auto& [text, value] : {std::pair{"database:\n  password: letmein\n  host: db\n", "letmein"}, std::pair{"password: \"correct horse battery\"\n", "correct horse battery"},
+                                      std::pair{"{\"password\": \"letmein\", \"port\": 5432}", "letmein"}, std::pair{"spring.datasource.password = letmein\n", "letmein"},
+                                      std::pair{"  db_pass: letmein   # ours\n", "letmein"}}) {
+        expect(eq(of(text, true), Words{value})) << text;
+        expect(eq(of(text, false), Words{})) << "and elsewhere it stays: " << text;
+    }
+    for (const auto text : {"password = getenv(\"DB_PASSWORD\")", "password: ${DB_PASSWORD}", "password: \"\"", "const token = lexer.next();", "host: example.org\nport: 5432\n"})
+        expect(eq(of(text, true), Words{})) << text;
+}};
+
 UTest Secrets__OrdinaryCodeUnderSuchNamesStays{"Secrets.OrdinaryCodeUnderSuchNamesStays", tag{"run"}, clause{"RUN-SECRETS"}, [] {
     for (const auto text : {
              "std::string password = read_line();", "const token = process.env.GITHUB_TOKEN;", "let secret: Vec<u8> = Vec::new();",
@@ -216,6 +231,8 @@ UTest Secrets__ALongTextAndAHostileOneAreFast{"Secrets.ALongTextAndAHostileOneAr
 
 UTest Secrets__TheSourcesAndLockFilesOfThisTreeStay{"Secrets.TheSourcesAndLockFilesOfThisTreeStay", tag{"run"}, clause{"RUN-SECRETS"}, [] {
     const auto run = fs::path{std::source_location::current().file_name()}.parent_path().parent_path().parent_path().parent_path();
+    std::error_code none;
+    if (!fs::is_directory(run, none)) skip("this image runs where its sources are not");
     std::size_t files = 0;
     for (fs::recursive_directory_iterator it{run}, end; it != end; ++it) {
         const auto name = it->path().filename().string();

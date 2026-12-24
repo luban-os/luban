@@ -8,7 +8,8 @@
 // with the words that follow it to the end of the line. It does not promise to find every one. A password of plain
 // words under no telling name, a key that is all hexadecimal digits, one that is shorter than 32 characters and begins
 // like none that is known, one broken over lines, one in a file that is not text: these pass. Where the two cannot be
-// had, ordinary code stays as it is and a secret is missed.
+// had, ordinary code stays as it is and a secret is missed; but in a file a person named for its secrets, where every
+// value under a telling name is taken for one.
 export module luban.run.secrets;
 
 import std;
@@ -41,7 +42,8 @@ struct Filtered {
     std::vector<Secret> found;    // what each mark in it stands for, each once
 };
 
-Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules = secret_rules());
+// `named`: a person said that there are secrets in it.
+Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules = secret_rules(), bool named = false);
 // Every mark of `found` that is in the text as it was written, put back.
 std::string shown_again(std::string_view text, std::span<const Secret> found);
 // What the marks of a text that was given stand for, told by the text it was given from and not by the rules: these may
@@ -366,7 +368,7 @@ std::size_t value_at(std::string_view text, std::size_t from, const Under& under
 }
 
 // `name = value`, `name: value`, `"name": "value"`, `name := value`. `at` is the `=` or `:`; gives where to go on.
-std::size_t by_name(std::string_view text, std::size_t at, std::size_t line, const Secret_rules& rules, std::vector<Span>& out) {
+std::size_t by_name(std::string_view text, std::size_t at, std::size_t line, const Secret_rules& rules, bool a_person_named_it, std::vector<Span>& out) {
     const char c = text[at], next = at + 1 < text.size() ? text[at + 1] : '\0', last = at > 0 ? text[at - 1] : '\0';
     // Comparisons, arrows, scopes and the operators that end in `=`.
     if (next == '=' || (c == '=' && (next == '>' || std::string_view{"=!<>+-*/|&^%"}.contains(last)))) return at + 1;
@@ -380,7 +382,7 @@ std::size_t by_name(std::string_view text, std::size_t at, std::size_t line, con
     std::size_t value = at + 1;
     while (value < text.size() && is_blank(text[value])) ++value;
     const bool assigns = c == '=' && to == at && value == at + 1;
-    const bool begins  = assigns && begins_a_line(text, line, from);
+    const bool begins  = a_person_named_it || (assigns && begins_a_line(text, line, from));
     const bool told = ends_in(name, rules.names), kept = !name.contains("public");
     const bool also = begins && kept && ends_in(name, rules.env_names);
     const bool weak = !told && !also && begins && kept && ends_in(name, rules.weak_names);
@@ -550,7 +552,7 @@ const Secret_rules& secret_rules() {
     return rules;
 }
 
-Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules) {
+Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules, bool named) {
     // What a file that is not text holds is left as it is.
     if (text.contains('\0')) return {std::string{text}, {}};
     // Which characters a form begins with: the others are passed over.
@@ -561,7 +563,7 @@ Filtered hidden(std::string_view text, std::string_view key, const Secret_rules&
     }
     std::vector<Span> spans, open;
     Read_run          words, wide;
-    std::size_t       line = 0, named = 0, block = 0;    // how far names and blocks have been read
+    std::size_t       line = 0, names = 0, block = 0;    // how far names and blocks have been read
     for (std::size_t i = 0; i < text.size(); ++i) {
         const char c = text[i];
         if (c == '\n') {
@@ -576,7 +578,7 @@ Filtered hidden(std::string_view text, std::string_view key, const Secret_rules&
         if (begins[static_cast<unsigned char>(c)] && (i == 0 || !is_alnum(text[i - 1]) || (i > 1 && text[i - 2] == '\\'))) by_form(text, i, rules, words, wide, spans);
         if (c == '-' && i >= block && text.substr(i).starts_with("-----BEGIN ")) block = by_block(text, i, spans, open);
         else if (c == ':' && text.substr(i).starts_with("://")) by_address(text, i, spans);
-        if ((c == '=' || c == ':') && i >= named) named = by_name(text, i, line, rules, spans);
+        if ((c == '=' || c == ':') && i >= names) names = by_name(text, i, line, rules, named, spans);
         if (c == 'p' && text.substr(i).starts_with("password ") && (i == 0 || is_blank(text[i - 1]) || text[i - 1] == '\n')) by_netrc(text, i, line, spans);
     }
     by_chance(text, open, spans);

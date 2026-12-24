@@ -18,7 +18,7 @@ public:
     agents::Result<void> judge(const agents::Asker& who, const agents::Would& would) override;
     bool                 sees(const agents::Asker& who, std::string_view place) override;
 
-    std::vector<agents::Run>          runs(bool ended, agents::As as) override;
+    agents::Result<std::vector<agents::Run>> runs(bool ended, agents::As as) override;
     agents::Result<agents::RunId>     start(const agents::Start& start) override;
     bool                              attended(agents::RunId run) override;
     std::shared_ptr<agents::Terminal> terminal(agents::RunId run) override;
@@ -129,18 +129,18 @@ bool Agents_system::sees(const agents::Asker& who, std::string_view place) {
     return said && said->value("sees", false);
 }
 
-std::vector<agents::Run> Agents_system::runs(bool ended, agents::As as) {
-    std::vector<agents::Run> out;
-    const auto said = ask("list", {{"all", ended}, {"use", false}}, as);
-    if (!said) return out;
-    for (const auto& one : *said)
-        if (const auto record = read_record(one)) out.push_back(theirs(*record));
-    return out;
+agents::Result<std::vector<agents::Run>> Agents_system::runs(bool ended, agents::As as) {
+    return ask("list", {{"all", ended}, {"use", false}}, as).transform([](const Json& said) {
+        std::vector<agents::Run> out;
+        for (const auto& one : said)
+            if (const auto record = read_record(one)) out.push_back(theirs(*record));
+        return out;
+    });
 }
 
 agents::Result<agents::RunId> Agents_system::start(const agents::Start& s) {
-    Request asks {.path = {}, .arguments = s.arguments, .work = s.work, .person = os::env::get("USER").value_or(""), .line = {},
-                  .definition = Text{std::format("agents/{}/agent.toml", s.agent), s.description}};
+    Request asks {.path = {}, .arguments = s.arguments, .work = s.work, .person = persons_name(), .line = {},
+                  .definition = Text{std::format("agents/{}/agent.toml", s.agent), s.description}, .otherwise = s.otherwise};
     asks.line.as       = s.agent;
     asks.line.detached = true;
     const auto request = found(std::move(asks), home_);

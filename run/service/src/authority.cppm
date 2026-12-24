@@ -17,7 +17,8 @@ struct Question {
     openas::Actor        who;
     std::string          verb, place;
     bool                 own { false };
-    std::string          what;                 // for whoever answers: what would be done
+    std::string          what;                 // for whoever answers: all that would be done
+    Json                 would {};             // of a program that would be started: what it would have (luban.run.explained)
     std::optional<RunId> run;                  // where it was asked
     std::int64_t         asked { 0 }, said { 0 };
     enum class State : std::uint8_t { waits, let, denied } state { State::waits };
@@ -38,12 +39,14 @@ public:
     std::function<void(const Question&)> asks;
 
     // Nothing where it may, and then a grant with a number of uses has one less; else why not, or the question that
-    // waits now. `passed` are the grants the runs that are active were started with.
-    std::expected<void, Problems> judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run);
+    // waits now. `passed` are the grants that whoever asks, and those above it, were started with. `what` is said whole;
+    // `would` is asked for only where a question is made of it.
+    std::expected<void, Problems> judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run,
+                                        const std::function<Json()>& would = {});
     bool sees(std::string_view place, const openas::Actor& who, std::span<const Given> passed);
 
     // What waits and what was let: all there is for whoever sees questions, and else their own.
-    Json   list(const openas::Actor& who, std::span<const Given> passed);
+    Answer list(const openas::Actor& who, std::span<const Given> passed);
     Answer let(std::uint32_t id, const Let& how, const openas::Actor& by, std::span<const Given> passed);
     Answer deny(std::uint32_t id, const openas::Actor& by, std::span<const Given> passed);
     // One question as it is told, where it is there for whoever asks.
@@ -51,6 +54,8 @@ public:
 
 private:
     std::expected<May, Problems> rules(std::vector<Given>& given, std::span<const Given> passed);
+    // As whoever asks is told of it; nothing where it is not there for them.
+    std::optional<Json> told(const Question& q, const May& may, std::span<const Given> given, const openas::Actor& who) const;
     Json told(const Question& q) const;
     bool open(const Question& q) const;    // a grant that still lets something, or a question that waits
     void keep();
@@ -75,7 +80,8 @@ namespace luban::run {
 
 namespace {
 
-constexpr std::size_t kClosed = 100;    // that are over and still told of
+constexpr std::size_t kClosed = 100;     // that are over and still told of
+constexpr std::size_t kRead   = 4000;    // bytes: who answers a question has read it, and one that is longer is not asked
 constexpr std::string_view kAnswered = "was answered already, and is the owner's to change";
 constexpr std::string_view kStates[] = {"waits", "let", "denied"};
 
@@ -84,6 +90,7 @@ std::chrono::sys_seconds clock() { return std::chrono::floor<std::chrono::second
 Json to_json(const Question& q) {
     Json out {{"question", q.id}, {"who", openas::format(q.who)}, {"verb", q.verb}, {"what", q.what}, {"asked", q.asked}, {"state", kStates[std::to_underlying(q.state)]}};
     if (!q.place.empty()) out["place"] = q.place;
+    if (!q.would.is_null()) out["would"] = q.would;
     if (q.own) out["own"] = true;
     if (q.run) out["run"] = *q.run;
     if (q.said) out["said"] = q.said;
@@ -94,7 +101,7 @@ Json to_json(const Question& q) {
 
 std::optional<Question> read_question(const Json& json) {
     Question q {.id = json.value("question", 0u), .who = {}, .verb = json.value("verb", std::string{}), .place = json.value("place", std::string{}),
-                .own = json.value("own", false), .what = json.value("what", std::string{}), .run = std::nullopt,
+                .own = json.value("own", false), .what = json.value("what", std::string{}), .would = json.value("would", Json{}), .run = std::nullopt,
                 .asked = json.value("asked", std::int64_t{0}), .said = json.value("said", std::int64_t{0}), .state = {}, .grant = std::nullopt, .ran = json.value("ran", 0u)};
     const auto who   = openas::parse(json.value("who", std::string{}));
     const auto state = std::ranges::find(kStates, json.value("state", std::string{}));
@@ -110,7 +117,7 @@ std::optional<Question> read_question(const Json& json) {
 
 Authority::Authority(const Home& home) : file_(home.root / "authority.json"), home_(home) {
     const auto text = read_file(file_);
-    const auto json = text && *text ? Json::parse(**text, nullptr, false) : Json{};
+    const auto json = text && *text ? read_json(**text) : Json{};
     if (!json.is_object()) return;
     next_ = json.value("next", 1u);
     for (const auto& one : json.value("questions", Json::array()))
@@ -158,7 +165,7 @@ void Authority::used(std::span<const std::size_t> by, std::span<const Given> giv
     if (counted) keep();
 }
 
-std::expected<void, Problems> Authority::judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run) {
+std::expected<void, Problems> Authority::judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run, const std::function<Json()>& would) {
     what = without_secrets(home_, what);
     const std::scoped_lock held{lock_};
     std::vector<Given> given;
@@ -178,7 +185,9 @@ std::expected<void, Problems> Authority::judge(const Act& act, const openas::Act
     if (same != all_.end() && same->state == Question::State::denied)
         return refused(std::string{act.verb.name}, std::format("was denied: question {}", same->id));
     if (same == all_.end()) {
-        all_.push_back({.id = next_++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .run = run, .asked = now()});
+        if (what.size() > kRead)
+            return refused(std::string{act.verb.name}, std::format("needs the owner's word, and is said in {} bytes: nobody reads more than {} before they answer", what.size(), kRead), "put what is long into a file, and ask with its name");
+        all_.push_back({.id = next_++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .would = would ? would() : Json{}, .run = run, .asked = now()});
         same = std::prev(all_.end());
         keep();
         if (asks) asks(*same);
@@ -206,21 +215,26 @@ Json Authority::told(const Question& q) const {
     return out;
 }
 
-Json Authority::list(const openas::Actor& who, std::span<const Given> passed) {
+std::optional<Json> Authority::told(const Question& q, const May& may, std::span<const Given> given, const openas::Actor& who) const {
+    if (!(q.who == who || openas::acts_for(q.who, who) || is_owner(may, who) || run::sees(may, given, at::questions, who, clock()))) return std::nullopt;
+    auto out = told(q);
+    // Whoever may answer for the owner is told which.
+    if (q.state == Question::State::waits && !is_owner(may, who) && answers(may, given, {.verb = verb(q.verb), .place = q.place, .own = q.own}, q.who, who, clock())) out["answerable"] = true;
+    return out;
+}
+
+Answer Authority::list(const openas::Actor& who, std::span<const Given> passed) {
     const std::scoped_lock held{lock_};
     std::vector<Given> given;
     const auto may = rules(given, passed);
-    const bool all = may && (is_owner(*may, who) || run::sees(*may, given, at::questions, who, clock()));
+    if (!may) return std::unexpected(may.error());
     Json out {{"questions", Json::array()}, {"given", Json::array()}};
-    for (const auto& q : all_) {
-        if (!open(q) || !(all || q.who == who || openas::acts_for(q.who, who))) continue;
-        auto one = told(q);
-        // Whoever may answer for the owner is told which.
-        if (may && q.state == Question::State::waits && !is_owner(*may, who) && answers(*may, given, {.verb = verb(q.verb), .place = q.place, .own = q.own}, q.who, who, clock()))
-            one["answerable"] = true;
-        out["questions"].push_back(std::move(one));
-    }
-    if (!may) return out;
+    const bool all = is_owner(*may, who) || run::sees(*may, given, at::questions, who, clock());
+    for (const auto& q : all_ | std::views::filter([&](const Question& one) { return open(one); }))
+        if (auto one = told(q, *may, given, who)) {
+            one->erase("would");    // each by its number
+            out["questions"].push_back(std::move(*one));
+        }
     out["owner"] = openas::short_form(may->owner);
     if (may->strict || may->cap != openas::Cap{}) out["cap"] = may->cap.effect ? std::string{openas::name(*may->cap.effect)} : "none";
     for (const auto& g : given) {
@@ -237,15 +251,11 @@ Json Authority::list(const openas::Actor& who, std::span<const Given> passed) {
 }
 
 std::optional<Json> Authority::one(std::uint32_t id, const openas::Actor& who, std::span<const Given> passed) {
-    for (const auto& q : list(who, passed)["questions"])
-        if (q["question"] == id) return q;
-    // One that is over is still told to whoever asked.
     const std::scoped_lock held{lock_};
     const auto q = std::ranges::find(all_, id, &Question::id);
     std::vector<Given> given;
     const auto may = rules(given, passed);
-    if (q == all_.end() || !may || !(q->who == who || openas::acts_for(q->who, who) || is_owner(*may, who) || run::sees(*may, given, at::questions, who, clock()))) return std::nullopt;
-    return told(*q);
+    return q == all_.end() || !may ? std::nullopt : told(*q, *may, given, who);
 }
 
 Answer Authority::let(std::uint32_t id, const Let& how, const openas::Actor& by, std::span<const Given> passed) {

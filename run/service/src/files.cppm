@@ -24,6 +24,11 @@ public:
     Answer about(std::string_view verb, RunId id, const Json& with, From from, Handles brought);
     // What becomes of a run's changes is decided once, and its branches are gone then.
     Answer decide(RunId id, const Json& with);
+    // Whether whoever asks takes what that run changed into what is in its own hands: all that a person has, or a branch
+    // of its own of the same directory.
+    bool in_its_hands(RunId asks, RunId id) const;
+    // Whether what it changed waits for a word and changes no more, or why not.
+    std::expected<void, Problems> can_be_decided(RunId id) const;
     // Whether it is this program that holds the run still for a moment.
     bool holds_still(RunId id) const { return still_ == id; }
 
@@ -87,6 +92,17 @@ std::optional<RunId> Files::owner_of(const Record& record, const std::string& at
     const auto* owner = id ? board_.table.find(*id) : nullptr;
     if (!owner || owner->outcome != Outcome::undecided || !std::ranges::contains(owner->branches, at, &Branch::at)) return std::nullopt;
     return id;
+}
+
+bool Files::in_its_hands(RunId asks, RunId id) const {
+    std::optional<Record> who, whose;
+    {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(asks)) who = *r;
+        if (const auto* r = board_.table.find(id)) whose = *r;
+    }
+    if (!who || !whose || whose->branches.empty()) return false;
+    return who->environment.isolation == subos::Isolation::agreed || owner_of(*who, whose->branches.front().at).has_value();
 }
 
 // Holds the programs of a run still while `what` goes on. Whatever comes of it, one that ran runs again; if this
@@ -212,6 +228,11 @@ std::expected<Record, Problems> Files::with_branches(RunId id, bool to_change) c
             if (other.active() && other.shares == id) return refused(run, std::format("has files run {} still works on", other.id), std::format("luban stop {}", other.id));
     }
     return r;
+}
+
+std::expected<void, Problems> Files::can_be_decided(RunId id) const {
+    if (const auto r = with_branches(id, true); !r) return std::unexpected(r.error());
+    return {};
 }
 
 Answer Files::look(RunId id) {

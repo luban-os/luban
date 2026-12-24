@@ -115,7 +115,7 @@ void Service::run(Over& over) {
         static_cast<void>(node_->offer(offered.back(), {}, [this, asked](xbus::Call call) { attend(std::move(call), asked); }));
     }
     node_->subscribe(std::string{kActs}, [this](const xbus::Message& message) {
-        const auto said = Json::parse(message.body, nullptr, false);
+        const auto said = read_json(message.body);
         if (!said.is_object() || !is_verb(said.value("verb", std::string{}))) return;
         const std::scoped_lock held{lock_};
         did_.push_back({said.value("agent", std::string{}), said.value("verb", std::string{}), said.value("place", std::string{}), said.value("own", false)});

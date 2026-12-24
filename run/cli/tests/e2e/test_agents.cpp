@@ -88,13 +88,19 @@ UTest Agent__TheOneThatLooksAfterTheSystemIsThere{"Agent.TheOneThatLooksAfterThe
     for (const auto& p : program) end_abruptly(std::to_string(p["id"].get<std::uint64_t>()));
     expect(eventually([&] { const auto now = luban.admin(); return now != 0 && now != first; }) && eventually([&] { return luban.begun() == 2; }));
     // Whoever stops it means it.
-    expect(eq(luban({"stop", "--now", std::to_string(luban.admin())}).status, 0));
+    const auto stops = [&] {
+        const auto run = luban.admin();
+        expect(fatal(ne(run, RunId{0}))) << luban({"show", "agent/admin"}).out << luban({"ps", "--all"}).out;
+        const auto done = luban({"stop", "--now", std::to_string(run)});
+        expect(eq(done.status, 0)) << done.out << done.err;
+    };
+    stops();
     std::this_thread::sleep_for(1500ms);
     expect(eq(luban.admin(), RunId{0}) && luban({"show", "agent/admin"}).out.contains("was stopped"));
     expect(eq(luban({"admin", "--json"}).status, 0) && ne(luban.admin(), RunId{0}));
     // One that cannot stay is not started for ever, and that is told.
     write(luban.told.string() + ".fails", "");
-    expect(eq(luban({"stop", "--now", std::to_string(luban.admin())}).status, 0));
+    stops();
     static_cast<void>(luban({"admin", "--json"}));
     expect(eventually([&] { return luban({"show", "agent/admin"}).out.contains("does not stay"); }, 30s)) << luban({"show", "agent/admin"}).out;
     const auto tries = luban.begun();

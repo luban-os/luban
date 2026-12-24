@@ -398,3 +398,19 @@ UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", 
         expect(!fs::exists(luban.home.taking(run))) << round << ": what git joined is still there";
     }
 }};
+
+// The branch goes once its changes are taken: what is left on it is said before, and where nothing else is on it, it stays.
+UTest Branch__WhatIsLeftOfARunIsSaid{"Branch.WhatIsLeftOfARunIsSaid", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto both = works(luban, p.at, {"write", "loose", "new\n", ";", "write", "built/out", "made\n"});
+    const auto taken = decide(luban, "take", both);
+    expect(eq(taken.status, 0) && taken.out.contains("1 file git ignores, gone with the run: built") && !fs::exists(p.at / "built")) << taken.out << taken.err;
+
+    const auto only = works(luban, p.at, {"write", "built/out", "made\n"});
+    const auto before = shape(p.at);
+    const auto refused = decide(luban, "take", only);
+    expect(eq(refused.status, 1) && refused.err.contains("changed only what git ignores: built") && refused.err.contains("--ignored") && eq(outcome(luban, only), "undecided")) << refused.out << refused.err;
+    expect(shape(p.at) == before) << differs(before, shape(p.at));
+    expect(eq(decide(luban, "take", only, {"--yes", "--ignored"}).status, 0) && eq(p.text("built/out"), "made\n"));
+}};

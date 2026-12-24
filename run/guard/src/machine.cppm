@@ -259,7 +259,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
 
     // One the luban in the machine has opened for a program.
     void carried(xbus::Stream stream) {
-        const auto with = Json::parse(stream.body(), nullptr, false);
+        const auto with = read_json(stream.body());
         const auto one  = with.is_object() ? program(with.value("number", std::uint64_t{0})) : nullptr;
         if (!one) return stream.close();
         const auto which = with.value("which", std::string{});
@@ -452,7 +452,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             std::thread([self, answer, then, call = std::move(call)] {
                 auto streams = call.take_handles();
                 answer_call(call, answered(call.body(), [&](const Json& with) { return answer(with, std::move(streams)); }));
-                if (const auto with = Json::parse(call.body(), nullptr, false); then && with.is_object()) then(with);
+                if (const auto with = read_json(call.body()); then && with.is_object()) then(with);
             }).detach();
         }));
     }

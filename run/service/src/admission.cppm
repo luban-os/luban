@@ -16,8 +16,9 @@ openas::Actor asker(const Board& board, From from);
 // Whether a run is the asker's own: itself, one beneath it, or one it asked for beside itself; for a person, all that
 // act for them.
 bool is_own(const Board& board, RunId id, From from);
-// What the runs that are active were passed on by whoever started them.
-std::vector<Given> passed(const Board& board);
+// What the run that asks, and each of those above it, was passed on by whoever started it: another that is called the same
+// has nothing of that.
+std::vector<Given> passed(const Board& board, From from);
 
 // The run a question is about, and whether it is the asker's own.
 struct Meant {
@@ -37,15 +38,17 @@ struct Admitted {
 // an agent that is always there, and nobody's word is needed.
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban = false);
 
-// A run in a line, for whoever is to answer a question about it.
+// A run that is there, in a line.
 std::string line_of(const Record& record);
 
 }  // namespace luban::run
 
 module :private;
 
+import luban.run.explained;
+import luban.run.surroundings;
+import luban.run.unsaid;
 import luban.sha.sha256;
-import mcpplibs.os.env;
 
 namespace luban::run {
 
@@ -76,6 +79,40 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
     return wrong;
 }
 
+// A word as whoever answers a question reads it: between quotes where it is not plain, with nothing in it that moves what
+// stands beside it.
+std::string word_of(std::string_view word) {
+    if (!word.empty() && word.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=@%+,~") == word.npos) return std::string{word};
+    return Json(word).dump(-1, ' ', false, Json::error_handler_t::replace);
+}
+std::string words_of(std::span<const std::string> words) {
+    return words | std::views::transform([](const std::string& w) { return word_of(w); }) | std::views::join_with(' ') | std::ranges::to<std::string>();
+}
+
+// What would be started, all of it: whoever lets it lets this.
+std::string all_of(const Choice& choice, bool beside) {
+    const auto& r = choice.record;
+    auto out = std::format("start {}{}{}", word_of(r.path.empty() ? r.arguments.front() : r.path), r.arguments.size() > 1 ? " " : "", words_of(std::span{r.arguments}.subspan(std::min(r.arguments.size(), 1uz))));
+    if (!r.path.empty() && called(r.arguments.front()) != called(r.path)) out += std::format(", called {}", word_of(r.arguments.front()));
+    for (const auto& one : r.through) out += std::format(", through {}", words_of(one.command));
+    out += std::format(", in {}", word_of(r.work));
+    if (choice.agent) out += std::format(", as agent {}", *choice.agent);
+    if (beside) out += ", beside what asks for it and not within that";
+    return out + (r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", r.environment.name)
+                                                                      : std::format(", in `{}`, held to what that gives it", r.environment.name));
+}
+
+// Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a
+// project's repository is. What is made for the run alone gives nothing that is there, and is called by its number.
+std::string print_of(const Request& request, const Choice& choice) {
+    const auto& r = choice.record;
+    auto environment = r.environment;
+    std::erase_if(environment.places, made_for_the_run);
+    Json all {{"asked", to_json(request)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
+    all["asked"].erase("once");
+    return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);
+}
+
 }  // namespace
 
 openas::Actor asker(const Board& board, From from) {
@@ -85,9 +122,7 @@ openas::Actor asker(const Board& board, From from) {
             if (auto who = openas::parse(r->actor)) return std::move(*who);
         return {};
     }
-    for (const auto name : {"USER", "LOGNAME", "USERNAME"})
-        if (const auto value = mcpplibs::os::env::get(name); value && !value->empty()) return {openas::Kind::person, as_actors_name(*value), {}};
-    return {openas::Kind::person, {}, {}};
+    return {openas::Kind::person, as_actors_name(persons_name()), {}};
 }
 
 bool is_own(const Board& board, RunId id, From from) {
@@ -105,17 +140,19 @@ bool is_own(const Board& board, RunId id, From from) {
     return false;
 }
 
-std::vector<Given> passed(const Board& board) {
+std::vector<Given> passed(const Board& board, From from) {
     std::vector<Given> out;
     const std::scoped_lock held{board.lock};
-    for (const auto& r : board.table.all() | std::views::values)
-        if (r.active())
-            for (const auto& text : r.may)
-                if (const auto who = openas::parse(r.actor); who)
-                    if (auto grant = openas::parse_grant("agent:it=" + text)) {
-                        grant->actor = *who;
-                        out.push_back({std::move(*grant), Given::By::passed, 0});
-                    }
+    for (const auto* r = from ? board.table.find(*from) : nullptr; r;) {
+        const auto who = r->active() ? openas::parse(r->actor) : std::nullopt;
+        for (const auto& text : r->may)
+            if (auto grant = who ? openas::parse_grant("agent:it=" + text) : std::nullopt) {
+                grant->actor = *who;
+                out.push_back({std::move(*grant), Given::By::passed, 0});
+            }
+        const auto above = r->parent ? r->parent : r->beside;
+        r = above ? board.table.find(*above) : nullptr;
+    }
     return out;
 }
 
@@ -154,7 +191,7 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
 
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban) {
     const auto who    = asker(board, from);
-    const auto passes = passed(board);
+    const auto passes = passed(board, from);
     const bool beside = !from || request.beside;
     {
         const std::scoped_lock held{board.lock};
@@ -170,22 +207,16 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     auto choice = chosen(board, request, from);
     if (!choice) return std::unexpected(std::move(choice.error()));
 
-    // One beside has what the owner could give it, so it is a thing of its own to ask: about this one, whose print is in
-    // the place.
+    // Nobody begins as an agent they do not know of: what is kept under its name would be theirs.
+    if (from && choice->agent && !authority.sees(std::format("{}/{}", at::agents, *choice->agent), who, passes))
+        return refused(std::format("agent {}", *choice->agent), std::string{kNotThere});
+
+    // One beside has what the owner could give it, so it is a thing of its own to ask. What is let is this one and no
+    // other: its print is in the place.
     const bool outside = from && request.beside;
-    Act act {.verb = verb(outside ? "run.beside" : "run.start"), .place = {}, .own = !outside, .known = true};
-    std::string what = std::format("start `{}` in {}, in {}", line_of(choice->record), choice->record.environment.name, choice->record.work);
-    if (choice->agent) what += std::format(", as {}", *choice->agent);
-    if (!act.own) {
-        auto same = to_json(request);
-        same.erase("once");
-        luban::sha256::Hasher hash;
-        const auto text = same.dump(-1, ' ', false, Json::error_handler_t::replace);
-        hash.update(text.data(), text.size());
-        act.place = std::format("{}/new/{}", at::runs, hash.hex_digest().substr(0, 32));
-        what += ", beside and not within what asks for it";
-    }
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, who, passes, std::move(what), from); !may) return std::unexpected(std::move(may.error()));
+    const Act  act {.verb = verb(outside ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(request, *choice)), .own = !outside, .known = true};
+    const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
+    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, who, passes, all_of(*choice, outside), from, would); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;

@@ -17,6 +17,7 @@ struct Taking {
     bool ignored { false };    // also files git ignores
     bool mine { false };       // where both changed the same: as it is here
     bool theirs { false };     // ... as the run has it
+    bool marks { false };      // also commits that hold marks in place of secrets
 };
 
 // The statuses of the commands.
@@ -165,13 +166,22 @@ char mark_of(std::string_view what) { return what == "added" ? 'A' : what == "re
 
 std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
 
+// As it is where a program reads it.
 void print_text(std::string_view text, const Paint& paint) {
+    const bool read_here = os::terminal::interactive(os::terminal::stream::out);
     for (const auto part : text | std::views::split('\n')) {
-        const std::string_view line {part};
+        const auto line = read_here ? legible(std::string_view{part}) : std::string{std::string_view{part}};
         if (line.empty() && part.end() == text.end()) break;
         const char first = line.empty() ? ' ' : line.front();
-        std::println("{}", first == '+' ? paint("32", line) : first == '-' ? paint("31", line) : first == '@' ? paint("36", line) : std::string{line});
+        std::println("{}", first == '+' ? paint("32", line) : first == '-' ? paint("31", line) : first == '@' ? paint("36", line) : line);
     }
+}
+
+// This program's streams, to be lent to another that does its work for it.
+Handles own_streams() {
+    Handles out;
+    for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) out.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
+    return out;
 }
 
 // A person is asked; where there is none, somebody has to have said it before.
@@ -184,17 +194,25 @@ std::expected<bool, Problems> agreed(std::string_view question) {
 }
 
 // What a run keeps from whoever takes, and why, in a line for each.
-void print_left(const Json& left, std::size_t ignored, bool json_or_quiet) {
-    if (json_or_quiet) return;
+std::vector<std::string> lines_of_left(const Json& left) {
+    std::vector<std::string> out;
     for (const auto& l : left) {
         const auto why = l.value("why", std::string{});
-        std::println("not taken: {}: {}", l.value("path", std::string{}),
-                     why == "carried" ? "it holds what is a person's, and stays as it is here"
-                     : why == "read-only" ? "it was only to be read"
-                     : why == "hidden" ? "a file of that name was kept from the run"
-                                       : "this system cannot hold it beside another name");
+        out.push_back(std::format("not taken: {}: {}", l.value("path", std::string{}),
+                                  why == "carried" ? "it holds what is a person's, and stays as it is here"
+                                  : why == "read-only" ? "it was only to be read"
+                                  : why == "hidden" ? "a file of that name was kept from the run"
+                                                    : "this system cannot hold it beside another name"));
     }
-    if (ignored != 0) std::println("not taken: {} git ignores (--ignored takes them)", count(ignored, "file"));
+    return out;
+}
+
+// The first few of many, and how many more there are.
+std::string some_of(const std::vector<std::string>& all) {
+    constexpr std::size_t kSome = 5;
+    auto out = all | std::views::take(kSome) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+    if (all.size() > kSome) out += std::format(" and {} more", all.size() - kSome);
+    return out;
 }
 
 }  // namespace
@@ -286,9 +304,9 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
     const auto color = paint();
     for (const auto& [at, lines] : commits) {
         std::println("{}{}", count(lines.size(), "commit"), repositories.all.size() > 1 ? std::format(" in {}", at) : "");
-        for (const auto& l : lines) std::println("  {}", l);
+        for (const auto& l : lines) std::println("  {}", legible(l));
     }
-    for (const auto& u : unknown) std::println("{}", u);
+    for (const auto& u : unknown) std::println("{}", legible(u));
     std::println("{} changed in {}", count(shown.size(), "file"), of->at);
     std::size_t width = 0;
     for (const auto& c : shown) width = std::max(width, std::min(c.path.size(), 60uz));
@@ -299,16 +317,17 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
             if (added) lines += "  " + color("32", std::format("+{}", added));
             if (removed) lines += "  " + color("31", std::format("-{}", removed));
         }
-        std::println("  {} {:<{}}{}", mark_of(c.what), c.path, lines.empty() ? 0 : width, lines);
+        std::println("  {} {:<{}}{}", mark_of(c.what), legible(c.path), lines.empty() ? 0 : width, lines);
     }
-    print_left(place.value("left", Json::array()), hidden, false);
+    for (const auto& line : lines_of_left(place.value("left", Json::array()))) std::println("{}", legible(line));
+    if (hidden != 0) std::println("not shown: {} git ignores, which taking leaves (luban take --ignored {})", count(hidden, "file"), run);
     if (names) return 0;
     for (const auto& c : shown) {
         const auto it = texts.find(c.path);
         if (it == texts.end()) continue;
         std::println("");
-        std::println("{}", color("1", std::format("--- {}", c.what == "added" ? "/dev/null" : "a/" + c.path)));
-        std::println("{}", color("1", std::format("+++ {}", c.what == "removed" ? "/dev/null" : "b/" + c.path)));
+        std::println("{}", color("1", std::format("--- {}", c.what == "added" ? "/dev/null" : "a/" + legible(c.path))));
+        std::println("{}", color("1", std::format("+++ {}", c.what == "removed" ? "/dev/null" : "b/" + legible(c.path))));
         if (it->second.contains("text")) print_text(it->second["text"].get<std::string>(), color);
         else std::println("{}", c.what == "attributes" ? "the same contents: its time or its right to be executed differs" : "no text, or too large to be shown");
     }
@@ -352,6 +371,13 @@ private:
 
 int take(Outside& outside, RunId run, const Taking& how) {
     constexpr std::string_view kNothing = "nothing was taken";
+    if (outside.in_a_run()) {
+        // What is not in this one's own hands on both sides luban takes itself, outside.
+        const Json  ask {{"run", run}, {"json", how.json}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
+        const auto  said = outside.ask("bring", ask, own_streams(), nullptr, kLong);
+        if (!said) return refuse(kNothing, said.error(), how.json);
+        if (!said->value("yourself", false)) return said->value("status", kNo);
+    }
     const auto of = subject(outside, run);
     if (!of) return refuse(kNothing, of.error(), how.json);
     const auto met = outside.ask("meet", {{"run", run}}, {}, nullptr, kLong);
@@ -373,6 +399,14 @@ int take(Outside& outside, RunId run, const Taking& how) {
         else std::ranges::move(joined.error(), std::back_inserter(why));
     }
     if (!why.empty()) return clear(), refuse(kNothing, why, how.json);
+    // A commit is taken as it is: what was hidden from the run would be in the project's history as marks.
+    if (const auto marks = met->value("marks", std::vector<std::string>{}); !how.marks && !marks.empty())
+        for (const auto& j : joinings)
+            for (const auto& file : committed_with(*git, j, marks)) why.push_back({repositories.from_top(j.repository, file), "was committed with marks in place of secrets the run did not see", {}});
+    if (!why.empty()) {
+        why.back().help = std::format("take the commits as they are: luban take --marks {}", run);
+        return clear(), refuse(kNothing, why, how.json);
+    }
 
     // The rest is merged by file, but for what is settled: a repository is its own, what it ignores stays where it
     // was built, and git has the last word on what it brought.
@@ -408,11 +442,25 @@ int take(Outside& outside, RunId run, const Taking& how) {
     for (const auto& j : joinings) commits += j.commits;
     const bool anything = !changes.empty() || std::ranges::any_of(joinings, &Joining::changes_anything);
     const auto told     = commits == 0 ? count(files, "file") : std::format("{} and {}", count(commits, "commit"), count(files, "file"));
+
+    // The branch goes once its changes are taken, and what is left of it with that: this is said before.
+    const auto behind = come | std::views::filter([&](const auto& c) { return !c.directory && c.what != "removed" && among(c.path, ignored); }) | std::views::transform(&Changed::path) | std::ranges::to<std::vector>();
+    if (!anything && !behind.empty())
+        return clear(), refuse(kNothing, {{std::format("run {}", run), std::format("changed only what git ignores: {}", some_of(behind)), std::format("luban take --ignored {0}, or luban drop {0}", run)}}, how.json);
+    std::vector<std::string> notes;
+    for (const auto& n : met->value("notes", Json::array())) notes.push_back(std::format("{} {}", n.value("path", std::string{}), n.value("what", std::string{})));
+    auto left = lines_of_left(met->value("left", Json::array()));
+    if (!behind.empty()) left.push_back(std::format("not taken: {} git ignores, gone with the run: {} (--ignored takes them)", count(behind.size(), "file"), some_of(behind)));
+    const auto tells = [&](std::ostream& to) {
+        for (const auto* lines : {&notes, &left})
+            for (const auto& line : *lines) std::println(to, "{}", legible(line));
+    };
     if (anything && !how.yes) {
         std::println(std::cerr, "run {}: {} for {}", run, told, of->at);
         for (const auto& c : changes | std::views::filter([](const auto& c) { return !c.directory; }) | std::views::take(20))
             std::println(std::cerr, "  {} {}", mark_of(c.what), c.path);
         if (files > 20) std::println(std::cerr, "  ... and {} more: luban diff {}", files - 20, run);
+        tells(std::cerr);
         const auto word = agreed("take them?");
         if (!word) return clear(), refuse(kNothing, word.error(), how.json);
         if (!*word) return clear(), 1;
@@ -432,18 +480,14 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (const auto done = outside.ask("decide", {{"run", run}, {"outcome", name_of(Outcome::taken)}}, {}, nullptr, kLong); !done)
         return refuse("everything was taken, and that could not be written down", done.error(), how.json);
 
-    std::vector<std::string> notes;
     for (const auto& j : joinings) notes.append_range(j.notes);
-    for (const auto& n : met->value("notes", Json::array())) notes.push_back(std::format("{} {}", n.value("path", std::string{}), n.value("what", std::string{})));
     if (how.json) {
         std::println("{}", Json{{"run", run}, {"files", files}, {"commits", commits}, {"before", written.value("before", std::string{})}, {"notes", notes},
-                                {"ignored", ignored.size()}, {"left", met->value("left", Json::array())}}.dump());
+                                {"ignored", behind.size()}, {"left", met->value("left", Json::array())}}.dump());
         return 0;
     }
     std::println("{}", anything ? std::format("taken: {}", told) : "it is all there already");
-    for (const auto& n : notes) std::println("{}", n);
-    const auto hidden = std::ranges::count_if(come, [&](const auto& c) { return !c.directory && among(c.path, ignored); });
-    print_left(met->value("left", Json::array()), static_cast<std::size_t>(hidden), false);
+    tells(std::cout);
     return 0;
 }
 
@@ -473,26 +517,34 @@ int drop(Outside& outside, RunId run, bool yes, bool json) {
 int git_of_a_run(const std::vector<std::string>& words) {
     RunId run = 0;
     if (words.size() < 4 || std::from_chars(words[0].data(), words[0].data() + words[0].size(), run).ec != std::errc{}) return 2;
+    const auto when = words[1] == "began" ? When::began : When::now;
     if (auto outside = Outside::of_this_run()) {
         // From in a run, whoever is outside starts it.
         if (!*outside) return kFailed;
-        Handles streams;
-        for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
         std::vector<std::string> rest {words.begin() + 1, words.end()};
         Json ask {{"run", run}, {"words", rest}};
         if (const auto protocol = os::env::get("GIT_PROTOCOL")) ask["protocol"] = *protocol;
-        const auto said = (*outside)->ask("git", ask, std::move(streams), nullptr, kLong);
+        const auto said = (*outside)->ask("git", ask, own_streams(), nullptr, kLong);
         if (!said) return say("git was not started", said.error()), kFailed;
         return said->value("status", kFailed);
     }
+    // Any program in a run may ask for this, with whatever words.
+    if (!is_asked_there(when, std::span{words}.subspan(3))) return say("git was not started", {{"these words", "are none that are asked where a run worked", {}}}), kFailed;
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
     auto outside = Outside::manager(*home);
     if (!outside) return say("git was not started", outside.error()), kFailed;
     const auto of = subject(*outside, run);
     if (!of) return say("git was not started", of.error()), kFailed;
-    const auto places = places_to_read(*home, *outside, of->record, words[1] == "began");
+    const auto places = places_to_read(*home, *outside, of->record, when == When::began);
     if (!places) return say("git was not started", places.error()), kFailed;
+    // In a directory of the run's own branches, itself and through no link: a link would lead to whatever its name says here.
+    const auto is_its_own = std::ranges::any_of(of->record.branches, [&](const Branch& b) {
+        const auto rest = subos::below(words[2], b.at);
+        const auto held = std::ranges::find(places->held, b.at, &Places::Held::at);
+        return rest && held != places->held.end() && beneath(held->directory, rest->empty() ? "." : *rest).valid();
+    });
+    if (!is_its_own) return say("git was not started", {{words[2], std::format("is no directory on a branch of run {}", run), {}}}), kFailed;
 
     Problems notes;
     auto opened = open_in(to_read(of->record), *places, notes);
@@ -508,6 +560,7 @@ int git_of_a_run(const std::vector<std::string>& words) {
     auto unit = opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = std::move(variables), .work = words[2]});
     if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), kNotStarted;
     const auto ended = unit->wait();
+    static_cast<void>(unit->stop());    // whatever it left
     return ended && ended->how == subos::Exit::How::returned ? ended->status : kFailed;
 }
 

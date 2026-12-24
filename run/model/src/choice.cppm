@@ -29,6 +29,7 @@ struct Request {
     std::optional<Text>      environment;  // a definition it names
     std::string              once;         // the same where the same thing is asked again, its answer having been lost
     std::optional<Text>      definition;   // what the definition of the agent it is says of its run, where that has a name
+    std::string              otherwise;    // what holds where that says nothing: no person's word
     bool                     beside { false };     // not beneath the run it is asked for in, but as its owner would start it
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     bool operator==(const Request&) const = default;
@@ -174,8 +175,7 @@ public:
         for (const auto& one : request_.through)
             for (const auto& source : of_program(called(one.command.front()))) add(from.needs, source.asked.needs);
         // An agent that is asked for in one that is confined is confined, where nobody says another.
-        if (held_within() && (from.in.by == kOfAgents || from.in.by == kKnown))
-            from.in.value = "confined";
+        if (held_within() && (from.in.by == kOfAgents || from.in.by == kOfThisAgent || from.in.by == kKnown)) from.in.value = "confined";
         if (const auto* owner = shared()) {
             in_anothers_            = true;
             out_.record.environment = owner->environment;
@@ -200,6 +200,8 @@ public:
         if (from.memory) out_.record.environment.limits.memory_bytes = from.memory->value;
         if (from.time) out_.record.environment.limits.time = from.time->value;
         identity();
+        for (const auto& one : from.hide_secrets_in)
+            if (one.starts_with('!')) wrong_.push_back({"hide_secrets_in", std::format("holds `{}`, and names what is hidden, not what is shown", one), {}});
         if (!from.hide_secrets_in.empty() && out_.record.branches.empty() && wrong_.empty())
             wrong_.push_back({"hide_secrets_in", "is for a branch, and this run works on the files themselves", "luban run --branch"});
         // One that is in another's environment has that one, and nothing more to be judged.
@@ -238,6 +240,7 @@ private:
         };
         if (request_.file) read(request_.file->name, request_.file->text);
         if (request_.definition) read(request_.definition->name, request_.definition->text);
+        if (!request_.otherwise.empty()) read(std::string{kOfThisAgent}, request_.otherwise);
         sources.append_range(of_program(called(request_.path.empty() ? typed() : request_.path)));
         return sources;
     }
@@ -362,18 +365,20 @@ private:
         give(home_.person_home + "/.agents/skills", own);
     }
 
-    // What luban knows of a program is no person's word: where this system cannot hold it so, it runs on a branch,
-    // and that is said.
+    // What luban says of a program or of an agent is no person's word: where this system cannot hold it so, a program runs
+    // on a branch, and an agent that has a name, whose directory is its own, as any program does; and that is said.
     void weaker_where_it_must(const subos::Environment& e) {
-        if (out_.from.in.by != kKnown || !wrong_.empty() || e.isolation != subos::Isolation::kernel) return;
+        const auto by = out_.from.in.by;
+        if ((by != kKnown && by != kOfThisAgent) || !wrong_.empty() || e.isolation != subos::Isolation::kernel) return;
         const auto plan = subos::plan(e, subos::abilities());
         if (plan) return;
-        const auto why = plan.error().front();
-        out_.from.in    = {"branch", std::string{kKnown}};
-        out_.from.files = {"", std::string{kKnown}};
+        const auto why     = plan.error().front();
+        const auto instead = by == kKnown ? "branch" : "direct";
+        out_.from.in    = {instead, by};
+        out_.from.files = {"", by};
         out_.record     = {};
-        environment({.environment = *subos::preset("branch"), .wants = {}});
-        out_.record.notes.push_back({"in", std::format("is `branch`, not `confined`: {}", why.what), "luban setup"});
+        environment({.environment = *subos::preset(instead), .wants = {}});
+        out_.record.notes.push_back({"in", std::format("is `{}`, not `confined`: {}", instead, why.what), "luban setup"});
     }
 
     // The files its home begins with are the person's, and whoever copies them is in no environment: a run that is asked
@@ -391,20 +396,49 @@ private:
         }
     }
 
-    // Files and directories from the top of the project. What is hidden from whoever asks is hidden from what it asks for.
-    std::vector<std::string> secrets_hidden() const {
-        const auto& r = out_.record;
-        if (r.branches.empty()) return {};
+    // Files and directories from the top of the project. What is hidden from whoever asks is hidden from what it asks for;
+    // that is written down where this one has no branch of its own as well, for what it asks for may have one.
+    std::vector<std::string> secrets_hidden() {
         std::vector<std::string> out;
+        const auto add = [&](std::string one) {
+            if (!std::ranges::contains(out, one)) out.push_back(std::move(one));
+        };
         for (auto one : out_.from.hide_secrets_in) {
-            for (const auto& b : r.branches)
+            for (const auto& b : out_.record.branches)
                 if (const auto rest = subos::below(one, b.at); rest && !rest->empty()) one = std::string{*rest};
-            out.push_back(std::move(one));
+            if (auto leads = through_a_link(one)) add(std::move(*leads));
+            add(std::move(one));
         }
-        if (const auto* asks = before_.parent ? before_.parent : before_.asker)
-            for (const auto& one : asks->hide_secrets_in)
-                if (!std::ranges::contains(out, one)) out.push_back(one);
+        if (const auto* asks = before_.parent ? before_.parent : before_.asker) {
+            // In another directory by its last name, wherever that is: rather one too many.
+            const bool same = project_in(*asks) == project_in(out_.record);
+            for (const auto& one : asks->hide_secrets_in) add(same ? one : last_name(one));
+        }
         return out;
+    }
+
+    // The directory a run works on a branch of, its own or another's; empty where on none.
+    static std::string project_in(const Record& r) {
+        const auto it = std::ranges::find_if(r.environment.places, [](const auto& p) { return p.from.starts_with(kBranched); });
+        return it == r.environment.places.end() ? std::string{} : it->at;
+    }
+    static std::string last_name(std::string_view one) {
+        const bool directory = one.ends_with('/');
+        if (directory) one.remove_suffix(1);
+        return std::string{one.substr(one.rfind('/') + 1)} + (directory ? "/" : "");
+    }
+    // A name that is a link is another file's: the secrets are in that one.
+    std::optional<std::string> through_a_link(const std::string& one) {
+        const auto top = project_in(out_.record);
+        if (top.empty() || one.find_first_of("*?[") != one.npos) return std::nullopt;
+        std::error_code none;
+        const auto      real = [&](const std::string& path) { return plain(std::filesystem::weakly_canonical(path, none).string()); };
+        const auto      to   = real(std::format("{}/{}", top, one)), here = real(top);
+        const auto      rest = subos::below(to, here);
+        if (none || (rest && *rest == (one.ends_with('/') ? std::string_view{one}.substr(0, one.size() - 1) : std::string_view{one}))) return std::nullopt;
+        if (rest && !rest->empty()) return std::string{*rest};
+        out_.record.notes.push_back({one, std::format("leads out of the project, to {}: nothing is hidden there", to), {}});
+        return std::nullopt;
     }
 
     // Whether it is asked for in a run that has nothing but what it was given.
@@ -437,6 +471,7 @@ Json to_json(const Request& r) {
     if (!r.through.empty()) out["through"] = to_json(r.through);
     if (!r.once.empty()) out["once"] = r.once;
     if (r.definition) out["definition"] = {{"name", r.definition->name}, {"text", r.definition->text}};
+    if (!r.otherwise.empty()) out["otherwise"] = r.otherwise;
     if (r.beside) out["beside"] = true;
     if (!r.may.empty()) out["may"] = r.may;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
@@ -449,7 +484,7 @@ std::expected<Request, std::string> read_request(const Json& json) {
         return Request{.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
-                       .once = json.value("once", std::string{}), .definition = read_text(json, "definition"),
+                       .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
                        .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
     } catch (const Json::exception& e) {
         return std::unexpected(std::format("what was asked does not read: {}", e.what()));

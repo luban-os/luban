@@ -143,6 +143,10 @@ RUN-HELP
 # no other; so is saying, from within a run, which program an agent is, where it runs or that it is always there
 RUN-BESIDE
 
+# any program in a run may ask luban, with whatever words: what is done outside for it is what luban does itself for one who
+# may ask that, and none of its words is a program there, a directory of its choosing or what is written
+RUN-NOT-ITS-HANDS
+
 # an agent that has a name stays who it is with another program; its definition is read as a person's file is
 RUN-AGENTS
 

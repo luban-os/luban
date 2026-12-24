@@ -40,6 +40,9 @@ struct Repository {
 // How git is started where the run worked: as that is now, or as it was when the run began.
 enum class When : std::uint8_t { began, now };
 using Theirs = std::function<std::vector<std::string>(When when, const std::string& directory, std::vector<std::string> words)>;
+// Whether these are words of git's that are asked there by what is below, and no others: whoever asks may be any program in a
+// run, and what git can be told to do is anything.
+bool is_asked_there(When when, std::span<const std::string> words);
 
 struct Joining {
     struct Move { std::string name, to, from; };    // of a branch or a tag; `from` empty: it is new
@@ -66,6 +69,9 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& reposito
 Problems settle(const Git& git, Joining& joining, RunId run);
 // Removes what join() made, and what it brought unless something of it is kept.
 void clear_away(const Git& git, const Joining& joining, RunId run);
+
+// Of the files the commits have that come, from the working tree's top, those that hold one of these texts.
+std::vector<std::string> committed_with(const Git& git, const Joining& joining, const std::vector<std::string>& texts);
 
 // Of these paths, from a working tree's top, those its repository ignores.
 std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths);
@@ -137,15 +143,30 @@ std::string_view short_name(std::string_view name) {
 }
 
 // The files a working tree has otherwise than its HEAD, and those git does not have.
+const std::array<std::vector<std::string>, 2> kNotCommitted {{{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"}, {"ls-files", "-o", "-z"}}};
 template <class Run>
 std::set<std::string> not_committed(Run&& run) {
     std::set<std::string> out;
-    for (auto words : {std::vector<std::string>{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"}, {"ls-files", "-o", "-z"}})
-        for (auto& name : parts(run(std::move(words)).out, '\0')) out.insert(std::move(name));
+    for (const auto& words : kNotCommitted)
+        for (auto& name : parts(run(words).out, '\0')) out.insert(std::move(name));
     return out;
 }
 
+// The commits a head has and another has not, a line for each.
+const std::vector<std::string> kLog {"log", "--no-show-signature", "--no-color", "--format=%h %s"};
+bool is_a_commit(std::string_view word) { return word.size() >= 40 && word.size() <= 64 && word.find_first_not_of("0123456789abcdef") == word.npos; }
+
 }  // namespace
+
+bool is_asked_there(When when, std::span<const std::string> words) {
+    if (words.size() == 2 && words[0] == "upload-pack") return true;    // the second is the repository's name, which it is started in
+    if (when == When::began) return false;
+    if (std::ranges::any_of(kNotCommitted, [&](const auto& known) { return std::ranges::equal(known, words); })) return true;
+    if (words.size() < kLog.size() + 2 || !std::ranges::equal(words.first(kLog.size()), kLog)) return false;
+    auto rest = words.subspan(kLog.size());
+    if (!is_a_commit(rest.front()) || rest.back() != "--") return false;
+    return rest.size() == 2 || (rest.size() == 3 && rest[1].starts_with('^') && is_a_commit(std::string_view{rest[1]}.substr(1)));
+}
 
 std::string Git::Ran::why() const {
     const auto said = parts(err, '\n');
@@ -362,6 +383,20 @@ void clear_away(const Git& git, const Joining& j, RunId run) {
     if (names.ok() && !names.out.empty()) static_cast<void>(git(at, {"update-ref", "--stdin"}, names.out));
 }
 
+std::vector<std::string> committed_with(const Git& git, const Joining& j, const std::vector<std::string>& texts) {
+    std::set<std::string> out;
+    if (texts.empty()) return {};
+    auto heads = j.moves | std::views::transform(&Joining::Move::to) | std::ranges::to<std::set<std::string>>();
+    if (!j.head.empty()) heads.insert(j.head);
+    for (const auto& head : heads) {
+        std::vector<std::string> words {"grep", "-l", "-z", "-a", "-F", "--no-color", "--full-name"};
+        for (const auto& text : texts) words.insert(words.end(), {"-e", text});
+        words.push_back(head);
+        for (const auto& one : parts(git(j.repository.here, std::move(words)).out, '\0')) out.insert(one.substr(one.find(':') + 1));
+    }
+    return out | std::ranges::to<std::vector>();
+}
+
 std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths) {
     if (paths.empty()) return {};
     std::string asked;
@@ -374,7 +409,8 @@ std::expected<std::vector<std::string>, std::string> commits_of(const Repository
     if (!began) return std::unexpected(began.error());
     if (!now) return std::unexpected(now.error());
     if (now->head.empty() || now->head == began->head) return std::vector<std::string>{};
-    std::vector<std::string> words {"log", "--no-show-signature", "--no-color", "--format=%h %s", now->head};
+    auto words = kLog;
+    words.push_back(now->head);
     if (!began->head.empty()) words.push_back("^" + began->head);
     words.push_back("--");
     const auto said = Git::run(r.here, theirs(When::now, r.at, std::move(words)));

@@ -63,7 +63,7 @@ std::optional<RunId> number(std::string_view text) {
 }
 
 std::optional<Json> parsed(const std::string& text) {
-    auto json = Json::parse(text, nullptr, false);
+    auto json = read_json(text);
     if (json.is_discarded()) return std::nullopt;
     return json;
 }
