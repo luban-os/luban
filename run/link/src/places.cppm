@@ -207,8 +207,9 @@ Covers covers_of(const Home& home, const Record& record) { return {record.enviro
 // Where nothing is but what is given further in, there is room for that alone; otherwise all have the same empty one.
 fs::path empty_place(const Home& home, const Covers& covers, const subos::Place& place) {
     if (std::ranges::none_of(covers.places, [&](const auto& p) { return within(p, place); })) return home.empty();
-    std::string name = place.at;
-    std::ranges::replace(name, '/', '-');
+    // Its path as one name, another for each path, and one that every system has: a colon is no part of a name on Windows.
+    std::string name;
+    for (const char c : place.at) c == '/' ? name += '-' : std::string_view{"-:%"}.contains(c) ? name += std::format("%{:02x}", static_cast<unsigned>(c)) : name += c;
     return covers.room / name;
 }
 
