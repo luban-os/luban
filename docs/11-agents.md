@@ -50,13 +50,18 @@ luban agent import ./dev                           # there; one that went on els
 ```
 
 A fork is given nothing dev was let, and nothing it keeps to itself (`luban remember --private`). A copy that did not
-go on from the one that is here is refused; `--as <name>` is for one whose name is taken by another.
+go on from the one that is here is refused; `--as <name>` is for one whose name is taken by another. What is brought does
+not act by itself: of its definition come what it is for, its program and its `tick`, and where it runs and whether it is
+always there are said here. The self of an admin becomes the admin of this system only with `--as admin`, and with the
+program that is chosen here.
 
 ### The admin
 
 `agent/admin` is there from the start and has no program until a person chooses one of those installed, on the first
 `luban admin`. It then runs whenever luban does: it is started again when it ends, but not when somebody stopped it, and
-not for ever when it ends at once each time. It is an agent like any other but for what it was given.
+not for ever when it ends at once each time. It is an agent like any other but for what it was given. It runs `confined`
+unless its definition says another environment; where the system can hold no program to that (macOS and Windows), it runs
+`direct`, and its run says so.
 
 ## What one may do
 
@@ -68,6 +73,11 @@ outside). By these and by whose the thing is, it is decided:
 3. What a grant covers is done. For the rest the owner is asked.
 4. The owner may do everything. An agent that is the owner stays beneath `cap`.
 
+**Who asks is told by the way it asks.** Each run has a way to luban of its own, and what comes by it is that run, whatever
+its program says of itself. A `confined` run has no other way: who it is, is held. A program in `direct` or `branch` has
+all that the person has and can ask as the person does: there who it is, is agreed, and what it may do is a rule for those
+who keep to it.
+
 **Nobody starts one that may do more than they may.** What an agent was given counts as far as whoever started it may do
 the same, up to the owner, at the moment it asks. What the admin may do to others is not passed on by itself; `luban run
 --may "reversible@run.*#runs"` passes on that much. What the admin asks for first is asked for those it started as well,
@@ -78,8 +88,17 @@ say. `luban stop --all` ends everything, and is there for everybody at any time.
 
 **A question waits for the owner; the one that asks does not.** It comes back at once with a number and the status 2;
 asked again it is the same question. `luban may 4 --wait` waits for the answer, and `luban deny 4` takes one's own
-question back. What is let is let for exactly that: once, for a time, or always; the owner's `luban deny 4` says no, or
-takes it back. `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`.
+question back.
+
+**What is let is what was read.** A question says all that would be done: of a program every word, where it starts and
+whether anything holds it; `luban may 4` shows the whole of it, as `luban run --explain` does. An answer lets that, once,
+for a time or always. With one word changed, or where the same words come to another environment, it is another question.
+What a run changed is asked about once the run has ended. A question names files and does not hold them: a program is what
+its file is when it starts. What takes more than 4000 bytes to say is not asked. The owner's `luban deny 4` says no, or
+takes back what was let.
+
+`luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
+of the system and not those of the run that asks.
 
 **Whoever the owner lets may answer in their place**, the admin without a further word. Such an answer lets the request
 once, leaves what was already answered as it is, and is recorded under the name of whoever gave it. Nobody answers their
@@ -94,7 +113,7 @@ Without a word in `may.toml` the admin may nearly all its owner may:
 |---|---|---|
 | Looking | every run, agent, service, event, question and session | may |
 | Agents | make, change and tell an agent; share a skill; let a skill run by itself | may |
-| Runs | pause, resume and stop a run; take what it changed | may |
+| Runs | pause, resume and stop a run; take what it changed, which luban itself brings into the project | may |
 | The system | restart a service; answer another agent's question | may |
 | Outside its environment | start a run beside it (`run.beside`) | asks the owner |
 | What cannot be had back | remove an agent (`agent.remove`); drop what a run changed (`run.drop`) | asks the owner |
@@ -169,10 +188,11 @@ luban skill share unstick           # for every agent here
 |---|---|
 | a `draft` | nothing has proved it |
 | `tried` | its check passed |
-| `trusted` | it solved its problem three times in a row |
+| `trusted` | it solved the problem it is for three times in a row |
 | a `reflex` | the owner or the admin let it run by itself when its problem comes (`luban skill reflex`); any other agent asks, even for its own |
 
-One failure takes it one step back. The system sees whether it did; an agent's word on its own skill does not count. A
+One failure takes it one step back, and so does a run of it that fails. The system sees whether it did; an agent's word on
+its own skill does not count, nor does a problem the skill does not name. A
 directory of skills is an index [xlings](https://github.com/openxlings/xlings) reads, and in a confined environment an
 agent finds its own at `~/.agents/skills`, where agent programs look for them.
 

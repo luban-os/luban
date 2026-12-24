@@ -148,8 +148,9 @@ it is. When the run is over, its changes wait for a word:
 - `luban diff <run>` shows them: commits, then files.
 - `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what
   has changed here meanwhile. Whatever does not join is said before anything is written; `--mine` and `--theirs` settle
-  it. Files git ignores stay out unless `--ignored` is given; `.git` itself is never copied, so hooks and settings of a
-  run do not come over.
+  it. Files git ignores stay out unless `--ignored` is given, and are gone with the branch: that is said before, and where
+  a run changed nothing else, nothing is taken. `.git` itself is never copied, so hooks and settings of a run do not come
+  over.
 - `luban drop <run>` forgets them.
 
 A taking that is ended half-way is completed by taking again.
@@ -165,12 +166,16 @@ luban run --agent --hide-secrets-in .env --hide-secrets-in deploy omp
 
 On the branch each secret of these files is then a mark, such as `<secret:openai:3f9a>`. The program reads the mark and
 cannot use the key; the files of the project are untouched. `hide_secrets_in = [".env"]` says the same in a description.
+In a file that is named, every value under a name such as `password` is taken for a secret, however plain it is.
 
 - What it changed of such a file is taken with the keys where their marks are; what it did not touch is no change.
+- Taking never removes such a file: the run did not see what goes with it. A secret that is in it no more is said.
 - A mark carried to another file is taken as a mark, and `luban take` says so, as it does of a mark in a packed file.
+- Commits with marks in them are not taken, unless with `--marks`: the project's history would have marks for keys.
 - What it asks for in its turn is given the same marks.
 - The start says which files hold marks, and where no secret was found.
-- A file git has is given as it is, and that is said: its secrets are in every clone, and marks would be committed.
+- Secrets git has are given as they are, and that is said: they are in every clone. What was written since is hidden.
+- A name that is a link hides the secrets of the file it leads to; one that leads out of the project is said.
 
 What luban writes or shows by itself (the journal, questions, events, memory, sessions) never holds a secret it knows.
 `~/.luban/secrets.toml` adds to what it knows: `names = ["licence"]` for the words before a value.
@@ -192,7 +197,7 @@ do what are in [Agents](11-agents.md).
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | a branch at the project's own path | after `luban setup` on systems that restrict user namespaces | at another path | at another path |
-| `confined` | the same | refused; agents run on a `branch` | refused; agents run on a `branch` |
+| `confined` | the same | refused where a person asks for it; agents run on a `branch`, the admin `direct` | the same as on macOS |
 | another kernel | on x86_64, with `/dev/kvm` | not yet | not yet |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 
