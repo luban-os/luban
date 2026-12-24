@@ -17,6 +17,8 @@ public:
 
     agents::Result<void> judge(const agents::Asker& who, const agents::Would& would) override;
     bool                 sees(const agents::Asker& who, std::string_view place) override;
+    // Whether whoever asks may come to the terminals of the runs, as `luban attach` does.
+    bool                 comes_to_terminals(const agents::Asker& who);
 
     agents::Result<std::vector<agents::Run>> runs(bool ended, agents::As as) override;
     agents::Result<agents::RunId>     start(const agents::Start& start) override;
@@ -122,6 +124,11 @@ agents::Result<void> Agents_system::judge(const agents::Asker& who, const agents
     agents::Json with {{"verb", w.verb}, {"place", w.place}, {"own", w.own}, {"named", w.named}, {"what", w.what}};
     if (w.of) with["of"] = *w.of;
     return ask("judge", std::move(with), who.run).transform([](const Json&) {});
+}
+
+bool Agents_system::comes_to_terminals(const agents::Asker& who) {
+    const auto said = ask("comes", agents::Json::object(), who.run);
+    return said && said->value("comes", false);
 }
 
 bool Agents_system::sees(const agents::Asker& who, std::string_view place) {

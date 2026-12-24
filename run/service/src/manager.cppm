@@ -112,6 +112,7 @@ private:
     Answer show(RunId id, bool own);
     // Of a run that has ended and had a terminal of its own: what was written on that last.
     std::string wrote_last(RunId id) const;
+    bool        may_come_to(const std::string& place, From from);
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
     // This program again, for whoever asked, with their streams, to its end. `gone`: that nobody is there to have it
@@ -493,6 +494,12 @@ std::string Manager::wrote_last(RunId id) const {
         if (now() - over > 3000) break;
     }
     return {};
+}
+
+// What was written to a terminal is for whoever may come to it: a person, and whoever may `attach` there, as the run
+// itself and those above it may, which the caller has seen. Nobody is asked for it.
+bool Manager::may_come_to(const std::string& place, From from) {
+    return !from || authority_.let_now({.verb = verb("run.attach"), .place = place, .own = false}, asker(board_, from), passed(board_, from));
 }
 
 // Its guard has written the end down, and says whether something of it goes on and what its branches hold.
@@ -906,6 +913,7 @@ Answer Manager::hand_on(const Ask& ask, Json with, From from) {
 
 Answer Manager::of_services(std::string_view asked, const Json& with, From from) {
     if (asked == "sees") return Json{{"sees", desk_.sees(from, with.at("place").get<std::string>())}};
+    if (asked == "comes") return Json{{"comes", may_come_to(std::string{at::runs}, from)}};    // to the terminals of runs
     if (asked == "judge") {
         const auto name = with.at("verb").get<std::string>();
         if (!is_verb(name)) return refused("the question", std::format("`{}` is no verb of luban's", name));
@@ -993,7 +1001,7 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
 
 Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
     constexpr std::string_view of_all[] = {"me", "may", "allow", "deny", "events", "services", "service-restart"};
-    constexpr std::string_view of_services_[] = {"sees", "judge", "system", "attended", "told", "happened"};
+    constexpr std::string_view of_services_[] = {"sees", "comes", "judge", "system", "attended", "told", "happened"};
     // Whoever is outside of every run may ask in the place of one, which may do less.
     if (!from && with.contains("for")) {
         from = with["for"].get<RunId>();
@@ -1105,8 +1113,14 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "decide") return files_.decide(id, with);
     if (asked == "show") {
         auto shown = show(id, of->own);
-        if (shown && with.value("last", false))
-            if (auto text = wrote_last(id); !text.empty()) (*shown)["wrote_last"] = std::move(text);
+        if (shown && with.value("last", false)) {
+            if (of->own || may_come_to(std::format("{}/{}", at::runs, id), from)) {
+                if (auto text = wrote_last(id); !text.empty()) (*shown)["wrote_last"] = std::move(text);
+            } else if (shown->value("terminal", false)) {
+                for (auto& note : to_json(Problems{{"what it wrote last", "is left out: it is for whoever may come to its terminal", std::format("luban attach {}", id)}}))
+                    (*shown)["notes"].push_back(std::move(note));
+            }
+        }
         // Where a run finds its own places, for what it does there itself.
         if (const std::scoped_lock held{board_.lock}; shown && from) (*shown)["here"] = board_.table.find(*from)->elsewhere;
         return shown;
@@ -1143,7 +1157,7 @@ void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
     constexpr std::string_view everybody[] = {"decide", "git", "not-started"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open", "attend",
-                                              "sees", "judge", "system", "attended", "told", "happened"};
+                                              "sees", "comes", "judge", "system", "attended", "told", "happened"};
     const std::scoped_lock held{offering_};
     // One that is over has no way any more: its names are withdrawn, or are about to be.
     if (from) {

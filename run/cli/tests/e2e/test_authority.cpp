@@ -779,6 +779,54 @@ UTest Authority__OneAskerIsOneRunAPersonStarted{"Authority.OneAskerIsOneRunAPers
     static_cast<void>(two_program.wait());
 }};
 
+// What was written to a terminal is for whoever may come to it: a person, the run itself and those above it, and whoever
+// has that right; so is what an agent program wrote down. That the one or the other is there is not what it says.
+UTest Authority__WhatWasWrittenIsForWhoeverMayComeToIt{"Authority.WhatWasWrittenIsForWhoeverMayComeToIt", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-SESSIONS"}, [] {
+    Luban      luban;
+    const auto itself = luban.scratch->at / "person", session = itself / ".talker/a.md", typed = luban.here / "typed";
+    const auto mark = std::string{"PIN-ON-THE-PERSONS-TERMINAL-4711"}, talked = std::string{"TALKED-OF-WITH-THE-PERSON"};
+    luban.lives_in(itself);
+    write(session, talked + "\n");
+    write(typed, mark + "\n");
+    write(luban.home.programs() / "talker.toml", "sessions = \"~/.talker\"\n");
+    // What a run wrote is its own to read, and that of those above it.
+    Words steps {"luban", "run", "--detach", "--"};
+    steps.append_range(agent("does", {"read", typed.string()}));
+    Words above {"run", "--"};
+    above.append_range(agent("does", steps));
+    expect(fatal(eq(luban(above).status, 0)));
+    const auto child = luban.runs(true).rbegin()->first;
+    expect(fatal(ended(luban, child) && luban.of(child).parent.has_value()));
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    for (const auto asker : {child, *luban.of(child).parent}) {
+        const auto seen = in_place_of(*manager, asker)("show", child, {{"last", true}});
+        expect(seen.has_value() && seen->value("wrote_last", std::string{}).contains(mark)) << said(seen);
+    }
+
+    write(luban.home.root / "may.toml", "grants = [\"agent:dev=read#runs\", \"agent:dev=read#agents\", \"agent:lead=external#runs\", \"agent:lead=read#agents\"]\n");
+    for (const auto* name : {"dev", "lead"}) expect(fatal(eq(luban({"agent", "new", name}).status, 0)));
+
+    const auto file = run::plain(session.string());
+    expect(asks(luban, "dev", {"sessions"}).out.contains("a.md"));
+    const auto kept = asks(luban, "dev", {"sessions", file});
+    expect(ne(kept.status, 0) && !kept.out.contains(talked) && !kept.err.contains(talked) && kept.err.contains("come to a run's terminal")) << kept.out << kept.err;
+    expect(luban({"sessions", file}).out.contains(talked) && asks(luban, "lead", {"sessions", file}).out.contains(talked));
+
+    Words words {"run", "--detach", "--"};
+    words.append_range(agent("does", {"read", typed.string()}));
+    expect(fatal(eq(luban(words).status, 0)));
+    const auto id = luban.runs(true).rbegin()->first;
+    expect(fatal(ended(luban, id)));
+    if (!luban.of(id).terminal) skip(luban.of(id).notes.front().what);
+    const Words shows {"show", std::to_string(id), "--json"};
+    expect(luban(shows).out.contains(mark) && asks(luban, "lead", shows).out.contains(mark));
+    for (const auto& how : {shows, Words{"show", std::to_string(id)}}) {
+        const auto seen = asks(luban, "dev", how);
+        expect(eq(seen.status, 0) && !seen.out.contains(mark) && seen.out.contains("whoever may come to its terminal")) << seen.out << seen.err;
+    }
+}};
+
 // What a run was passed on is its own, and that of those above it: another that is called the same has nothing of it.
 UTest Authority__WhatIsPassedOnIsOfThatRun{"Authority.WhatIsPassedOnIsOfThatRun", tag{"authority"}, clause{"RUN-MAY"}, [] {
     const Luban luban;

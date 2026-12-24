@@ -51,6 +51,8 @@ public:
     std::expected<void, Problems> judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run,
                                         const std::function<Json()>& would = {});
     bool sees(std::string_view place, const openas::Actor& who, std::span<const Given> passed);
+    // Whether it is let as things are: nobody is asked where it is not, and what a yes is counted where it is.
+    bool let_now(const Act& act, const openas::Actor& who, std::span<const Given> passed);
     // What a program without a name of its own asked is gone once the runs at the top it came of are over: nobody waits
     // for the answer any more. Those that went now, as they are told.
     std::vector<Json> gone_with_their_runs();
@@ -257,6 +259,17 @@ bool Authority::sees(std::string_view place, const openas::Actor& who, std::span
     std::vector<Given> given;
     const auto may = rules(given, passed);
     return may && run::sees(*may, given, place, who, clock());
+}
+
+bool Authority::let_now(const Act& act, const openas::Actor& who, std::span<const Given> passed) {
+    const std::scoped_lock held{lock_};
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    if (!may) return false;
+    const auto ruling = run::rule(*may, given, act, who, clock());
+    if (ruling.says != Says::yes) return false;
+    Book next = book_;
+    return !use(next, ruling.by, given) || keep(std::move(next)).has_value();
 }
 
 std::vector<Json> Authority::gone_with_their_runs() {
