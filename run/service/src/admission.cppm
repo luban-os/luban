@@ -59,12 +59,14 @@ namespace {
 Problems within_its_parents(const Board& board, const Record& parent, Choice& choice) {
     Problems wrong;
     auto& limits = choice.record.environment.limits;
+    // What a definition states is asked for as what is typed is; an environment that is another run's states nothing.
+    const bool defined = !choice.defined.empty();
     if (const auto all = parent.environment.limits.memory_bytes) {
         std::uint64_t given = 0;
         for (const auto& r : board.table.all() | std::views::values)
             if (r.active() && r.parent == parent.id) given += r.environment.limits.memory_bytes.value_or(0);
         const auto left = *all - std::min(*all, given);
-        const bool said = limits.memory_bytes && choice.from.memory;
+        const bool said = limits.memory_bytes && (choice.from.memory || defined);
         if (!said) limits.memory_bytes = left / 2, choice.derived_memory = true;
         if (*limits.memory_bytes == 0 || *limits.memory_bytes >= left)
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
@@ -72,7 +74,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
     if (const auto all = parent.environment.limits.time) {
         const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
         const auto left  = *all - std::min(*all, spent);
-        const bool said  = limits.time && choice.from.time;
+        const bool said  = limits.time && (choice.from.time || defined);
         if (!said) limits.time = left, choice.derived_time = true;
         if (left.count() <= 0 || *limits.time > left)
             wrong.push_back({"limits.time", std::format("is more than what is left of run {}'s: {} s", parent.id, left.count()), {}});

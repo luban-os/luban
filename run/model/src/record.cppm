@@ -122,8 +122,11 @@ struct Record {
     bool happen(Happened what);
 };
 
-// In at most so many bytes, on one line, cut between letters.
-std::string in_short(std::string_view text, std::size_t most);
+// Its beginning in at most so many bytes, cut between letters; and in one line, with what says that there is more.
+std::string_view begin_of(std::string_view text, std::size_t most);
+std::string      in_short(std::string_view text, std::size_t most);
+// Whether it is text (UTF-8), as all is that is asked for and written down.
+bool is_text(std::string_view text);
 
 // The name a person calls a program by: its file's, without what a system or an image adds at the end.
 std::string called(std::string_view path);
@@ -234,13 +237,21 @@ Started started_through(std::span<const Through> through, const std::string& pat
     return out;
 }
 
+std::string_view begin_of(std::string_view text, std::size_t most) {
+    if (text.size() <= most) return text;
+    while (most > 0 && (static_cast<unsigned char>(text[most]) & 0xc0) == 0x80) --most;
+    return text.substr(0, most);
+}
+
 std::string in_short(std::string_view text, std::size_t most) {
-    std::string out {text.substr(0, text.find_first_of("\r\n"))};
-    const bool  cut = out.size() < text.size() || out.size() > most;
-    if (!cut) return out;
-    auto end = std::min(out.size(), most > 3 ? most - 3 : 0);
-    while (end > 0 && end < out.size() && (static_cast<unsigned char>(out[end]) & 0xc0) == 0x80) --end;
-    return out.substr(0, end) + "...";
+    const auto line = text.substr(0, text.find_first_of("\r\n"));
+    if (line.size() == text.size() && line.size() <= most) return std::string{line};
+    return std::string{begin_of(line, most > 3 ? most - 3 : 0)} + "...";
+}
+
+bool is_text(std::string_view text) {
+    const Json one(std::string{text});
+    return one.dump(-1, ' ', false, Json::error_handler_t::ignore) == one.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
 std::string called(std::string_view path) {

@@ -326,12 +326,18 @@ UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWith
     auto inner = agent("does", {"where"});
     Words words {"luban", "run", "--"};
     words.append_range(inner);
+    // What a definition states is what is asked for, as what is typed is.
+    me.defines("small", "[bounds]\nmemory = \"256M\"\ntime = \"5m\"\n");
+    words.append_range(Words{";", "luban", "run", "--in", "small", "--"});
+    words.append_range(inner);
     words.append_range(Words{";", "luban", "run", "--memory", "2G", "--"});
     words.append_range(inner);
     const auto said = me.does({"--in", "confined", "--memory", "1G", "--time", "1h"}, words);
-    expect(eq(said.status, 2) && said.err.contains("limits.memory")) << said.out << said.err;
+    expect(eq(said.status, 3) && said.err.contains("limits.memory")) << said.out << said.err;
     const auto all = me.runs(true);
-    expect(fatal(eq(all.size(), 2uz)));
+    expect(fatal(eq(all.size(), 3uz)));
+    expect(eq(all.at(3).environment.limits.memory_bytes.value_or(0), 1u << 28) && eq(all.at(3).environment.limits.time.value_or(0s), 5min));
+    expect(me({"run", "--in", "small", "--explain", "--", "true"}).out.contains("256M  (the definition)"));
     expect(eq(all.at(1).environment.limits.memory_bytes.value_or(0), 1u << 30) && eq(all.at(2).environment.limits.memory_bytes.value_or(0), 1u << 29));
     expect(all.at(2).environment.limits.time && *all.at(2).environment.limits.time <= 1h);
     // Past its time it is ended.

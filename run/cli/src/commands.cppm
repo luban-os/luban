@@ -126,6 +126,10 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         r.otherwise  = is->value("otherwise", std::string{});
     }
     if (r.arguments.empty()) return std::unexpected(unread("which program is to run is not said"));
+    // Asked for and written down as text, the program would be given something else than was typed.
+    for (std::size_t i = 0; i < r.arguments.size(); ++i)
+        if (!is_text(r.arguments[i])) return std::unexpected(unread(std::format("word {} of the program is no text (UTF-8), and would not reach it as it is", i + 1)));
+    if (!is_text(r.work)) return std::unexpected(unread("the name of the directory this starts in is no text (UTF-8)"));
     // One that is not found here may be of the environment's tools.
     r.path = program_file(r.arguments.front()).value_or("");
     if (!r.path.empty()) {

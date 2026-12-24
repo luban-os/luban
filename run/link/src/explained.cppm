@@ -33,8 +33,13 @@ Json explained(const Request& request, Choice& choice, const Home& home) {
     if (choice.agent) out["as"] = *choice.agent;
     if (!choice.defined.empty()) out["defined"] = choice.defined;
     if (d.as) out["by"]["as"] = d.as->by;
-    if (d.memory) out["by"]["memory"] = d.memory->by;
-    if (d.time) out["by"]["time"] = d.time->by;
+    // A limit nobody stated is what is left of the run this is asked for in.
+    const auto limit = [&](const char* name, const auto& said, bool derived) {
+        if (said) out["by"][name] = said->by;
+        else if (!derived && !choice.defined.empty()) out["by"][name] = "the definition";
+    };
+    limit("memory", d.memory, choice.derived_memory);
+    limit("time", d.time, choice.derived_time);
     if (!plan) out["missing"] = to_json(plan.error());
     return out;
 }

@@ -63,6 +63,17 @@ UTest Run__WhatDoesNotStartIsExplained{"Run.WhatDoesNotStartIsExplained", tag{"r
         expect(eq(r.ending->how, How::refused) && !r.ending->why.empty()) << run::to_json(r).dump();
 }};
 
+// Asked for as text, it is started with the words it was given or not at all.
+UTest Run__WhatIsNoTextIsNotChanged{"Run.WhatIsNoTextIsNotChanged", tag{"run"}, clause{"RUN-START"}, [] {
+    if (std::string_view{os::env::system().value_or("")} == "windows") skip("a word of a command is text there");
+    const Luban luban;
+    auto words = agent("tell", {"a\xff" "b"});
+    words.insert(words.begin(), {"run", "--"});
+    const auto odd = luban(words);
+    expect(ne(odd.status, 0) && odd.out.empty() && odd.err.contains("is no text (UTF-8)")) << odd.err;
+    expect(luban.runs(true).empty());
+}};
+
 UTest Run__StoppingOneEndsAllItStartedAndNothingElse{"Run.StoppingOneEndsAllItStartedAndNothingElse", tag{"run"}, clause{"RUN-STOP"}, clause{"RUN-LIST"}, [] {
     const Luban luban;
     const auto file = [&](std::string_view name) { return (luban.here / name).string(); };

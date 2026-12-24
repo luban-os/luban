@@ -118,4 +118,6 @@ UTest Record__WhatIsCutIsCutBetweenLetters{"Record.WhatIsCutIsCutBetweenLetters"
         expect(!Json(out).dump(-1, ' ', false, Json::error_handler_t::replace).contains("\xef\xbf\xbd")) << most << ' ' << out;
     }
     expect(eq(in_short(text, text.size()), text) && eq(in_short("one\ntwo", 20), std::string{"one..."}));
+    expect(eq(begin_of("项目项目", 7), std::string_view{"项目"}) && eq(begin_of("项目", 6), std::string_view{"项目"}) && begin_of("项目", 2).empty());
+    expect(is_text("") && is_text(text) && !is_text("a\xff" "b") && !is_text(std::string_view{text}.substr(0, 2)));
 }};

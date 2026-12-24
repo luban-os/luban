@@ -44,7 +44,7 @@ constexpr auto kIdle = 5s;
 // What a directory's history is called: for a person by its last name, and by a digest of all of it.
 std::string history_of(std::string_view at) {
     const auto name = at.substr(at.rfind('/') + 1);
-    return std::format("{}-{}", name.substr(0, 40), xfs::ContentId::of(at).text().substr(7, 16));
+    return std::format("{}-{}", begin_of(name, 40), xfs::ContentId::of(at).text().substr(7, 16));
 }
 
 std::string branch_of(RunId run) { return std::format("run-{}", run); }

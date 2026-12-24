@@ -113,6 +113,35 @@ UTest Authority__OneYesIsOneTaking{"Authority.OneYesIsOneTaking", tag{"authority
     static_cast<void>(works->wait());
 }};
 
+// What is written is what was made for this taking: who may take what one run changed names no other version, and writes it once.
+UTest Authority__OnlyWhatWasMadeForItIsWritten{"Authority.OnlyWhatWasMadeForItIsWritten", tag{"authority"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app";
+    write(app / "file", "original\n");
+    const auto one = changed_in(luban, app, {"write", "one", "1\n"}), two = changed_in(luban, app, {"write", "two", "2\n"});
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    const auto ask = [&](std::string_view verb, RunId of, Json with = Json::object()) {
+        with["run"] = of;
+        return manager->ask(verb, with);
+    };
+    const auto refused = [](const auto& answer) { return !answer.has_value() && run::text_of(answer.error()).contains("is taken by nobody now, or another taking of it began since"); };
+    const auto met = ask("meet", one), other = ask("meet", two);
+    expect(fatal(met.has_value() && other.has_value())) << said(met) << said(other);
+    const auto joins  = [&](const Json& theirs) { return Json{{"ours", met->at("ours")}, {"theirs", theirs}, {"settled", {{"ours", Json::array()}, {"theirs", Json::array()}, {"made", Json::array()}}}}; };
+    const auto writes = [&](const Json& merged) { return Json{{"ours", met->at("ours")}, {"merged", merged}}; };
+    // Not before anything was merged, not what another run did, and not the run's own version unmerged.
+    expect(refused(ask("write", one, writes(met->at("theirs")))));
+    expect(refused(ask("merge", one, joins(other->at("theirs")))));
+    const auto merged = ask("merge", one, joins(met->at("theirs")));
+    expect(fatal(merged.has_value())) << said(merged);
+    for (const auto& version : {other->at("theirs"), met->at("theirs"), met->at("ours")}) expect(refused(ask("write", one, writes(version))));
+    expect(!fs::exists(app / "one") && !fs::exists(app / "two"));
+    expect(ask("write", one, writes(merged->at("merged"))).has_value());
+    expect(eq(read(app / "one"), std::string{"1\n"}) && !fs::exists(app / "two"));
+    expect(refused(ask("write", one, writes(merged->at("merged"))))) << "it is written once";
+}};
+
 // A yes for taking one way is none for another: the ways stand beside each other.
 UTest Authority__AYesForOneWayOfTakingIsNoneForAnother{"Authority.AYesForOneWayOfTakingIsNoneForAnother", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
     const Luban luban;
