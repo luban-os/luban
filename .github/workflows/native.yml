@@ -74,6 +74,8 @@ jobs:
           done
           mcpp --version
           mtest --version
+          # As native/tools/ci/xlings_setup.sh does, and why.
+          mcpp index update
 
       - name: The xlings candidate (Linux)
         if: runner.os == 'Linux'

@@ -13,3 +13,5 @@ for attempt in 1 2 3 4 5; do
     [[ "$attempt" = 5 ]] && { echo "::error::the tools of .xlings.json could not be installed"; exit 1; }
     sleep 60
 done
+# The first packages asked for are named by base alone, and mcpp fetches an index only for a package that names one itself.
+mcpp index update

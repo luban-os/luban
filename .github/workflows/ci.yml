@@ -158,6 +158,8 @@ jobs:
             sleep 60
           done
           mcpp --version
+          # As native/tools/ci/xlings_setup.sh does, and why.
+          mcpp index update
 
       - name: The loader (okrun)
         run: bash tools/ci/tools.sh okrun
