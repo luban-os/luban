@@ -89,7 +89,7 @@ void Service::listen(std::stop_token over) {
         const auto said = node_->call("runs/events", Json{{"wait", true}, {"since", since}}.dump(), 1min);
         const auto seen = said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : refused("the manager", said.error().message);
         if (seen) since = seen->value("last", since), news_ = true;
-        else std::this_thread::sleep_for(20ms);    // it went, or nothing happened
+        else std::this_thread::sleep_for(kTick);    // it is not there, or nothing happened
     }
 }
 

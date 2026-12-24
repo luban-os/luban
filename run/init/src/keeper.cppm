@@ -40,13 +40,15 @@ namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr auto kTick   = 100ms;
+constexpr auto kTick   = 500ms;   // between looks at what runs
+constexpr auto kSoon   = 20ms;    // where one is about to end
 constexpr auto kIdle   = 1s;     // without one that has something to do, and without a wish for one
 constexpr auto kGoing  = 10s;    // what a service is given to end
 constexpr auto kStart  = 2s;     // one that does not answer after it is not starting any more, but ending
 constexpr auto kRecent = 15s;
 constexpr std::uintmax_t kLog = 1u << 20;    // a log that is longer is put aside at the next start, and the one before it goes
 constexpr std::size_t kFailures = 5;    // within kRecent, and it is not started again
+constexpr std::string_view kHeld = "init.lock";    // beneath the bus: whoever has it is the one
 
 class Keeper {
 public:
@@ -73,6 +75,7 @@ private:
     void ended(Kept& one, int status);
     void look();
     bool idle() const;
+    bool homeless() const;
     bool stays(const Kept& one) const;
     void note(const Kept& one, std::string_view what, Json more = Json::object()) const;
     void offer(std::string_view verb, std::function<std::optional<Answer>(xbus::Call&, const Json&)> answer);
@@ -172,6 +175,12 @@ bool Keeper::idle() const {
     return Clock::now() - asked_ > kIdle && std::ranges::none_of(kept_, [](const Kept& k) { return k.program && k.service->when != When::first; });
 }
 
+// Whether the file it holds is gone, and with it the home, and every name it could be reached by.
+bool Keeper::homeless() const {
+    std::error_code none;
+    return !std::filesystem::exists(home_.bus() / kHeld, none);
+}
+
 Json Keeper::list() const {
     Json out = Json::array();
     for (const auto& one : kept_) {
@@ -221,6 +230,7 @@ std::expected<void, std::string> Keeper::run() {
         auto* one = named(with);
         if (!one) return unknown(with);
         asked_ = Clock::now();
+        look();    // it may have gone since
         if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count();
         else if (over_) return refused("luban-init", "is ending");
         else if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
@@ -252,8 +262,8 @@ std::expected<void, std::string> Keeper::run() {
     std::unique_lock held{lock_};
     for (auto& one : kept_)
         if (!one.program && stays(one)) static_cast<void>(start(one));
-    while (!over_ && !idle()) {
-        changed_.wait_for(held, kTick);
+    while (!over_ && !idle() && !homeless()) {
+        changed_.wait_for(held, std::ranges::any_of(kept_, [](const Kept& k) { return k.going.has_value(); }) ? kSoon : kTick);
         look();
         if (!first.program) return std::unexpected("there is no bus");
     }
@@ -280,7 +290,7 @@ int keep_services() {
     if (!home) return 1;
     std::error_code ignored;
     std::filesystem::create_directories(home->bus(), ignored);
-    const auto file = home->bus() / "init.lock";
+    const auto file = home->bus() / kHeld;
     using os::fs::lock;
     auto alone = lock::acquire(file, lock::kind::exclusive, false);
     // Another that is ending makes room for this one; one that goes on is enough.

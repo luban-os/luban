@@ -530,3 +530,21 @@ UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns"
     expect(eventually([&] { return luban({"services"}).out.contains("none runs"); }, 30s)) << luban({"services"}).out;
     expect(eq(luban.of(id).state, State::ended)) << "and they are there again for whoever asks";
 }};
+
+// Who removes a home has ended the system that lived in it, which nobody can reach any more.
+UTest Run__AHomeThatIsGoneTakesItsServicesWithIt{"Run.AHomeThatIsGoneTakesItsServicesWithIt", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    // What luban-init holds is at its name no more, and can be looked at by another.
+    const auto held = luban.here / "held";
+    std::error_code in_use;
+    fs::rename(luban.home.bus() / "init.lock", held, in_use);
+    const bool went = !in_use && eventually([&] { return os::fs::lock::acquire(held, os::fs::lock::kind::exclusive, false).has_value(); });
+    std::ofstream{counter.string() + std::string{kEnough}} << ".";
+    expect(eq(works.wait()->shell_code(), 0) && ended(luban, id)) << "a run goes on without them";
+    if (in_use) skip("a file that is in use stays at its name here");
+    expect(went);
+}};
