@@ -296,6 +296,24 @@ UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"mac
     static_cast<void>(works.wait());
 }};
 
+// It has no network of this system's: where its environment may reach all of it, every host is reached as one that is named is.
+UTest Machine__ReachesEveryHostWhereItMay{"Machine.ReachesEveryHostWhereItMay", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-NETWORK"}, [] {
+    Anywhere me;
+    Upstream person;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    write(me.home.environments() / "open.toml", std::format("{}connect = \"all\"\n", kMachine));
+    auto words = agent("does", {"sends", "any.test", "hello", ";", "sends", "another.test", "again"});
+    words.insert_range(words.begin(), Words{"--in", "open", "--"});
+    const auto said = me.runs(std::move(words));
+    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"hello", "again"}))) << said.out << said.err;
+    expect(eq(person.asked().size(), 2uz));
+    auto what = agent("exit", {"0"});
+    what.insert_range(what.begin(), Words{"--in", "open", "--explain", "--"});
+    const auto told = me.runs(std::move(what));
+    expect(told.out.contains("every host, by a proxy")) << told.out << told.err;
+}};
+
 // Where the system is a Linux it is started as any program is; elsewhere its run has a machine, and it is the same program.
 UTest Machine__AProgramForLinuxRunsHere{"Machine.AProgramForLinuxRunsHere", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-RUNNER"}, [] {
     const Anywhere me;

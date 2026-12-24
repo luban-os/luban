@@ -63,7 +63,8 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
     if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
     add(rows, "finds", places_of(e));
     rows.push_back({"", e.isolation != subos::Isolation::agreed ? "nothing else" : "and all else its owner finds: nothing holds it"});
-    rows.push_back({"network", e.network == subos::Network::all ? "all of it" : e.network == subos::Network::none ? "none" : listed(e.hosts)});
+    rows.push_back({"network", e.network == subos::Network::none ? "none" : e.network == subos::Network::named ? listed(e.hosts)
+                               : by_a_proxy(e) ? "every host, by a proxy" : "all of it"});
     if (!e.devices.empty()) rows.push_back({"devices", listed(e.devices)});
     if (!e.tools.empty()) rows.push_back({"tools", listed(e.tools) + (record.tools.empty() ? "" : std::format("  (in {})", record.tools))});
     rows.push_back({"changes", e.changes == subos::Changes::keep ? "take effect at once"

@@ -124,6 +124,10 @@ struct Record {
     bool happen(Happened what);
 };
 
+// Whether its programs reach hosts by a proxy at their own loopback and in no other way: where hosts are named, and in a
+// machine, which has no network of this system's.
+bool by_a_proxy(const subos::Environment& environment);
+
 // Its beginning in at most so many bytes, cut between letters; and in one line, with what says that there is more.
 std::string_view begin_of(std::string_view text, std::size_t most);
 std::string      in_short(std::string_view text, std::size_t most);
@@ -237,6 +241,10 @@ Started started_through(std::span<const Through> through, const std::string& pat
     out.arguments.push_back(path);
     out.arguments.append_range(arguments | std::views::drop(1));
     return out;
+}
+
+bool by_a_proxy(const subos::Environment& e) {
+    return e.network == Network::named || (e.network == Network::all && e.kernel != Kernel::outer);
 }
 
 std::string_view begin_of(std::string_view text, std::size_t most) {

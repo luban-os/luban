@@ -323,7 +323,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
         out["belonging"] = unit->belonging() == subos::Belonging::held ? "held" : given ? "kept" : "grouped";
         out["notes"]     = to_json(notes);
         out["elsewhere"] = elsewhere;
-        if (record.environment.network == subos::Network::named)
+        if (by_a_proxy(record.environment))
             out["proxies"] = {{"https", proxies.https}, {"http", proxies.http}, {"all", proxies.all}, {"none", proxies.none}};
         if (const auto reference = unit->reference()) out["reference"] = *reference;
         return out;

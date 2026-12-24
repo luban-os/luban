@@ -9,7 +9,8 @@ import std;
 
 export namespace luban::run {
 
-// The first word says whether hosts are named (`hosts` or `none`). It does not return while the machine is to run.
+// The first word says whether hosts are reached by a proxy here (`hosts` or `none`). It does not return while the machine is
+// to run.
 int within(std::vector<std::string> words);
 
 }  // namespace luban::run

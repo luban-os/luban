@@ -121,3 +121,10 @@ UTest Record__WhatIsCutIsCutBetweenLetters{"Record.WhatIsCutIsCutBetweenLetters"
     expect(eq(begin_of("项目项目", 7), std::string_view{"项目"}) && eq(begin_of("项目", 6), std::string_view{"项目"}) && begin_of("项目", 2).empty());
     expect(is_text("") && is_text(text) && !is_text("a\xff" "b") && !is_text(std::string_view{text}.substr(0, 2)));
 }};
+
+UTest Record__AMachineHasNoNetworkOfThisSystems{"Record.AMachineHasNoNetworkOfThisSystems", tag{"run"}, clause{"RUN-NETWORK"}, [] {
+    using subos::Kernel, subos::Network;
+    for (const auto& [kernel, network, by] : {std::tuple{Kernel::outer, Network::none, false}, {Kernel::outer, Network::named, true}, {Kernel::outer, Network::all, false},
+                                              {Kernel::own_linux, Network::none, false}, {Kernel::own_linux, Network::named, true}, {Kernel::own_linux, Network::all, true}})
+        expect(eq(by_a_proxy({.kernel = kernel, .network = network}), by));
+}};

@@ -32,7 +32,7 @@ bool holds_a_key(std::string_view variable) {
 
 std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes) {
     std::vector<std::string> kept_back;
-    if (record.environment.network != subos::Network::all) variables = without_proxies(std::move(variables));
+    if (record.environment.network != subos::Network::all || by_a_proxy(record.environment)) variables = without_proxies(std::move(variables));
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('='));
         if (std::ranges::contains(std::initializer_list<std::string_view>{"TMPDIR", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "DBUS_SESSION_BUS_ADDRESS"}, name)) return true;

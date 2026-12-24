@@ -8,10 +8,10 @@ import luban.run.record;
 
 export namespace luban::run {
 
-// The words luban-init is started with for a run's program: whether hosts are named, where the program is, and its
-// arguments, its own name first.
+// The words luban-init is started with for a run's program: whether hosts are reached by its proxy (`hosts` or `none`),
+// where the program is, and its arguments, its own name first.
 std::vector<std::string> first_words(const Record& record);
-// The word that says it is a machine's first program; whether hosts are named comes after it.
+// The word that says it is a machine's first program; whether hosts are reached by its proxy comes after it.
 inline constexpr std::string_view kInMachine = "machine";
 std::string hosts_word(const Record& record);
 
@@ -45,7 +45,7 @@ std::string in_a_machine(std::string_view path) {
     return std::format("/mnt/{}{}", static_cast<char>(path[0] | 0x20), path.size() == 3 ? std::string_view{} : path.substr(2));
 }
 
-std::string hosts_word(const Record& r) { return r.environment.network == subos::Network::named ? "hosts" : "none"; }
+std::string hosts_word(const Record& r) { return by_a_proxy(r.environment) ? "hosts" : "none"; }
 
 std::vector<std::string> first_words(const Record& r) {
     auto [path, arguments] = started_through(r.through, r.path, r.arguments);

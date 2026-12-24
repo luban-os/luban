@@ -38,7 +38,7 @@ struct Held {
     bool                       guarded { false };
     std::chrono::steady_clock::time_point patience { std::chrono::steady_clock::now() + kUnspoken };    // until its guard is missed
     std::vector<std::string>   variables;    // of one whose guard was started here, until its program has started
-    Proxies                    proxies;      // the person's, for a run whose environment names hosts
+    Proxies                    proxies;      // the person's, for a run that reaches hosts by luban's
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it was connected to, each written down once
     std::uint64_t              looks { 0 };  // the bytes of its memory limit that a look at its files has
