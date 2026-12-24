@@ -68,6 +68,10 @@ constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal
 // What can be said of a taking, as `luban take` names it.
 constexpr std::array<std::string_view, 4> kHow = {"ignored", "mine", "theirs", "marks"};
 
+// The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
+// is a place of its own beneath the run, like the ways `kHow` names.
+constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
+
 // By which what a run changed is taken, never one's own: the parts of it one by one, for whoever puts them where it
 // belongs with hands of its own, and all of it done here.
 constexpr std::string_view kTaking[] = {"meet", "merge", "write", "decide", "bring"};
@@ -958,7 +962,11 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         line = line_of(*board_.table.find(id));
     }
     const auto how = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
-    const auto place = std::format("{}/{}{}{}", at::runs, id, how.empty() ? "" : "/", how);
+    // What a grant covers is its place and all beneath, so the ways of taking stand beside each other: a yes for one is
+    // none for another. By the parts whoever asks chooses the way themselves.
+    const auto way   = part ? std::string{kByHand} : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
+    const auto place = std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way);
+    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : how;
     // What comes into what is in one's own hands is taken there, part by part, and the parts are what is judged.
     if (from && asked == "bring" && of->own && files_.in_its_hands(*from, id)) return Json{{"yourself", true}};
     bool goes_on = false;
@@ -967,7 +975,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
     if (!goes_on) {
-        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, how.empty() ? "" : ", ", how), from); !yes)
+        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from); !yes)
             return std::unexpected(yes.error());
         if (from && part) {
             const std::scoped_lock held{board_.lock};

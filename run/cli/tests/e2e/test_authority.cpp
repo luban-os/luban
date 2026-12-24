@@ -113,6 +113,42 @@ UTest Authority__OneYesIsOneTaking{"Authority.OneYesIsOneTaking", tag{"authority
     static_cast<void>(works->wait());
 }};
 
+// A yes for taking one way is none for another: the ways stand beside each other.
+UTest Authority__AYesForOneWayOfTakingIsNoneForAnother{"Authority.AYesForOneWayOfTakingIsNoneForAnother", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app";
+    write(app / "file", "original\n");
+    const auto of = changed_in(luban, app, {"write", "file", "of the run\n"});
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    write(luban.home.root / "may.toml", "grants = [\"agent:dev=read#runs\"]\n");
+    Words as_dev {"run", "--as", "dev", "--"};
+    as_dev.append_range(agent("count", {(luban.here.parent_path() / "dev").string()}));
+    auto how = luban.how(as_dev);
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    RunId asker = 0;
+    expect(fatal(works.has_value() && eventually([&] {
+        for (const auto& [id, r] : luban.runs(false))
+            if (r.actor.contains("agent:dev")) asker = id;
+        return asker != 0;
+    })));
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    auto ask = in_place_of(*manager, asker);
+    const auto plain = ask("bring", of);
+    expect(fatal(!plain.has_value() && run::question_in(plain.error())));
+    expect(eq(luban({"allow", std::to_string(*run::question_in(plain.error()))}).status, 0));
+    // What was let is not what would overwrite what the person has; nor the parts, where the asker chooses the way.
+    for (const auto& way : {Json{{"theirs", true}, {"ignored", true}}, Json{{"ignored", true}}, Json{{"marks", true}}}) {
+        const auto other = ask("bring", of, way);
+        expect(!other.has_value() && run::question_in(other.error())) << way.dump() << said(other);
+    }
+    expect(eq(read(app / "file"), "original\n") && luban.of(of).outcome == run::Outcome::undecided);
+    const auto again = ask("bring", of);
+    expect(again.has_value() && eq(again->value("status", -1), 0) && eq(read(app / "file"), "of the run\n")) << said(again);
+    static_cast<void>(luban({"stop", "--now", std::to_string(asker)}));
+}};
+
 UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedOnce", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-ADMIN-MAY"}, [] {
     const Luban luban;
     Works one{luban};
