@@ -17,6 +17,21 @@ export namespace luban::run {
 
 constexpr auto kUnspoken = std::chrono::seconds{10};    // what a guard is given until it speaks
 
+// The taking of another run's changes that a run was let make by the parts. One yes is one taking: from `meet`, by what
+// merges, until it is written; after that only that it was taken. Another `meet` begins another.
+struct Taking {
+    RunId of { 0 };
+    bool  written { false };
+    // A yes for this part of a taking of `id`: what is left of it.
+    void let(std::string_view part, RunId id) { *this = part == "decide" ? Taking{} : Taking{id, part == "write"}; }
+    // Whether this part goes on from the yes there is, which it then uses as far.
+    bool goes_on(std::string_view part, RunId id) {
+        if (part == "meet" || of != id || (written && part != "decide")) return false;
+        let(part, id);
+        return true;
+    }
+};
+
 // What this program has of a run beside its record.
 struct Held {
     std::optional<subos::Unit> unit;       // where a unit can be given to another program, its guard gave it
@@ -27,7 +42,7 @@ struct Held {
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it was connected to, each written down once
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
-    RunId                      taking { 0 }; // the run whose changes it was let take, until it has: it is asked about once
+    Taking                     taking;
 };
 
 class Board {

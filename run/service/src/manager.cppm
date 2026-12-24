@@ -111,7 +111,7 @@ private:
     // This program again, for whoever asked, with their streams, to its end.
     Answer for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables = {});
     Answer git(RunId id, const Json& with, Handles streams);
-    Answer bring(RunId id, const Json& with, From from, bool own, Handles streams);
+    Answer bring(RunId id, const Json& with, From from, Handles streams);
     Answer connect(RunId id, const Json& with, Handles& out);
 
     std::expected<os::process::process, std::string> own_program(std::vector<std::string> words, const Handles& streams,
@@ -654,9 +654,9 @@ Answer Manager::for_whoever_asked(std::vector<std::string> words, const Handles&
 }
 
 // What another run changed comes into the person's directory by luban's own hand, as if they had taken it: whoever asks
-// says which run, and nothing of what is written. What comes into what is in their own hands they take themselves.
-Answer Manager::bring(RunId id, const Json& with, From from, bool own, Handles streams) {
-    if (!from || (own && files_.in_its_hands(*from, id))) return Json{{"yourself", true}};
+// says which run, and nothing of what is written.
+Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
+    if (!from) return Json{{"yourself", true}};
     std::vector<std::string> words {"take", "--yes"};
     for (const auto word : kHow)
         if (with.value(word, false)) words.push_back(std::format("--{}", word));
@@ -957,20 +957,24 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         const std::scoped_lock held{board_.lock};
         line = line_of(*board_.table.find(id));
     }
-    const auto how   = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
+    const auto how = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
     const auto place = std::format("{}/{}{}{}", at::runs, id, how.empty() ? "" : "/", how);
-    const auto begun = [&] {
-        const std::scoped_lock held{board_.lock};
-        return from && board_.held[*from].taking == id;
-    };
-    if (!(part && asked != "meet" && begun()))
-        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, how.empty() ? "" : ", ", how), from); !yes)
-            return std::unexpected(yes.error());
+    // What comes into what is in one's own hands is taken there, part by part, and the parts are what is judged.
+    if (from && asked == "bring" && of->own && files_.in_its_hands(*from, id)) return Json{{"yourself", true}};
+    bool goes_on = false;
     if (from && part) {
         const std::scoped_lock held{board_.lock};
-        board_.held[*from].taking = taken ? 0 : id;
+        goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
-    if (asked == "bring") return bring(id, with, from, of->own, call.take_handles());
+    if (!goes_on) {
+        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, how.empty() ? "" : ", ", how), from); !yes)
+            return std::unexpected(yes.error());
+        if (from && part) {
+            const std::scoped_lock held{board_.lock};
+            board_.held[*from].taking.let(asked, id);
+        }
+    }
+    if (asked == "bring") return bring(id, with, from, call.take_handles());
     if (asked == "git") return git(id, with, call.take_handles());
     if (asked == "changes" || asked == "texts" || asked == "meet" || asked == "merge" || asked == "write") return files_.about(asked, id, with, from, call.take_handles());
     if (asked == "decide") return files_.decide(id, with);

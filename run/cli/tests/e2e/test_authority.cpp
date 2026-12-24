@@ -40,7 +40,78 @@ struct Works {
     std::string number() const { return std::to_string(id); }
 };
 
+// What a run changed on its branch: a person's own run, or one a long-running run asked for.
+RunId changed_in(const Luban& luban, const fs::path& app, std::vector<std::string> steps) {
+    Words words {"run", "--branch", "--"};
+    words.append_range(agent("does", std::move(steps)));
+    auto how = luban.how(words);
+    how.cwd = app;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
+    return luban.runs(true).rbegin()->first;
+}
+
+// An answer as a line, whichever side it has.
+std::string said(const std::expected<Json, run::Problems>& answer) { return answer ? answer->dump() : run::text_of(answer.error()); }
+
+// What the manager answers the person, who may ask in the place of a run.
+auto in_place_of(const run::Outside& outside, RunId asker) {
+    return [&outside, asker](std::string_view verb, RunId of, Json with = Json::object()) mutable {
+        with["run"] = of;
+        with["for"] = asker;
+        return const_cast<run::Outside&>(outside).ask(verb, with);
+    };
+}
+
 }  // namespace
+
+// One yes for a taking is one taking: what merges and writes goes on from `meet`, and after the writing only that it
+// was taken.
+UTest Authority__OneYesIsOneTaking{"Authority.OneYesIsOneTaking", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app", ready = luban.here / "ready", over = luban.here / "over";
+    write(app / "file", "original\n");
+    Words parent {"run", "--agent", "--branch", "--", };
+    Words child {"luban", "run", "--branch", "--"};
+    child.append_range(agent("does", {"write", "file", "of the child\n"}));
+    child.append_range(Words{";", "say", ready.string(), ";", "await", over.string()});
+    parent.append_range(agent("does", std::move(child)));
+    auto how = luban.how(parent);
+    how.cwd  = app;
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    expect(fatal(works.has_value() && eventually([&] { return fs::exists(ready); }, 60s)));
+    const auto all   = luban.runs(true);
+    const auto inner = std::ranges::find_if(all, [](const auto& r) { return r.second.parent.has_value(); });
+    expect(fatal(inner != all.end()));
+    const auto of = inner->first, asker = *inner->second.parent;
+    write(luban.home.root / "may.toml", "cap = \"external\"\n");
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    auto ask = in_place_of(*manager, asker);
+    // That it comes into one's own hands is no act: the parts are what is asked about, once.
+    const auto yourself = ask("bring", of);
+    expect(fatal(yourself.has_value() && yourself->value("yourself", false))) << said(yourself);
+    const auto asked = ask("meet", of);
+    expect(fatal(!asked.has_value() && run::question_in(asked.error())));
+    expect(eq(luban({"allow", std::to_string(*run::question_in(asked.error()))}).status, 0));
+    const auto met = ask("meet", of);
+    expect(fatal(met.has_value())) << said(met);
+    const Json joins {{"ours", met->at("ours")}, {"theirs", met->at("theirs")}, {"settled", {{"ours", Json::array()}, {"theirs", Json::array()}, {"made", Json::array()}}}};
+    const auto merged = ask("merge", of, joins);
+    expect(fatal(merged.has_value())) << said(merged);
+    const Json writes {{"ours", met->at("ours")}, {"merged", merged->at("merged")}};
+    const auto written = ask("write", of, writes);
+    expect(fatal(written.has_value())) << said(written);
+    for (const auto& [verb, with] : {std::pair{"merge", &joins}, std::pair{"write", &writes}}) {
+        const auto again = ask(verb, of, *with);
+        expect(!again.has_value() && run::question_in(again.error())) << verb << " after the writing is another taking";
+    }
+    const auto decided = ask("decide", of, {{"outcome", "taken"}});
+    expect(decided.has_value() && luban.of(of).outcome == run::Outcome::taken) << said(decided);
+    write(over, ".");
+    static_cast<void>(works->wait());
+}};
 
 UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedOnce", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-ADMIN-MAY"}, [] {
     const Luban luban;
