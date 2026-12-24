@@ -1,14 +1,13 @@
-name: CI
+name: ci
+
+# The images luban consists of (apps/): one of each for each processor, built once on Linux; the same bytes are tested on
+# every system. native/ has workflows of its own; of it only the program the package holds is built here.
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Luban is built against base's and ohal's branches (eco/split) as its manifests name them, and
-  # its e2e cases drive xlings (Luban runs xlings, never links it): on Linux the release candidate of
-  # the branch tools/ci/xlings_candidate.sh names (as the integration workflow's), the latest release
-  # where there is no candidate (macOS, Windows).
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,45 +15,142 @@ concurrency:
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
+  GITHUB_TOKEN: ${{ github.token }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: bash tools/lint.sh
+      - run: python3 -I tools/lint.py --self-test
 
-  test:
-    name: test ${{ matrix.os }}
+  requirements:
     needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/ci/tools.sh mcpp mtest okrun
+      - name: The maker of terminals
+        run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
+      # `mcpp test` builds the programs of the packages it tests; luban starts the others.
+      - run: mcpp build --workspace --target x86_64-openkal
+      - name: Test
+        # A confined run loads luban by a loader that is one file, as it is released; mcpp's own build of it is not.
+        run: RUN_TEST_LOADER="$(command -v okrun)" mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
+      - name: Gate (failures and requirements)
+        run: mtest gate --set full --group "$GITHUB_RUN_ID"
+      - name: Report
+        if: always()
+        run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+  # The cases of a run in a machine, on a runner with KVM, where none of them is skipped.
+  machine:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # GitHub's documented rule for hardware acceleration on its Linux runners.
+      - name: Let this user use /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: bash tools/ci/tools.sh mcpp mtest okrun
+      - name: A Linux, mvm, the processors' provider and the maker of terminals
+        run: bash tools/ci/kvm.sh
+      - run: mcpp build --workspace --target x86_64-openkal
+      - name: Test
+        run: mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
+      - name: Gate (failures and requirements, those of a machine too)
+        run: mtest gate --set full --group "$GITHUB_RUN_ID"
+      - name: Report
+        if: always()
+        run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+  images:
+    name: images (built once)
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/ci/tools.sh mcpp
+      - run: bash tools/ci/images.sh out
+      - uses: actions/upload-artifact@v4
+        with: { name: run-images, path: out/, retention-days: 7 }
+
+  run:
+    name: run (${{ matrix.host }})
+    needs: images
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # No ubuntu-24.04-arm: the desktop's graphics stack (xim:mesa) has no linux-aarch64 artifact
-        # in the index yet.
-        os: [ubuntu-24.04, macos-15, windows-2025]
-    defaults:
-      run:
-        shell: bash
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+          - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: run-images, path: out }
+      - run: bash tools/ci/tools.sh okrun
+      # One program for Windows, a released one: started as it is there, and through wine on Linux.
+      - name: A program for Windows, and wine where that is not the system (x86_64)
+        if: matrix.arch == 'x86_64'
+        run: |
+          mkdir -p .cache/exe && cd .cache/exe
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.9.1/okrun-0.9.1-windows-x86_64.zip
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          "$python" -I -m zipfile -e okrun.zip .
+          exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")
+          echo "LUBAN_E2E_EXE=$exe" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Linux ]; then
+            for attempt in 1 2 3; do if xlings install -y wine; then break; fi; sleep 30; done
+            WINEPREFIX="$RUNNER_TEMP/wine" WINEDEBUG=-all wine "$exe" --version
+          fi
+      - run: bash tools/ci/run.sh out/${{ matrix.arch }}
+
+  # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
+  # record, the images above, luban-native, openhal-terminal and what makes a machine
+  # (tools/ci/luban_package.sh). Nothing is published.
+  package:
+    name: package (${{ matrix.host }})
+    needs: images
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
+          - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
+    steps: &package_steps
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: run-images, path: out }
 
       - name: Install xlings (Unix)
         if: runner.os != 'Windows'
         run: |
           bash tools/ci/xlings_install.sh
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-
       - name: Install xlings (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          irm https://d2learn.org/xlings-install.ps1.txt | iex
+          irm -MaximumRetryCount 5 -RetryIntervalSec 30 https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex
           "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Install the build tools (.xlings.json)
+      - name: The build tools of the repository (.xlings.json)
         run: |
           for attempt in 1 2 3 4 5; do
             if xlings install -y; then break; fi
@@ -62,34 +158,122 @@ jobs:
             sleep 60
           done
           mcpp --version
-          mtest --version
 
-      - name: The xlings candidate (Linux)
-        if: runner.os == 'Linux'
+      - name: The loader (okrun)
+        run: bash tools/ci/tools.sh okrun
+
+      - name: The package
+        run: |
+          # The released loader; for Windows the one built with the images, until a release has what it corrects.
+          loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
+          if [ "$RUNNER_OS" = Windows ]; then loader="out/${{ matrix.arch }}/programs/okrun.exe"; fi
+          bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$loader"
+
+      - uses: actions/upload-artifact@v4
+        with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
+
+  # macOS in jobs of its own: a job waits for every leg of a matrix it needs, and a macOS machine can be
+  # long in coming; the other platforms' packages are installed without waiting for it.
+  package-macos:
+    name: package (${{ matrix.host }})
+    needs: images
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+    steps: *package_steps
+
+  # Each archive on a machine that built nothing, unpacked into an empty directory.
+  installed:
+    name: installed (${{ matrix.host }})
+    # Also when another platform's package was not built; a platform without one fails at its download.
+    needs: [images, package]
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04,     arch: x86_64 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
+          - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
+    steps: &installed_steps
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: 'luban-package-${{ matrix.host }}', path: package }
+      # One host runs a program in a machine: the runner's user is given /dev/kvm as GitHub documents it,
+      # and the one thing that is not the package's, the Linux, is installed with xlings. The install test
+      # and the cases are told that a machine is to be made there, so that none of theirs is skipped.
+      - name: A Linux from xlings, and /dev/kvm (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash tools/ci/xlings_install.sh
+          kernel=6.12.112-r3
+          for attempt in 1 2 3 4 5; do
+            if "$HOME/.xlings/subos/current/bin/xlings" install -y "linux-kernel-virt@$kernel"; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::the kernel could not be installed"; exit 1; }
+            sleep 60
+          done
+          echo "KERNEL_HOME=$HOME/.xlings" >> "$GITHUB_ENV"
+          echo "REQUIRE_MACHINE=1" >> "$GITHUB_ENV"
+          # The cases run with a home of their own, so the kernel is named to them by its file.
+          vmlinuz=$(find "$HOME/.xlings/data/xpkgs/xim-x-linux-kernel-virt/$kernel" -type f -name vmlinuz -print -quit)
+          [ -n "$vmlinuz" ] || { echo "::error::no vmlinuz in linux-kernel-virt@$kernel"; exit 1; }
+          echo "LUBAN_KERNEL=$vmlinuz" >> "$GITHUB_ENV"
+          echo "LUBAN_E2E_MACHINE=1" >> "$GITHUB_ENV"
+
+      # A Windows runner has its hypervisor's platform switched on. The Linux is the same package's.
+      - name: A Linux from its release (Windows)
+        if: matrix.host == 'windows-x86_64'
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/linux.tar.gz" https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r3/linux-kernel-virt-6.12.112-r3-linux-x86_64.tar.gz
+          echo "6d009f49f23554d61239deea0bca9389c5cb42cb8cbbc2f1171dc46e7ec1ef44  $(cygpath "$RUNNER_TEMP")/linux.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/linux" && tar -xzf "$(cygpath "$RUNNER_TEMP")/linux.tar.gz" -C "$(cygpath "$RUNNER_TEMP")/linux" --exclude='vmlinuz-virt'
+          vmlinuz=$(find "$(cygpath "$RUNNER_TEMP")/linux" -type f -name vmlinuz -print -quit)
+          [ -n "$vmlinuz" ] || { echo "::error::no vmlinuz in the archive"; exit 1; }
+          echo "LUBAN_KERNEL=$(cygpath -m "$vmlinuz")" >> "$GITHUB_ENV"
+          echo "LUBAN_E2E_MACHINE=1" >> "$GITHUB_ENV"
+
+      - run: bash tests/e2e/luban_package_test.sh package/luban-*
+        env: { PREPARE: 1 }
+
+      # Then the cases of runs against it, which need what runs test images.
+      - uses: actions/download-artifact@v4
+        with: { name: run-images, path: out }
+      - name: The loader (okrun) of the test image
+        run: bash tools/ci/tools.sh okrun
+      - name: The cases of runs, against the installed package
+        run: bash tests/e2e/luban_package_cases.sh package/luban-* out/${{ matrix.arch }}/cli-e2e.oke
+
+      # And a system made by the package, whose `luban` must start in it. The xlings that makes it is the
+      # candidate (tools/ci/xlings_candidate.sh): the released one's launcher cannot make a system.
+      - name: The xlings candidate (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/ci/xlings_candidate.sh candidate
-
-      - name: Build luban and the app
+      - name: A system made by the installed package (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
         run: |
-          mcpp build -p luban-tool
-          mcpp build -p luban-os
+          # With bwrap a system has a userland of its own; without it xlings makes one in the home's prefix.
+          bash tools/ci/xlings_tools.sh bwrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bash tests/e2e/luban_package_system.sh package/luban-*
 
-      # The C++ programs (mtest.toml's set `ci`); the scripts that boot systems or need an xlings
-      # release archive with this luban, and the ledger, are the integration workflow's.
-      - name: Test
-        run: |
-          # An xlings that runs in a test's home: the candidate as it is, the installed release laid
-          # out (the default where there is no candidate).
-          XLINGS_BIN="$(bash tools/ci/xlings_root.sh "$RUNNER_TEMP/xlings-root" ${XLINGS_BIN:+"$XLINGS_BIN"})"
-          export XLINGS_BIN
-          mtest run --set ci --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH" \
-            --report-json target/mtest/report.json --md target/mtest/report.md
-
-      - name: Gate (failures)
-        run: mtest gate --set ci --group "$GITHUB_RUN_ID-$RUNNER_OS-$RUNNER_ARCH"
-
-      - name: Report
-        if: always()
-        run: |
-          [ -f target/mtest/report.md ] && cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY" || true
+  installed-macos:
+    name: installed (${{ matrix.host }})
+    needs: [images, package-macos]
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
+    steps: *installed_steps

@@ -38,6 +38,6 @@ adds what exists only when an environment is a system: editions by name, images,
 - [11 — Agents](11-agents.md) — an agent is a name; who may do what, and who is asked; events, memory, skills
 - [91 — Architecture](91-architecture.md) — for developers: how it is built
 
-Every luban command and option: [the generated reference](generated/luban-command-reference.md).
+Every luban command and option: [the generated reference](../native/docs/generated/luban-command-reference.md).
 Every key of the xdesk desktop: [the generated table](https://github.com/luban-os/xdesk/blob/main/docs/generated/xdesk-keys.md).
 Writing an edition: the index's [Luban packages](https://github.com/openxlings/xim-pkgindex/blob/main/docs/12-luban-packages.md).

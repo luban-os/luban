@@ -6,25 +6,25 @@
 #   bin/luban             a link to it, relative (Windows: bin/luban.exe, a copy, for which the okrun beside it is the
 #                         loader of what it starts, as under a link)
 #   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
-#   lib/<arch>/luban.oke  the program `luban` (run/), the same bytes on every system; beside it, and started by it,
+#   lib/<arch>/luban.oke  the program `luban` (apps/luban), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
 #                         services, and luban-service.oke and luban-agent.oke, the services
-#   bin/luban-native      Luban OS's own program (tools/luban_release.sh)
+#   bin/luban-native      what runs do not do yet (native/tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #
-# A run whose environment is another kernel's needs, beside the loader (run/guard/src/kit.cppm):
-#   bin/mvm.oke           the machine's program (run/tools/ci/mvm.sh), taken from beside <luban.oke>
+# A run whose environment is another kernel's needs, beside the loader (modules/guard/src/kit.cppm):
+#   bin/mvm.oke           the machine's program (tools/ci/mvm.sh), taken from beside <luban.oke>
 #   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal) of this system: -kvm on Linux, static and linked with
 #                         glibc (it includes linux/landlock.h, which the musl toolchain's kernel headers, 4.19, do not
 #                         have), -hvf on macOS, signed for its hypervisor, -whp on Windows
 #   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals
-#                         (run/tools/ci/machine.sh), taken from beside <luban.oke>
+#                         (tools/ci/machine.sh), taken from beside <luban.oke>
 # The Linux itself is a package of its own, linux-kernel-virt.
 #
 #   tools/ci/luban_package.sh <out-dir> <luban.oke> <loader>
 #
 # <loader> is the okrun program of this platform, or a directory holding its package. OHAL_DIR is a checkout of
-# luban-os/ohal to build its programs from; without it, one is cloned at the commit luban's manifests name. The archive is
+# luban-os/ohal to build its programs from; without it, one is cloned (tools/ci/ohal.sh). The archive is
 # luban-<version>-<platform>.tar.gz (.zip on Windows); nothing is published.
 set -euo pipefail
 
@@ -72,7 +72,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # luban-native, from the release payload's build (static on Linux).
-bash "$root/tools/luban_release.sh" "$work/release"
+bash "$root/native/tools/luban_release.sh" "$work/release"
 "$python" -I - "$work" <<'PY'
 import pathlib, sys, tarfile, zipfile
 
@@ -90,8 +90,7 @@ version=$(cat "$work/version")
 ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
     ohal="$work/ohal"
-    git clone --quiet https://github.com/luban-os/ohal.git "$ohal"
-    git -C "$ohal" checkout --quiet "$(sed -n 's/^openhal\.host *=.*rev *= *"\([0-9a-f]*\)".*/\1/p' "$root/os/service/mcpp.toml")"
+    bash "$root/tools/ci/ohal.sh" "$ohal"
     # ohal states its own build tools (.xlings.json), which need not be at this repository's versions.
     if command -v xlings >/dev/null; then
         for attempt in 1 2 3; do

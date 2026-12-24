@@ -2,16 +2,16 @@
 # A system made by the installed package, as a person with an xlings makes one: `luban new`, then in it
 # `luban --version`, a run started by it and `luban-native`, and the same asked from outside. A system in
 # its own userland is given Luban's whole set of programs in the `bin` of its home
-# (os/service/src/placed.cppm), so that `luban` in it starts.
+# (native/os/service/src/placed.cppm), so that `luban` in it starts.
 #
 #   tests/e2e/luban_package_system.sh <luban-<version>-linux-<arch>.tar.gz>
 #
 # Linux's alone, on a host where a user namespace can be made. XLINGS_BIN or XLINGS_TARBALL is the xlings
-# that makes the system (tests/e2e/lib/project_test_lib.sh); the index is the published one, or
-# XLINGS_TEST_INDEX, and XLINGS_TEST_MIRROR as in tests/e2e/lib/rootfs_lib.sh.
+# that makes the system (native/tests/e2e/lib/project_test_lib.sh); the index is the published one, or
+# XLINGS_TEST_INDEX, and XLINGS_TEST_MIRROR as in native/tests/e2e/lib/rootfs_lib.sh.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-source "$ROOT_DIR/tests/e2e/lib/project_test_lib.sh"
+source "$ROOT_DIR/native/tests/e2e/lib/project_test_lib.sh"
 
 archive=${1:?usage: luban_package_system.sh <archive>}
 [[ -f "$archive" ]] || fail "no archive at $archive"

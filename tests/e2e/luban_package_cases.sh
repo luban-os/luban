@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The cases of runs (run/cli/tests/e2e) against an installed package: the luban they start is the
+# The cases of runs (apps/luban/tests/e2e) against an installed package: the luban they start is the
 # package's loader with the package's image, so what a run needs beside them is what the package holds.
 # A case of a terminal that is skipped is a failure here: the package holds what makes one. On Linux so
 # is a skipped case of confinement. What another system cannot do may skip there.
 #
 #   tests/e2e/luban_package_cases.sh <luban-<version>-<platform>.tar.gz | .zip> <cli-e2e.oke>
 #
-# okrun, which starts the test image, is on the path (run/tools/ci/tools.sh okrun).
+# okrun, which starts the test image, is on the path (tools/ci/tools.sh okrun).
 set -euo pipefail
 
 fail() { echo "[luban-package-cases] FAIL: $*" >&2; exit 1; }
