@@ -167,6 +167,9 @@ Answer Files::given(RunId id, Handles& out) {
             for (std::size_t i = 0; i < r.branches.size() && i < made->size(); ++i) {
                 r.branches[i].began  = (*made)[i].value("began", std::string{});
                 r.branches[i].marked = (*made)[i].value("marked", std::vector<std::string>{});
+                // With those their links led to: they are hidden from what this one asks for as well.
+                for (auto& one : (*made)[i].value("hiding", std::vector<std::string>{}))
+                    if (!std::ranges::contains(r.hide_secrets_in, one)) r.hide_secrets_in.push_back(std::move(one));
             }
         });
         told = std::move(*made);

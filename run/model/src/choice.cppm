@@ -415,17 +415,19 @@ private:
     }
 
     // Files and directories from the top of the project. What is hidden from whoever asks is hidden from what it asks for;
-    // that is written down where this one has no branch of its own as well, for what it asks for may have one.
+    // that is written down where this one has no branch of its own as well, for what it asks for may have one. Where the
+    // names lead to by links is found when its branch is made (luban.run.hiding).
     std::vector<std::string> secrets_hidden() {
         std::vector<std::string> out;
+        std::set<std::string>    seen;
         const auto add = [&](std::string one) {
-            if (!std::ranges::contains(out, one)) out.push_back(std::move(one));
+            if (seen.insert(one).second) out.push_back(std::move(one));
         };
-        for (auto one : out_.from.hide_secrets_in) {
+        for (const auto& one : out_.from.hide_secrets_in) {
+            std::string_view name = one;
             for (const auto& b : out_.record.branches)
-                if (const auto rest = subos::below(one, b.at); rest && !rest->empty()) one = std::string{*rest};
-            if (auto leads = through_a_link(one)) add(std::move(*leads));
-            add(std::move(one));
+                if (const auto rest = subos::below(name, b.at); rest && !rest->empty()) name = *rest;
+            add(std::string{name});
         }
         if (const auto* asks = before_.parent ? before_.parent : before_.asker) {
             // In another directory by its last name, wherever that is: rather one too many.
@@ -445,20 +447,6 @@ private:
         if (directory) one.remove_suffix(1);
         return std::string{one.substr(one.rfind('/') + 1)} + (directory ? "/" : "");
     }
-    // A name that is a link is another file's: the secrets are in that one.
-    std::optional<std::string> through_a_link(const std::string& one) {
-        const auto top = project_in(out_.record);
-        if (top.empty() || one.find_first_of("*?[") != one.npos) return std::nullopt;
-        std::error_code none;
-        const auto      real = [&](const std::string& path) { return plain(std::filesystem::weakly_canonical(path, none).string()); };
-        const auto      to   = real(std::format("{}/{}", top, one)), here = real(top);
-        const auto      rest = subos::below(to, here);
-        if (none || (rest && *rest == (one.ends_with('/') ? std::string_view{one}.substr(0, one.size() - 1) : std::string_view{one}))) return std::nullopt;
-        if (rest && !rest->empty()) return std::string{*rest};
-        out_.record.notes.push_back({one, std::format("leads out of the project, to {}: nothing is hidden there", to), {}});
-        return std::nullopt;
-    }
-
     // Whether it is asked for in a run that has nothing but what it was given.
     bool held_within() const { return before_.parent && before_.parent->environment.isolation != subos::Isolation::agreed; }
 

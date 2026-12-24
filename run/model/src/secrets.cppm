@@ -9,7 +9,7 @@
 // words under no telling name, a key that is all hexadecimal digits, one that is shorter than 32 characters and begins
 // like none that is known, one broken over lines, one in a file that is not text: these pass. Where the two cannot be
 // had, ordinary code stays as it is and a secret is missed; but in a file a person named for its secrets, where every
-// value under a telling name is taken for one.
+// value under a telling name is taken for one, and is hidden wherever else it stands in that file.
 export module luban.run.secrets;
 
 import std;
@@ -42,8 +42,11 @@ struct Filtered {
     std::vector<Secret> found;    // what each mark in it stands for, each once
 };
 
-// `named`: a person said that there are secrets in it.
-Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules = secret_rules(), bool named = false);
+// `named`: a person said that there are secrets in it. `known`: what is hidden wherever it stands, whatever stands around it
+// and whatever the rules say of it: whoever had a mark may have written other words beside it.
+Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules = secret_rules(), bool named = false, std::span<const Secret> known = {});
+// All of it as one secret.
+Filtered all_hidden(std::string_view text, std::string_view key);
 // Every mark of `found` that is in the text as it was written, put back.
 std::string shown_again(std::string_view text, std::span<const Secret> found);
 // What the marks of a text that was given stand for, told by the text it was given from and not by the rules: these may
@@ -51,6 +54,8 @@ std::string shown_again(std::string_view text, std::span<const Secret> found);
 std::vector<Secret> what_was_hidden(std::string_view given, std::string_view from, std::string_view key);
 // The marks written in a text, each once.
 std::vector<std::string> marks_in(std::string_view text);
+// Which of these stand in a text, in one reading of it.
+std::set<std::string_view> those_in(std::string_view text, const std::set<std::string_view>& texts);
 
 // The key of this machine, `secrets.key` in luban's home: 32 random bytes, made once, its owner's alone.
 std::expected<std::string, std::string> secrets_key(const Home& home);
@@ -71,7 +76,7 @@ namespace luban::run {
 namespace {
 
 constexpr std::string_view kMark = "<secret:";
-constexpr std::size_t      kNameMost = 80, kValueMost = 4096, kLineMost = 256, kRandomLeast = 32, kRandomMost = 128, kKey = 32;
+constexpr std::size_t      kNameMost = 80, kValueMost = 4096, kLineMost = 256, kRandomLeast = 32, kRandomMost = 128, kKey = 32, kKindMost = 32;
 
 bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
 bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
@@ -92,7 +97,7 @@ std::string small(std::string_view text) {
     return out;
 }
 
-// A part of the text that is secret. Where two overlap, they are one, of the kind that is surer.
+// A part of the text that is secret.
 struct Span {
     std::size_t      from { 0 }, to { 0 };
     std::string_view kind;
@@ -103,7 +108,7 @@ struct Span {
 std::size_t mark_at(std::string_view text, std::size_t at) {
     if (!text.substr(at).starts_with(kMark)) return 0;
     std::size_t i = at + kMark.size();
-    while (i < text.size() && i - at < 40 && (is_alnum(text[i]) || text[i] == '-')) ++i;
+    while (i < text.size() && i - at < kMark.size() + kKindMost && (is_alnum(text[i]) || text[i] == '-')) ++i;
     if (i >= text.size() || text[i] != ':') return 0;
     const std::size_t digits = ++i;
     while (i < text.size() && i - digits < 64 && is_hex(text[i])) ++i;
@@ -263,6 +268,18 @@ bool same_word(std::string_view value, std::string_view name) {
     return a == b;
 }
 
+// What another secret is told from: a word that also stands for itself is left where it stands by itself.
+bool tells_apart(std::string_view value) {
+    const bool letters = std::ranges::all_of(value, [](char c) { return is_lower(c) || is_upper(c); });
+    return value.size() >= (letters ? 16u : 6u) && !std::ranges::all_of(value, is_digit);
+}
+
+// A member of something, as code names it: `args.password`.
+bool is_a_member(std::string_view value) {
+    const auto begins = [](auto part) { return !part.empty() && !is_digit(*part.begin()); };
+    return value.contains('.') && std::ranges::all_of(value, [](char c) { return is_alnum(c) || c == '_' || c == '.'; }) && std::ranges::all_of(value | std::views::split('.'), begins);
+}
+
 // A name or a number as code and tools write them: words of letters, each with a few digits after it at most, and
 // numbers, joined by `_`, `-` or `.`: `user.id`, `deps-v2`, `response2`. What is made at random mixes the two.
 bool is_a_name(std::string_view value) {
@@ -282,6 +299,7 @@ struct Under {
     bool             line { false };    // the whole line is `NAME=value`
     bool             weak { false };    // much that is no secret is named so
     bool             made { false };    // a program makes what is kept under it
+    bool             named { false };   // in a file a person named: what may be one is
 };
 
 // Whether the first word of a line is an argument in code and the line goes on as code does: `password=password,`.
@@ -317,7 +335,7 @@ bool is_a_variable(std::string_view name) {
 
 // The value that begins at `from`, under a name. Gives where to go on.
 std::size_t value_at(std::string_view text, std::size_t from, const Under& under, std::vector<Span>& out) {
-    const auto [name, line, weak, made] = under;
+    const auto [name, line, weak, made, named] = under;
     const char quote = from < text.size() ? text[from] : '\0';
     if (quote == '"' || quote == '\'' || quote == '`') {
         const std::size_t first = from + 1;
@@ -352,7 +370,8 @@ std::size_t value_at(std::string_view text, std::size_t from, const Under& under
         if (is_an_argument(word, text.substr(to, all - to))) return to;
         const std::size_t end   = made || weak ? to : all;
         const auto        value = text.substr(from, end - from);
-        const bool        code  = value.contains('(') || value.ends_with(';') || value.starts_with('[');
+        const bool        words = made && is_a_name(value) && value.find_first_of("-_.") != value.npos;    // `deploy-main`
+        const bool        code  = value.contains('(') || value.ends_with(';') || value.starts_with('[') || (!named && (words || is_a_member(value)));
         if (value.size() >= 4 && !code && !is_placeholder(value) && !same_word(value, name) && !(weak && is_a_name(value))) out.push_back({from, end, "key", 1});
         return std::max(made || weak ? to : next, from);
     }
@@ -389,7 +408,7 @@ std::size_t by_name(std::string_view text, std::size_t at, std::size_t line, con
     if (!told && !also && !weak) return at + 1;
     // A variable in quotes is an assignment wherever it stands.
     const bool quoted = value < text.size() && (text[value] == '"' || text[value] == '\'');
-    const Under under {name, begins || (assigns && quoted && is_a_variable(said)), weak, ends_in(name, rules.made_names)};
+    const Under under {name, begins || (assigns && quoted && is_a_variable(said)), weak, ends_in(name, rules.made_names), a_person_named_it};
     return std::max(value_at(text, value, under, out), at + 1);
 }
 
@@ -532,6 +551,7 @@ std::expected<Secret_rules, Problems> read_secret_rules(std::string_view own) {
             if (form.begins.empty() && form.after.empty()) one.say("begins", "is not stated");
             if (form.least < 8) one.say("least", "is less than 8");
             if (!std::ranges::all_of(form.kind, [](char c) { return is_alnum(c) || c == '-'; })) one.say("kind", "has other than letters, digits and `-`");
+            if (form.kind.size() > kKindMost) one.say("kind", std::format("is longer than {} characters", kKindMost));
             if (!form.of.empty() && form.of != "capitals" && form.of != "base64") one.say("of", "is neither `capitals` nor `base64`");
             out.forms.push_back(std::move(form));
         }
@@ -552,9 +572,47 @@ const Secret_rules& secret_rules() {
     return rules;
 }
 
-Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules, bool named) {
-    // What a file that is not text holds is left as it is.
-    if (text.contains('\0')) return {std::string{text}, {}};
+namespace {
+
+// In their order, those that overlap or touch as one, of the kind that is surer. What follows a mark tells where the secret
+// ended: a mark that was there already and stands right behind one goes with it.
+std::vector<Span> joined(std::vector<Span> spans, std::string_view text) {
+    std::ranges::sort(spans, [](const Span& a, const Span& b) { return a.from != b.from ? a.from < b.from : a.sure > b.sure; });
+    std::vector<Span> out;
+    for (auto s : spans) {
+        if (s.to <= s.from) continue;
+        for (std::size_t mark = 1; mark != 0; s.to += mark) mark = s.to < text.size() ? mark_at(text, s.to) : 0;
+        if (out.empty() || s.from > out.back().to) out.push_back(s);
+        else {
+            if (s.sure > out.back().sure) out.back().kind = s.kind, out.back().sure = s.sure;
+            out.back().to = std::max(out.back().to, s.to);
+        }
+    }
+    return out;
+}
+
+constexpr std::size_t kFirst = 4;    // no text that is looked for is shorter
+
+// Each place where one of these stands, found in one reading of the text.
+template <class Found>
+void wherever(std::string_view text, std::ranges::input_range auto&& these, Found&& found) {
+    std::unordered_map<std::string_view, std::vector<std::string_view>> begin;
+    std::array<bool, 256> first {};    // the characters they begin with: the others are passed over
+    for (const std::string_view one : these) {
+        if (one.size() < kFirst) continue;
+        begin[one.substr(0, kFirst)].push_back(one);
+        first[static_cast<unsigned char>(one.front())] = true;
+    }
+    for (std::size_t at = 0; at + kFirst <= text.size(); ++at) {
+        if (!first[static_cast<unsigned char>(text[at])]) continue;
+        if (const auto those = begin.find(text.substr(at, kFirst)); those != begin.end())
+            for (const auto one : those->second)
+                if (text.substr(at).starts_with(one)) found(at, one);
+    }
+}
+
+// By the rules: what stands in the text says that it is one.
+std::vector<Span> by_rules(std::string_view text, const Secret_rules& rules, bool named) {
     // Which characters a form begins with: the others are passed over.
     std::array<bool, 256> begins {};
     for (const auto& form : rules.forms) {
@@ -582,16 +640,26 @@ Filtered hidden(std::string_view text, std::string_view key, const Secret_rules&
         if (c == 'p' && text.substr(i).starts_with("password ") && (i == 0 || is_blank(text[i - 1]) || text[i - 1] == '\n')) by_netrc(text, i, line, spans);
     }
     by_chance(text, open, spans);
+    return joined(std::move(spans), text);
+}
 
-    std::ranges::sort(spans, [](const Span& a, const Span& b) { return a.from != b.from ? a.from < b.from : a.sure > b.sure; });
-    std::vector<Span> one;
-    for (const auto& s : spans) {
-        if (s.to <= s.from) continue;
-        if (one.empty() || s.from >= one.back().to) one.push_back(s);
-        else {
-            if (s.sure > one.back().sure) one.back().kind = s.kind, one.back().sure = s.sure;
-            one.back().to = std::max(one.back().to, s.to);
-        }
+}  // namespace
+
+Filtered hidden(std::string_view text, std::string_view key, const Secret_rules& rules, bool named, std::span<const Secret> known) {
+    // What a file that is not text holds is left as it is, but for what is known.
+    auto one = text.contains('\0') ? std::vector<Span>{} : by_rules(text, rules, named);
+    std::map<std::string_view, Span> everywhere;    // by the value
+    for (const auto& secret : known)
+        if (secret.value.size() >= kFirst && secret.mark.size() > kMark.size()) everywhere.emplace(secret.value, Span{0, 0, std::string_view{secret.mark}.substr(kMark.size(), secret.mark.rfind(':') - kMark.size()), 2});
+    if (named)
+        for (const auto& s : one)
+            if (const auto value = text.substr(s.from, s.to - s.from); tells_apart(value)) everywhere.emplace(value, s);
+    if (!everywhere.empty()) {
+        wherever(text, everywhere | std::views::keys, [&](std::size_t at, std::string_view value) {
+            const auto& is = everywhere.at(value);
+            one.push_back({at, at + value.size(), is.kind, is.sure});
+        });
+        one = joined(std::move(one), text);
     }
 
     // Each secret once, by its kind and its keyed digest; a mark grows where two would be the same.
@@ -602,6 +670,7 @@ Filtered hidden(std::string_view text, std::string_view key, const Secret_rules&
     }
     std::map<std::string_view, std::string> marks;
     std::vector<std::string_view>           unmarked;
+    const auto                              there = marks_in(text) | std::ranges::to<std::set<std::string>>();    // none of these is given again
     for (const auto& [value, _] : secrets) unmarked.push_back(value);
     for (std::size_t length = 4; !unmarked.empty(); length += 2) {
         std::map<std::string, std::vector<std::string_view>> by_mark;
@@ -611,7 +680,7 @@ Filtered hidden(std::string_view text, std::string_view key, const Secret_rules&
         }
         unmarked.clear();
         for (const auto& [mark, values] : by_mark)
-            if (values.size() == 1 || length >= 64) marks.emplace(values.front(), mark);
+            if ((values.size() == 1 && !there.contains(mark)) || length >= 64) marks.emplace(values.front(), mark);
             else unmarked.append_range(values);
     }
 
@@ -628,6 +697,12 @@ Filtered hidden(std::string_view text, std::string_view key, const Secret_rules&
     }
     out.text.append(text.substr(done));
     return out;
+}
+
+Filtered all_hidden(std::string_view text, std::string_view key) {
+    if (text.empty()) return {};
+    auto mark = std::format("{}file:{}>", kMark, std::string_view{digest_keyed(key, text)}.substr(0, 16));
+    return {mark, {{mark, std::string{text}}}};
 }
 
 std::string shown_again(std::string_view text, std::span<const Secret> found) {
@@ -685,6 +760,12 @@ std::vector<std::string> marks_in(std::string_view text) {
     std::set<std::string_view> seen;
     for (auto at = text.find(kMark); at != std::string_view::npos; at = text.find(kMark, at + 1))
         if (const auto mark = text.substr(at, mark_at(text, at)); !mark.empty() && seen.insert(mark).second) out.emplace_back(mark);
+    return out;
+}
+
+std::set<std::string_view> those_in(std::string_view text, const std::set<std::string_view>& texts) {
+    std::set<std::string_view> out;
+    wherever(text, texts, [&](std::size_t, std::string_view one) { out.insert(one); });
     return out;
 }
 

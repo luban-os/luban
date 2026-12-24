@@ -25,3 +25,10 @@ luban.journal.workspace = true
 luban.sha.workspace = true
 luban.subos-core.workspace = true
 luban.xfs.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

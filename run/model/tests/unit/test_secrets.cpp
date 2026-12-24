@@ -121,6 +121,59 @@ UTest Secrets__AFileThatWasNamedIsReadMoreStrictly{"Secrets.AFileThatWasNamedIsR
         expect(eq(of(text, true), Words{})) << text;
 }};
 
+// Found once in such a file it is hidden wherever else it stands there; a word that also stands for itself is not.
+UTest Secrets__OneIsHiddenWhereverItStandsInItsFile{"Secrets.OneIsHiddenWhereverItStandsInItsFile", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    const std::string value = "hunter2horse9";
+    const std::string file  = std::format("DB_PASSWORD={0}\nDSN=Server=db;Uid=app;Pwd={0};\n# was: {0}\nPGPASS=db:5432:app:app:{0}\npwd: {0}\nx{0}y\n", value);
+    const auto named = hidden(file, kKey, secret_rules(), true);
+    expect(fatal(eq(named.found.size(), std::size_t{1}))) << named.text;
+    expect(!named.text.contains(value) && named.text.contains("x" + named.found[0].mark + "y")) << named.text;
+    expect(eq(shown_again(named.text, named.found), file) && eq(shown_again(named.text, what_was_hidden(named.text, file, kKey)), file));
+    expect(shown(file).contains("# was: " + value)) << "a file nobody named is told by its rules alone";
+    const std::string words = "password: letmein\n# letmein is the word of the house\n";
+    expect(hidden(words, kKey, secret_rules(), true).text.ends_with("# letmein is the word of the house\n"));
+}};
+
+// What is known to be hidden is hidden by its value, whatever stands around it and whatever the rules say.
+UTest Secrets__WhatIsKnownIsHiddenByItsValue{"Secrets.WhatIsKnownIsHiddenByItsValue", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    const auto known = hidden("PASSWORD=hunter2horse9\nTOKEN=" + kRandom + "\n", kKey, secret_rules(), true).found;
+    expect(fatal(eq(known.size(), std::size_t{2})));
+    for (const auto& text : {std::string{"note hunter2horse9"}, "ahunter2horse9b\n" + kRandom + kRandom, std::string{"zero \0 and hunter2horse9", 24}, std::string{"PASSWORD=hunter2horse9hunter2horse9"}}) {
+        const auto out = hidden(text, kKey, secret_rules(), true, known);
+        expect(!out.text.contains("hunter2horse9") && !out.text.contains(kRandom)) << out.text;
+        expect(eq(shown_again(out.text, what_was_hidden(out.text, text, kKey)), text)) << out.text;
+    }
+    expect(hidden("note hunter2horse9", kKey, secret_rules(), true).found.empty()) << "which the rules alone would not see";
+    expect(eq(hidden("note hunter2horse9", kKey, secret_rules(), true, known).found[0].mark, known[0].mark)) << "by the mark it had";
+    const auto all = all_hidden("PASSWORD=hunter2horse9\n", kKey);
+    expect(eq(shown_again(all.text, what_was_hidden(all.text, "PASSWORD=hunter2horse9\n", kKey)), std::string{"PASSWORD=hunter2horse9\n"}) && all.text.starts_with("<secret:file:")) << all.text;
+}};
+
+// Whatever stands beside a secret, another, a mark, or half of one: its mark stands for it and for nothing else.
+UTest Secrets__EveryMarkComesBack{"Secrets.EveryMarkComesBack", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    const auto        rules = read_secret_rules("form = [{ kind = \"acme-internal-deployment-service\", begins = \"acme_\", least = 12 }]\n");
+    expect(fatal(rules.has_value()));
+    const std::string own = "acme_Ab3dEf6hIj9k", mark = "<secret:key:5bdc>";
+    const std::vector<std::string> pieces {kGithub, kOpenai, kRandom, own, mark, "<secret:", "<secret:key:", ">", "=", ":", "://", "@", " ", "\n", "\"", "'", "`", "PASSWORD=", "password: ", "token=\"", "client_secret=",
+                                           "Bearer ", "Authorization: Basic ", "-----BEGIN PRIVATE KEY-----\n", "\n-----END PRIVATE KEY-----\n", "hunter2horse9", "a", "#", ";", "\\n", std::string(1, '\0'), "\xc3\xa9"};
+    std::mt19937 random {20261224};
+    for (int round = 0; round < 6000; ++round) {
+        std::string text;
+        for (auto n = 1 + random() % 12; n > 0; --n) text += pieces[random() % pieces.size()];
+        const auto out  = hidden(text, kKey, *rules, round % 2 == 0);
+        const auto back = shown_again(out.text, what_was_hidden(out.text, text, kKey));
+        expect(fatal(eq(back, text))) << round << ": " << out.text;
+        const auto again = hidden(text, kKey, *rules, true, out.found);
+        expect(fatal(eq(shown_again(again.text, what_was_hidden(again.text, text, kKey)), text))) << round << ": " << again.text;
+        // What a mark is made of may be a word of the text as well: it is what stands between them that counts.
+        auto between = again.text;
+        for (const auto& s : again.found)
+            for (std::size_t at = 0; (at = between.find(s.mark)) != between.npos;) between.replace(at, s.mark.size(), "\1");
+        for (const auto& s : out.found)    // what is shorter is looked for nowhere else
+            if (s.value.size() >= 4) expect(fatal(!between.contains(s.value))) << round << ": " << s.value << " in " << again.text;
+    }
+}};
+
 UTest Secrets__OrdinaryCodeUnderSuchNamesStays{"Secrets.OrdinaryCodeUnderSuchNamesStays", tag{"run"}, clause{"RUN-SECRETS"}, [] {
     for (const auto text : {
              "std::string password = read_line();", "const token = process.env.GITHUB_TOKEN;", "let secret: Vec<u8> = Vec::new();",
@@ -131,7 +184,7 @@ UTest Secrets__OrdinaryCodeUnderSuchNamesStays{"Secrets.OrdinaryCodeUnderSuchNam
              "PWD=/home/dev/project", "PUBLIC_KEY=ssh-ed25519", "// the password of the account", "Set a password to continue.",
              "see https://example.org/a:b/c@d and git@example.org:me/repo.git", "password=password,", "    password=password, user=user)",
              "primary_key=user.id,", "    primary_key=user.id, index=True)", "SORT_KEY=created_at", "CACHE_KEY=deps-v2", "CACHE_KEY=\"deps-v2\"", "PARTITION_KEY=12345678",
-             "const accessToken = response2", "token: previousToken2", "api_key = settings2"})
+             "const accessToken = response2", "token: previousToken2", "api_key = settings2", "PASSWORD=args.password", "secret_key=deploy-main"})
         expect(eq(taken(text), Words{})) << text;
 }};
 
@@ -153,7 +206,7 @@ UTest Secrets__DigestsIdentifiersAndPicturesStay{"Secrets.DigestsIdentifiersAndP
 }};
 
 UTest Secrets__TheSameSecretHasTheSameMark{"Secrets.TheSameSecretHasTheSameMark", tag{"run"}, clause{"RUN-SECRETS"}, [] {
-    const std::string text = "A_TOKEN=" + kRandom + "\nB_TOKEN=other-value-1\nagain " + kRandom + "\n";
+    const std::string text = "A_TOKEN=" + kRandom + "\nB_TOKEN=0ther-v4lue-1\nagain " + kRandom + "\n";
     const auto        one  = hidden(text, kKey);
     expect(fatal(eq(one.found.size(), std::size_t{2})));
     expect(eq(one.text, std::format("A_TOKEN={0}\nB_TOKEN={1}\nagain {0}\n", one.found[0].mark, one.found[1].mark)));
@@ -165,7 +218,7 @@ UTest Secrets__TheSameSecretHasTheSameMark{"Secrets.TheSameSecretHasTheSameMark"
 
     expect(eq(shown_again(one.text, one.found), text));
     const auto moved = "new: line\n" + one.found[1].mark + one.found[0].mark + "\n";
-    expect(eq(shown_again(moved, one.found), "new: line\nother-value-1" + kRandom + "\n"));
+    expect(eq(shown_again(moved, one.found), "new: line\n0ther-v4lue-1" + kRandom + "\n"));
     auto touched = one.found[0].mark;
     touched.insert(touched.size() - 1, "0");
     expect(eq(shown_again(touched, one.found), touched)) << "one that was changed stands for nothing";
@@ -199,6 +252,9 @@ UTest Secrets__RulesOfOnesOwn{"Secrets.RulesOfOnesOwn", tag{"run"}, clause{"RUN-
     const auto own = read_secret_rules("names = [\"magic\"]\nform = [{ kind = \"acme\", begins = \"acme_\", least = 16 }]\n");
     expect(fatal(own.has_value()));
     expect(eq(hidden("magic = s3cr3tpw and acme_ABC123def456", kKey, *own).found.size(), std::size_t{2}));
+    // A mark is read again by what it is made of: a kind that is longer than one can be is none.
+    const auto longer = read_secret_rules("form = [{ kind = \"acme-internal-deployment-service-token\", begins = \"acme_\", least = 12 }]\n");
+    expect(!longer.has_value() && longer.error().front().what.contains("longer than 32")) << (longer ? "it was read" : longer.error().front().what);
     const auto wrong = read_secret_rules("form = [{ kind = \"a b\", least = 2 }]\nnmaes = []\n");
     expect(fatal(!wrong.has_value()));
     expect(wrong.error().size() >= 3u && wrong.error().front().where.starts_with("secrets.toml: "));

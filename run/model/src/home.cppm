@@ -34,6 +34,7 @@ struct Home {
     std::filesystem::path own(RunId id) const { return run(id) / "own"; }
     // What git joined while the run's changes are taken: gone with the one that takes them, or with their decision.
     std::filesystem::path taking(RunId id) const { return run(id) / "taking"; }
+    std::filesystem::path under_way(RunId id) const { return run(id) / "taking.json"; }    // the versions that were made for it
     // The histories of the directories runs had branches of (luban.xfs), and what stands at that name for the
     // programs of a run that has one: an empty directory.
     std::filesystem::path versions() const { return root / "versions"; }
