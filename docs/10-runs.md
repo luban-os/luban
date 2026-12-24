@@ -107,9 +107,10 @@ written it, and what it gives beyond the preset it is like.
 into it. What the run finds, changes and answers is the same; it is kept from this system by a second kernel, and what
 goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
 `xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
-`[bounds]` states nothing, and its first program starts about half a second after it was asked for. It ends with that
-program, and starts no runs of its own yet. It has no network of this system's: the hosts its environment names, and
-every host where that says `connect = "all"`, are reached by the proxy at its own loopback.
+`[bounds]` states nothing. Its first program starts about half a second after it was asked for on Linux with KVM, and
+two seconds after on Windows. It ends with that program, and starts no runs of its own yet. It has no network of this
+system's: the hosts its environment names, and every host where that says `connect = "all"`, are reached by the proxy at
+its own loopback.
 
 On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
 runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
