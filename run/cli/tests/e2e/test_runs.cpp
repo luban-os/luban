@@ -31,6 +31,18 @@ UTest Run__AProgramIsRunAsItIsTyped{"Run.AProgramIsRunAsItIsTyped", tag{"run"}, 
     expect(r.actor.starts_with("program:")) << r.actor;
 }};
 
+// What is asked of one command is that command's.
+UTest Run__HelpIsOfTheCommandThatIsNamed{"Run.HelpIsOfTheCommandThatIsNamed", tag{"run"}, clause{"RUN-HELP"}, [] {
+    const Luban luban;
+    for (std::vector<std::string> command : {std::vector<std::string>{"diff"}, {"run"}, {"agent", "new"}}) {
+        auto named = command;
+        named.insert(named.begin(), "help");
+        command.push_back("--help");
+        const auto said = luban(named);
+        expect(eq(said.status, 0) && !said.out.empty() && eq(said.out, luban(command).out)) << said.out << said.err;
+    }
+}};
+
 UTest Run__WhatDoesNotStartIsExplained{"Run.WhatDoesNotStartIsExplained", tag{"run"}, clause{"RUN-REFUSED"}, clause{"RUN-KIND"}, [] {
     const Luban luban;
     const auto none = luban({"run", "no-such-program-anywhere"});
@@ -43,7 +55,7 @@ UTest Run__WhatDoesNotStartIsExplained{"Run.WhatDoesNotStartIsExplained", tag{"r
     expect(eq(text.status, 126) && text.err.contains("notes")) << text.err;
     static_cast<void>(os::fs::set_executable(luban.here / "notes", true));
     const auto marked = luban({"run", (luban.here / "notes").string()});
-    expect(eq(marked.status, 126) && marked.err.contains("no program that is known here")) << marked.err;
+    expect(eq(marked.status, 126) && marked.err.contains("is text that does not say what reads it") && marked.err.contains("#!/bin/sh")) << marked.err;
     std::string foreign {"MZ"};
     foreign.resize(60, '\0');
     foreign += std::string{"\x40\0\0\0PE\0\0\x64\xaa", 10};

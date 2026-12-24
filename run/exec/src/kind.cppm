@@ -10,6 +10,7 @@ enum class Form : std::uint8_t {
     image,      // an ok image, or several in one file: it runs wherever its loader does
     native,     // a program of one system
     script,     // text that names what reads it
+    text,       // and that does not
     unknown
 };
 
@@ -97,6 +98,11 @@ Kind pe(const Head& h) {
     return {Form::native, "Windows", named(kPeMachine, h.number(at + 4, 2)), {}};
 }
 
+// Text of any encoding that keeps the letters of ASCII: nothing in it but what is written, and what moves the place.
+bool text(const Head& h) {
+    return !h.bytes.empty() && std::ranges::none_of(h.text(), [](char c) { return static_cast<unsigned char>(c) < 0x20 && !std::string_view{"\t\n\r\f\x1b"}.contains(c); });
+}
+
 Kind script(const Head& h) {
     std::string line;
     for (const auto b : h.bytes.subspan(2)) {
@@ -105,7 +111,7 @@ Kind script(const Head& h) {
         line.push_back(c);
     }
     const auto from = line.find_first_not_of(" \t");
-    if (from == line.npos) return {Form::unknown, {}, {}, {}};
+    if (from == line.npos) return {text(h) ? Form::text : Form::unknown, {}, {}, {}};
     return {Form::script, {}, {}, line.substr(from, line.find_first_of(" \t", from) - from)};
 }
 
@@ -123,6 +129,7 @@ Kind recognize(std::span<const std::byte> head) {
     if (h.has(0, "MZ")) return pe(h);
     if (h.has(0, "#!")) return script(h);
     if (const auto m = mach(h)) return *m;
+    if (text(h)) return {Form::text, {}, {}, {}};
     return {};
 }
 
@@ -132,6 +139,7 @@ std::string name_of(const Kind& kind) {
         case Form::image:  return "an ok image" + on;
         case Form::native: return std::format("a program for {}{}", kind.system, on);
         case Form::script: return std::format("a script for {}", kind.interpreter);
+        case Form::text:   return "text that does not say what reads it";
         case Form::unknown: break;
     }
     return "no program that is known here";

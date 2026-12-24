@@ -628,6 +628,11 @@ int luban(std::vector<std::string> words) {
         before.push_back(words[at]);
         at += words[at] == "--as" ? 2 : 1;
     }
+    // `luban help diff` is `luban diff --help`.
+    if (at + 1 < words.size() && words[at] == "help" && !words[at + 1].starts_with('-')) {
+        words.erase(words.begin() + static_cast<std::ptrdiff_t>(at));
+        words.push_back("--help");
+    }
     const auto said = [&](std::string_view option) { return std::ranges::contains(before, option) || (at < words.size() && std::ranges::contains(std::span{words}.subspan(at + 1), option)); };
     if ((at < words.size() && words[at] == "help" && at + (said("--json") ? 1 : 0) + (said("--all") ? 1 : 0) + 1 >= words.size()) || (at >= words.size() && (said("--help") || said("-h")))) {
         Typed t {.command = "help"};

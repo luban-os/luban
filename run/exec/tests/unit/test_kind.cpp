@@ -83,7 +83,7 @@ UTest Kind__AScriptNamesWhatReadsIt{"Kind.AScriptNamesWhatReadsIt", tag{"run"}, 
     expect(of("#!/bin/sh\necho") == Kind{Form::script, {}, {}, "/bin/sh"});
     expect(eq(of("#! /usr/bin/env python3\n").interpreter, "/usr/bin/env"));
     expect(eq(name_of(of("#!/bin/sh")), "a script for /bin/sh"));
-    expect(of("#!\n") == Kind{});
+    for (const auto* one : {"#!\n", "echo a\n", "\tname = \"\xe5\x90\x8d\"\r\n"}) expect(eq(name_of(of(one)), "text that does not say what reads it")) << one;
 }};
 
 UTest Kind__AnyBytesHaveAnAnswer{"Kind.AnyBytesHaveAnAnswer", tag{"run"}, clause{"RUN-KIND"}, [] {
@@ -96,7 +96,7 @@ UTest Kind__AnyBytesHaveAnAnswer{"Kind.AnyBytesHaveAnAnswer", tag{"run"}, clause
         const auto k = of(bytes);
         expect(fatal(!name_of(k).empty()));
     }
-    expect(eq(name_of(of("some text")), "no program that is known here"));
+    for (const auto& one : {std::string{}, std::string{"a\0b", 3}, std::string{"\1text"}}) expect(eq(name_of(of(one)), "no program that is known here"));
 }};
 
 UTest Kind__AFileIsToldByItsFirstBytesHoweverLargeItIs{"Kind.AFileIsToldByItsFirstBytesHoweverLargeItIs", tag{"run"}, clause{"RUN-KIND"}, [] {

@@ -177,6 +177,8 @@ subos::Problem what_it_is(const std::string& path, const Home& home) {
             return {path, std::format("is {}, and none in it is for this processor", name_of(k)), {}};
         case Form::script:
             return {path, std::format("is {}, which this system does not start", name_of(k)), std::format("luban run {} {}", k.interpreter, path)};
+        case Form::text:
+            return {path, "is " + name_of(k), "begin it with a line that does, such as #!/bin/sh, or start what reads it, with it"};
         case Form::unknown: break;
     }
     return {path, "is " + name_of(k), {}};
