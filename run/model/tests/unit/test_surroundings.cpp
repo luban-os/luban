@@ -15,13 +15,15 @@ namespace {
 using Words = std::vector<std::string>;
 
 struct Here {
-    std::set<std::string>              directories {"/usr", "/lib64", "/etc", "/home/me/.cargo/bin", "/home/me/.npm/_cacache", "/home/me/.xlings", "/home/me/notes", "/home/me/.omp", "/opt/tool/bin"};
+    std::set<std::string>              directories {"/usr", "/lib64", "/etc", "/home/me/.cargo/bin", "/home/me/.npm/_cacache", "/home/me/.xlings", "/home/me/.xlings/subos/box", "/home/me/.xlings/subos/current",
+                                                       "/home/me/.xlings/subos/default", "/home/me/.xlings/subos/other", "/home/me/notes", "/home/me/.omp", "/opt/tool/bin"};
     std::map<std::string, std::string> links;
-    std::map<std::string, Words>       beneath {{"/home/me/.xlings", {"bin", "data", "run", "subos"}}, {"/home/me/.xlings/subos", {"box", "default"}},
+    Words                              finds {"/home/me/.xlings/subos/box/bin", "/usr/bin"};
+    std::map<std::string, Words>       beneath {{"/home/me/.xlings", {"bin", "data", "run", "subos"}}, {"/home/me/.xlings/subos", {"box", "default", "other"}},
                                                 {"/home/me/.xlings/subos/box", {"bin", "home", "tmp", "usr"}}, {"/home/me/.xlings/subos/default", {"bin", "lib"}}};
 
     Around around(std::string program = "/usr/bin/sh") const {
-        return {.home = "/home/me", .typed = program, .program = program, .luban = {"/opt/luban/bin/okrun"}, .cache = "",
+        return {.home = "/home/me", .typed = program, .program = program, .finds = finds, .luban = {"/opt/luban/bin/okrun"}, .cache = "",
                 .door = "/run/luban/7/door",
                 .there = [this](const std::string& d) { return directories.contains(d); },
                 .in = [this](const std::string& d) { const auto it = beneath.find(d); return it == beneath.end() ? Words{} : it->second; },
@@ -76,18 +78,54 @@ UTest Surroundings__OnlyWhatIsNamedIsThere{"Surroundings.OnlyWhatIsNamedIsThere"
 UTest Surroundings__OfADirectoryOnlyWhatIsMeantIsShown{"Surroundings.OfADirectoryOnlyWhatIsMeantIsShown", tag{"run"}, clause{"RUN-CONFINED"}, [] {
     const Here here;
     const auto w = completed(defined(), here.around());
-    expect(eq(from(w, "/home/me/.xlings"), "host:/home/me/.xlings"));
-    for (const auto* covered : {"/home/me/.xlings/run", "/home/me/.xlings/subos/box/home", "/home/me/.xlings/subos/box/tmp"}) expect(eq(from(w, covered), std::string{"empty:"} + covered)) << covered;
-    for (const auto* shown : {"/home/me/.xlings/bin", "/home/me/.xlings/subos", "/home/me/.xlings/subos/box", "/home/me/.xlings/subos/box/usr", "/home/me/.xlings/subos/default/lib"}) expect(eq(from(w, shown), "")) << shown;
+    for (const auto* given : {"/home/me/.xlings", "/home/me/.xlings/subos/box"}) expect(eq(from(w, given), std::string{"host:"} + given)) << given;
+    for (const auto* covered : {"/home/me/.xlings/run", "/home/me/.xlings/subos", "/home/me/.xlings/subos/box/home", "/home/me/.xlings/subos/box/tmp"})
+        expect(eq(from(w, covered), std::string{"empty:"} + covered)) << covered;
+    for (const auto* no_place : {"/home/me/.xlings/bin", "/home/me/.xlings/subos/box/usr", "/home/me/.xlings/subos/default", "/home/me/.xlings/subos/other"}) expect(eq(from(w, no_place), "")) << no_place;
     // A run asked for in it cannot have the rest by another name.
     auto more = w.environment;
     more.places.push_back({.at = "/x", .from = "host:/home/me/.xlings/subos/box/home"});
     expect(!subos::wider(w.environment, more).empty());
-    more.places.back().from = "host:/home/me/.xlings/subos/box";
-    expect(!subos::wider(w.environment, more).empty());
+    for (const auto* whole : {"host:/home/me/.xlings/subos/box", "host:/home/me/.xlings/subos/other"}) {
+        more.places.back().from = whole;
+        expect(!subos::wider(w.environment, more).empty()) << whole;
+    }
     // What a person names there they mean.
     const auto named = completed(defined("[has]\nfiles = [{ at = \"~/.xlings/subos/box/home\" }]\n"), [&] { auto a = here.around(); a.there = [](const std::string&) { return true; }; return a; }());
     expect(eq(from(named, "/home/me/.xlings/subos/box/home"), "host:/home/me/.xlings/subos/box/home"));
+}};
+
+// Of the environments of xlings those are there that programs are found in: by the directories of the path, by where a
+// link among them leads, and by the program's own file. A person may have any number of others.
+UTest Surroundings__OfManyThoseInUseAreThere{"Surroundings.OfManyThoseInUseAreThere", tag{"run"}, clause{"RUN-CONFINED"}, [] {
+    constexpr std::string_view kTop = "/home/me/.xlings/subos";
+    const auto those = [&](const Around& around) {
+        std::set<std::string> out;
+        for (const auto& p : completed(defined(), around).environment.places)
+            if (const auto at = p.at.starts_with(kTop) && p.at.size() > kTop.size() ? p.at.substr(kTop.size() + 1) : ""; !at.empty() && !at.contains('/')) out.insert(at);
+        return out;
+    };
+    using Names = std::set<std::string>;
+    Here here;
+    for (int i = 0; i < 100; ++i) {
+        const auto one = std::format("many{}", i);
+        here.directories.insert(std::format("{}/{}", kTop, one));
+        here.beneath[std::string{kTop}].push_back(one);
+        here.beneath[std::format("{}/{}", kTop, one)] = {"bin", "home", "tmp"};
+    }
+    expect(those(here.around()) == Names{"box"});
+    expect(completed(defined(), here.around()).environment.places.size() < 20uz);
+    here.links = {{"/home/me/.xlings/subos/current/bin", "/home/me/.xlings/subos/default/bin"}};
+    here.finds = {"/home/me/.xlings/subos/current/bin"};
+    expect(those(here.around()) == Names{"current", "default"});
+    expect(those(here.around("/home/me/.xlings/subos/other/bin/tool")) == Names{"current", "default", "other"});
+    here.finds = {"/usr/bin", "bin", "/home/me/.xlings/subos", "/home/me/.xlings/subos/gone/bin"};
+    expect(those(here.around()).empty());
+    // One that whoever asks does not have is not had by finding programs in it.
+    here.finds = {"/home/me/.xlings/subos/box/bin"};
+    auto around = here.around();
+    around.given = [](const subos::Place& p) { return !p.from.ends_with("/box"); };
+    expect(those(around).empty());
 }};
 
 UTest Surroundings__APersonsWordComesFirst{"Surroundings.APersonsWordComesFirst", tag{"run"}, clause{"RUN-DEFINITION"}, [] {

@@ -62,8 +62,9 @@ The project is the top of the git working tree the run is asked for in, or that 
 A **confined** run finds, and has nothing else:
 
 - the project, and what its environment and its program name;
-- the directories programs of the system cannot do without, and the tools of the person, read-only; what a tool keeps
-  for itself (`~/.cargo/registry`, `~/.npm`, …) is readable, and what is written there goes with the run;
+- the directories programs of the system cannot do without, and the tools of the person, read-only; of the environments
+  of xlings, those its `PATH` leads to; what a tool keeps for itself (`~/.cargo/registry`, `~/.npm`, …) is readable, and
+  what is written there goes with the run;
 - a home, `/tmp` and `/var/tmp` of its own;
 - the hosts that are named, through a proxy on its own loopback (`HTTPS_PROXY` and its like say where). A program that
   does not use the proxy reaches nothing;
@@ -95,7 +96,7 @@ time   = "2h"
 
 `luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
 at once, each with its line. A definition or a description of more than 64 KB, and a list of more than 1000 entries,
-the words of a program among them, is not taken.
+the words of a program among them, is not taken; a run has room for 60 directories.
 
 A file given to `--in` does not take the name of another environment: it is refused where it is called as a preset is, or
 as a file of `~/.luban/environments/` that says something else. A question about a run in it says that whoever asks has

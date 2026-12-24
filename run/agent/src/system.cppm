@@ -146,14 +146,15 @@ agents::Result<std::vector<agents::Run>> Agents_system::runs(bool ended, agents:
 }
 
 agents::Result<agents::RunId> Agents_system::start(const agents::Start& s) {
-    Request asks {.path = {}, .arguments = s.arguments, .work = s.work, .person = persons_name(), .line = {},
+    auto       variables = s.variables.empty() ? os::env::variables() : s.variables;
+    Request asks {.path = {}, .arguments = s.arguments, .work = s.work, .finds = finds_in(variables), .person = persons_name(), .line = {},
                   .definition = Text{std::format("agents/{}/agent.toml", s.agent), s.description}, .otherwise = s.otherwise};
     asks.line.as       = s.agent;
     asks.line.detached = true;
     const auto request = found(std::move(asks), home_);
     if (!request) return std::unexpected(theirs(request.error()));
     auto with = to_json(*request);
-    with["variables"] = s.variables.empty() ? os::env::variables() : s.variables;
+    with["variables"] = std::move(variables);
     with["by_itself"] = true;
     return ask("start", std::move(with)).transform([](const Json& said) { return said.at("run").get<RunId>(); });
 }
@@ -170,8 +171,9 @@ std::shared_ptr<agents::Terminal> Agents_system::terminal(agents::RunId run) {
 
 agents::Result<agents::RunId> Agents_system::run_skill(const std::filesystem::path& program, const std::filesystem::path& work, agents::As as) {
     const auto file = program.string();
-    auto       with = to_json(Request{.path = file, .arguments = {file}, .work = plain(work.string()), .line = {}});
-    with["variables"] = os::env::variables();
+    auto       variables = os::env::variables();
+    auto       with = to_json(Request{.path = file, .arguments = {file}, .work = plain(work.string()), .finds = finds_in(variables), .line = {}});
+    with["variables"] = std::move(variables);
     return ask("start", std::move(with), as).transform([](const Json& said) { return said.at("run").get<RunId>(); });
 }
 
@@ -187,11 +189,12 @@ agents::Result<int> Agents_system::try_apart(const std::filesystem::path& progra
         work    = record->work;
     }
     const auto file = program.string();
-    Request asks {.path = file, .arguments = {file}, .work = work, .person = with.value("person", std::string{}), .line = {},
+    const auto variables = with.value("variables", std::vector<std::string>{});
+    Request asks {.path = file, .arguments = {file}, .work = work, .finds = finds_in(variables), .person = with.value("person", std::string{}), .line = {},
                   .environment = Text{"check.toml", std::format("like = \"{}\"\n[bounds]\ntime = \"10m\"\n[keeps]\nchanges = \"discard\"\n", held_in ? "confined" : "branch")}};
     asks.line.in = asks.environment->name;
     auto request = to_json(asks);
-    request["variables"] = with.value("variables", std::vector<std::string>{});
+    request["variables"] = variables;
     const auto began = ask("start", std::move(request), as);
     if (!began) return std::unexpected(began.error());
     const auto ended  = ask("wait", {{"run", began->at("run")}}, as);

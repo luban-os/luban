@@ -39,16 +39,19 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
 // An environment of xlings has a home and a `/tmp` of its own beneath the directory the tools are in.
 UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnotherEnvironmentIsNotThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     Person     me;
-    const auto box = me.itself / ".xlings/subos/box";
+    const auto box = me.itself / ".xlings/subos/box", other = me.itself / ".xlings/subos/other";
+    write(other / "bin/tool", "another tool\n");
+    // The one programs are found in is the one that is there.
+    me.more.emplace_back("PATH", os::env::join_list(std::array{box / "bin", fs::path{"/usr/bin"}, fs::path{"/bin"}}));
     write(box / "home/notes", "a note\n");
     write(box / "tmp/notes", "a note\n");
     write(box / "bin/tool", "a tool\n");
     write(me.itself / ".xlings/.xlings.json", "{}\n");
     write(me.itself / ".m2/settings.xml", "a password\n");
     write(me.itself / ".m2/repository/one", "a library\n");
-    const Words looks {"read", (box / "home/notes").string(), ";", "read", (box / "tmp/notes").string(), ";", "read", (box / "bin/tool").string(), ";", "read", (me.itself / ".xlings/.xlings.json").string(), ";",
+    const Words looks {"read", (other / "bin/tool").string(), ";", "read", (box / "home/notes").string(), ";", "read", (box / "tmp/notes").string(), ";", "read", (box / "bin/tool").string(), ";", "read", (me.itself / ".xlings/.xlings.json").string(), ";",
                        "read", (me.itself / ".m2/settings.xml").string(), ";", "read", (me.itself / ".m2/repository/one").string()};
-    const Words sees {"nothing", "nothing", "a tool", "{}", "nothing", "a library"};
+    const Words sees {"nothing", "nothing", "nothing", "a tool", "{}", "nothing", "a library"};
     const auto  said = me.does({"--in", "confined"}, looks);
     expect(eq(lines(said.out), sees)) << said.out << said.err;
     // Neither from a run it asks for, nor by another name.
@@ -60,6 +63,19 @@ UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnother
     write(me.project / "file", "original\n");
     const auto there = me.does({"--in", "confined"}, {"read", "file", ";", "read", (box / "home/notes").string()});
     expect(eq(lines(there.out), (Words{"original", "nothing"}))) << there.out << there.err;
+}};
+
+// A start gives so many directories: that there are more is said, before anything has started.
+UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDirectories", tag{"confined"}, clause{"RUN-DEFINITION"}, [] {
+    const Person me;
+    std::string  files;
+    for (int i = 0; i < 70; ++i) {
+        fs::create_directories(me.itself / std::format("many/{}", i));
+        files += std::format("{{ at = \"~/many/{}\" }}, ", i);
+    }
+    me.defines("many", std::format("[has]\nfiles = [{}]\n", files));
+    const auto said = me.does({"--in", "many"}, {"where"});
+    expect(eq(said.status, 125) && said.err.contains("a run has room for 60") && said.err.contains("name one that holds several of them")) << said.out << said.err;
 }};
 
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
@@ -305,8 +321,9 @@ UTest Confined__MoreProgramsAreStartedBesideIt{"Confined.MoreProgramsAreStartedB
     const auto written = [&] { return last = me.does(in, {"read", "port"}), last.status == 0 && !last.out.starts_with("nothing"); };
     expect(fatal(eventually(written))) << last.status << last.out << last.err;
     const auto port = lines(last.out).front();
-    const auto said = me.does(in, {"read", "made", ";", "asks", port, ";", "say", "enough"});
+    const auto said = me.does(in, {"read", "made", ";", "asks", port});
     expect(eq(said.status, 0) && eq(lines(said.out), (Words{"by it", "served"}))) << said.out << said.err;
+    static_cast<void>(me.does(in, {"say", "enough"}));    // it ends the run by that, and may be ended with it
     expect(eq(first.wait()->shell_code(), 0) && eq(me.runs(true).size(), 1uz)) << "it is no run of its own";
     // One that would go on ends with the run, and that is said.
     RunId other = 0;

@@ -88,7 +88,7 @@ std::expected<Text, int> text_of(const std::string& name) {
 }
 
 std::expected<Wanted, int> wanted(const Typed& t) {
-    Request r {.path = {}, .arguments = t.words, .work = here(), .person = persons_name(), .line = {}, .file = {}, .environment = {}};
+    Request r {.path = {}, .arguments = t.words, .work = here(), .finds = finds_in(os::env::variables()), .person = persons_name(), .line = {}, .file = {}, .environment = {}};
     if (t.has("--branch")) r.line.files = "branch";
     r.line.in = t.value("--in");
     if (t.has("--agent")) r.line.agent = true;

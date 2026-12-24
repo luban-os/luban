@@ -98,20 +98,23 @@ Handle only_read(const Handle& directory) {
 }
 
 // The places of the environment, each a share, and the parts of them that are only read, each a share over its place;
-// in the order they are mounted in. The door is not among them: the machine has a luban of its own.
-std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, const Places& places) {
+// in the order they are mounted in. The door is not among them: the machine has a luban of its own. What is only read is
+// held so by the environment of the program that runs the machine (`held_there`), or else by its handle: not by both, for a
+// program has room for so many that are.
+std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, const Places& places, bool held_there) {
+    const auto to_read = [&](Handle directory) { return held_there ? std::move(directory) : only_read(directory); };
     std::vector<Shared> out;
     for (const auto& p : record.environment.places) {
         if (p.from.starts_with("luban:")) continue;
         const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
         if (held == places.held.end() || !held->directory.valid()) return refused(p.at, "was given no directory");
-        auto whole = p.write ? beneath(held->directory, ".") : only_read(held->directory);
+        auto whole = p.write ? beneath(held->directory, ".") : to_read(beneath(held->directory, "."));
         if (!whole.valid()) return refused(p.at, "cannot be shared with the machine: its directory cannot be opened");
         const auto at = in_a_machine(p.at);
         out.push_back({at, {}, p.write, std::move(whole)});
         if (!p.write) continue;
         for (const auto& path : p.read_only) {
-            auto part = only_read(beneath(held->directory, path));
+            auto part = to_read(beneath(held->directory, path));
             if (!part.valid()) return refused(p.at + "/" + path, "has no directory of its own there to hold");
             out.push_back({at + "/" + path, {}, false, std::move(part)});
         }
@@ -558,7 +561,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     if (!planned->machine) return refused("kernel", "is this system's own");
     notes.append_range(notes_of(*planned));
 
-    auto shared = shares_of(record, places);
+    auto shared = shares_of(record, places, planned->machine->outer.isolation != subos::Isolation::agreed);
     if (!shared) return std::unexpected(std::move(shared.error()));
     const auto owner = person();
     std::string cache;

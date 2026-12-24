@@ -23,6 +23,7 @@ struct Request {
     std::vector<std::string> arguments;    // the first is the name it is told it has
     std::vector<Through>     through;      // what starts it, where the system does not
     std::string              work;         // the directory it starts in
+    std::vector<std::string> finds;        // the directories programs are found in by their names: `finds_in` of its variables
     std::string              person;       // whose run it is; of a run asked for in another, that one's
     Asked                    line;         // what the command line says, without a program and without needs
     std::optional<Text>      file;         // a description it names
@@ -34,6 +35,7 @@ struct Request {
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     bool operator==(const Request&) const = default;
 };
+std::vector<std::string>            finds_in(const std::vector<std::string>& variables);
 Json                                to_json(const Request& request);
 std::expected<Request, std::string> read_request(const Json& json);
 
@@ -126,7 +128,7 @@ std::optional<Text> read_text(const Json& json, const char* name) {
 // What of a request is longer than is looked through.
 std::optional<std::string> too_much(const Request& r) {
     std::vector<std::pair<std::string_view, std::size_t>> lists {
-        {"arguments", r.arguments.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
+        {"arguments", r.arguments.size()}, {"finds", r.finds.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
     for (const auto& one : r.through) lists.emplace_back("through.command", one.command.size());
     for (const auto& [name, entries] : lists)
         if (entries > kMostListed) return std::format("`{}` lists {} entries: at most {} are taken", name, entries, kMostListed);
@@ -361,6 +363,7 @@ private:
             .home    = home_.person_home,
             .typed   = typed(),
             .program = request_.path,
+            .finds   = request_.finds,
             .through = programs_ | std::views::transform([](const Through& t) { return t.command.front(); }) | std::ranges::to<std::vector<std::string>>(),
             .luban   = luban_files(),
             .cache   = loaders_cache(home_.person_home),
@@ -395,6 +398,11 @@ private:
             if (from.as || from.agent.value) skills(e);
             if (from.as) own_sessions(e);
         }
+        // A start gives a program at most 64 directories (openkal), and a machine takes some of them for itself.
+        constexpr std::size_t kMostPlaces = 60;
+        if (e.places.size() > kMostPlaces)
+            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), kMostPlaces),
+                              "name one that holds several of them"});
         weaker_where_it_must(e);
     }
 
@@ -561,8 +569,21 @@ private:
 
 }  // namespace
 
+std::vector<std::string> finds_in(const std::vector<std::string>& variables) {
+    constexpr std::string_view kPath = "PATH=";    // in any letters: Windows' own is `Path`
+    const auto path = std::ranges::find_if(variables, [&](std::string_view v) {
+        return v.size() > kPath.size() && std::ranges::equal(v.substr(0, kPath.size()), kPath, [](char a, char b) { return (a >= 'a' && a <= 'z' ? a - ('a' - 'A') : a) == b; });
+    });
+    std::vector<std::string> out;
+    if (path == variables.end()) return out;
+    for (const auto& directory : mcpplibs::os::env::split_list(std::string_view{*path}.substr(kPath.size())))
+        if (const auto text = plain(directory.string()); subos::absolute_path(text) && is_text(text) && !std::ranges::contains(out, text) && out.size() < kMostListed) out.push_back(text);
+    return out;
+}
+
 Json to_json(const Request& r) {
     Json out {{"path", r.path}, {"arguments", r.arguments}, {"work", r.work}, {"person", r.person}, {"line", to_json(r.line)}};
+    if (!r.finds.empty()) out["finds"] = r.finds;
     if (!r.through.empty()) out["through"] = to_json(r.through);
     if (!r.once.empty()) out["once"] = r.once;
     if (r.definition) out["definition"] = {{"name", r.definition->name}, {"text", r.definition->text}};
@@ -577,7 +598,7 @@ Json to_json(const Request& r) {
 std::expected<Request, std::string> read_request(const Json& json) {
     try {
         Request out {.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
-                       .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .person = json.value("person", std::string{}),
+                       .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .finds = json.value("finds", std::vector<std::string>{}), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
                        .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
@@ -598,6 +619,7 @@ std::expected<Choice, Problems> choose(const Home& home, const Request& request,
     auto named = request;
     if (const auto* within = before.parent ? before.parent : before.asker) {
         for (auto* path : {&named.path, &named.work}) *path = at_its_name(*within, std::move(*path));
+        for (auto& directory : named.finds) directory = at_its_name(*within, std::move(directory));
         for (auto& one : named.through)
             if (!one.command.empty()) one.command.front() = at_its_name(*within, std::move(one.command.front()));
     }

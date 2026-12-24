@@ -27,6 +27,7 @@ struct Around {
     std::string              home;       // the person's directory; empty where none is known
     std::string              typed;      // the run's program as it was asked for, and the file that is outside; may be empty
     std::string              program;
+    std::vector<std::string> finds;      // the directories programs are found in by their names
     std::vector<std::string> through;    // the files that start it, where the system does not
     std::vector<std::string> luban;      // the files this program is started from
     std::string              cache;      // what the loader of images keeps of them, to start them sooner; may be empty
@@ -125,15 +126,14 @@ public:
             if (around_.given(p)) add(std::move(p));
         }
     }
-    // Where a directory that was given holds more than was meant, the rest of it is covered by nothing.
+    // Where a directory that was given holds more than was meant, the rest of it is covered by nothing. Of the directories a
+    // `*` stands for those alone are there that hold a program the run starts or finds: one cover for all the others.
     void only(const std::map<std::string, std::vector<std::string>, std::less<>>& shown) {
         for (const auto& [name, those] : shown) {
             const auto star = name.ends_with("/*");
             const auto top  = at_home(star ? std::string_view{name}.substr(0, name.size() - 2) : std::string_view{name}, around_.home);
             if (top.starts_with('~') || top.empty() || std::ranges::none_of(e_.places, [&](const Place& p) { return p.from == std::string{kHost} + p.at && subos::below(top, p.at); })) continue;
-            std::vector<std::string> each {top};
-            if (star) each = around_.in(top) | std::views::transform([&](const auto& one) { return top + "/" + one; }) | std::ranges::to<std::vector<std::string>>();
-            for (const auto& directory : each)
+            for (const auto& directory : star ? in_use(top) : std::set{top})
                 for (const auto& one : around_.in(directory))
                     if (const auto at = directory + "/" + one; !std::ranges::contains(those, one)) add({.at = at, .from = std::string{kEmpty} + at});
         }
@@ -182,6 +182,23 @@ public:
     static constexpr std::string_view kOfTheProgram = "the program", kOfTheDefinition = "the environment";
 
 private:
+    std::set<std::string> in_use(const std::string& top) {
+        std::set<std::string> out;
+        const auto holds = [&](const std::string& path) {
+            const auto rest = subos::below(path, top);
+            if (!rest || rest->empty()) return;
+            const auto one = std::format("{}/{}", top, rest->substr(0, rest->find('/')));
+            const Place p {.at = one, .from = std::string{kHost} + one};
+            if (around_.there(one) && (std::ranges::contains(e_.places, one, &Place::at) || around_.given(p))) out.insert(one);
+        };
+        for (const auto& p : e_.places) holds(p.at);    // what was named there already
+        for (const auto* files : {&around_.finds, &around_.through, &around_.luban})
+            for (const auto& f : *files) holds(f), holds(around_.real(f));
+        holds(around_.program), holds(around_.real(around_.program));
+        add({.at = top, .from = std::string{kEmpty} + top});
+        for (const auto& one : out) add({.at = one, .from = std::string{kHost} + one});
+        return out;
+    }
     // Whether the program finds the file at `path` in this place, where it does not lie in one further in.
     bool gives(const Place& p, const std::string& path) const {
         if (!subos::below(path, p.at) || p.from.starts_with(kOwn)) return false;

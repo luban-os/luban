@@ -20,9 +20,11 @@ using Words = std::vector<std::string>;
 constexpr std::string_view kMachine = "[has]\nkernel = \"linux\"\n";
 void defines_box(const Luban& me) { write(me.home.environments() / "box.toml", kMachine); }
 
-// Where nothing can make a machine here, what is missing; where something else fails, the case does.
-void have_machines(const Luban& me) {
-    static const std::string without = [&]() -> std::string {
+// Where nothing can make a machine here, what is missing; where something else fails, the case does. It is asked in a home
+// that is no case's: the programs that serve one have the variables of whoever came first.
+void have_machines() {
+    static const std::string without = []() -> std::string {
+        const Luban me;
         defines_box(me);
         auto words = agent("exit", {"0"});
         words.insert(words.begin(), {"run", "--in", "box", "--"});
@@ -45,7 +47,7 @@ void have_machines(const Luban& me) {
 struct Inside : Person {
     Inside() {
         write(itself / "out/.kept", "");
-        have_machines(*this);
+        have_machines();
     }
     // The same definition, here and in a machine: `<name>` and `<name>-box`.
     void both(std::string_view name, const std::string& files, const std::string& more_of_it = {}) const {
@@ -65,7 +67,7 @@ Words others(const std::string& text) {
 struct Anywhere : Luban {
     fs::path project = here / "app";
     Anywhere() {
-        have_machines(*this);
+        have_machines();
         defines_box(*this);
         write(project / "file", "original\n");
     }
@@ -139,6 +141,44 @@ UTest Machine__WhatAPersonNamesIsGivenThereAsHere{"Machine.WhatAPersonNamesIsGiv
     expect(eq(others(there.out), others(here.out))) << there.out << there.err;
     expect(!fs::exists(me.itself / "notes/two") && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
     expect(there.err.contains("OTHER_API_KEY") && !there.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << there.err;
+}};
+
+// A start gives so many directories and a machine has room for so many devices: the environments a person has with xlings may
+// be more.
+UTest Machine__AnyNumberOfOtherEnvironmentsIsLeftOut{"Machine.AnyNumberOfOtherEnvironmentsIsLeftOut", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-CONFINED"}, [] {
+    Inside     me;
+    const auto box = [&](int i) { return me.itself / std::format(".xlings/subos/box{}", i); };
+    auto       path = os::env::split_list(os::env::get("PATH").value_or(""));
+    path.insert(path.begin(), box(39) / "bin");
+    me.more.emplace_back("PATH", os::env::join_list(path));
+    for (int i = 0; i < 40; ++i) {
+        write(box(i) / "home/notes", "a note\n");
+        write(box(i) / "tmp/notes", "a note\n");
+        write(box(i) / "bin/tool", "a tool\n");
+    }
+    me.both("plain", "");
+    const Words steps {"list", (me.itself / ".xlings/subos").string(), ";", "list", (box(39) / "tmp").string(), ";", "read", (box(39) / "bin/tool").string(), ";", "write", (box(39) / "home/mine").string(), "x"};
+    const auto here  = me.does({"--in", "plain"}, steps);
+    const auto there = me.does({"--in", "plain-box"}, steps);
+    expect(eq(lines(there.out), (Words{"box39", "a tool"}))) << there.out << there.err;
+    expect(eq(there.out, here.out) && eq(there.status, here.status) && !fs::exists(box(39) / "home/mine")) << here.err << there.err;
+}};
+
+// Whoever has many tools has many directories: a machine has room for as many as a run here.
+UTest Machine__HasRoomForWhatARunHereHas{"Machine.HasRoomForWhatARunHereHas", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-DEFINITION"}, [] {
+    const Inside me;
+    std::string  files;
+    for (int i = 0; i < 40; ++i) {
+        const auto one = std::format("many/{}", i);
+        write(me.itself / one / "file", std::format("the {}th\n", i));
+        files += std::format("{{ at = \"~/{}\" }}, ", one);
+    }
+    me.both("many", std::format("files = [{}]\n", files));
+    const Words steps {"read", (me.itself / "many/0/file").string(), ";", "read", (me.itself / "many/39/file").string(), ";", "write", (me.itself / "many/39/new").string(), "x"};
+    const auto here  = me.does({"--in", "many"}, steps);
+    const auto there = me.does({"--in", "many-box"}, steps);
+    expect(eq(there.out, "the 0th\nthe 39th\n")) << there.out << there.err;
+    expect(eq(there.out, here.out) && eq(there.status, here.status) && !fs::exists(me.itself / "many/39/new")) << here.err << there.err;
 }};
 
 UTest Machine__ItsToolsAreThereAsHere{"Machine.ItsToolsAreThereAsHere", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-TOOLS"}, [] {

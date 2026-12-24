@@ -25,7 +25,8 @@ apart = ["~/.mcpp", "~/.cargo/registry", "~/.npm/_cacache", "~/go/pkg", "~/.grad
          "~/.m2/repository", "~/.nuget/packages"]
 
 # Directories above that hold more than tools: beneath each, only those named here are shown, and of the others that
-# there is one. `*` is each directory there: an environment of xlings has a home of its own in it.
+# there is one. `*` is each directory there that programs are found in, and no other is there: an environment of xlings has
+# a home of its own in it, and a person may have many.
 [only]
 "~/.xlings"         = ["abi.gen", "bin", "config", "data", "domains", "subos"]
 "~/.xlings/subos/*" = [".shim-view", "bin", "content", "etc", "generations", "lib", "lib64", "share", "shim-records", "subos", "usr"]
