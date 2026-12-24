@@ -90,6 +90,9 @@ namespace {
 
 constexpr std::size_t kClosed = 100;     // that are over and still told of
 constexpr std::size_t kRead   = 4000;    // bytes: who answers a question has read it, and one that is longer is not asked
+constexpr std::size_t kShown  = 64 << 10;    // bytes: of what a program that would be started would have, likewise
+// Questions that wait at once, of one asker and in all: the owner answers them one by one.
+constexpr std::ptrdiff_t kOfOne = 20, kWaiting = 200;
 constexpr std::string_view kAnswered = "was answered already, and is the owner's to change";
 constexpr std::string_view kStates[] = {"waits", "let", "denied"};
 
@@ -204,8 +207,16 @@ std::expected<void, Problems> Authority::judge(const Act& act, const openas::Act
         for (auto at = what.find(kItsNumber); at != what.npos; at = what.find(kItsNumber)) what.replace(at, kItsNumber.size(), std::to_string(book_.next));
         if (what.size() > kRead)
             return refused(std::string{act.verb.name}, std::format("needs the owner's word, and is said in {} bytes: nobody reads more than {} before they answer", what.size(), kRead), "put what is long into a file, and ask with its name");
+        const auto waits = [](const Question& q) { return q.state == Question::State::waits; };
+        if (std::ranges::count_if(book_.all, [&](const Question& q) { return waits(q) && q.who == who; }) >= kOfOne)
+            return refused(std::string{act.verb.name}, std::format("needs the owner's word, and {} questions of yours wait already", kOfOne), "`luban deny <number>` takes one back");
+        if (std::ranges::count_if(book_.all, waits) >= kWaiting)
+            return refused(std::string{act.verb.name}, std::format("needs the owner's word, and {} questions wait already", kWaiting), "`luban may` lists them");
+        auto shown = would ? would() : Json{};
+        if (const auto size = shown.dump(-1, ' ', false, Json::error_handler_t::replace).size(); size > kShown)
+            return refused(std::string{act.verb.name}, std::format("needs the owner's word, and what it would have is said in {} bytes: nobody reads more than {} before they answer", size, kShown), "state less, or name a directory rather than each file in it");
         Book next = book_;
-        next.all.push_back({.id = next.next++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .would = would ? would() : Json{}, .run = run, .asked = now()});
+        next.all.push_back({.id = next.next++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .would = std::move(shown), .run = run, .asked = now()});
         if (auto kept = keep(std::move(next)); !kept) return kept;
         same = std::prev(book_.all.end());
         if (asks) asks(*same);

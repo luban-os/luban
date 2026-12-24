@@ -588,6 +588,50 @@ UTest Authority__AnAnswerHoldsWhateverIsLeft{"Authority.AnAnswerHoldsWhateverIsL
     expect(eq(starts({"--memory", "1G"}, {"--memory", "100M"}).status, kAsked));
 }};
 
+// What waits for the owner is what a person can go through: so many questions of one asker, and so much in each.
+UTest Authority__SoMuchWaitsForTheOwnerAndNoMore{"Authority.SoMuchWaitsForTheOwnerAndNoMore", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    // More of what it would have than anybody reads, though the question itself is short.
+    Words much {"run", "--beside", "--branch"};
+    for (int i = 0; i < 300; ++i) much.append_range(Words{"--hide-secrets-in", std::format("{}{}", std::string(240, 'm'), i)});
+    much.push_back("--");
+    much.append_range(agent("exit", {"0"}));
+    const auto refused = asks(luban, "dev", much);
+    expect(ne(refused.status, 0) && ne(refused.status, kAsked) && refused.err.contains("what it would have is said in")) << refused.out << refused.err;
+    expect(questions(luban).empty());
+
+    write(luban.home.root / "may.toml", "grants = [\"agent:dev=read#services\"]\n");
+    Words as_dev {"run", "--as", "dev", "--"};
+    as_dev.append_range(agent("count", {(luban.here.parent_path() / "dev").string()}));
+    auto how = luban.how(as_dev);
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    RunId asker = 0;
+    expect(fatal(works.has_value() && eventually([&] {
+        for (const auto& [id, r] : luban.runs(false))
+            if (r.actor.contains("agent:dev")) asker = id;
+        return asker != 0;
+    })));
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    const auto restart = [&](int n) { return manager->ask("service-restart", {{"name", std::format("service-{}", n)}, {"for", asker}}); };
+    for (int i = 1; i <= 20; ++i) {
+        const auto one = restart(i);
+        expect(fatal(!one.has_value() && run::question_in(one.error()))) << i << ' ' << said(one);
+    }
+    const auto more = restart(21);
+    expect(!more.has_value() && !run::question_in(more.error()) && run::text_of(more.error()).contains("20 questions of yours wait already")) << said(more);
+    // Asked again it is the same question, and one that is answered makes room.
+    const auto same = restart(1);
+    expect(!same.has_value() && run::question_in(same.error())) << said(same);
+    expect(eq(questions(luban).size(), 20uz) && eq(luban({"deny", "1"}).status, 0));
+    const auto room = restart(21);
+    expect(!room.has_value() && run::question_in(room.error())) << said(room);
+    write(luban.here.parent_path() / "dev.enough", "");
+    static_cast<void>(works->wait());
+}};
+
 // What a run was passed on is its own, and that of those above it: another that is called the same has nothing of it.
 UTest Authority__WhatIsPassedOnIsOfThatRun{"Authority.WhatIsPassedOnIsOfThatRun", tag{"authority"}, clause{"RUN-MAY"}, [] {
     const Luban luban;
