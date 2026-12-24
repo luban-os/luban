@@ -254,6 +254,42 @@ UTest Confined__AHostIsReachedByItsName{"Confined.AHostIsReachedByItsName", tag{
     expect(eq(lines(none.out), (Words{"unset", "nobody"}))) << none.out;
 }};
 
+// What is judged by its end and connected to by its beginning would be two hosts. A program may ask luban itself, with no
+// proxy between.
+UTest Confined__WhatIsNoHostsNameLeadsNowhere{"Confined.WhatIsNoHostsNameLeadsNowhere", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
+    Person   me;
+    Upstream person;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    me.defines("net", "[has]\nconnect = [\"*.below.test\"]\n");
+    const auto asks = [&](std::string_view host) {
+        Words words {"run", "--in", "net", "--"};
+        words.append_range(agent("raw", {"connect", std::format(R"({{"host":"{}","port":443,"tunnel":true}})", host)}));
+        auto how = me.how(std::move(words));
+        how.cwd  = me.project;
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        return std::pair{done->status.shell_code(), done->out};
+    };
+    for (const auto* host : {R"(evil.test\u0000.below.test)", R"(evil.test .below.test)", R"(evil.test:80\r\nX: .below.test)", R"(evil.test:80.below.test)", R"(\u001b[2J.below.test)", ""}) {
+        const auto [status, said] = asks(host);
+        expect(eq(status, 1) && said.contains("is no name of a host")) << host << said;
+    }
+    expect(eq(person.asked(), Words{}));
+    expect(eq(asks("one.below.test").first, 0) && eq(person.asked(), Words{"CONNECT one.below.test:443"}));
+}};
+
+// What a run asked for is written down, each host once; one that asks for ever more of them fills neither the journal nor
+// the manager.
+UTest Confined__HostsAreWrittenDownUpToANumber{"Confined.HostsAreWrittenDownUpToANumber", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
+    const Person me;
+    me.defines("net", "[has]\nconnect = [\"example.org\"]\n");
+    expect(eq(me.does({"--in", "net"}, {"knocks", "1020"}).out, "1020\n"));
+    int hosts = 0, more = 0;
+    for (const auto& line : lines(read(me.home.journal()))) hosts += line.contains("not connected"), more += line.contains("more hosts");
+    expect(eq(hosts, 1000) && eq(more, 1));
+}};
+
 UTest Confined__MoreProgramsAreStartedBesideIt{"Confined.MoreProgramsAreStartedBesideIt", tag{"confined"}, clause{"RUN-JOIN"}, [] {
     const Person me;
     auto words = agent("does", {"write", "made", "by it\n", ";", "serves", "port", ";", "await", "enough"});

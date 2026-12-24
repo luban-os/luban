@@ -40,7 +40,7 @@ struct Held {
     std::vector<std::string>   variables;    // of one whose guard was started here, until its program has started
     Proxies                    proxies;      // the person's, for a run that reaches hosts by luban's
     Problems                   refused;      // why the luban in its environment did not start its program
-    std::set<std::string>      reached;      // the hosts it was connected to, each written down once
+    std::set<std::string>      reached;      // the hosts it asked for that are written down, each once
     std::uint64_t              looks { 0 };  // the bytes of its memory limit that a look at its files has
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
     Taking                     taking;

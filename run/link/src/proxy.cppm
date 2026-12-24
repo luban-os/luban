@@ -16,6 +16,11 @@ struct Wanted_host {
 // The longest head of a request that is read.
 inline constexpr std::size_t kLongestHead = 64 * 1024;
 
+// Whether that can be what a host is called: a name's letters, digits, `-`, `_` and `.`, or an address of IPv6, which has no
+// dot. What holds anything else is judged, written down and connected to nowhere: each who read it could take another
+// part of it for the host.
+bool names_a_host(std::string_view text);
+
 // A request's head, with the empty line at its end; else the status it is answered with.
 std::expected<Wanted_host, int> read_request_head(std::string_view head);
 
@@ -65,7 +70,7 @@ std::optional<std::pair<std::string, std::uint16_t>> authority(std::string_view 
         name = text.substr(0, colon);
         port = text.substr(colon + 1);
     }
-    if (name.empty() || name.size() > 253 || name.contains('@')) return std::nullopt;
+    if (!names_a_host(name)) return std::nullopt;
     std::uint16_t number = otherwise;
     if (!port.empty()) {
         const auto [end, wrong] = std::from_chars(port.data(), port.data() + port.size(), number);
@@ -79,6 +84,13 @@ std::optional<std::pair<std::string, std::uint16_t>> authority(std::string_view 
 }
 
 }  // namespace
+
+bool names_a_host(std::string_view text) {
+    const auto digit         = [](char c) { return c >= '0' && c <= '9'; };
+    const auto of_a_name     = [&](char c) { return digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_' || c == '.'; };
+    const auto of_an_address = [&](char c) { return digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':'; };
+    return !text.empty() && text.size() <= 253 && (std::ranges::all_of(text, of_a_name) || std::ranges::all_of(text, of_an_address));
+}
 
 std::expected<Wanted_host, int> read_request_head(std::string_view head) {
     const auto line = head.substr(0, head.find("\r\n"));

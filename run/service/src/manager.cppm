@@ -64,6 +64,7 @@ constexpr auto kGoing   = 8s;       // for the last answers; luban-init waits a 
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
 constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
 constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal of its own last
+constexpr std::size_t kHosts = 1000;    // that one run asked for and are written down; of more it is said that there are
 
 // What can be said of a taking, as `luban take` names it.
 constexpr std::array<std::string_view, 4> kHow = {"ignored", "mine", "theirs", "marks"};
@@ -806,8 +807,10 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
         const auto& e = r.environment;
         auto&       h = board_.held[id];
         const bool may = e.network == subos::Network::all || (e.network == subos::Network::named && named(e.hosts, host));
-        if (h.reached.insert(std::format("{}{}", may ? "" : "not ", host)).second)
-            board_.note(luban::journal::Kind::Net, may ? "connected" : "not connected", r, {{"host", host}, {"port", port}});
+        if (h.reached.size() <= kHosts && h.reached.insert(std::format("{}{}", may ? "" : "not ", host)).second) {
+            if (h.reached.size() <= kHosts) board_.note(luban::journal::Kind::Net, may ? "connected" : "not connected", r, {{"host", host}, {"port", port}});
+            else board_.note(luban::journal::Kind::Net, "more hosts than are written down", r);
+        }
         if (!may) return refused(host, std::format("is not a host run {} may reach", id), std::string{kNotNamed});
         proxy = proxy_for(h.proxies, host, with.value("tunnel", true));
     }
@@ -1018,6 +1021,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "connect") {
         if (!from) return refused("the network", "is a person's own to use");
         const auto host = with.value("host", std::string{});
+        if (!names_a_host(host)) return refused("what was asked for", "is no name of a host");
         if (const auto yes = judge("connect", host, true, host, std::format("connect to {}", host), from); !yes) return std::unexpected(yes.error());
         return connect(*from, with, out);
     }

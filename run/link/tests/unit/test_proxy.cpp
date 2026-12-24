@@ -26,6 +26,19 @@ UTest Proxy__ARequestSaysWhichHostItWants{"Proxy.ARequestSaysWhichHostItWants", 
         expect(eq(asks(wrong), "400")) << wrong;
 }};
 
+// What is judged by its end and connected to by its beginning would be two hosts: a name has none but its own signs.
+UTest Proxy__AHostIsOneName{"Proxy.AHostIsOneName", tag{"run"}, clause{"RUN-NETWORK"}, [] {
+    using namespace std::string_literals;
+    for (const auto& one : {"example.org"s, "a-b.c_d.1"s, "127.0.0.1"s, "::1"s, "fe80::a:1"s, "x"s, std::string(253, 'a')}) expect(names_a_host(one)) << one;
+    for (const auto& none : {""s, "evil\0.example.org"s, "evil .example.org"s, "evil\n.example.org"s, "evil\r\n.example.org"s, "evil\x1b[2J.example.org"s, "evil\xc3\xa9.org"s, "evil/x.org"s,
+                             "evil:80.example.org"s, "1.2.3.4:80.de"s, "me@example.org"s, "*.example.org"s, "a,b"s, "a%b"s, std::string(254, 'a')})
+        expect(!names_a_host(none)) << none;
+    for (const auto& between : {"\0"s, "\n"s, "\r"s, "\t"s, "\x1b"s, "\xc3\xa9"s, " "s}) {
+        expect(eq(asks("CONNECT evil" + between + ".example.org:443 HTTP/1.1\r\n\r\n"), "400"));
+        expect(eq(asks("GET http://evil" + between + ".example.org/ HTTP/1.1\r\n\r\n"), "400"));
+    }
+}};
+
 UTest Proxy__WhatGoesOnIsOneRequestOfItsHosts{"Proxy.WhatGoesOnIsOneRequestOfItsHosts", tag{"run"}, clause{"RUN-NETWORK"}, [] {
     const auto w = read_request_head("POST http://example.org/a?b=c HTTP/1.1\r\nHost: example.org\r\nProxy-Authorization: secret\r\nConnection: keep-alive\r\n"
                                      "Proxy-Connection: keep-alive\r\nContent-Length: 3\r\n\r\n");
@@ -37,11 +50,11 @@ UTest Proxy__WhatGoesOnIsOneRequestOfItsHosts{"Proxy.WhatGoesOnIsOneRequestOfIts
 
 UTest Proxy__AnyBytesHaveAnAnswer{"Proxy.AnyBytesHaveAnAnswer", tag{"run"}, clause{"RUN-NETWORK"}, [] {
     std::mt19937 random {20261224};
-    constexpr std::string_view parts[] = {"CONNECT ", "GET ", "http://", "a", ":", "443", "[", "]", " ", "HTTP/1.1", "\r\n", "\r\n\r\n", "/", "?", "@", "\0", "Connection", "\xff"};
+    constexpr std::string_view parts[] = {"CONNECT ", "GET ", "http://", "a", ":", "443", "[", "]", " ", "HTTP/1.1", "\r\n", "\r\n\r\n", "/", "?", "@", {"\0", 1}, "Connection", "\xff"};
     for (int round = 0; round < 50'000; ++round) {
         std::string head;
         for (auto n = random() % 9; n > 0; --n) head += parts[random() % std::size(parts)];
-        if (const auto w = read_request_head(head); w) expect(!w->name.empty() && w->port != 0 && w->name.size() <= 253);
+        if (const auto w = read_request_head(head); w) expect(names_a_host(w->name) && w->port != 0);
     }
 }};
 

@@ -407,7 +407,8 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`, `say <file>` (makes it),
-// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `serves <file>` (one that
+// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
+// many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback). The status is 0, or the number of
 // the step that was not done.
 const child kDoes{"does", [](std::vector<std::string> a) {
@@ -443,7 +444,11 @@ const child kDoes{"does", [](std::vector<std::string> a) {
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
-        else if (what == "serves") {
+        else if (what == "knocks") {
+            int refused = 0;
+            for (int i = std::stoi(word(1)); i > 0; --i) refused += sent_through(os::env::get("https_proxy").value_or(""), std::format("{}.test", i), "x").contains(" 403 ");
+            std::println("{}", refused);
+        } else if (what == "serves") {
             auto at = os::net::loopback_listener::listen();
             done = at.has_value();
             if (done) std::ofstream{word(1)} << at->port();
