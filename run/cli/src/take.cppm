@@ -369,7 +369,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (outside.in_a_run()) {
         // What is not in this one's own hands on both sides luban takes itself, outside.
         const Json  ask {{"run", run}, {"json", how.json}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
-        const auto  said = outside.ask("bring", ask, Lent{}.handles(), nullptr, kLong);
+        const auto  said = outside.ask("bring", ask, Lent{{.input = false}}.handles(), nullptr, kLong);
         if (!said) return refuse(kNothing, said.error(), how.json);
         if (!said->value("yourself", false)) return said->value("status", kNo);
     }

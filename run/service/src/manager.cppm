@@ -416,6 +416,12 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
     if (theirs && !(from && !with.value("beside", false) && held_to_nothing(*from))) return refused("its guard", "is luban's to start");
     const auto begun = begin(with, from, by_luban);
     if (!begun) return std::unexpected(begun.error());
+    if (theirs) {
+        // With where this luban is at home: by the variables of whoever asks it could be elsewhere.
+        auto given = to_json(begun->record);
+        given["home"] = {{"root", board_.home.root.string()}, {"person", board_.home.person_home}};
+        return given;
+    }
     if (begun->again) return to_json(begun->record);
     const auto id = begun->record.id;
     {
@@ -424,7 +430,6 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
         const std::scoped_lock held{board_.lock};
         board_.held[id].variables = beside ? os::env::variables() : with.value("variables", std::vector<std::string>{});
     }
-    if (theirs) return to_json(begun->record);
     const std::vector<std::string> guard {"__guard", std::to_string(id)};
     std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
     if (begun->record.detached) {

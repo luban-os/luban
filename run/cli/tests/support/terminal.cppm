@@ -20,11 +20,11 @@ public:
         program_ = std::move(*started);
         expect(fatal(eventually([&] { return there(); })));
     }
-    // Whether this is shown, after what was waited for before.
+    // Whether this is shown, after what was waited for before; also with the end of the program there.
     bool shows(std::string_view text) {
         return eventually([&] {
-            if (!there()) return false;
-            if (const auto piece = way_->read(20ms)) shown_ += piece->bytes;
+            if (const auto piece = way_ ? way_->read(20ms) : std::nullopt) shown_ += piece->bytes;
+            else static_cast<void>(there());
             const auto at = shown_.find(text, seen_);
             if (at != shown_.npos) seen_ = at + text.size();
             return at != shown_.npos;

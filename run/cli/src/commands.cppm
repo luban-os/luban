@@ -154,17 +154,14 @@ int not_started(const Problems& why, const Wanted& w, bool json) {
     return status == kAsked ? kAsked : w.request.path.empty() ? kNotFound : kFailed;
 }
 
-// The guard of a run that was asked for elsewhere, or by this program.
-int guard_of(RunId id) {
-    const auto home = Home::of_this_person();
-    if (!home) return kFailed;
-    auto post = Post::open(*home);
+// This program is the guard of a run it asked for in another: what it was told, and where that luban is at home.
+int guard_here(const Json& told) {
+    const Home home {.root = told.at("home").at("root").get<std::string>(), .person_home = told.at("home").at("person").get<std::string>()};
+    const auto record = read_record(told);
+    if (!record) return misunderstood(record.error()), kFailed;
+    auto post = Post::open(home);
     if (!post) return say("this guard found no manager", post.error()), kFailed;
-    const auto taken = post->manager().ask("take", {{"run", id}});
-    if (!taken) return say(std::format("run {} is not there", id), taken.error()), kFailed;
-    const auto record = read_record(*taken);
-    if (!record) return kFailed;
-    return guard(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
+    return guard(home, *post, *record, variables());
 }
 
 // A run asked for inside another, or one that goes on by itself: the manager starts its guard. At a terminal that is for the
@@ -179,8 +176,8 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (!w.detached && !here) streams.emplace();
     const auto started = outside.ask("start", with, streams ? streams->handles() : Handles{});
     if (!started) return not_started(started.error(), w, json);
+    if (here) return guard_here(*started);
     const auto id = started->at("run").get<RunId>();
-    if (here) return guard_of(id);
     if (w.detached) {
         if (json) std::println("{}", started->dump());
         else std::println("{}", id);
@@ -240,7 +237,13 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
         with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
         if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
     }
-    Lent streams {in_a_machine};
+    Lent streams {{.piped = in_a_machine}};
+    // The terminal is as it was before anything is said there.
+    const auto gives = [&](std::string_view what, const Problems& why, int status) {
+        streams.over();
+        passing.reset();
+        return refuse(what, why, json), status;
+    };
     auto&      node = *manager.node();
     const auto what = with.dump(-1, ' ', false, Json::error_handler_t::replace);
     const auto ask_it = [&] { return node.call_with(at(kInsideStart), what, streams.handles(), std::chrono::seconds{30}); };
@@ -251,9 +254,9 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
         if (!now || now->value("state", std::string{}) == name_of(State::ended)) break;
         std::this_thread::sleep_for(std::chrono::milliseconds{20});
     }
-    if (!said) return refuse("nothing was started", {{std::format("run {}", *run), "has no luban in its environment that answers", {}}}, json), kFailed;
+    if (!said) return gives("nothing was started", {{std::format("run {}", *run), "has no luban in its environment that answers", {}}}, kFailed);
     const auto started = joined(*said, nullptr);
-    if (!started) return refuse("nothing was started", started.error(), json), kNotStarted;
+    if (!started) return gives("nothing was started", started.error(), kNotStarted);
     const auto which = started->dump();
     std::jthread asking;
     const std::stop_callback ask {os::interrupt::token(), [&] { asking = std::jthread([&] { static_cast<void>(node.call(at(kInsideAsk), which)); }); }};
@@ -268,7 +271,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
                 static_cast<void>(node.call(at(kInsideResize), Json{{"number", number}, {"columns", now->columns}, {"rows", now->rows}}.dump()));
             }
         });
-    const auto went = [&] { return streams.over(), refuse("the program was ended", {{std::format("run {}", *run), "has ended, and what was started beside its program with it", {}}}, json), kWentWithTheRun; };
+    const auto went = [&] { return gives("the program was ended", {{std::format("run {}", *run), "has ended, and what was started beside its program with it", {}}}, kWentWithTheRun); };
     for (;;) {
         auto told = node.call_with(at(kInsideWait), which, {}, std::chrono::seconds{30});
         if (!told) {
@@ -279,7 +282,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
             continue;
         }
         const auto ended = joined(*told, nullptr);
-        if (!ended) return refuse("how it ended is not known", ended.error(), json), kFailed;
+        if (!ended) return gives("how it ended is not known", ended.error(), kFailed);
         if (ended->contains("status")) return streams.over(), (*ended)["status"].get<int>();
         if (ended->contains("went")) return went();
     }
@@ -319,6 +322,21 @@ int run(const Typed& t) {
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
     return guard(*home, *post, *record, variables());
+}
+
+// The guard of a run asked for elsewhere.
+int guard_of(const std::string& number) {
+    const auto home = Home::of_this_person();
+    if (!home) return kFailed;
+    auto post = Post::open(*home);
+    if (!post) return say("this guard found no manager", post.error()), kFailed;
+    RunId id = 0;
+    std::from_chars(number.data(), number.data() + number.size(), id);
+    const auto taken = post->manager().ask("take", {{"run", id}});
+    if (!taken) return say(std::format("run {} is not there", number), taken.error()), kFailed;
+    const auto record = read_record(*taken);
+    if (!record) return kFailed;
+    return guard(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
 }
 
 // ── what a person reads ──────────────────────────────────────────────
@@ -600,7 +618,7 @@ bool of_a_system(std::string_view command, std::span<const std::string> rest) {
 }  // namespace
 
 int luban(std::vector<std::string> words) {
-    if (words.size() == 2 && words.front() == "__guard") return guard_of(number_of(words[1]).value_or(0));
+    if (words.size() == 2 && words.front() == "__guard") return guard_of(words[1]);
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
 
     // The command is the first word that is no option: `--as` and its like, before it, are luban-native's.

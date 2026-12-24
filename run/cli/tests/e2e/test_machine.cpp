@@ -434,10 +434,17 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
         other.types("end\r");
         expect(eq(other.ends(), 7)) << other.shown();
     }
+    // One that would go on ends with the run, and that is said at a terminal that is as it was.
+    auto left_words = agent("talks", {});
+    left_words.insert(left_words.begin(), {"run", "--in", id, "--"});
+    auto left = me.at({60, 15}, left_words);
+    expect(fatal(left.shows("at a terminal: true"))) << left.shown();
     screen.types("end\r");
     expect(eq(screen.ends(), 7)) << screen.shown();
     expect(fatal(ended(me, number)));
     expect(eq(me.of(number).ending->status, 7));
+    expect(left.shows("what was started beside its program with it\r\n")) << left.shown();
+    expect(eq(left.ends(), 137)) << left.shown();
 }};
 
 UTest Machine__ItsStartToTheFirstProgramIsMeasured{"Machine.ItsStartToTheFirstProgramIsMeasured", tag{"machine"}, clause{"RUN-MACHINE"}, [] {

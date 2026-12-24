@@ -418,13 +418,15 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 }};
 
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
-// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`, `say <file>` (makes it),
+// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
+// `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback). The status is 0, or the number of
 // the step that was not done.
 const child kDoes{"does", [](std::vector<std::string> a) {
     int number = 0;
+    std::optional<std::string> home;
     for (auto from = a.begin(); from != a.end();) {
         const auto to = std::find(from, a.end(), ";");
         std::vector<std::string> step {from, to};
@@ -474,11 +476,13 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             std::println("{}", one ? one->read().value_or("") : "nobody");
         }
         else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
-        else if (what == "git" || what == "luban") {
+        else if (what == "home") home = word(1);
+        else if (what == "git" || what == "luban" || what == "answered") {
             const auto command = what == "git" ? std::vector<std::string>{"git"} : luban_command();
             spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
             how.args.append_range(step | std::views::drop(1));
-            how.in = stdio::null;
+            if (home) how.env.emplace_back(run::kHome, *home);
+            how.in  = what == "answered" ? stdio::inherit : stdio::null;
             how.out = how.err = stdio::inherit;
             auto started = process::spawn(how);
             done = started && started->wait().transform([](const auto& s) { return s.success(); }).value_or(false);

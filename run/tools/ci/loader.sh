@@ -6,7 +6,7 @@
 #   tools/ci/loader.sh <out>     gives <out>/x86_64/programs/okrun.exe
 set -euo pipefail
 out="${1:?usage: loader.sh <out>}"
-windows=ccedaac8f9427afd067b458beca08a31d95f5367    # openkal-windows
+windows=aa2ac6fc03f1c560f0bde5ba72cb668f7779af46    # openkal-windows
 platform=0.33.11                                    # what the release of that okrun was packed over
 version=$(sed -n 's/^ *"okrun": *"\([^"]*\)".*/\1/p' "$(dirname "$0")/../../.xlings.json")
 [ -n "$version" ] || { echo "::error::.xlings.json names no okrun"; exit 1; }

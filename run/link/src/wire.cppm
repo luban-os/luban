@@ -38,7 +38,7 @@ void drain(luban::xbus::Stream from, kal_stream to);
 // The same from one stream to another, which is then closed.
 void carry(luban::xbus::Stream from, luban::xbus::Stream to);
 // What `from` gives, written to `to`, until either ends. Once `over` is said, what is there still goes and no more is
-// waited for.
+// waited for, also where somebody goes on writing.
 void pass_on(kal_stream from, kal_stream to, const std::atomic<bool>& over);
 // A stream of the bus as one end of a relay. Its ending ends both ways.
 Side side_of(luban::xbus::Stream stream);
@@ -69,6 +69,21 @@ kal_intptr next_of(kal_stream from, std::span<char> into, bool& bounded) {
         bounded = false;
     }
     return kal_stream_read(from, into.data(), into.size());
+}
+
+// What `from` gives, until it ends or `takes` takes no more, which is asked with nothing while there is nothing. Once `over`
+// is said, what is there still, for as long as that may take at most.
+void read_on(kal_stream from, const std::atomic<bool>& over, const std::function<bool(std::string_view)>& takes) {
+    std::array<char, 32 * 1024> piece;
+    bool bounded = true;
+    std::optional<std::chrono::steady_clock::time_point> until;
+    while (takes({})) {
+        if (over && !until) until = std::chrono::steady_clock::now() + kRest;
+        if (until && (!bounded || std::chrono::steady_clock::now() > *until)) return;
+        const auto n = next_of(from, piece, bounded);
+        if (n == -kal_err_again && !until) continue;
+        if (n <= 0 || !takes({piece.data(), static_cast<std::size_t>(n)})) return;
+    }
 }
 
 }  // namespace
@@ -104,16 +119,7 @@ bool write_all(kal_stream to, std::string_view bytes) {
 }
 
 void pour(kal_stream from, xbus::Stream to, const std::atomic<bool>& over) {
-    std::array<char, 32 * 1024> piece;
-    bool bounded = true;
-    std::optional<std::chrono::steady_clock::time_point> until;
-    while (!to.ended()) {
-        if (over && !until) until = std::chrono::steady_clock::now() + kRest;
-        if (until && (!bounded || std::chrono::steady_clock::now() > *until)) break;
-        const auto n = next_of(from, piece, bounded);
-        if (n == -kal_err_again && !until) continue;
-        if (n <= 0 || !to.write({piece.data(), static_cast<std::size_t>(n)}, std::chrono::hours{24})) break;
-    }
+    read_on(from, over, [&](std::string_view piece) { return piece.empty() ? !to.ended() : to.write(piece, std::chrono::hours{24}); });
     to.close();
 }
 
@@ -159,12 +165,7 @@ void carry(xbus::Stream from, xbus::Stream to) {
 }
 
 void pass_on(kal_stream from, kal_stream to, const std::atomic<bool>& over) {
-    std::array<char, 32 * 1024> piece;
-    for (bool bounded = true;;) {
-        const bool last = over;
-        const auto n    = next_of(from, piece, bounded);
-        if (n == -kal_err_again ? last : n <= 0 || !write_all(to, {piece.data(), static_cast<std::size_t>(n)})) return;
-    }
+    read_on(from, over, [&](std::string_view piece) { return write_all(to, piece); });
 }
 
 Side side_of(xbus::Stream stream) {

@@ -83,6 +83,20 @@ UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", 
     expect(eq(me.of(2).parent, std::optional<RunId>{1}) && eq(me.of(2).ending->how, How::returned) && eq(me.of(2).ending->status, 7));
 }};
 
+// It is a run of the luban outside, whatever the variables say by then of where a luban is at home.
+UTest Terminal__ARunInARunIsOfTheSameLuban{"Terminal.ARunInARunIsOfTheSameLuban", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-PARENT"}, [] {
+    const AtATerminal me;
+    auto words = agent("does", {"home", (me.here / "elsewhere").string(), ";", "answered", "run", "--"});
+    words.insert_range(words.begin(), Words{"run", "--"});
+    words.append_range(agent("talks", {}));
+    auto screen = me.at({70, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+    screen.types("end\r");
+    expect(eq(screen.ends(), 2)) << screen.shown();    // the second step ended as the program did, with another status than 0
+    expect(fatal(eq(me.runs(true).size(), 2uz)));
+    expect(eq(me.of(2).ending->status, 7) && !fs::exists(me.here / "elsewhere"));
+}};
+
 // An interrupt that is typed is the program's: what it does then is done, and its run goes on.
 UTest Terminal__WhatIsTypedToInterruptIsTheProgramsOwn{"Terminal.WhatIsTypedToInterruptIsTheProgramsOwn", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-STOP"}, [] {
     const AtATerminal me;
@@ -117,6 +131,23 @@ UTest Terminal__WhatIsDoneForARunIsShownAtItsTerminal{"Terminal.WhatIsDoneForARu
     words.insert_range(words.begin(), Words{"run", "--"});
     auto screen = me.at({100, 40}, words);
     expect(screen.shows("run 2 changed 1 file") && screen.shows("taken: 1 file") && screen.shows("changed")) << screen.shown();
+    expect(eq(screen.ends(), 0) && eq(read(me.where / "file"), "changed\n")) << screen.shown();
+}};
+
+// A question is answered by what is typed first: nobody else reads it, also where luban was asked to do it all before.
+UTest Terminal__AQuestionInARunIsAnsweredOnce{"Terminal.AQuestionInARunIsAnsweredOnce", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    auto within = agent("does", {"write", "file", "changed\n"});
+    within.insert_range(within.begin(), Words{"luban", "run", "--branch", "--"});
+    within.append_range(Words{";", "answered", "take", "2"});
+    auto words = agent("does", within);
+    words.insert_range(words.begin(), Words{"run", "--"});
+    auto screen = me.at({100, 40}, words);
+    expect(fatal(screen.shows("[y/N]"))) << screen.shown();
+    screen.types("y\r");
+    expect(screen.shows("taken: 1 file")) << screen.shown();
     expect(eq(screen.ends(), 0) && eq(read(me.where / "file"), "changed\n")) << screen.shown();
 }};
 
