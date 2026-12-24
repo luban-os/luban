@@ -97,6 +97,13 @@ memory = "8G"
 time   = "2h"
 ```
 
+`hide` and `read_only` name parts of the project: a name of one part wherever it stands (`keys`, `*.pem`), one of several
+from the top (`docs/api`), with `*` for any letters of a part and `?` for one. What is hidden is not in the run's branch,
+and stays in the project whatever the run does or commits; what git has committed of it is in the repository, which the
+run has, and its start says so. What is only read is not taken when the run changed it, and a directory that is there is
+held so by the system. Whatever a run asks for is without the same parts. In another directory nothing can be hidden; a
+place of its own covers one that is in it: `{ at = "~/notes/private", from = "own:nothing" }`.
+
 `luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
 at once, each with its line. A definition or a description of more than 64 KB, and a list of more than 1000 entries,
 the words of a program among them, is not taken; a run has room for 60 directories.

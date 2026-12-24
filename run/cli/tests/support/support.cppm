@@ -422,11 +422,14 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
-// connects to the port it writes there is answered), `asks <port>` (at the loopback). The status is 0, or the number of
-// the step that was not done.
+// connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
+// answers), `enter <directory>`, `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
+// first line of each file beneath them, through links as well, and leaves a file `mark-<mark>` in each directory it can write).
+// The status is 0, or the number of the step that was not done.
 const child kDoes{"does", [](std::vector<std::string> a) {
     int number = 0;
     std::optional<std::string> home;
+    std::vector<std::pair<std::string, std::string>> set;
     for (auto from = a.begin(); from != a.end();) {
         const auto to = std::find(from, a.end(), ";");
         std::vector<std::string> step {from, to};
@@ -477,15 +480,34 @@ const child kDoes{"does", [](std::vector<std::string> a) {
         }
         else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
         else if (what == "home") home = word(1);
-        else if (what == "git" || what == "luban" || what == "answered") {
+        else if (what == "enter") {
+            std::error_code ignored;
+            fs::current_path(word(1), ignored);
+        } else if (what == "set") set.emplace_back(word(1), word(2));
+        else if (what == "walks") {
+            const auto look = [&](this auto&& self, const fs::path& at, int depth) -> void {
+                std::error_code why;
+                std::vector<fs::path> names;
+                for (fs::directory_iterator it {at, why}, end; !why && it != end; it.increment(why)) names.push_back(it->path());
+                std::ofstream{at / ("mark-" + word(1))} << ".";
+                for (const auto& one : names) {
+                    if (fs::is_directory(one, why)) {
+                        if (depth < 7) self(one, depth + 1);
+                    } else if (std::string line; !one.filename().string().starts_with("mark-") && std::getline(std::ifstream{one, std::ios::binary}, line) && line.starts_with("w:"))
+                        std::println("{} {}", word(1), line);
+                }
+            };
+            for (const auto& at : step | std::views::drop(2)) look(at, 0);
+        } else if (what == "git" || what == "luban" || what == "tries" || what == "answered") {
             const auto command = what == "git" ? std::vector<std::string>{"git"} : luban_command();
             spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
             how.args.append_range(step | std::views::drop(1));
             if (home) how.env.emplace_back(run::kHome, *home);
+            for (const auto& [name, value] : set) how.env.emplace_back(name, value);
             how.in  = what == "answered" ? stdio::inherit : stdio::null;
             how.out = how.err = stdio::inherit;
             auto started = process::spawn(how);
-            done = started && started->wait().transform([](const auto& s) { return s.success(); }).value_or(false);
+            done = started && (started->wait().transform([](const auto& s) { return s.success(); }).value_or(false) || what == "tries");
         } else done = false;
         std::fflush(nullptr);
         if (!done) return std::println(std::cerr, "step {} was not done: {}", number, what), number;

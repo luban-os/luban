@@ -32,6 +32,9 @@ public:
 // Those of a run's environment. A branch is asked of the manager, and made when it is asked for first; so is what a
 // run holds that this one was asked for in, and what it shares with another. The rest is opened here.
 std::expected<Places, Problems> places_of(const Home& home, Outside& manager, const Record& record);
+// Of the names that are only read in a branch, those stay that can be held so: directories that are there. A change of any
+// other is found when the branch is taken, and stays behind. Nobody looks at another directory again: there all of them stay.
+void only_what_is_held(subos::Environment& environment, const Places& places);
 
 // To look at what a run left, as a program of the run finds it: its branches and what programs of the system need, with
 // all that the run's environment covers, hides or holds to be read still so, within the run's limits and at most ten
@@ -387,10 +390,17 @@ std::expected<Places, Problems> places_to_read(const Home& home, Outside& manage
     return places;
 }
 
+void only_what_is_held(subos::Environment& environment, const Places& places) {
+    for (auto& p : environment.places) {
+        const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
+        if (p.from.starts_with(kBranched) && held != places.held.end())
+            std::erase_if(p.read_only, [&](const std::string& name) { return !beneath(held->directory, name).valid(); });
+    }
+}
+
 void as_it_is_now(subos::Environment& environment, const Places& places) {
     for (auto& p : environment.places) {
-        // What is kept from a branch was never laid out there. In a directory of the host it stands for as long as the
-        // person has it, and stays hidden.
+        // What is kept from a branch was never laid out there.
         const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
         if (!p.from.starts_with(kBranched) || held == places.held.end()) continue;
         std::erase_if(p.hidden, [&](const std::string& name) {

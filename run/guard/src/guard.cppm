@@ -323,7 +323,9 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     Problems notes = record.notes;
     std::map<std::string, std::string> elsewhere;
     std::shared_ptr<Machine> machine;
-    auto unit = start(home, manager, record, *places, std::move(variables), notes, elsewhere, machine);
+    auto as_held = record;
+    only_what_is_held(as_held.environment, *places);
+    auto unit = start(home, manager, as_held, *places, std::move(variables), notes, elsewhere, machine);
     if (!unit) return refuse(unit.error().status, unit.error().why);
     std::ranges::copy(places->notes, std::back_inserter(notes));
 

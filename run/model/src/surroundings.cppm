@@ -103,9 +103,13 @@ public:
         else if (colon != p.from.npos) p.from = p.from.substr(0, colon + 1) + at_home(p.from.substr(colon + 1), around_.home);
         if (p.at.starts_with('~') || p.from.contains(":~")) return say(as_written, of, "is beneath the person's home, and none is known");
         if (subos::is_root(p.at)) return say(as_written, of, "is a root of its own, which is a system's: luban new makes one");
-        const auto kinds = {kBranched, kHost, kOwn, kApart};
+        // A branch is the project's, and is made of the directory at its own name: none is had by stating one.
+        const auto kinds = {kHost, kOwn, kApart};
         if (std::ranges::none_of(kinds, [&](auto kind) { return p.from.starts_with(kind); }))
-            return say(as_written, of, std::format("is from `{}`, which is no source here", p.from), "host:<directory>, xfs:<directory>, own:<name>");
+            return say(as_written, of, std::format("is from `{}`, which is no source here", p.from), "host:<directory>, own:<name>");
+        if (!p.hidden.empty())
+            return say(as_written, of, std::format("hides `{}`, and is no branch: what is in a directory cannot be kept from a program", p.hidden.front()),
+                       std::format("cover a directory in it: {{ at = \"{}/{}\", from = \"own:nothing\" }}", as_written, p.hidden.front()));
         // An agent's home is had by being that agent, and by no other name.
         if (const auto own = source(p, kOwn); own && (!subos::plain_path(*own) || own->starts_with(kAgents)))
             return say(as_written, of, std::format("is from `{}`, which names no directory of the run's own", p.from), "own:<name>");
@@ -241,6 +245,9 @@ private:
         for (auto& to : e_.places) {
             if (!to.from.starts_with(kBranched) && !to.write) continue;
             any = true;
+            if (!p.hidden.empty() && !to.from.starts_with(kBranched))
+                say(kProject, kOfTheDefinition, std::format("hides `{}`, and the run works on the files themselves: what is in a directory cannot be kept from a program", p.hidden.front()),
+                    "changes = \"branch\" in [keeps]");
             to.hidden.append_range(p.hidden);
             to.read_only.append_range(p.read_only);
             break;    // the first is the project's top

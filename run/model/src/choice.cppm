@@ -178,28 +178,16 @@ std::vector<std::string> luban_files() {
     return files;
 }
 
-// An environment as it is held against the one outside: what is made for the run alone gives nothing that was there
-// before, and hides the part of a place it stands over. What stands over the host's own is stated for itself.
-subos::Environment as_judged(subos::Environment environment) {
-    auto made = environment.places | std::views::filter(made_for_the_run) | std::ranges::to<std::vector<subos::Place>>();
-    std::erase_if(environment.places, made_for_the_run);
-    std::vector<subos::Place> covers;
-    for (auto& over : made) {
-        bool of_a_place = false;
-        for (auto& p : environment.places)
-            if (const auto part = subos::below(over.at, p.at); part && !part->empty()) {
-                p.hidden.emplace_back(*part);
-                of_a_place = true;
-            }
-        if (!of_a_place && over.from.starts_with(kEmpty)) covers.push_back(std::move(over));
-    }
-    environment.places.append_range(std::move(covers));
-    return environment;
+// What an environment would give that the one outside does not have. What is made for the run alone gives nothing that was
+// there before, and covers what it stands over.
+Problems more_than(const subos::Environment& outer, subos::Environment inner) {
+    const auto own = inner.places | std::views::filter(made_for_the_run) | std::views::transform(&subos::Place::at) | std::ranges::to<std::vector>();
+    std::erase_if(inner.places, made_for_the_run);
+    return subos::wider(outer, inner, own);
 }
 
-// Whether a program in `outer` could have this place, or reach this host, already.
+// Whether a program in `outer` could have these places, or reach this host, already.
 bool had(const subos::Environment& outer, subos::Environment inner) {
-    inner           = as_judged(std::move(inner));
     inner.name      = "one";
     inner.isolation = subos::Isolation::kernel;
     inner.life      = subos::Life::run;
@@ -252,7 +240,7 @@ public:
         if (held_within() && wrong_.empty() && !in_anothers_ && out_.record.environment.isolation == subos::Isolation::agreed)
             wrong_.push_back({"in", std::format("is `{}`, said by {}, which is weaker: run {} is held to what it is given", from.in.value, from.in.by, before_.parent->id), "--in confined, or no --in"});
         if (before_.parent && wrong_.empty() && !in_anothers_) {
-            for (auto& p : subos::wider(before_.parent->environment, as_judged(out_.record.environment))) wrong_.push_back(std::move(p));
+            for (auto& p : more_than(before_.parent->environment, out_.record.environment)) wrong_.push_back(std::move(p));
         }
         if (!wrong_.empty()) return std::unexpected(std::move(wrong_));
 
@@ -361,6 +349,11 @@ private:
             e.isolation = subos::Isolation::separate;
             out_.record.notes.push_back({"kernel", std::format("is a Linux of the run's own: {} is a program for Linux, which this system does not start", typed()), {}});
         }
+        // Whoever is held to the files themselves has no branch of them to give: what they ask for works there as well, where
+        // nobody says otherwise.
+        const bool nobodys = std::ranges::contains(std::array{kDefault, kOfAgents, kOfThisAgent, kKnown}, std::string_view{from.files.by});
+        if (on_the_files_themselves() && (nobodys || (from.files.value.empty() && out_.defined == "a preset")))
+            from.files = {"original", std::format("run {}", before_.parent->id)};
         if (from.files.value.empty()) from.files.value = e.changes == subos::Changes::keep ? "original" : "branch";
         const bool branched = from.files.value == "branch", only_named = e.isolation != subos::Isolation::agreed;
         if (!branched && from.files.value != "original") {
@@ -370,12 +363,14 @@ private:
         if (branched) {
             if (e.changes == subos::Changes::keep) e.changes = subos::Changes::branch;
             if (e.life == subos::Life::agent && !only_named) e.life = subos::Life::task;
+            if (on_the_files_themselves())
+                wrong_.push_back({"files", std::format("would be a branch, and run {} works on the files themselves and is held to them", before_.parent->id),
+                                  "without `--branch`, or with `changes = \"keep\"` in the environment, it works there as well"});
         }
         if (branched || only_named) {
             auto directories = directories_of(home_, request_.work, before_.parent);
             if (!directories) return wrong_.push_back(std::move(directories.error()));
-            for (const auto& d : *directories)
-                e.places.push_back({.at = d, .from = std::string{branched ? kBranched : kHost} + d, .write = true});
+            for (const auto& d : *directories) e.places.push_back(as_it_is_outside({.at = d, .from = std::string{branched ? kBranched : kHost} + d, .write = true}));
         }
         std::error_code ignored;
         const auto   installed = Installed::of(home_.person_home);
@@ -407,6 +402,7 @@ private:
         auto outfit = complete(e, definition, from.needs, around, wrong_);
         path_ = std::move(outfit.program);
         out_.record.tools = std::move(outfit.tools);
+        if (branched) covered_as_outside(e);
         for (const auto& p : e.places)
             if (p.from.starts_with(kBranched)) out_.record.branches.push_back({.at = p.at, .began = {}, .changed = {}});
         // Every other branch is in there: where a name can be given to another directory, it is an empty one's.
@@ -425,6 +421,33 @@ private:
             wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), kMostPlaces),
                               "name one that holds several of them"});
         weaker_where_it_must(e);
+    }
+
+    // Whether whoever asks is held to what they are given, and that is the project itself where they are.
+    bool on_the_files_themselves() const {
+        if (!held_within()) return false;
+        const auto holds = [&](std::string_view kind) {
+            return std::ranges::any_of(before_.parent->environment.places,
+                                       [&](const subos::Place& p) { return p.write && p.from == std::string{kind} + p.at && subos::below(request_.work, p.at); });
+        };
+        return holds(kHost) && !holds(kBranched);
+    }
+
+    // A directory whoever asks has a branch of is given as it is there: without what was hidden from them, with what they
+    // can only read still so, and with nothing at a name where they find something else.
+    subos::Place as_it_is_outside(subos::Place p) const {
+        if (!before_.parent) return p;
+        const auto& theirs = before_.parent->environment.places;
+        if (const auto same = std::ranges::find(theirs, p.at, &subos::Place::at); same != theirs.end() && same->from == p.from)
+            p.hidden = same->hidden, p.read_only = same->read_only;
+        return p;
+    }
+    void covered_as_outside(subos::Environment& e) const {
+        if (!before_.parent) return;
+        for (const auto& q : before_.parent->environment.places) {
+            const auto in_a_branch = [&](const subos::Place& p) { const auto rest = subos::below(q.at, p.at); return p.from.starts_with(kBranched) && rest && !rest->empty(); };
+            if (std::ranges::any_of(e.places, in_a_branch) && !std::ranges::contains(e.places, q.at, &subos::Place::at)) e.places.push_back({.at = q.at, .from = std::string{kEmpty} + q.at});
+        }
     }
 
     // An agent finds the skills it may use at their own names, and its own where agent programs look for them as well.

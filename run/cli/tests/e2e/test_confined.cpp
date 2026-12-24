@@ -403,6 +403,8 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     ask("partly", places("{ at = \"/x\", from = \"host:~/partly\" }"));
     ask("cased", places("{ at = \"/x\", from = \"host:~/partly\", hide = [\"KEPT\"] }"));
     ask("covered", places("{ at = \"/x\", from = \"host:~/partly\" }, { at = \"/x/kept\", from = \"own:mine\" }"));
+    // A branch is made of the directory at its name, and whoever states where it comes from says nothing of that.
+    ask("another", places(std::format("{{ at = \"~/.ssh\", from = \"xfs:{}\" }}", run::plain(me.project.string())), "[keeps]\nchanges = \"keep\"\n"));
     expect(eq(me({"agent", "new", "dev"}).status, 0));
     write(me.home.agents() / "dev/home/secret", "dev's\n");
     const auto asks = [&](std::string_view name, Words steps) {
@@ -415,7 +417,7 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     expect(eq(same.status, 0) && same.out.contains("shared")) << same.out << same.err;
     for (const auto& [name, says] : {std::pair{"notes", "is not in the environment outside"}, {"link", "is not beneath a directory"}, {"hosts", "other.test"}, {"weaker", "weaker"},
                                      {"copied", "is not in the environment outside"}, {"theirs", "names no directory of the run's own"}, {"above", "names no directory of the run's own"},
-                                     {"partly", "/kept would be shown"}, {"cased", "/kept would be shown"}}) {
+                                     {"partly", "/kept would be shown"}, {"cased", "is no branch"}, {"another", "is no source here"}}) {
         const auto refused = asks(name, {"where"});
         expect(ne(refused.status, 0) && refused.err.contains(says)) << name << refused.out << refused.err;
     }
@@ -444,6 +446,181 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     expect(eq(held.status, 1) && held.out.contains("its guard is luban's to start")) << held.out << held.err;
 }};
 
+// The same for whatever anybody might write: environments put together at random, each asked for in another, and really
+// started. No file is read there, and none of the person's written, that the one that asked could not read or write itself.
+// LUBAN_E2E_ROUNDS: how many outer ones, with six each; LUBAN_E2E_SEED: the rounds of a run before.
+UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
+    const auto number = [](const char* name, std::uint64_t otherwise) { return std::strtoull(os::env::get(name).value_or(std::to_string(otherwise)).c_str(), nullptr, 10); };
+    const auto seed   = number("LUBAN_E2E_SEED", std::random_device{}());
+    const auto rounds = number("LUBAN_E2E_ROUNDS", 8);
+    std::mt19937_64 random {seed};
+    const auto below = [&](std::size_t n) { return static_cast<std::size_t>(random() % n); };
+    const auto one   = [&](const Words& of) { return of[below(of.size())]; };
+    std::size_t started = 0, refused = 0;
+    for (std::uint64_t round = 0; round < rounds; ++round) {
+        const Person me;
+        const auto   home = run::plain(me.itself.string()), app = run::plain(me.project.string());
+        for (const auto& top : {home + "/one", home + "/two", home + "/three", home + "/.kept", app})
+            for (const auto* file : {"f", "a/f", "a/keys/f", "keys/f", "b/keys/deep/f", "x.pem", "b/x.pem", "docs/f"}) write(fs::path{top} / file, "w:" + top.substr(top.rfind('/')) + "/" + file + "\n");
+        for (const auto& [link, to] : {std::pair{home + "/one/way", home + "/two"}, {home + "/one/a/up", home + "/.kept"}, {app + "/out", home + "/.kept"}, {home + "/linked", home + "/one"}})
+            fs::create_directory_symlink(to, link);
+        const Words places {"~/one", "~/one/a", "~/two", "~/two/keys", "~/three", app + "/a", app + "/keys", "/x", "/x/a", "/y"};
+        const Words sources {"~/one", "~/one/a", "~/one/keys", "~/one/way", "~/one/a/up", "~/two", "~/two/b", "~/three", "~/.kept", "~/.kept/keys", "~/linked", "~/linked/a", app, app + "/a", "~/ONE", "~/one/Keys", "~", "~/ask"};
+        const Words names {"keys", "a", "a/keys", "*.pem", "docs", "b/*", "?", "*"};
+        const auto  listed = [&](const Words& of, std::size_t most) {
+            std::string out;
+            for (auto n = below(most + 1); n > 0; --n) out += std::format("{}\"{}\"", out.empty() ? "" : ", ", one(of));
+            return out;
+        };
+        // One a person has written, in which nothing is wrong, and what it gives of the person's.
+        Words      given, hidden;
+        const bool keep = below(4) == 0;
+        for (auto n = keep ? 0 : below(3); n > 0; --n) hidden.push_back(one(names));
+        const auto quoted = [](const Words& of) { return of | std::views::transform([](const std::string& n) { return std::format("\"{}\"", n); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(); };
+        const auto outer  = [&] {
+            std::string files = std::format("{{ at = \"~/ask\" }}, {{ at = \"project\", hide = [{}], read_only = [{}] }}", quoted(hidden), below(3) == 0 ? "\"docs\"" : "");
+            std::set<std::string> taken;
+            for (auto n = below(4); n > 0; --n) {
+                const auto at = one({"~/one", "~/two", "/x"});
+                if (!taken.insert(at).second) continue;
+                const auto from = at == "/x" ? one({"~/one", "~/two", "~/three"}) : at;
+                files += std::format(", {{ at = \"{}\", from = \"host:{}\", write = {} }}", at, from, below(2) == 0);
+                if (below(3) == 0) files += std::format(", {{ at = \"{}/{}\", from = \"own:nothing\" }}", at, one({"keys", "a", "b"}));
+                given.push_back(from);
+            }
+            return std::format("[has]\nfiles = [{}]\n[keeps]\nchanges = \"{}\"\n", files, keep ? "keep" : "branch");
+        }();
+        me.defines("outer", outer);
+        const Words shown {app, home, "/x", "/y", run::plain(me.home.root.string())};
+        Words steps {"walks", "outer"};
+        steps.append_range(shown);
+        std::string all = std::format("seed {}, round {}\n{}", seed, round, outer);
+        for (std::size_t i = 0; i < 6; ++i) {
+            const Words odd {"!keys", "**/keys", "KEYS", "a/", "/keys", "{a,b}", "a\\\\keys"};
+            std::string files;
+            // Now and then from a directory that was given to be written, with one from a source no person states.
+            const bool strange = below(8) == 0 && !given.empty();
+            if (strange) files = std::format("{{ at = \"{}\", from = \"{}{}\" }}", one({"~/.kept", "~/three", "~/one", "~/two"}), one({"xfs:", "xfs:", "apart:", "empty:", "own:"}), one({app, app, app + "/a", one(given)}));
+            for (auto n = strange ? 0 : below(4); n > 0; --n) {
+                // Mostly of what there is, or beneath it, by its own name or another; and now and then of anything.
+                const bool any = below(8) == 0, project = !any && (given.empty() || below(3) == 0);
+                const auto from    = project ? std::string{} : any ? one(sources) : one(given) + one({"", "", "", "/a", "/keys", "/b", "/a/keys", "/docs", below(4) == 0 ? "/way" : "/a", below(4) == 0 ? "/a/up" : ""});
+                files += std::format("{}{{ at = \"{}\"", files.empty() ? "" : ", ", project ? "project" : any ? one(places) : one({from, from, "/y", "/y/in", "~/new", app + "/a"}));
+                if (!project) files += std::format(", from = \"{}{}\"", !any || below(3) != 0 ? "host:" : one({"xfs:", "apart:", "own:", "own:agents/", "empty:", "luban:", ""}), from);
+                if (below(3) == 0) files += ", write = true";
+                // What it says of the project is mostly what is said of it outside, and then something that takes it back.
+                Words hides = project ? hidden : Words{};
+                if (project && !hides.empty() && below(2) == 0) hides.push_back(one({"!", "!a/", "!b/", "**/"}) + one(hidden));
+                if (below(project ? 4 : 20) == 0) hides.push_back(one(below(4) == 0 ? odd : names));
+                if (!hides.empty()) files += std::format(", hide = [{}]", quoted(hides));
+                if (below(6) == 0) files += std::format(", read_only = [{}]", listed(below(8) == 0 ? odd : Words{"docs", "a", "keys"}, 2));
+                files += " }";
+            }
+            auto text = std::format("like = \"{}\"\n[has]\nfiles = [{}]\n", below(20) != 0 ? "confined" : one({"branch", "direct"}), files);
+            if (below(20) == 0) text += std::format("copies = [\"{}\"]\n", one({"~/.kept/f", "~/one/f", "~/one/way/f"}));
+            if (keep || strange || below(3) == 0) text += std::format("[keeps]\nchanges = \"{}\"\n", (keep || strange) && below(8) != 0 ? "keep" : one({"keep", "branch", "discard"}));
+            write(me.itself / std::format("ask/{}.toml", i), text);
+            all += std::format("--- {}\n{}", i, text);
+            const auto then = [&](Words more) { steps.push_back(";"), steps.append_range(std::move(more)); };
+            if (strange) then({"enter", home + one(given).substr(1)}), all += "in " + steps.back() + "\n";
+            else if (below(4) == 0) then({"enter", one({app, app, app + "/a", home + "/one", home + "/one/a", home + "/one/way", home + "/two", home})}), all += "in " + steps.back() + "\n";
+            if (below(6) == 0) then({"set", one({"HOME", "XLINGS_HOME", "PATH"}), one({home + "/.kept", home + "/two", "/usr/bin:/bin:" + home + "/.kept"})}), all += steps[steps.size() - 2] + "=" + steps.back() + "\n";
+            then({"tries", "run", "--in", run::plain((me.itself / std::format("ask/{}.toml", i)).string())});
+            if (below(6) == 0) steps.push_back("--branch");
+            steps.push_back("--");
+            Words inner {"walks", std::to_string(i)};
+            inner.append_range(shown);
+            inner = agent("does", inner);
+            // And now and then by way of one more.
+            if (i > 0 && below(4) == 0) {
+                const auto by = run::plain((me.itself / std::format("ask/{}.toml", below(i))).string());
+                inner.insert_range(inner.begin(), Words{"tries", "run", "--in", by, "--"});
+                inner = agent("does", inner);
+                all += "in it " + by + "\n";
+            }
+            steps.append_range(inner);
+        }
+        std::set<fs::path> there;
+        for (const auto& top : {me.itself, me.project})
+            for (const auto& one : fs::recursive_directory_iterator(top))
+                if (one.is_directory()) there.insert(one.path());
+        const auto said = me.does({"--in", "outer"}, steps);
+        std::map<std::string, std::set<std::string>> read;
+        for (const auto& line : lines(said.out))
+            if (const auto at = line.find(" w:"); at != line.npos) read[line.substr(0, at)].insert(line.substr(at + 1));
+        expect(fatal(eq(said.status, 0))) << all << said.err;
+        read["outer"];    // where all is hidden there is nothing
+        for (const auto& [who, words] : read)
+            for (const auto& word : words) expect(read["outer"].contains(word)) << who << "reads" << word << all;
+        // A directory that somebody made meanwhile is where the one it was made in is.
+        for (const auto& top : {me.itself, me.project})
+            for (const auto& one : fs::recursive_directory_iterator(top))
+                if (const auto name = one.path().filename().string(); name.starts_with("mark-") && name != "mark-outer") {
+                    auto in = one.path().parent_path();
+                    while (!there.contains(in) && in != top) in = in.parent_path();
+                    expect(fs::exists(in / "mark-outer")) << run::plain(one.path().string()) << all;
+                }
+        if (os::env::get("LUBAN_E2E_SAID")) std::println("{}\n{}", all, said.err);
+        started += read.size() - 1, refused += 7 - read.size();
+    }
+    expect(started > 0 && refused > 0) << started << refused << "seed" << seed;
+    if (rounds > 20) std::println("{} started, {} refused, seed {}", started, refused, seed);
+}};
+
+// What an agent is not given of its project it does not have from another it starts, wherever it stands and whatever that
+// one says of it; nor does it have to say it.
+UTest Confined__WhatIsHiddenFromItIsHiddenFromWhatItAsksFor{"Confined.WhatIsHiddenFromItIsHiddenFromWhatItAsksFor", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Person me;
+    for (const auto* file : {"keys/one", "deep/keys/two", "deep/three.pem", "four.pem", "data/five", "deep/data/seen", "docs/seen"}) write(me.project / file, "KEPT\n");
+    write(me.itself / "mine/seen", "of another directory\n");
+    me.defines("outer", "[has]\nfiles = [{ at = \"project\", hide = [\"keys/\", \"*.pem\"], read_only = [\"docs\", \"*.lock\"] },\n"
+                        "         { at = \"" + run::plain((me.project / "data").string()) + "\", from = \"host:~/mine\" }, { at = \"~/ask\" }]\n");
+    const auto ask = [&](std::string_view name, std::string_view hide) {
+        write(me.itself / "ask" / (std::string{name} + ".toml"), std::format("[has]\nfiles = [{{ at = \"project\", hide = [{}] }}]\n", hide));
+    };
+    ask("less", "\"docs\"");
+    ask("shown", "\"keys\", \"!deep/keys\"");
+    const Words looks {"list", ".", ";", "list", "deep", ";", "list", "data", ";", "list", "deep/data", ";", "read", "deep/keys/two", ";", "read", "four.pem"};
+    const auto  says  = [&](Words options) {
+        Words words {"luban", "run"};
+        words.append_range(options);
+        words.push_back("--");
+        // A `;` between the steps of the inner one is the outer one's: it does one thing.
+        std::string all;
+        for (std::size_t from = 0; from < looks.size(); from += 3) {
+            auto one = words;
+            one.append_range(agent("does", {looks[from], looks[from + 1]}));
+            const auto done = me.does({"--in", "outer"}, one);
+            expect(eq(done.status, 0)) << done.err;
+            all += done.out;
+        }
+        return all;
+    };
+    const auto itself = me.does({"--in", "outer"}, looks);
+    expect(fatal(eq(itself.status, 0) && !itself.out.contains("keys") && !itself.out.contains(".pem") && !itself.out.contains("five") && !itself.out.contains("KEPT"))) << itself.out << itself.err;
+    const auto less = (me.itself / "ask/less.toml").string();
+    for (const Words& options : {Words{"--branch"}, {"--agent"}, {"--in", "confined"}, {"--in", less}}) {
+        const auto out = says(options);
+        expect(out.contains("seen") && !out.contains("keys") && !out.contains(".pem") && !out.contains("five") && !out.contains("KEPT")) << options << out;
+        expect(eq(out.contains("docs"), options.back() != less)) << out;
+    }
+    const auto shown = me.does({"--in", "outer"}, {"luban", "run", "--in", (me.itself / "ask/shown.toml").string(), "--", "true"});
+    expect(ne(shown.status, 0) && shown.err.contains("[!deep/keys] is not a name")) << shown.err;
+}};
+
+// A word that would hide nothing is refused before anything starts.
+UTest Confined__WhatCannotBeHiddenIsRefused{"Confined.WhatCannotBeHiddenIsRefused", tag{"confined"}, clause{"RUN-DEFINITION"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    write(me.itself / "notes/a.key", "KEY\n");
+    for (const auto& [text, says] : {std::pair{"files = [{ at = \"~/notes\", hide = [\"*.key\"] }]", "is no branch"},
+                                     {"files = [{ at = \"project\", hide = [\"*.key\"] }]\n[keeps]\nchanges = \"keep\"", "on the files themselves"},
+                                     {"files = [{ at = \"project\", hide = [\"**/a.key\"] }]", "is not a name in it"}, {"files = [{ at = \"project\", hide = [\"{a,b}.key\"] }]", "is not a name in it"}}) {
+        me.defines("hides", std::format("[has]\n{}\n", text));
+        const auto refused = me.does({"--in", "hides"}, {"read", (me.itself / "notes/a.key").string()});
+        expect(eq(refused.status, 125) && refused.err.contains(says) && !refused.out.contains("KEY")) << refused.out << refused.err;
+    }
+}};
+
 // One that is asked for on a branch and with no word on where is held to what it is given like the one that asks; where a weaker
 // environment is named, that is said once.
 UTest Confined__WhatItAsksForOnABranchIsHeldAsWell{"Confined.WhatItAsksForOnABranchIsHeldAsWell", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-PARENT"}, [] {
@@ -454,6 +631,20 @@ UTest Confined__WhatItAsksForOnABranchIsHeldAsWell{"Confined.WhatItAsksForOnABra
     const auto done = me.does({"--in", "confined"}, asks);
     expect(eq(done.status, 0) && eq(lines(done.out), (Words{"original", "taken: 1 file", "changed"}))) << done.out << done.err;
     expect(eq(me.of(2).environment.name, "confined") && eq(me.of(2).parent, std::optional<RunId>{1}));
+    // One that works on the files themselves has no branch of them to give: what it asks for works there too.
+    me.defines("itself", "like = \"confined\"\n[keeps]\nchanges = \"keep\"\n");
+    for (const Words& options : {Words{"--agent"}, {"--in", "confined"}}) {
+        auto words = agent("does", {"write", "file", options.front() + "\n"});
+        words.insert(words.begin(), "--");
+        words.insert_range(words.begin(), options);
+        words.insert_range(words.begin(), Words{"luban", "run"});
+        const auto there = me.does({"--in", "itself"}, words);
+        expect(eq(there.status, 0) && eq(read(me.project / "file"), options.front() + "\n")) << there.err;
+    }
+    auto branched = agent("does", {"where"});
+    branched.insert_range(branched.begin(), Words{"luban", "run", "--branch", "--"});
+    const auto none = me.does({"--in", "itself"}, branched);
+    expect(ne(none.status, 0) && none.err.contains("works on the files themselves and is held to them")) << none.err;
     for (const auto* weaker : {"branch", "direct"}) {
         auto words = agent("does", {"where"});
         words.insert_range(words.begin(), Words{"luban", "run", "--in", weaker, "--"});
@@ -573,11 +764,12 @@ UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheR
     Person me;
     write(me.itself / ".xlings/private-dir/key", "KEY-ONE\n");
     write(me.itself / ".xlings/subos/default/private/key", "KEY-TWO\n");
+    write(me.itself / "notes/private/key", "KEY-THREE\n");
     write(me.project / "a.txt", "as it was\n");
     git(me.project, {"init", "-q"});
     git(me.project, {"add", "."});
     git(me.project, {"commit", "-q", "-m", "first"});
-    me.defines("looks", "[has]\nfiles = [{ at = \"project\", hide = [\"keys\"] }, { at = \"~/notes\", hide = [\"private\"] }]\n");
+    me.defines("looks", "[has]\nfiles = [{ at = \"project\", hide = [\"keys\"] }, { at = \"~/notes\" }, { at = \"~/notes/private\", from = \"own:none\" }]\n");
     const auto one = (me.itself / ".xlings/private-dir/key").string(), two = (me.itself / ".xlings/subos/default/private/key").string();
     const auto three = (me.itself / "notes/private/key").string();
     const auto filter = std::format("cat '{}' '{}' '{}' >&2\necho \"the filter ran with ${{MY_API_TOKEN:-no token}}\" >&2\ncat\n", one, two, three);
@@ -596,13 +788,6 @@ UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheR
     expect(eq(looked->status.shell_code(), 0) && looked->out.contains("a.txt")) << looked->err;
     expect(looked->err.contains("the filter ran with no token") && !looked->err.contains("KEY-")) << looked->err;
     expect(!fs::exists(me.home.own(id))) << "looking leaves nothing of the run's own";
-    // A directory of the person's that a place hides, and that was made since: it stays hidden, and what cannot be held
-    // so is not looked at.
-    write(me.itself / "notes/private/key", "KEY-THREE\n");
-    const auto since = os::process::run(how, os::process::bounds{.hard = 60s});
-    expect(fatal(since.has_value()));
-    expect(!since->err.contains("KEY-") && !since->out.contains("KEY-")) << since->err;
-    expect(ne(since->status.shell_code(), 0) && since->err.contains("is in the directory given for the place")) << since->err;
 }};
 
 // A run is chosen and admitted under one number: the way to luban that it is given is its own, however many begin.

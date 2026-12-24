@@ -152,13 +152,23 @@ Answer Files::given(RunId id, Handles& out) {
     Json told = Json::array();
     if (!r.branches.empty()) {
         Json ask {{"run", id}, {"places", places_of(r)}};
-        if (const auto owner = above ? owner_of(*above, r.branches.front().at) : std::nullopt) {
-            const auto now = still(*owner, [&] {
-                return versions("commit", {{"run", *owner}, {"places", ask["places"]}, {"label", std::format("before run {}", id)}});
-            });
+        // Of a directory whoever asks has a branch of it begins from what is in that. One that is held to what it was given
+        // has no other to give: that is asked here once more, where the directories are opened.
+        std::optional<RunId> owner;
+        Json theirs = Json::array();
+        for (std::size_t i = 0; above && i < r.branches.size(); ++i) {
+            const auto of = owner_of(*above, r.branches[i].at);
+            if (!of && above->environment.isolation != subos::Isolation::agreed)
+                return refused(r.branches[i].at, std::format("is no directory run {} has a branch of, and it is held to what it was given", above->id));
+            if (of) owner = of, theirs.push_back(ask["places"][i]);
+        }
+        if (owner) {
+            const auto now = still(*owner, [&] { return versions("commit", {{"run", *owner}, {"places", theirs}, {"label", std::format("before run {}", id)}}); });
             if (!now) return now;
             ask["of"] = *owner;
-            for (std::size_t i = 0; i < now->size() && i < ask["places"].size(); ++i) ask["places"][i]["version"] = (*now)[i]["version"];
+            for (auto& p : ask["places"])
+                for (std::size_t i = 0; i < now->size() && i < theirs.size(); ++i)
+                    if (theirs[i]["at"] == p["at"]) p["version"] = (*now)[i]["version"];
         }
         auto made = versions("derive", ask, {}, &out);
         if (!made) return made;
