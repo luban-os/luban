@@ -564,6 +564,28 @@ UTest Run__AHomeThatIsGoneTakesItsServicesWithIt{"Run.AHomeThatIsGoneTakesItsSer
     expect(went);
 }};
 
+// A run whose record was taken away goes on, and has no services started for it: they would find no run, end, and be started
+// again for as long as its program works.
+UTest Run__ARunNobodyKnowsHasNoServicesStarted{"Run.ARunNobodyKnowsHasNoServicesStarted", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto counter = luban.here / "counter", away = luban.here / "away";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    std::error_code in_use;
+    luban.end_services();
+    fs::rename(luban.home.runs(), away, in_use);
+    if (!in_use) {
+        fs::remove(luban.home.bus() / "init");
+        // For a run that is known they are there again within three seconds.
+        expect(!eventually([&] { return fs::exists(luban.home.bus() / "init"); }, 5s));
+        expect(counts(counter)) << "its program goes on";
+    }
+    std::ofstream{counter.string() + std::string{kEnough}} << ".";
+    static_cast<void>(works.wait());
+    if (in_use) skip("a directory that is in use stays at its name here");
+}};
+
 // A run's way to luban, and all else that is named after it, is gone with the run, however it ended: what one program
 // offers on the bus is not without end, and a new run's way would find no room.
 UTest Run__ARunThatIsOverLeavesNothingOnTheBus{"Run.ARunThatIsOverLeavesNothingOnTheBus", tag{"run"}, clause{"RUN-SERVICES"}, [] {

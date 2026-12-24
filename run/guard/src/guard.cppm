@@ -23,6 +23,8 @@ public:
     // `again` is called, on a thread of this object's, for each manager that answers after the present one;
     // the one before it is not called any more when this returns.
     void on_another(std::function<void()> again);
+    // For as long as that file is there: no manager would know a run whose record is gone, and none is started for it.
+    void while_there(std::filesystem::path record);
 
 private:
     struct State;
@@ -77,6 +79,7 @@ struct Post::State {
     std::condition_variable changed;
     int                     welcomes { 0 }, known { 0 };
     std::function<void()>   again;
+    std::filesystem::path   record;
     bool                    telling { false };    // `again` is being called
     bool                    over { false };
     std::thread             keeping;
@@ -102,10 +105,12 @@ struct Post::State {
                 changed.notify_all();
                 continue;
             }
+            const auto file = record;
             held.unlock();
             // Gone for two looks in a row: nobody else may be there to start the next one.
-            const bool gone = !manager->node()->connected();
-            if (gone && std::exchange(away, true)) static_cast<void>(start_services(home));
+            const bool      gone = !manager->node()->connected();
+            std::error_code none;
+            if (gone && std::exchange(away, true) && (file.empty() || std::filesystem::exists(file, none))) static_cast<void>(start_services(home));
             away = gone;
             held.lock();
         }
@@ -148,6 +153,11 @@ void Post::on_another(std::function<void()> again) {
     state_->changed.wait(held, [&] { return !state_->telling; });
     state_->again = std::move(again);
     state_->changed.notify_all();
+}
+
+void Post::while_there(std::filesystem::path record) {
+    const std::scoped_lock held{state_->lock};
+    state_->record = std::move(record);
 }
 
 namespace {
@@ -265,6 +275,7 @@ Ending ending_of(const subos::Exit& exit) {
 
 int guard(const Home& home, Post& post, const Record& record, std::vector<std::string> variables) {
     auto& manager = post.manager();
+    post.while_there(home.record(record.id));
     const Json which {{"run", record.id}};
     // What it is told last, whatever became of it: written down first.
     Json found = which;
