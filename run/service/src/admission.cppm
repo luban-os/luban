@@ -56,7 +56,8 @@ namespace luban::run {
 
 namespace {
 
-// What a run may use, those it asks for use of it. Under the lock.
+// What a run may use, those it asks for use of it. Under the lock. It is looked at when the run is chosen and again when
+// it is let: a limit that nobody stated is taken both times from what is left then.
 Problems within_its_parents(const Board& board, const Record& parent, Choice& choice) {
     Problems wrong;
     auto& limits = choice.record.environment.limits;
@@ -67,7 +68,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
         for (const auto& r : board.table.all() | std::views::values)
             if (r.active() && r.parent == parent.id) given += r.environment.limits.memory_bytes.value_or(0);
         const auto left = *all - std::min(*all, given);
-        const bool said = limits.memory_bytes && (choice.from.memory || defined);
+        const bool said = !choice.derived_memory && limits.memory_bytes && (choice.from.memory || defined);
         if (!said) limits.memory_bytes = left / 2, choice.derived_memory = true;
         if (*limits.memory_bytes == 0 || *limits.memory_bytes >= left)
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
@@ -75,7 +76,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
     if (const auto all = parent.environment.limits.time) {
         const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
         const auto left  = *all - std::min(*all, spent);
-        const bool said  = limits.time && (choice.from.time || defined);
+        const bool said  = !choice.derived_time && limits.time && (choice.from.time || defined);
         if (!said) limits.time = left, choice.derived_time = true;
         if (left.count() <= 0 || *limits.time > left)
             wrong.push_back({"limits.time", std::format("is more than what is left of run {}'s: {} s", parent.id, left.count()), {}});

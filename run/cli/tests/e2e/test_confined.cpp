@@ -346,6 +346,37 @@ UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWith
     expect(ne(long_one.status, 0) && std::chrono::steady_clock::now() - from < 30s && eq(me.of(me.last()).ending->how, How::time));
 }};
 
+// What nobody stated is taken from what is left when the run is let, however many are asked for at once.
+UTest Confined__RunsAskedForAtOnceEachHaveOfWhatIsLeft{"Confined.RunsAskedForAtOnceEachHaveOfWhatIsLeft", tag{"confined"}, clause{"RUN-LIMITS"}, [] {
+    const Luban luban;
+    if (luban::subos::abilities().memory == luban::subos::Held::no) skip("nothing here holds a run to its memory");
+    const auto counter = (luban.here / "count").string();
+    Words each {"6", "run", "--in", "direct", "--"};
+    each.append_range(agent("count", {counter}));
+    Words all {"run", "--in", "direct", "--memory", "8G", "--time", "1h", "--"};
+    all.append_range(agent("atonce", each));
+    auto how = luban.how(all);
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    expect(fatal(works.has_value()));
+    expect(eventually([&] {
+        const auto runs = luban.runs(true);
+        return runs.size() == 7 && std::ranges::none_of(runs | std::views::values, [](const Record& r) { return r.state == State::preparing; });
+    }, 60s));
+    std::vector<std::uint64_t> had;
+    std::string why;
+    for (const auto& [id, r] : luban.runs(true))
+        if (r.parent) {
+            if (r.state == State::running) had.push_back(r.environment.limits.memory_bytes.value_or(0));
+            else why += run::to_json(r).dump() + "\n";
+        }
+    std::ranges::sort(had, std::greater{});
+    constexpr std::uint64_t kMiB = 1u << 20;
+    expect(eq(had, std::vector<std::uint64_t>{4096 * kMiB, 2048 * kMiB, 1024 * kMiB, 512 * kMiB, 256 * kMiB, 128 * kMiB})) << why;
+    write(counter + std::string{kEnough}, ".");
+    expect(eq(works->wait().value().shell_code(), 0));
+}};
+
 UTest Confined__APersonSaysWhatRunsMayAskFor{"Confined.APersonSaysWhatRunsMayAskFor", tag{"confined"}, clause{"RUN-MAY"}, [] {
     const Person me;
     Words asks {"luban", "run", "--"};

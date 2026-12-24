@@ -184,6 +184,23 @@ const child kSend{"send", [](std::vector<std::string> a) {
     return count(a.at(0));
 }};
 
+// Asks the luban it can reach for the same thing so many times at once: `atonce <n> <words>`; 0 where every one ended
+// well.
+const child kAtOnce{"atonce", [](std::vector<std::string> a) {
+    auto command = luban_command();
+    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.args.append_range(a | std::views::drop(1));
+    how.in = stdio::null;
+    how.out = how.err = stdio::inherit;
+    std::vector<process> all;
+    for (int i = std::stoi(a.at(0)); i > 0; --i)
+        if (auto started = process::spawn(how)) all.push_back(std::move(*started));
+    int failed = std::stoi(a.at(0)) - static_cast<int>(all.size());
+    for (auto& one : all)
+        if (const auto ended = one.wait(); !ended || !ended->success()) ++failed;
+    return failed;
+}};
+
 // This test program as one of them: the image itself, which is started as any program is.
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
     auto command = child_command(name, words);
