@@ -101,6 +101,7 @@ private:
     // What only luban's own services ask, of the system or for somebody who asked them.
     Answer of_services(std::string_view asked, const Json& with, From from);
     Answer answered_by(const Json& with, bool let, From from);
+    void   tell_who_waits(std::uint32_t question, const Answer& said);
     Answer stop_all(std::chrono::milliseconds grace, From from);
     void   happened(Weight weight, std::string_view kind, std::string place, std::string what);
     void   told_to_those_who_wait();
@@ -159,6 +160,8 @@ private:
 
 Manager::Manager(Home home, Table table)
     : board_(std::move(home), std::move(table)), files_(board_), authority_(board_.home), desk_(board_, authority_, events_) {
+    authority_.at_the_top = [this](RunId id) { return board_.at_the_top(id); };
+    authority_.at_work    = [this](RunId top) { return board_.at_work(top); };
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
     };
@@ -210,6 +213,10 @@ void Manager::finish(RunId id, const Ending& ending) {
     if (std::ranges::none_of(board_.table.all() | std::views::values, [&](const Record& o) { return o.active() && o.shares.value_or(o.id) == owner; }))
         later([this, owner] { forget_own(board_.home, owner); });
     if (r.parent && r.environment.limits.memory_bytes) later([this, parent = *r.parent] { static_cast<void>(board_.share_out(parent)); });
+    // And the questions nobody waits for any more.
+    later([this] {
+        for (const auto& one : authority_.gone_with_their_runs()) tell_who_waits(one.value("question", 0u), one);
+    });
     const auto told = body_of(to_json(r));
     if (const auto it = board_.held.find(id); it != board_.held.end()) {
         for (auto& call : it->second.waiting) {
@@ -848,6 +855,11 @@ Answer Manager::answered_by(const Json& with, bool let, From from) {
     luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {},
                                                     .fields = {{"what", let ? "let" : "denied"}, {"question", id}, {"actor", openas::format(who)}, {"for", (*said)["who"]}, {"asked", (*said)["what"]}}});
     happened(Weight::soon, "answer", std::format("{}/{}", at::questions, id), std::format("question {} was {}: {}", id, let ? "let" : "denied", (*said)["what"].get<std::string>()));
+    tell_who_waits(id, said);
+    return said;
+}
+
+void Manager::tell_who_waits(std::uint32_t id, const Answer& said) {
     std::vector<std::shared_ptr<xbus::Call>> waiting;
     {
         const std::scoped_lock held{happening_};
@@ -856,7 +868,6 @@ Answer Manager::answered_by(const Json& with, bool let, From from) {
         for_answers_.erase(first, last);
     }
     for (const auto& call : waiting) answer_call(*call, said);
-    return said;
 }
 
 // What anybody may do at any time, whatever the rules say: an end to everything.
@@ -943,12 +954,13 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
             for_answers_.emplace(id, waits);
         }
         later = true;
-        // It may have been answered meanwhile. Who has taken this one from those that wait answers it, once.
-        if (one = authority_.one(id, who, passes); one && (*one)["state"] != "waits") {
+        // It may have been answered or be gone meanwhile. Who has taken this one from those that wait answers it, once.
+        if (one = authority_.one(id, who, passes); !one || (*one)["state"] != "waits") {
             const std::scoped_lock held{happening_};
             if (std::erase_if(for_answers_, [&](const auto& w) { return w.second == waits; }) != 0) later = false;
         }
-        return later ? Answer{nothing()} : Answer{std::move(*one)};
+        if (later) return nothing();
+        return one ? Answer{std::move(*one)} : Answer{refused(std::format("{}{}", kQuestion, id), std::string{kNotThere}, "luban may")};
     }
     if (asked == "allow" || asked == "deny") return answered_by(with, asked == "allow", from);
     if (asked == "events") {

@@ -68,6 +68,10 @@ public:
     // program to end is the guard's alone: it started the program.
     std::expected<void, std::string> act(RunId id, std::string_view what);
     Json                             use_of(RunId id);
+    // The run at the top that a run comes of: the one that asked for it, beneath or beside, and so on up.
+    RunId at_the_top(RunId id) const;
+    // Whether something that comes of the run at that top is at work.
+    bool at_work(RunId top) const;
     // Under the lock. What of a run's memory limit is others' for the time being: of the runs it asked for, and of a look
     // at its files.
     std::uint64_t given(RunId id) const;
@@ -148,6 +152,27 @@ Json Board::use_of(RunId id) {
         return answer_of(*said | std::views::join | std::ranges::to<std::string>()).value_or(nullptr);
     }
     return use_json(*unit);
+}
+
+RunId Board::at_the_top(RunId id) const {
+    const std::scoped_lock one{lock};
+    for (const auto* r = table.find(id); r;) {
+        const auto  above = r->parent ? r->parent : r->beside;
+        const auto* next  = above ? table.find(*above) : nullptr;
+        if (!next) return r->id;
+        r = next;
+    }
+    return id;
+}
+
+bool Board::at_work(RunId top) const {
+    std::vector<RunId> active;
+    {
+        const std::scoped_lock one{lock};
+        for (const auto& r : table.all() | std::views::values)
+            if (r.active()) active.push_back(r.id);
+    }
+    return std::ranges::any_of(active, [&](RunId id) { return at_the_top(id) == top; });
 }
 
 std::uint64_t Board::given(RunId id) const {

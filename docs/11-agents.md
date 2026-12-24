@@ -98,7 +98,10 @@ or that it is what is left of the run it is asked for in, and a yes for one of t
 and a yes is for one taking in the way it was asked: as it is, with `--theirs`, `--mine`, `--ignored` or `--marks`, or by
 hand, each asked of its own. A question names files and does not hold them: a program is what its file is when it starts.
 What takes more than 4000 bytes to say is not asked, nor a program whose run would have more than 64 KB says. Of one
-asker 20 questions wait at a time, and 200 in all. The owner's `luban deny 4` says no, or takes back what was let.
+asker 20 questions wait at a time, and 200 in all; one asker is one run a person started, with all that comes of it and
+whatever its programs are called, and one agent that has a name. What a program without a name of its own asked is gone
+once that run is over, for nobody waits for the answer; an agent with a name asks again in its next run. The owner's
+`luban deny 4` says no, or takes back what was let.
 
 `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
 of the system and not those of the run that asks.
