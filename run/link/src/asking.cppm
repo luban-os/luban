@@ -17,6 +17,8 @@ export namespace luban::run {
 inline constexpr int kProtocol = 1;
 // What a manager says once it answers: whoever holds a run tells it of that.
 inline constexpr std::string_view kAnother = "runs/another";
+// What it says of each thing an agent that has a name was let do: `agent`, `verb`, `place`.
+inline constexpr std::string_view kActs = "runs/acts";
 
 using Handle  = xbus::Handle;
 using Handles = std::vector<Handle>;
@@ -25,8 +27,15 @@ using Answer  = std::expected<Json, Problems>;
 std::unexpected<Problems> refused(std::string where, std::string what, std::string help = {});
 // An answer with nothing in it.
 Json nothing();
+// The run that asks; nothing: somebody outside of all of them.
+using From = std::optional<RunId>;
+
 // The help beside a refusal to reach a host the environment does not name.
 inline constexpr std::string_view kNotNamed = "name it in the environment's `connect`";
+// How a refusal says that the owner is asked: `question 4`, and what waits. And how one says that whoever asks is not told
+// of a thing, whether or not it is there.
+inline constexpr std::string_view kQuestion = "question ", kNotThere = "is not there for whoever asks";
+std::optional<std::uint32_t> question_in(const Problems& problems);
 
 // The body of an answer, and back.
 std::string body_of(const Answer& answer);
@@ -45,6 +54,8 @@ public:
     static std::expected<Outside, Problems> manager(const Home& home, xbus::NodeOptions options = {});
     // The luban outside the run this program is in; nothing where it is in none.
     static std::optional<std::expected<Outside, Problems>> of_this_run();
+    // Whichever of the two this program asks.
+    static std::expected<Outside, Problems> here();
 
     // One question. Where whoever answers has gone, the next one is asked; `brought` is what came with the answer.
     Answer ask(std::string_view verb, const Json& with = Json::object(), Handles handles = {}, Handles* brought = nullptr,
@@ -73,11 +84,14 @@ xbus::Address stream_in(const std::filesystem::path& directory);
 std::expected<void, std::string> start_services(const Home& home);
 // Until a service answers, which luban-init is asked for where it does not.
 std::expected<void, std::string> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience);
+// One service asks another, which luban-init is asked for when nobody answers, and again when it has gone.
+Answer ask_service(xbus::Node& node, const Home& home, std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
 
 // What copies whole directories takes as long as there is to copy.
 inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
 
-// Problems on the error stream, for a person.
+// Problems in a line; and on the error stream, for a person.
+std::string text_of(const Problems& problems);
 void say(std::string_view what, const Problems& problems);
 
 }  // namespace luban::run
@@ -106,7 +120,7 @@ constexpr auto kSettling = kPatience;    // what met the bus again says one afte
 // What a service needs of its surroundings: none of the keys a person's shell may hold.
 constexpr std::string_view kKept[] = {
     "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
-    "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", kPrograms,
+    "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", kPrograms,
     "USERNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir",
     "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles"};
 
@@ -117,6 +131,14 @@ std::unexpected<Problems> refused(std::string where, std::string what, std::stri
 }
 
 Json nothing() { return Json::object(); }
+
+std::optional<std::uint32_t> question_in(const Problems& problems) {
+    if (problems.size() != 1 || !problems.front().where.starts_with(kQuestion) || !problems.front().help.ends_with("--wait")) return std::nullopt;
+    const auto number = std::string_view{problems.front().where}.substr(kQuestion.size());
+    std::uint32_t id = 0;
+    const auto [end, wrong] = std::from_chars(number.data(), number.data() + number.size(), id);
+    return wrong == std::errc{} && end == number.data() + number.size() ? std::optional{id} : std::nullopt;
+}
 
 std::string body_of(const Answer& answer) {
     const Json body = answer ? Json{{"said", *answer}} : Json{{"why", to_json(answer.error())}};
@@ -146,8 +168,10 @@ Answer answered(std::string_view body, const std::function<Answer(const Json&)>&
 }
 
 void answer_call(const xbus::Call& call, const Answer& answer, Handles handles) {
-    constexpr std::size_t kMost = 16;    // that every implementation of openkal carries
+    constexpr std::size_t kMost  = 16;            // that every implementation of openkal carries
+    constexpr std::size_t kPiece = 512u << 10;    // more than a frame of the bus holds goes in several
     std::string body = body_of(answer);
+    for (; body.size() > kPiece; body.erase(0, kPiece)) call.reply(std::string_view{body}.substr(0, kPiece));
     do {
         const auto n = static_cast<std::ptrdiff_t>(std::min(handles.size(), kMost));
         Handles piece {std::make_move_iterator(handles.begin()), std::make_move_iterator(handles.begin() + n)};
@@ -159,6 +183,12 @@ void answer_call(const xbus::Call& call, const Answer& answer, Handles handles) 
 
 xbus::Address name_in(const std::filesystem::path& directory) { return {"local", (directory / kName).string()}; }
 xbus::Address stream_in(const std::filesystem::path& directory) { return {"unix", (directory / (std::string{kName} + ".sock")).string()}; }
+
+std::string text_of(const Problems& problems) {
+    std::string out;
+    for (const auto& p : problems) out += std::format("{}{} {}", out.empty() ? "" : "; ", p.where, p.what);
+    return out;
+}
 
 void say(std::string_view what, const Problems& problems) {
     std::println(std::cerr, "luban: {}", what);
@@ -199,6 +229,23 @@ std::expected<void, std::string> have_service(xbus::Node& node, std::string_view
             static_cast<void>(node.call("init/start", Json{{"name", name}}.dump(), 2s));
     }
     return std::unexpected(why);
+}
+
+Answer ask_service(xbus::Node& node, const Home& home, std::string_view name, std::string_view verb, const Json& with, Handles handles, Handles* brought) {
+    const auto asked = std::format("{}/{}", name, verb);
+    const std::string called {service(name)->called};
+    const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
+    const auto until = Clock::now() + kPatience;
+    for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
+        Handles lent;
+        for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
+        auto said = node.call_with(asked, body, std::move(lent), kLong);
+        if (said) return joined(*said, brought);
+        const auto code = said.error().code;
+        if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || (attempt >= 3 && Clock::now() > until))
+            return refused(called, said.error().message, std::format("see the end of {}", home.journal().string()));
+        if (const auto s = have_service(node, name, kPatience); !s) return refused(called, std::format("cannot be had: {}", s.error()));
+    }
 }
 
 namespace {
@@ -252,6 +299,13 @@ std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOp
         if (const auto a = out.answers(kPatience); !a) return std::unexpected(a.error());
     }
     return out;
+}
+
+std::expected<Outside, Problems> Outside::here() {
+    if (auto run = of_this_run()) return std::move(*run);
+    const auto home = Home::of_this_person();
+    if (!home) return refused("luban's directory", home.error());
+    return manager(*home);
 }
 
 std::optional<std::expected<Outside, Problems>> Outside::of_this_run() {

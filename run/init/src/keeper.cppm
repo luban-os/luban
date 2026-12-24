@@ -73,6 +73,7 @@ private:
     void ended(Kept& one, int status);
     void look();
     bool idle() const;
+    bool stays(const Kept& one) const;
     void note(const Kept& one, std::string_view what, Json more = Json::object()) const;
     void offer(std::string_view verb, std::function<std::optional<Answer>(xbus::Call&, const Json&)> answer);
     Kept* named(const Json& with);
@@ -103,7 +104,7 @@ os::file Keeper::log_of(const Kept& one) const {
 }
 
 std::expected<void, std::string> Keeper::start(Kept& one) {
-    const auto command = command_of(Part::service, {std::string{one.service->name}});
+    const auto command = command_of(one.service->part, {std::string{one.service->name}});
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.cwd = home_.root;
     how.in  = os::process::stdio::pipe;
@@ -140,7 +141,7 @@ void Keeper::ended(Kept& one, int status) {
     }
     const bool fails = one.failed.size() >= kFailures;
     if (fails) note(one, "is not started again: it failed too often");
-    if (!over_ && !fails && (!one.waiting.empty() || one.wanted || (!well && one.service->when != When::asked))) {
+    if (!over_ && !fails && (!one.waiting.empty() || one.wanted || (!well && stays(one)))) {
         if (!well) ++one.again;
         static_cast<void>(start(one));
     }
@@ -159,6 +160,12 @@ void Keeper::look() {
             one.program->kill();
         }
     }
+}
+
+// Whether it is to be there without being asked for.
+bool Keeper::stays(const Kept& one) const {
+    std::error_code none;
+    return one.service->when != When::asked || std::filesystem::exists(home_.stays(one.service->name), none);
 }
 
 bool Keeper::idle() const {
@@ -244,7 +251,7 @@ std::expected<void, std::string> Keeper::run() {
 
     std::unique_lock held{lock_};
     for (auto& one : kept_)
-        if (one.service->when == When::with && !one.program) static_cast<void>(start(one));
+        if (!one.program && stays(one)) static_cast<void>(start(one));
     while (!over_ && !idle()) {
         changed_.wait_for(held, kTick);
         look();

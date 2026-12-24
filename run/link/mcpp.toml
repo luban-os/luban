@@ -17,6 +17,7 @@ mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace = true
 openbus.openbus.workspace = true
 luban.xbus.workspace = true
+luban.journal.workspace = true
 luban.subos-core.workspace = true
 luban.xfs.workspace = true
 

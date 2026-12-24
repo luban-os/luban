@@ -45,6 +45,10 @@ void forget_own(const Home& home, RunId run);
 // when somebody changes the names meanwhile. `make`: those that are missing are made.
 Handle beneath(const Handle& directory, std::string_view path, bool make = false);
 
+// The end of the file `path` beneath a directory, at most so many bytes: a file itself, reached by directories
+// themselves and through no link; nothing where it is none, or another meanwhile.
+std::optional<std::string> end_of(const std::string& directory, std::string_view path, std::size_t most);
+
 // An environment with its places. `elsewhere`: the ones that are not found at their names.
 struct Opened {
     subos::Running           running;
@@ -179,11 +183,20 @@ bool has(const Places& places, const std::string& at) {
     return it != places.held.end() && it->directory.valid();
 }
 
+// Where nothing is but what is given further in, there is room for that alone; otherwise all have the same empty one.
+fs::path empty_place(const Home& home, const Record& record, const subos::Place& place) {
+    const auto within = [&](const subos::Place& p) { const auto rest = subos::below(p.at, place.at); return rest && !rest->empty(); };
+    if (std::ranges::none_of(record.environment.places, within)) return home.empty();
+    std::string name = place.at;
+    std::ranges::replace(name, '/', '-');
+    return home.own(record.shares.value_or(record.id)) / "empty" / name;
+}
+
 // One that was not brought.
 Handle open_here(const Home& home, const Record& record, const subos::Place& place, Problems& notes) {
     if (source(place, kEmpty)) {
         static_cast<void>(made(home.versions()));
-        return opened(made(home.empty()));
+        return opened(made(empty_place(home, record, place)));
     }
     if (source(place, kLubans)) return opened(made(home.door(record.id)));
     if (const auto word = source(place, kOwn)) return opened(made(own_place(home, record, *word)));
@@ -242,7 +255,8 @@ Problems make_room(const Home& home, const Record& record) {
         for (const auto& q : record.environment.places)
             if (const auto rest = subos::below(p.at, q.at); rest && !rest->empty() && (!above || q.at.size() > above->at.size())) above = &q;
         const auto word = above ? source(*above, kOwn) : std::nullopt;
-        if (word && !beneath(opened(made(own_place(home, record, *word))), *subos::below(p.at, above->at), true).valid())
+        const auto room = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, record, *above) : fs::path{};
+        if (!room.empty() && !beneath(opened(made(room)), *subos::below(p.at, above->at), true).valid())
             wrong.push_back({p.at, "has no place in the directory the run has of its own there: something else stands in the way", {}});
     }
     return wrong;
@@ -348,6 +362,32 @@ Handle beneath(const Handle& directory, std::string_view path, bool make) {
         here = std::move(further);
     }
     return here;
+}
+
+std::optional<std::string> end_of(const std::string& directory, std::string_view path, std::size_t most) {
+    const auto slash = path.rfind('/');
+    const auto name  = slash == path.npos ? path : path.substr(slash + 1);
+    const auto in    = beneath(opened(directory), slash == path.npos ? "." : path.substr(0, slash));
+    if (!in.valid()) return std::nullopt;
+    const auto is_that = [&](const std::optional<kal_node_info>& node, const std::optional<kal_node_info>& other) {
+        return node && other && node->kind == kal_node_file && std::ranges::equal(node->identity, other->identity);
+    };
+    const auto node = node_at(directory_of(in), name);
+    kal_file   file {};
+    if (!is_that(node, node) || kal_fs_open(directory_of(in), name.data(), name.size(), kal::fs::open::read.bits, &file) != kal_ok) return std::nullopt;
+    const Handle held(static_cast<std::intptr_t>(file.h), kal::kind::file);
+    std::uint64_t size = 0;
+    if (kal_fs_seek(file, 0, kal::fs::seek_end, &size) != kal_ok) return std::nullopt;
+    std::string out(static_cast<std::size_t>(std::min<std::uint64_t>(size, most)), '\0');
+    std::size_t got = 0;
+    while (got < out.size()) {
+        const auto n = kal_fs_read_at(file, out.data() + got, out.size() - got, size - out.size() + got);
+        if (n <= 0) break;
+        got += static_cast<std::size_t>(n);
+    }
+    out.resize(got);
+    if (!is_that(node_at(directory_of(in), name), node)) return std::nullopt;
+    return out;
 }
 
 void forget_own(const Home& home, RunId run) {

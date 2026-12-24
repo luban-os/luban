@@ -318,6 +318,10 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     std::ranges::for_each(record.notes, note);
     const auto places = places_of(home, manager, record);
     if (!places) return refuse(kFailed, places.error());
+    // Which files are not there as they are elsewhere: the first of them, where there are many.
+    constexpr std::size_t kSaid = 8;
+    std::ranges::for_each(places->notes | std::views::take(kSaid), note);
+    if (const auto all = places->notes.size(); all > kSaid) note({std::format("{} more", all - kSaid), std::format("are listed by luban show {}", record.id), {}});
     if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     Problems notes = record.notes;
     std::map<std::string, std::string> elsewhere;
