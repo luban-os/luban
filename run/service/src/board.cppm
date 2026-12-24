@@ -50,18 +50,18 @@ public:
     Json                             use_of(RunId id);
     // Holds a run to what its own limit leaves beside those of the runs it asked for.
     std::expected<void, std::string> share_out(RunId id);
-    // Another service: luban-init is asked for it when nobody answers, and again when it has gone.
-    Answer ask_service(std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
+    Answer ask_service(std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr) const {
+        return run::ask_service(*node, home, service, verb, with, std::move(handles), brought);
+    }
 };
 
 std::string guard_of(RunId id);
-std::string text_of(const Problems& problems);
 
 }  // namespace luban::run
 
 module :private;
 
-import luban.run.services;
+import luban.run.unsaid;
 import luban.run.use;
 import openbus;
 
@@ -72,12 +72,6 @@ using Clock = std::chrono::steady_clock;
 
 std::string guard_of(RunId id) { return std::format("guard/{}", id); }
 
-std::string text_of(const Problems& problems) {
-    std::string out;
-    for (const auto& p : problems) out += std::format("{}{} {}", out.empty() ? "" : "; ", p.where, p.what);
-    return out;
-}
-
 void Board::change(RunId id, const std::function<void(Record&)>& what) {
     if (const auto written = table.change(id, what); !written)
         luban::journal::append(home.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
@@ -87,15 +81,18 @@ void Board::change(RunId id, const std::function<void(Record&)>& what) {
 void Board::note(luban::journal::Kind kind, std::string_view what, const Record& r, Json more) const {
     Json fields {{"run", r.id}, {"actor", r.actor}, {"what", what}};
     if (r.parent) fields["parent"] = *r.parent;
-    fields.update(more);
+    fields.update(all_without_secrets(home, std::move(more)));    // the words of a program may hold a key
     luban::journal::append(home.journal(), {.kind = kind, .ts = {}, .fields = std::move(fields)});
 }
 
 std::expected<void, std::string> Board::act(RunId id, std::string_view what) {
     std::optional<subos::Unit> unit;
-    {
+    // A guard that has not come back to this manager yet is waited for, for as long as it is given.
+    for (bool there = false; !there; std::this_thread::sleep_for(there ? 0ms : 10ms)) {
         const std::scoped_lock one{lock};
-        if (const auto it = held.find(id); it != held.end()) unit = it->second.unit;
+        const auto it = held.find(id);
+        if (it != held.end()) unit = it->second.unit;
+        there = it == held.end() || unit || it->second.guarded || Clock::now() >= it->second.patience;
     }
     if (unit && what != "ask") {
         const auto done = what == "pause" ? unit->pause() : what == "resume" ? unit->resume() : unit->stop();
@@ -149,23 +146,6 @@ std::expected<void, std::string> Board::share_out(RunId id) {
     if (!said) return std::unexpected("its guard does not answer");
     if (const auto done = answer_of(*said | std::views::join | std::ranges::to<std::string>()); !done) return std::unexpected(text_of(done.error()));
     return {};
-}
-
-Answer Board::ask_service(std::string_view service, std::string_view verb, const Json& with, Handles handles, Handles* brought) {
-    const auto name = std::format("{}/{}", service, verb);
-    const std::string called {run::service(service)->called};
-    const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    const auto until = Clock::now() + 10s;
-    for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
-        Handles lent;
-        for (const auto& h : handles) lent.push_back(Handle::lent(h.value(), h.kind()));
-        auto said = node->call_with(name, body, std::move(lent), kLong);
-        if (said) return joined(*said, brought);
-        const auto code = said.error().code;
-        if ((code != openbus::ErrorCode::gone && code != openbus::ErrorCode::not_found) || (attempt >= 3 && Clock::now() > until))
-            return refused(called, said.error().message, std::format("see the end of {}", home.journal().string()));
-        if (const auto s = have_service(*node, service, 10s); !s) return refused(called, std::format("cannot be had: {}", s.error()));
-    }
 }
 
 }  // namespace luban::run

@@ -68,7 +68,16 @@ Json places_of(const Record& r) {
 }  // namespace
 
 Answer Files::versions(std::string_view verb, const Json& with, Handles handles, Handles* brought) {
-    return board_.ask_service("versions", verb, with, std::move(handles), brought);
+    // Where the runs it is about have marks in place of secrets.
+    auto ask = with;
+    ask["hiding"] = Json::array();
+    {
+        const std::scoped_lock held{board_.lock};
+        for (const auto* name : {"run", "of"})
+            if (const auto it = with.find(name); it != with.end() && !it->is_null())
+                if (const auto* r = board_.table.find(it->get<RunId>()); r && !r->hide_secrets_in.empty()) ask["hiding"].push_back({{"run", r->id}, {"in", r->hide_secrets_in}});
+    }
+    return board_.ask_service("versions", verb, ask, std::move(handles), brought);
 }
 
 // The run whose branch of `at` a run works on: its own, or that of the one it shares with.
@@ -139,7 +148,10 @@ Answer Files::given(RunId id, Handles& out) {
         if (!made) return made;
         const std::scoped_lock held{board_.lock};
         board_.change(id, [&](Record& r) {
-            for (std::size_t i = 0; i < r.branches.size() && i < made->size(); ++i) r.branches[i].began = (*made)[i].value("began", std::string{});
+            for (std::size_t i = 0; i < r.branches.size() && i < made->size(); ++i) {
+                r.branches[i].began  = (*made)[i].value("began", std::string{});
+                r.branches[i].marked = (*made)[i].value("marked", std::vector<std::string>{});
+            }
         });
         told = std::move(*made);
     }

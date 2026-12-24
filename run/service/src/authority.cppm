@@ -1,0 +1,306 @@
+// luban.run.authority: what waits for the owner's word, and what was let. Whoever asks for something no rule lets is not
+// kept waiting: the question is written down with a number, and answered when the owner comes to it. An answer is a
+// grant as openas writes one, for a time, for a number of uses or for good, and is taken back by the same number.
+//
+// The rules are luban.run.may's; here is what is remembered between two questions, on the disk after each change.
+export module luban.run.authority;
+
+import std;
+export import luban.run.asking;
+export import luban.run.may;
+import openas;
+
+export namespace luban::run {
+
+struct Question {
+    std::uint32_t        id { 0 };
+    openas::Actor        who;
+    std::string          verb, place;
+    bool                 own { false };
+    std::string          what;                 // for whoever answers: what would be done
+    std::optional<RunId> run;                  // where it was asked
+    std::int64_t         asked { 0 }, said { 0 };
+    enum class State : std::uint8_t { waits, let, denied } state { State::waits };
+    std::optional<openas::Grant> grant;        // once it is let
+    std::uint32_t        ran { 0 };
+};
+
+// How somebody lets it.
+struct Let {
+    std::optional<std::chrono::seconds> lasts;     // from now
+    bool                                always { false };
+};
+
+class Authority {
+public:
+    explicit Authority(const Home& home);
+    // Told of each question that begins to wait; called where this is held, and asks nothing of it.
+    std::function<void(const Question&)> asks;
+
+    // Nothing where it may, and then a grant with a number of uses has one less; else why not, or the question that
+    // waits now. `passed` are the grants the runs that are active were started with.
+    std::expected<void, Problems> judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run);
+    bool sees(std::string_view place, const openas::Actor& who, std::span<const Given> passed);
+
+    // What waits and what was let: all there is for whoever sees questions, and else their own.
+    Json   list(const openas::Actor& who, std::span<const Given> passed);
+    Answer let(std::uint32_t id, const Let& how, const openas::Actor& by, std::span<const Given> passed);
+    Answer deny(std::uint32_t id, const openas::Actor& by, std::span<const Given> passed);
+    // One question as it is told, where it is there for whoever asks.
+    std::optional<Json> one(std::uint32_t id, const openas::Actor& who, std::span<const Given> passed);
+
+private:
+    std::expected<May, Problems> rules(std::vector<Given>& given, std::span<const Given> passed);
+    Json told(const Question& q) const;
+    bool open(const Question& q) const;    // a grant that still lets something, or a question that waits
+    void keep();
+    void used(std::span<const std::size_t> by, std::span<const Given> given);    // one use of each, where they are for so many
+
+    std::filesystem::path                file_;
+    const Home&                          home_;
+    std::mutex                           lock_;
+    std::uint32_t                        next_ { 1 };
+    std::vector<Question>                all_;
+    std::map<std::string, std::uint32_t> written_;    // how often a person's own grants with a number of uses were used
+};
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.journal;
+import luban.run.unsaid;
+
+namespace luban::run {
+
+namespace {
+
+constexpr std::size_t kClosed = 100;    // that are over and still told of
+constexpr std::string_view kAnswered = "was answered already, and is the owner's to change";
+constexpr std::string_view kStates[] = {"waits", "let", "denied"};
+
+std::chrono::sys_seconds clock() { return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()); }
+
+Json to_json(const Question& q) {
+    Json out {{"question", q.id}, {"who", openas::format(q.who)}, {"verb", q.verb}, {"what", q.what}, {"asked", q.asked}, {"state", kStates[std::to_underlying(q.state)]}};
+    if (!q.place.empty()) out["place"] = q.place;
+    if (q.own) out["own"] = true;
+    if (q.run) out["run"] = *q.run;
+    if (q.said) out["said"] = q.said;
+    if (q.grant) out["grant"] = openas::format(*q.grant);
+    if (q.ran) out["ran"] = q.ran;
+    return out;
+}
+
+std::optional<Question> read_question(const Json& json) {
+    Question q {.id = json.value("question", 0u), .who = {}, .verb = json.value("verb", std::string{}), .place = json.value("place", std::string{}),
+                .own = json.value("own", false), .what = json.value("what", std::string{}), .run = std::nullopt,
+                .asked = json.value("asked", std::int64_t{0}), .said = json.value("said", std::int64_t{0}), .state = {}, .grant = std::nullopt, .ran = json.value("ran", 0u)};
+    const auto who   = openas::parse(json.value("who", std::string{}));
+    const auto state = std::ranges::find(kStates, json.value("state", std::string{}));
+    if (!who || q.id == 0 || !is_verb(q.verb) || state == std::end(kStates)) return std::nullopt;
+    q.who   = *who;
+    q.state = static_cast<Question::State>(state - std::begin(kStates));
+    if (json.contains("run")) q.run = json["run"].get<RunId>();
+    if (json.contains("grant")) q.grant = openas::parse_grant(json["grant"].get<std::string>());
+    return q;
+}
+
+}  // namespace
+
+Authority::Authority(const Home& home) : file_(home.root / "authority.json"), home_(home) {
+    const auto text = read_file(file_);
+    const auto json = text && *text ? Json::parse(**text, nullptr, false) : Json{};
+    if (!json.is_object()) return;
+    next_ = json.value("next", 1u);
+    for (const auto& one : json.value("questions", Json::array()))
+        if (auto q = read_question(one)) all_.push_back(std::move(*q));
+    written_ = json.value("written", std::map<std::string, std::uint32_t>{});
+}
+
+bool Authority::open(const Question& q) const {
+    if (q.state == Question::State::waits) return true;
+    return q.state == Question::State::let && q.grant && q.grant->holds_at(clock()) && q.grant->within(q.ran);
+}
+
+// Under the lock.
+void Authority::keep() {
+    auto closed = std::ranges::count_if(all_, [&](const Question& q) { return !open(q); });
+    std::erase_if(all_, [&](const Question& q) { return !open(q) && closed > static_cast<std::ptrdiff_t>(kClosed) && closed-- > 0; });
+    Json out {{"next", next_}, {"questions", Json::array()}, {"written", written_}};
+    for (const auto& q : all_) out["questions"].push_back(to_json(q));
+    if (const auto kept = write_file(file_, out.dump(1), true); !kept)
+        luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "what was let is not written"}, {"why", kept.error()}}});
+}
+
+// All that holds now: what a person wrote, what goes with being the admin, what was answered, what was passed on.
+std::expected<May, Problems> Authority::rules(std::vector<Given>& given, std::span<const Given> passed) {
+    auto may = read_may(home_);
+    if (!may) return may;
+    given = given_by(*may);
+    for (auto& g : given)
+        if (const auto ran = written_.find(openas::format(g.grant)); ran != written_.end()) g.ran = ran->second;
+    for (const auto& q : all_)
+        if (q.state == Question::State::let && q.grant) given.push_back({*q.grant, Given::By::answered, q.ran});
+    given.insert(given.end(), passed.begin(), passed.end());
+    return may;
+}
+
+void Authority::used(std::span<const std::size_t> by, std::span<const Given> given) {
+    bool counted = false;
+    for (const auto& one : by | std::views::transform([&](std::size_t i) -> const Given& { return given[i]; })) {
+        if (!one.grant.runs) continue;
+        counted = true;
+        if (one.by == Given::By::written) ++written_[openas::format(one.grant)];
+        for (auto& q : all_)
+            if (one.by == Given::By::answered && q.grant == one.grant && q.ran == one.ran) { ++q.ran; break; }
+    }
+    if (counted) keep();
+}
+
+std::expected<void, Problems> Authority::judge(const Act& act, const openas::Actor& who, std::span<const Given> passed, std::string what, std::optional<RunId> run) {
+    what = without_secrets(home_, what);
+    const std::scoped_lock held{lock_};
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    if (!may) return std::unexpected(may.error());
+    const auto ruling = run::rule(*may, given, act, who, clock());
+    switch (ruling.says) {
+        case Says::yes: return used(ruling.by, given), std::expected<void, Problems>{};
+        case Says::no: return refused(std::string{act.verb.name}, ruling.why);
+        case Says::none: return refused(act.place, std::string{kNotThere});
+        case Says::ask: break;
+    }
+    // The same is asked once, however often it is tried.
+    auto same = std::ranges::find_if(all_, [&](const Question& q) {
+        return q.state != Question::State::let && q.who == who && q.verb == act.verb.name && q.place == act.place;
+    });
+    if (same != all_.end() && same->state == Question::State::denied)
+        return refused(std::string{act.verb.name}, std::format("was denied: question {}", same->id));
+    if (same == all_.end()) {
+        all_.push_back({.id = next_++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .run = run, .asked = now()});
+        same = std::prev(all_.end());
+        keep();
+        if (asks) asks(*same);
+    }
+    return refused(std::format("{}{}", kQuestion, same->id), std::format("waits for the owner's word: {}", same->what), std::format("luban may {} --wait", same->id));
+}
+
+bool Authority::sees(std::string_view place, const openas::Actor& who, std::span<const Given> passed) {
+    const std::scoped_lock held{lock_};
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    return may && run::sees(*may, given, place, who, clock());
+}
+
+Json Authority::told(const Question& q) const {
+    auto out = to_json(q);
+    if (q.state == Question::State::let && !open(q)) out["state"] = "used";
+    // How often the owner let this one do such a thing there before.
+    const auto kind_of_place = [](std::string_view place) { return place.substr(0, place.find('/')); };
+    const auto before = std::ranges::count_if(all_, [&](const Question& o) {
+        return o.id != q.id && o.state == Question::State::let && o.verb == q.verb && o.who.kind == q.who.kind && o.who.name == q.who.name && o.who.via == q.who.via
+            && kind_of_place(o.place) == kind_of_place(q.place);
+    });
+    if (before != 0) out["before"] = before;
+    return out;
+}
+
+Json Authority::list(const openas::Actor& who, std::span<const Given> passed) {
+    const std::scoped_lock held{lock_};
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    const bool all = may && (is_owner(*may, who) || run::sees(*may, given, at::questions, who, clock()));
+    Json out {{"questions", Json::array()}, {"given", Json::array()}};
+    for (const auto& q : all_) {
+        if (!open(q) || !(all || q.who == who || openas::acts_for(q.who, who))) continue;
+        auto one = told(q);
+        // Whoever may answer for the owner is told which.
+        if (may && q.state == Question::State::waits && !is_owner(*may, who) && answers(*may, given, {.verb = verb(q.verb), .place = q.place, .own = q.own}, q.who, who, clock()))
+            one["answerable"] = true;
+        out["questions"].push_back(std::move(one));
+    }
+    if (!may) return out;
+    out["owner"] = openas::short_form(may->owner);
+    if (may->strict || may->cap != openas::Cap{}) out["cap"] = may->cap.effect ? std::string{openas::name(*may->cap.effect)} : "none";
+    for (const auto& g : given) {
+        if (g.by == Given::By::answered || !(all || (g.grant.actor.kind == who.kind && g.grant.actor.name == who.name))) continue;
+        Json one {{"grant", openas::format(g.grant)}, {"by", g.by == Given::By::written ? "may.toml" : g.by == Given::By::built_in ? "luban" : "whoever started it"}};
+        // What goes with being the admin is told with what it leaves out.
+        if (g.by == Given::By::built_in && g.grant.actor.name == kAdmin && !g.grant.answers) {
+            if (!g.except.empty()) one["asks_first"] = g.except;
+            if (!may->admin.never.empty()) one["never"] = may->admin.never;
+        }
+        out["given"].push_back(std::move(one));
+    }
+    return out;
+}
+
+std::optional<Json> Authority::one(std::uint32_t id, const openas::Actor& who, std::span<const Given> passed) {
+    for (const auto& q : list(who, passed)["questions"])
+        if (q["question"] == id) return q;
+    // One that is over is still told to whoever asked.
+    const std::scoped_lock held{lock_};
+    const auto q = std::ranges::find(all_, id, &Question::id);
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    if (q == all_.end() || !may || !(q->who == who || openas::acts_for(q->who, who) || is_owner(*may, who) || run::sees(*may, given, at::questions, who, clock()))) return std::nullopt;
+    return told(*q);
+}
+
+Answer Authority::let(std::uint32_t id, const Let& how, const openas::Actor& by, std::span<const Given> passed) {
+    const std::scoped_lock held{lock_};
+    const auto q = std::ranges::find(all_, id, &Question::id);
+    if (q == all_.end()) return refused(std::format("{}{}", kQuestion, id), "is not there", "luban may");
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    if (!may) return std::unexpected(may.error());
+    const Act act {.verb = verb(q->verb), .place = q->place, .own = q->own};
+    const auto approved = answers(*may, given, act, q->who, by, clock());
+    if (!approved) return refused(std::format("{}{}", kQuestion, id), std::format("is not {}'s to answer: it is asked of {}", openas::short_form(by), openas::short_form(may->owner)));
+    // Who answers for the owner answers what waits, and for that once: a grant is the owner's alone to give (openas 5.4).
+    if (!is_owner(*may, by) && q->state != Question::State::waits) return refused(std::format("{}{}", kQuestion, id), std::string{kAnswered});
+    if (!is_owner(*may, by) && (how.always || how.lasts))
+        return refused(std::format("{}{}", kQuestion, id), "is let once by whoever answers for the owner: for longer is the owner's to give", std::format("luban allow {}", id));
+    if (q->state == Question::State::let && !open(*q)) return refused(std::format("{}{}", kQuestion, id), "was let, and that is used: whoever needs it again asks again");
+    auto grant = grant_of(act, q->who);
+    if (how.lasts) grant.until = clock() + *how.lasts;
+    else if (!how.always) grant.runs = 1;
+    q->grant = std::move(grant);
+    q->ran   = 0;
+    q->state = Question::State::let;
+    q->said  = now();
+    used(*approved, given);
+    keep();
+    return told(*q);
+}
+
+Answer Authority::deny(std::uint32_t id, const openas::Actor& by, std::span<const Given> passed) {
+    const std::scoped_lock held{lock_};
+    const auto q = std::ranges::find(all_, id, &Question::id);
+    if (q == all_.end()) return refused(std::format("{}{}", kQuestion, id), "is not there", "luban may");
+    std::vector<Given> given;
+    const auto may = rules(given, passed);
+    if (!may) return std::unexpected(may.error());
+    const auto approved = answers(*may, given, {.verb = verb(q->verb), .place = q->place, .own = q->own}, q->who, by, clock());
+    // Whoever asked takes back what still waits: that lets nobody do anything, and asked again it is another question.
+    const auto name = name_of_agent(by);
+    if (!approved && q->state == Question::State::waits && (openas::acts_for(q->who, by) || (!name.empty() && name == name_of_agent(q->who)))) {
+        auto out     = told(*q);
+        out["state"] = "taken back";
+        all_.erase(q);
+        keep();
+        return out;
+    }
+    if (!approved)
+        return refused(std::format("{}{}", kQuestion, id), std::format("is not {}'s to answer: it is asked of {}", openas::short_form(by), openas::short_form(may->owner)));
+    if (!is_owner(*may, by) && q->state != Question::State::waits) return refused(std::format("{}{}", kQuestion, id), std::string{kAnswered});
+    q->state = Question::State::denied;
+    q->grant.reset();
+    q->said = now();
+    used(*approved, given);
+    keep();
+    return told(*q);
+}
+
+}  // namespace luban::run

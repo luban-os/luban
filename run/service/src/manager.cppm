@@ -24,6 +24,8 @@ import luban.run.admission;
 import luban.run.asking;
 import luban.run.board;
 import luban.run.choice;
+import luban.run.desk;
+import luban.run.explained;
 import luban.run.first;
 import luban.run.files;
 import luban.run.places;
@@ -34,6 +36,7 @@ import luban.run.services;
 import luban.run.surroundings;
 import luban.run.table;
 import luban.run.terminal;
+import luban.run.unsaid;
 import luban.run.use;
 import luban.journal;
 import luban.subos.core;
@@ -44,6 +47,7 @@ import openbus;
 import openkal.types;
 import openkal.process;
 import mcpplibs.os.channel;
+import mcpplibs.os.env;
 import mcpplibs.os.process;
 
 namespace luban::run {
@@ -65,7 +69,7 @@ constexpr std::string_view kOfWhoeverTakes[] = {"meet", "merge", "write", "decid
 
 class Manager {
 public:
-    Manager(Home home, Table table) : board_(std::move(home), std::move(table)), files_(board_) {}
+    Manager(Home home, Table table);
 
     std::expected<void, std::string> run(Over& over);
 
@@ -75,12 +79,25 @@ private:
     void attend(xbus::Call call, std::string_view verb, From from);
     Answer answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out);
 
-    std::expected<Admitted, Problems> begin(const Json& with, From from);
-    Answer start(const Json& with, From from, Handles streams);
+    std::expected<Admitted, Problems> begin(const Json& with, From from, bool by_luban = false);
+    Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
+    void        watch_the_room();
+    // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
+    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from);
+    Answer of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later);
+    // What another service answers, with who asks.
+    Answer explain(const Json& with, From from);
+    Answer hand_on(const Ask& ask, Json with, From from);
+    // What only luban's own services ask, of the system or for somebody who asked them.
+    Answer of_services(std::string_view asked, const Json& with, From from);
+    Answer answered_by(const Json& with, bool let, From from);
+    Answer stop_all(std::chrono::milliseconds grace, From from);
+    void   happened(Weight weight, std::string_view kind, std::string place, std::string what);
+    void   told_to_those_who_wait();
     Answer hold(const Json& with, Handles brought);
     Answer over(RunId id, const Json& with);
-    Answer list(bool all, From from);
-    Answer show(RunId id);
+    Answer list(bool all, bool use, From from);
+    Answer show(RunId id, bool own);
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
     Answer git(RunId id, const Json& with, Handles streams);
@@ -97,14 +114,44 @@ private:
     void finish(RunId id, const Ending& ending);
     bool idle();
 
-    Board board_;
-    Files files_;
+    Board     board_;
+    Files     files_;
+    Authority authority_;
+    Events    events_;
+    std::mutex happening_;    // of whoever waits for something
+    Desk      desk_;
+    struct Waiting {
+        xbus::Call    call;
+        From          from;
+        std::uint64_t since;
+    };
+    std::vector<Waiting>                              for_events_;
+    std::map<std::uint32_t, std::vector<xbus::Call>>  for_answers_;
+    std::map<RunId, std::vector<xbus::Call>>          attended_;    // persons at the terminals of runs
+    bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     std::mutex               offering_;
     std::vector<std::string> offered_;
     std::atomic<int>        attending_ { 0 };
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
 };
+
+Manager::Manager(Home home, Table table)
+    : board_(std::move(home), std::move(table)), files_(board_), authority_(board_.home), desk_(board_, authority_, events_) {
+    authority_.asks = [this](const Question& q) {
+        happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
+    };
+}
+
+// Told once, until there is room again.
+void Manager::watch_the_room() {
+    std::error_code ec;
+    const auto      space = std::filesystem::space(board_.home.root, ec);
+    if (ec || space.capacity == 0) return;
+    const Snapshot is {.room = space.available, .whole = space.capacity};
+    if (!little_room(is)) little_ = false;
+    else if (!std::exchange(little_, true)) happened(Weight::now, "little room", std::format("{}/versions", at::services), std::format("there is little room left for luban's files, with {}", line_of(is)));
+}
 
 // ── the runs ─────────────────────────────────────────────────────────
 
@@ -119,6 +166,14 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     const auto& r = *board_.table.find(id);
     board_.note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
+    const bool well = r.ending->how == How::returned && r.ending->status == 0;
+    if (!well && !r.stopped) {
+        std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
+        for (const auto& p : r.ending->why) why += std::format("; {} {}", p.where, p.what);
+        happened(Weight::soon, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}", id, line_of(r), why));
+    } else {
+        happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), r.waits() ? ", and what it changed waits for a decision" : ""));
+    }
     later([this, id] {
         static_cast<void>(board_.node->call("doors/close", Json{{"run", id}}.dump(), 5s));
         std::error_code ignored;
@@ -218,6 +273,7 @@ void Manager::settle(RunId id, bool by_its_guard) {
     if (known->state != State::lost) {
         board_.change(id, [](Record& r) { r.happen(Happened::not_told); });
         board_.note(luban::journal::Kind::Lifecycle, "lost", *board_.table.find(id));
+        happened(Weight::now, "run lost", std::format("{}/{}", at::runs, id), std::format("run {} ({}) is lost: whether a program of it is left cannot be told", id, line_of(*board_.table.find(id))));
     }
 }
 
@@ -249,10 +305,10 @@ bool Manager::idle() {
 
 // ── the questions ────────────────────────────────────────────────────
 
-std::expected<Admitted, Problems> Manager::begin(const Json& with, From from) {
+std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bool by_luban) {
     const auto request = read_request(with);
     if (!request) return refused("the question", request.error());
-    auto admitted = run::admitted(board_, *request, from);
+    auto admitted = run::admitted(board_, authority_, *request, from, by_luban);
     if (!admitted || admitted->again) return admitted;
     const auto& record = admitted->record;
     if (from && record.environment.limits.memory_bytes)
@@ -263,6 +319,16 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from) {
         }
     open_door(record.id);
     return admitted;
+}
+
+Answer Manager::explain(const Json& with, From from) {
+    const auto request = read_request(with);
+    if (!request) return refused("the question", request.error());
+    return chosen(board_, *request, from).transform([&](Choice choice) {
+        const std::scoped_lock held{board_.lock};
+        choice.record.id = board_.table.next();    // the number it would have now
+        return explained(*request, choice, board_.home);
+    });
 }
 
 // This program again, with other words and the streams of whoever asked.
@@ -298,8 +364,8 @@ TerminalSize size_in(const Json& with) {
 
 // A run whose guard is started here: one asked for in another run, or one that goes on by itself, which has a
 // terminal where one can be made.
-Answer Manager::start(const Json& with, From from, Handles streams) {
-    const auto begun = begin(with, from);
+Answer Manager::start(const Json& with, From from, Handles streams, bool by_luban) {
+    const auto begun = begin(with, from, by_luban);
     if (!begun) return std::unexpected(begun.error());
     if (begun->again) return to_json(begun->record);
     const auto id = begun->record.id;
@@ -342,16 +408,17 @@ Answer Manager::start(const Json& with, From from, Handles streams) {
 
 // A guard says what it holds: once its program has started, and again to each manager that comes after.
 Answer Manager::hold(const Json& with, Handles brought) {
-    const auto id = meant(board_, with, std::nullopt);
-    if (!id) return std::unexpected(id.error());
+    const auto one = meant(board_, with, std::nullopt);
+    if (!one) return std::unexpected(one.error());
+    const auto id = one->id;
     std::optional<subos::Unit> unit;
     if (!brought.empty() && brought.front().kind() == kal::kind::job)
         unit = subos::Unit::received(kal_job{static_cast<std::uintptr_t>(brought.front().release())});
     const std::scoped_lock held{board_.lock};
-    const auto* record = board_.table.find(*id);
-    if (!record->active()) return refused(std::format("run {}", *id), "has ended");
+    const auto* record = board_.table.find(id);
+    if (!record->active()) return refused(std::format("run {}", id), "has ended");
     const bool first = record->state == State::preparing;
-    board_.change(*id, [&](Record& r) {
+    board_.change(id, [&](Record& r) {
         r.happen(Happened::started);
         r.reference = with.value("reference", std::string{});
         r.belonging = with.value("belonging", std::string{});
@@ -359,20 +426,20 @@ Answer Manager::hold(const Json& with, Handles brought) {
         if (with.contains("notes")) r.notes = read_problems(with["notes"]);
         r.elsewhere = with.value("elsewhere", r.elsewhere);
     });
-    auto& h   = board_.held[*id];
+    auto& h   = board_.held[id];
     h.guarded = true;
     h.variables.clear();
     if (unit) h.unit = std::move(unit);
     if (const auto p = with.find("proxies"); p != with.end())
         h.proxies = {p->value("https", std::string{}), p->value("http", std::string{}), p->value("all", std::string{}), p->value("none", std::string{})};
-    if (first) board_.note(luban::journal::Kind::Lifecycle, "started", *board_.table.find(*id));
+    if (first) board_.note(luban::journal::Kind::Lifecycle, "started", *board_.table.find(id));
     // Held for a moment by a manager that ended before it let go.
-    if (board_.table.find(*id)->still && !files_.holds_still(*id)) {
-        board_.change(*id, [](Record& r) { r.still = false; });
-        if (board_.table.find(*id)->state == State::running)
-            std::thread([this, id = *id] { static_cast<void>(board_.act(id, "resume")); }).detach();
+    if (board_.table.find(id)->still && !files_.holds_still(id)) {
+        board_.change(id, [](Record& r) { r.still = false; });
+        if (board_.table.find(id)->state == State::running)
+            std::thread([this, id] { static_cast<void>(board_.act(id, "resume")); }).detach();
     }
-    return Json{{"state", name_of(board_.table.find(*id)->state)}};
+    return Json{{"state", name_of(board_.table.find(id)->state)}};
 }
 
 // Its guard has written the end down, and says whether something of it goes on and what its branches hold.
@@ -407,32 +474,33 @@ Answer Manager::over(RunId id, const Json& with) {
     return Json{{"state", state}};
 }
 
-Answer Manager::list(bool all, From from) {
+Answer Manager::list(bool all, bool use, From from) {
     std::vector<Record> records;
     {
         const std::scoped_lock held{board_.lock};
-        const auto family = from ? board_.table.family(*from) : std::vector<RunId>{};
-        for (const auto& [id, r] : board_.table.all())
-            if ((all || r.active()) && (!from || std::ranges::contains(family, id))) records.push_back(r);
+        for (const auto& r : board_.table.all() | std::views::values)
+            if (all || r.active()) records.push_back(r);
     }
+    if (!authority_.sees(at::runs, asker(board_, from), passed(board_))) std::erase_if(records, [&](const Record& r) { return !is_own(board_, r.id, from); });
     Json out = Json::array();
     for (const auto& r : records) {
         auto one = to_json(r);
-        if (r.active())
-            if (auto use = board_.use_of(r.id); !use.is_null()) one["use"] = std::move(use);
+        if (!is_own(board_, r.id, from)) one = all_without_secrets(board_.home, std::move(one));
+        if (use && r.active())
+            if (auto is = board_.use_of(r.id); !is.is_null()) one["use"] = std::move(is);
         out.push_back(std::move(one));
     }
     return out;
 }
 
-Answer Manager::show(RunId id) {
+Answer Manager::show(RunId id, bool own) {
     Json out;
     {
         const std::scoped_lock held{board_.lock};
         out = to_json(*board_.table.find(id));
     }
     if (auto use = board_.use_of(id); !use.is_null()) out["use"] = std::move(use);
-    return out;
+    return own ? out : all_without_secrets(board_.home, std::move(out));
 }
 
 // It and every run beneath it: the one that asks for others first, so that none is added behind the hand.
@@ -472,7 +540,7 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
             if (r->state == State::paused) still.insert(one);
             if (r->state == State::lost) lost.insert(one);
             family.push_back(one);
-            board_.change(one, [](Record& r) { r.happen(Happened::stop_asked); });
+            board_.change(one, [](Record& r) { r.happen(Happened::stop_asked); r.stopped = true; });
             board_.note(luban::journal::Kind::Lifecycle, "stopping", *r);
         }
     }
@@ -567,65 +635,278 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     return board_.ask_service("network", "connect", {{"host", host}, {"port", port}, {"proxy", proxy}}, {}, &out);
 }
 
-Answer Manager::answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
-    if (verb == "hello") return Json{{"protocol", kProtocol}};
-    if (from)
-        if (const auto no = may_not(board_, verb, with, *from)) return std::unexpected(Problems{*no});
-    if (verb == "begin") return begin(with, from).transform([](const Admitted& a) { return to_json(a.record); });
-    if (verb == "start") return start(with, from, call.take_handles());
-    if (verb == "connect") return from ? connect(*from, with, out) : refused("the network", "is a person's own to use");
-    if (verb == "not-started" && from) {
+std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from) {
+    const auto who = asker(board_, from);
+    auto       may = authority_.judge({.verb = verb(name), .place = place, .own = own}, who, passed(board_), std::move(what), from);
+    if (!may) {
+        if (may.error().front().what == kNotThere) may.error().front().where = std::move(named);
+        return may;
+    }
+    // A host its environment names is part of that: to reach it is no act of its own.
+    if (const auto agent = name_of_agent(who); !agent.empty() && verb(name).effect != openas::Effect::read && name != "connect")
+        board_.node->publish(std::string{kActs}, Json{{"agent", agent}, {"verb", name}, {"place", place}, {"own", own}}.dump());
+    return may;
+}
+
+void Manager::happened(Weight weight, std::string_view kind, std::string place, std::string what) {
+    events_.add({.when = now(), .weight = weight, .kind = std::string{kind}, .place = std::move(place), .what = without_secrets(board_.home, what)});
+    // Told by a thread of its own: this may be said where something is held.
+    later([this] { told_to_those_who_wait(); });
+}
+
+void Manager::told_to_those_who_wait() {
+    std::vector<Waiting> all;
+    {
+        const std::scoped_lock held{happening_};
+        all = std::exchange(for_events_, {});
+    }
+    for (auto& w : all) {
+        if (w.call.cancelled()) continue;
+        const auto seen = desk_.events(w.from, w.since);
+        if (seen.empty()) {
+            const std::scoped_lock held{happening_};
+            for_events_.push_back(std::move(w));
+            continue;
+        }
+        answer_call(w.call, Json{{"last", events_.last()}, {"events", seen | std::views::transform([](const Event& e) { return run::to_json(e); }) | std::ranges::to<std::vector<Json>>()}});
+    }
+}
+
+// Whoever may answers a question, and those who wait for it are told.
+Answer Manager::answered_by(const Json& with, bool let, From from) {
+    const auto id  = with.value("question", 0u);
+    const auto who = asker(board_, from);
+    Let how {.lasts = with.contains("lasts") ? std::optional{std::chrono::seconds{with["lasts"].get<std::int64_t>()}} : std::nullopt, .always = with.value("always", false)};
+    const auto passes = passed(board_);
+    auto said = let ? authority_.let(id, how, who, passes) : authority_.deny(id, who, passes);
+    if (!said) return said;
+    luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {},
+                                                    .fields = {{"what", let ? "let" : "denied"}, {"question", id}, {"actor", openas::format(who)}, {"for", (*said)["who"]}, {"asked", (*said)["what"]}}});
+    happened(Weight::soon, "answer", std::format("{}/{}", at::questions, id), std::format("question {} was {}: {}", id, let ? "let" : "denied", (*said)["what"].get<std::string>()));
+    std::vector<xbus::Call> waiting;
+    {
+        const std::scoped_lock held{happening_};
+        if (auto it = for_answers_.find(id); it != for_answers_.end()) waiting = std::move(it->second), for_answers_.erase(it);
+    }
+    for (const auto& call : waiting) answer_call(call, said);
+    return said;
+}
+
+// What anybody may do at any time, whatever the rules say: an end to everything.
+Answer Manager::stop_all(std::chrono::milliseconds grace, From from) {
+    luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "everything is stopped"}, {"actor", openas::format(asker(board_, from))}}});
+    std::vector<RunId> tops;
+    {
+        const std::scoped_lock held{board_.lock};
+        for (const auto& r : board_.table.all() | std::views::values)
+            if (r.active() && !(r.parent && board_.table.find(*r.parent) && board_.table.find(*r.parent)->active())) tops.push_back(r.id);
+    }
+    Problems wrong;
+    std::mutex of_wrong;
+    {
+        std::vector<std::jthread> each;
+        for (const auto id : tops)
+            each.emplace_back([&, id] {
+                if (const auto done = stop(id, grace); !done) {
+                    const std::scoped_lock held{of_wrong};
+                    wrong.append_range(done.error());
+                }
+            });
+    }
+    if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    return Json{{"stopped", tops}};
+}
+
+Answer Manager::hand_on(const Ask& ask, Json with, From from) {
+    const auto who   = asker(board_, from);
+    const auto may   = read_may(board_.home);
+    if (!may) return std::unexpected(may.error());    // whose system this is, is not known: that is said, and not that nothing is there
+    with["asks"] = {{"who", openas::format(who)}, {"owner", openas::format(may->owner)}, {"owns", is_owner(*may, who)}};
+    if (from) with["asks"]["run"] = *from;
+    return board_.ask_service(ask.service, ask.asked, with);
+}
+
+Answer Manager::of_services(std::string_view asked, const Json& with, From from) {
+    if (asked == "sees") return Json{{"sees", desk_.sees(from, with.at("place").get<std::string>())}};
+    if (asked == "judge") {
+        const auto name = with.at("verb").get<std::string>();
+        if (!is_verb(name)) return refused("the question", std::format("`{}` is no verb of luban's", name));
+        const bool own = with.value("own", false) || (with.contains("of") && is_own(board_, with["of"].get<RunId>(), from));
+        return judge(name, with.value("place", std::string{}), own, with.value("named", std::string{}), with.value("what", std::string{}), from).transform([] { return nothing(); });
+    }
+    if (asked == "system") return run::to_json(desk_.snapshot());
+    if (asked == "attended") {
+        const std::scoped_lock held{happening_};
+        const auto it = attended_.find(with.at("run").get<RunId>());
+        return Json{{"attended", it != attended_.end() && std::ranges::any_of(it->second, [](const xbus::Call& c) { return !c.cancelled(); })}};
+    }
+    if (asked == "told") return events_.told_up_to(with.at("up_to").get<std::uint64_t>()), nothing();
+    const auto event = read_event(with);
+    if (!event) return refused("the question", "names no event");
+    return happened(event->weight, event->kind, event->place, event->what), nothing();
+}
+
+Answer Manager::of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later) {
+    const auto name  = with.value("name", std::string{});
+    const auto place = [&](std::string_view of) { return name.empty() ? std::string{of} : std::format("{}/{}", of, name); };
+    const auto may   = [&](std::string_view verb_name, std::string_view of, std::string_view called, std::string what, bool own = false) {
+        return judge(verb_name, place(of), own, std::format("{} {}", called, name), std::move(what), from);
+    };
+    const auto who = asker(board_, from);
+    if (asked == "me") {
+        auto out = desk_.me(from);
+        if (out) {
+            Json seen = Json::array();
+            for (const auto& e : desk_.events(from, 0) | std::views::take(10)) seen.push_back(run::to_json(e));
+            (*out)["events"] = std::move(seen);
+        }
+        return out;
+    }
+    if (asked == "may") {
+        const auto passes = passed(board_);
+        if (!with.contains("question")) return authority_.list(who, passes);
+        const auto id  = with["question"].get<std::uint32_t>();
+        auto       one = authority_.one(id, who, passes);
+        if (!one) return refused(std::format("{}{}", kQuestion, id), std::string{kNotThere}, "luban may");
+        if (!with.value("wait", false) || (*one)["state"] != "waits") return std::move(*one);
+        {
+            const std::scoped_lock held{happening_};
+            for_answers_[id].push_back(call);
+        }
+        // It may have been answered meanwhile, when nobody waited yet.
+        if (one = authority_.one(id, who, passes); one && (*one)["state"] != "waits") {
+            const std::scoped_lock held{happening_};
+            for_answers_[id].pop_back();
+            return std::move(*one);
+        }
+        later = true;
+        return nothing();
+    }
+    if (asked == "allow" || asked == "deny") return answered_by(with, asked == "allow", from);
+    if (asked == "events") {
+        const bool wait  = with.value("wait", false);
+        // A number that was not reached yet is one of a manager that is no more: all since then is new.
+        auto since = with.value("since", wait ? events_.last() : 0);
+        if (since > events_.last()) since = 0;
+        const auto seen  = desk_.events(from, since);
+        if (seen.empty() && wait) {
+            {
+                const std::scoped_lock held{happening_};
+                for_events_.push_back({call, from, since});
+            }
+            later = true;
+            this->later([this] { told_to_those_who_wait(); });    // of what happened meanwhile
+            return nothing();
+        }
+        return Json{{"last", events_.last()}, {"events", seen | std::views::transform([](const Event& e) { return run::to_json(e); }) | std::ranges::to<std::vector<Json>>()}};
+    }
+    if (asked == "services") {
+        if (!desk_.sees(from, at::services)) return refused("luban's services", std::string{kNotThere});
+        return desk_.services();
+    }
+    if (asked == "service-restart") {
+        if (const auto yes = may("service.restart", at::services, "service", std::format("start {} again", name)); !yes) return std::unexpected(yes.error());
+        return desk_.service_again(name);
+    }
+    return refused("the question", std::format("`{}` is not one of luban's", asked));
+}
+
+Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
+    constexpr std::string_view of_all[] = {"me", "may", "allow", "deny", "events", "services", "service-restart"};
+    constexpr std::string_view of_services_[] = {"sees", "judge", "system", "attended", "told", "happened"};
+    // Whoever is outside of every run may ask in the place of one, which may do less.
+    if (!from && with.contains("for")) {
+        from = with["for"].get<RunId>();
+        const std::scoped_lock held{board_.lock};
+        if (!board_.table.find(*from)) return refused(std::format("run {}", *from), "is not there");
+    }
+    if (asked == "hello") return Json{{"protocol", kProtocol}};
+    if (const auto* ask = ask_of(asked); ask && ask->service != "runs") return hand_on(*ask, with, from);
+    if (std::ranges::contains(of_all, asked)) return of_the_system(asked, with, from, call, later);
+    if (std::ranges::contains(of_services_, asked)) return of_services(asked, with, from);
+    if (asked == "begin") return begin(with, from).transform([](const Admitted& a) { return to_json(a.record); });
+    if (asked == "explain") return explain(with, from);
+    if (asked == "start") return start(with, from, call.take_handles(), !from && with.value("by_itself", false));
+    if (asked == "connect") {
+        if (!from) return refused("the network", "is a person's own to use");
+        const auto host = with.value("host", std::string{});
+        if (const auto yes = judge("connect", host, true, host, std::format("connect to {}", host), from); !yes) return std::unexpected(yes.error());
+        return connect(*from, with, out);
+    }
+    if (asked == "not-started" && from) {
         const std::scoped_lock held{board_.lock};
         board_.held[*from].refused = {{board_.table.find(*from)->path, with.value("why", std::string{}), {}}};
         return nothing();
     }
-    if (verb == "hold") return hold(with, call.take_handles());
-    if (verb == "list") return list(with.value("all", false), from);
+    if (asked == "hold") return hold(with, call.take_handles());
+    if (asked == "list") return list(with.value("all", false), with.value("use", true), from);
+    const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
+    if (asked == "stop" && with.value("all", false)) return stop_all(grace, from);
 
-    const auto id = meant(board_, with, from);
-    if (!id) return std::unexpected(id.error());
-    if (verb == "take") {
+    const auto of = meant(board_, with, from);
+    if (!of) return std::unexpected(of.error());
+    const auto id = of->id;
+    // Between luban's own programs, which hold the run.
+    if (asked == "take") {
         const std::scoped_lock held{board_.lock};
-        auto out = to_json(*board_.table.find(*id));
-        out["variables"] = board_.held[*id].variables;
+        auto out = to_json(*board_.table.find(id));
+        out["variables"] = board_.held[id].variables;
         return out;
     }
-    if (verb == "try") {
+    if (asked == "try") {
         const std::scoped_lock held{board_.lock};
-        if (board_.table.find(*id)->state != State::preparing) return refused(std::format("run {}", *id), "was stopped before it started");
-        board_.change(*id, [](Record& r) { r.tried = true; });
+        if (board_.table.find(id)->state != State::preparing) return refused(std::format("run {}", id), "was stopped before it started");
+        board_.change(id, [](Record& r) { r.tried = true; });
         return nothing();
     }
-    if (verb == "over") return over(*id, with);
-    if (verb == "refused") {
+    if (asked == "over") return over(id, with);
+    if (asked == "refused") {
         const std::scoped_lock held{board_.lock};
-        return to_json(board_.held[*id].refused);
+        return to_json(board_.held[id].refused);
     }
-    if (verb == "files") return files_.given(*id, out);
-    if (verb == "look") return files_.look(*id);
-    if (verb == "open") return files_.open(*id, with, out);
-    if (verb == "git") return git(*id, with, call.take_handles());
-    if (from && *id == *from && std::ranges::contains(kOfWhoeverTakes, verb)) return refused(std::format("run {}", *id), "cannot decide about its own changes: whoever asked for it does");
-    if (verb == "changes" || verb == "texts" || verb == "meet" || verb == "merge" || verb == "write") return files_.about(verb, *id, with, from, call.take_handles());
-    if (verb == "decide") return files_.decide(*id, with);
-    if (verb == "show") {
-        auto shown = show(*id);
+    if (asked == "files") return files_.given(id, out);
+    if (asked == "look") return files_.look(id);
+    if (asked == "open") return files_.open(id, with, out);
+    if (asked == "attend") {
+        const std::scoped_lock held{happening_};
+        std::erase_if(attended_[id], [](const xbus::Call& c) { return c.cancelled(); });
+        attended_[id].push_back(call);
+        later = true;
+        return nothing();
+    }
+    // What is somebody's to ask is judged.
+    const bool taken = asked == "decide" && with.value("outcome", std::string{}) == name_of(Outcome::taken);
+    const auto* does = asked == "git" ? &verb("run.diff") : verb_of(asked == "decide" ? (taken ? "merge" : "drop") : asked);
+    if (!does) return refused("the question", std::format("`{}` is not one of luban's", asked));
+    std::string line;
+    {
+        const std::scoped_lock held{board_.lock};
+        line = line_of(*board_.table.find(id));
+    }
+    if (const auto yes = judge(does->name, std::format("{}/{}", at::runs, id), of->own, std::format("run {}", id), std::format("{} run {} ({})", does->name.substr(does->name.find('.') + 1), id, line), from); !yes)
+        return std::unexpected(yes.error());
+    if (asked == "git") return git(id, with, call.take_handles());
+    if (from && id == *from && std::ranges::contains(kOfWhoeverTakes, asked)) return refused(std::format("run {}", id), "cannot decide about its own changes: whoever asked for it does");
+    if (asked == "changes" || asked == "texts" || asked == "meet" || asked == "merge" || asked == "write") return files_.about(asked, id, with, from, call.take_handles());
+    if (asked == "decide") return files_.decide(id, with);
+    if (asked == "show") {
+        auto shown = show(id, of->own);
         // Where a run finds its own places, for what it does there itself.
         if (const std::scoped_lock held{board_.lock}; shown && from) (*shown)["here"] = board_.table.find(*from)->elsewhere;
         return shown;
     }
-    if (verb == "pause") return pause(*id, true);
-    if (verb == "resume") return pause(*id, false);
-    if (verb == "stop") return stop(*id, std::chrono::milliseconds{with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})});
-    if (verb == "wait") {
+    if (asked == "pause") return pause(id, true);
+    if (asked == "resume") return pause(id, false);
+    if (asked == "stop") return stop(id, grace);
+    if (asked == "wait") {
         const std::scoped_lock held{board_.lock};
-        const auto* r = board_.table.find(*id);
+        const auto* r = board_.table.find(id);
         if (!r->active()) return to_json(*r);
-        board_.held[*id].waiting.push_back(call);
+        board_.held[id].waiting.push_back(call);
         later = true;
         return nothing();
     }
-    return refused("the question", std::format("`{}` is not one of luban's", verb));
+    return refused("the question", std::format("`{}` is not one of luban's", asked));
 }
 
 // Each question on a thread of its own: some wait for programs to end.
@@ -643,18 +924,24 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 }
 
 void Manager::offer(const std::string& prefix, From from) {
-    constexpr std::string_view everybody[] = {"start", "list", "show", "pause", "resume", "stop", "wait",
-                                              "changes", "texts", "meet", "merge", "write", "decide", "git", "connect", "not-started"};
-    constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open"};
-    const auto add = [&](std::string_view verb) {
-        const auto name = prefix + std::string{verb};
-        static_cast<void>(board_.node->offer(name, {}, [this, verb, from](xbus::Call c) { attend(std::move(c), verb, from); }));
+    // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
+    constexpr std::string_view everybody[] = {"decide", "git", "not-started"};
+    constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open", "attend",
+                                              "sees", "judge", "system", "attended", "told", "happened"};
+    const auto add = [&](std::string_view asked) {
+        const auto name = prefix + std::string{asked};
+        // What it is and does is told on the bus with it.
+        xbus::OfferOptions options;
+        if (const auto* does = verb_of(asked)) options.verb = does->name, options.effect = openas::name(does->effect);
+        static_cast<void>(board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
         const std::scoped_lock held{offering_};
         offered_.push_back(name);
     };
-    for (const auto verb : everybody) add(verb);
+    for (const auto& ask : asks())
+        if (!from || !ask.persons) add(ask.asked);
+    for (const auto asked : everybody) add(asked);
     if (!from)
-        for (const auto verb : persons) add(verb);
+        for (const auto asked : persons) add(asked);
     add("hello");    // last: who hears this may ask for the rest
 }
 
@@ -689,6 +976,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
     do {
         open_doors();
         look();
+        watch_the_room();
     } while (!over.within(kTick) && !idle());
     // What was asked before the names went is answered, but for what takes longer than whoever ends this one waits.
     withdraw();
