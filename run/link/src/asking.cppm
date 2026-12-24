@@ -17,6 +17,9 @@ export namespace luban::run {
 inline constexpr int kProtocol = 1;
 // What a manager says once it answers: whoever holds a run tells it of that.
 inline constexpr std::string_view kAnother = "runs/another";
+// What it says to the git it starts to look at a run's files (`luban __git`): the bytes of the run's memory limit that the
+// look has, 0 where it has the run's limits as they are.
+inline constexpr std::string_view kLook = "LUBAN_LOOK";
 // What it says of each thing an agent that has a name was let do: `agent`, `verb`, `place`.
 inline constexpr std::string_view kActs = "runs/acts";
 

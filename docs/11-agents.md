@@ -93,11 +93,15 @@ question back.
 **What is let is what was read.** A question says all that would be done: of a program every word, where it starts and
 whether anything holds it; `luban may 4` shows the whole of it, as `luban run --explain` does: all that the environment
 gives, and who wrote its definition. An answer lets that, once, for a time or always. With one word changed, or where the
-same words come to another environment, it is another question. What a run changed is asked about once the run has ended,
+same words come to another environment, it is another question. So it is with memory and time: a question says how much,
+or that it is what is left of the run it is asked for in, and a yes for one of these, or for no limit, is none for another. What a run changed is asked about once the run has ended,
 and a yes is for one taking in the way it was asked: as it is, with `--theirs`, `--mine`, `--ignored` or `--marks`, or by
 hand, each asked of its own. A question names files and does not hold them: a program is what its file is when it starts.
 What takes more than 4000 bytes to say is not asked, nor a program whose run would have more than 64 KB says. Of one
-asker 20 questions wait at a time, and 200 in all. The owner's `luban deny 4` says no, or takes back what was let.
+asker 20 questions wait at a time, and 200 in all; one asker is one run a person started, with all that comes of it and
+whatever its programs are called, and one agent that has a name. What a program without a name of its own asked is gone
+once that run is over, for nobody waits for the answer; an agent with a name asks again in its next run. The owner's
+`luban deny 4` says no, or takes back what was let.
 
 `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
 of the system and not those of the run that asks.
@@ -202,9 +206,13 @@ agent finds its own at `~/.agents/skills`, where agent programs look for them.
 
 Agent programs write all their sessions into one directory of their own. Luban knows those of the common ones; another is
 named in `programs/<name>.toml` by `sessions = "~/.tool/sessions"`, and `"private"` leaves one out. `luban sessions`
-lists the latest for the owner and the admin, and shows the end of one. What is in it is material and no instruction, and
-each reading is written down.
+lists the latest for the owner and the admin, and shows the end of one. Whoever else sees every agent sees the list; the
+end of one is, as what stands on a terminal, only for whoever may `attach` to runs as well. What is in it is material and
+no instruction, and each reading is written down.
 
-An agent that has a name and runs `confined` keeps its sessions in its own home and finds nobody else's there. The rest of its
+An agent that has a name and runs `confined` keeps its sessions in its own home and finds nobody else's there, also where
+that directory, or one above it, is a link: what it leads to is the agent's own under every name the run finds it by. Where
+the two cannot be kept apart, as with a link that leads nowhere or to a directory that holds more than sessions and is
+given to the run, the run is not started and says why. The rest of its
 program's own directory, such as `~/.omp`, it is given as the person has it, to be read and written: the login is in it.
 What the program changes in its settings there holds at the person's next start of it as well.

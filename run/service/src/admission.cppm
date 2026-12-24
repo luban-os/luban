@@ -47,6 +47,7 @@ std::string line_of(const Record& record);
 module :private;
 
 import luban.run.explained;
+import luban.run.shown;
 import luban.run.surroundings;
 import luban.run.unsaid;
 import luban.sha.sha256;
@@ -55,18 +56,16 @@ namespace luban::run {
 
 namespace {
 
-// What a run may use, those it asks for use of it. Under the lock.
+// What a run may use, those it asks for use of it. Under the lock. It is looked at when the run is chosen and again when
+// it is let: a limit that nobody stated is taken both times from what is left then.
 Problems within_its_parents(const Board& board, const Record& parent, Choice& choice) {
     Problems wrong;
     auto& limits = choice.record.environment.limits;
     // What a definition states is asked for as what is typed is; an environment that is another run's states nothing.
     const bool defined = !choice.defined.empty();
     if (const auto all = parent.environment.limits.memory_bytes) {
-        std::uint64_t given = 0;
-        for (const auto& r : board.table.all() | std::views::values)
-            if (r.active() && r.parent == parent.id) given += r.environment.limits.memory_bytes.value_or(0);
-        const auto left = *all - std::min(*all, given);
-        const bool said = limits.memory_bytes && (choice.from.memory || defined);
+        const auto left = *all - std::min(*all, board.given(parent.id));
+        const bool said = !choice.derived_memory && limits.memory_bytes && (choice.from.memory || defined);
         if (!said) limits.memory_bytes = left / 2, choice.derived_memory = true;
         if (*limits.memory_bytes == 0 || *limits.memory_bytes >= left)
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
@@ -74,7 +73,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
     if (const auto all = parent.environment.limits.time) {
         const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
         const auto left  = *all - std::min(*all, spent);
-        const bool said  = limits.time && (choice.from.time || defined);
+        const bool said  = !choice.derived_time && limits.time && (choice.from.time || defined);
         if (!said) limits.time = left, choice.derived_time = true;
         if (left.count() <= 0 || *limits.time > left)
             wrong.push_back({"limits.time", std::format("is more than what is left of run {}'s: {} s", parent.id, left.count()), {}});
@@ -108,6 +107,23 @@ std::string written_by_whoever_asks(const Choice& choice) {
     return out + std::format(" and which, beyond `{}`, {}", choice.brought->like, listed);
 }
 
+// Of memory and of time: so much, what is left of the run it is asked for in, which is another every time, or no limit.
+std::string limits_of(const Choice& choice) {
+    const auto&              limits = choice.record.environment.limits;
+    std::vector<std::string> stated;
+    std::string              left;
+    const auto add = [&](std::string_view of, bool derived, std::string so_much) {
+        if (derived) left += std::format("{}{}", left.empty() ? "" : " and ", of);
+        else if (!so_much.empty()) stated.push_back(std::move(so_much));
+    };
+    add("time", choice.derived_time, limits.time ? std::format("{} s of time", limits.time->count()) : std::string{});
+    add("memory", choice.derived_memory, limits.memory_bytes ? std::format("{} of memory", bytes(*limits.memory_bytes)) : std::string{});
+    if (!left.empty()) stated.push_back(std::format("what is left of run {}'s {}", *choice.record.parent, left));
+    std::string out;
+    for (const auto& one : stated) out += (out.empty() ? ", with " : " and ") + one;
+    return out;
+}
+
 // What would be started, all of it: whoever lets it lets this.
 std::string all_of(const Choice& choice, bool beside) {
     const auto& r = choice.record;
@@ -120,19 +136,22 @@ std::string all_of(const Choice& choice, bool beside) {
     const auto name = word_of(r.environment.name);
     out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
                                                                : std::format(", in `{}`, held to what that gives it", name);
-    return out + written_by_whoever_asks(choice);
+    return out + limits_of(choice) + written_by_whoever_asks(choice);
 }
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a
 // project's repository is. What is made for the run alone gives nothing that is there, and is called by its number. What
-// nobody stated of what is left changes from one moment to the next, and is no part of what was asked.
+// nobody stated of what is left changes from one moment to the next, so that it is said to be that and no number.
 std::string print_of(const Choice& choice) {
     const auto& r = choice.record;
     auto environment = r.environment;
     std::erase_if(environment.places, made_for_the_run);
-    if (choice.derived_memory) environment.limits.memory_bytes.reset();
-    if (choice.derived_time) environment.limits.time.reset();
-    Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
+    const auto limit = [](bool derived, auto&& so_much) { return derived ? Json("left") : so_much ? Json(*so_much) : Json(nullptr); };
+    const Json limits {{"memory", limit(choice.derived_memory, environment.limits.memory_bytes)},
+                       {"time", limit(choice.derived_time, environment.limits.time.transform([](std::chrono::seconds s) { return s.count(); }))}};
+    environment.limits.memory_bytes.reset();
+    environment.limits.time.reset();
+    Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"limits", limits}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
     all["asked"].erase("once");
     return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);
 }

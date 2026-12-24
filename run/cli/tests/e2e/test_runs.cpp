@@ -559,3 +559,30 @@ UTest Run__AHomeThatIsGoneTakesItsServicesWithIt{"Run.AHomeThatIsGoneTakesItsSer
     if (in_use) skip("a file that is in use stays at its name here");
     expect(went);
 }};
+
+// A run's way to luban, and all else that is named after it, is gone with the run, however it ended: what one program
+// offers on the bus is not without end, and a new run's way would find no room.
+UTest Run__ARunThatIsOverLeavesNothingOnTheBus{"Run.ARunThatIsOverLeavesNothingOnTheBus", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    // The first is given no way: a file stands where its directory would be.
+    write(luban.home.door(1), "in the way");
+    auto ends = agent("exit", {"0"});
+    ends.insert(ends.begin(), {"run", "--"});
+    for (int i = 0; i < 3; ++i) expect(eq(luban(ends).status, 0));
+    std::ofstream{luban.here / "notes"} << "some text\n";
+    expect(eq(luban({"run", (luban.here / "notes").string()}).status, 126)) << "one that was never started";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {(luban.here / "count").string()}), id);
+    auto manager = run::Outside::manager(luban.home);
+    expect(fatal(manager.has_value()));
+    const auto offered = [&](const std::string& pattern) {
+        const auto found = manager->node()->resolve(pattern);
+        expect(fatal(found.has_value())) << (found ? "" : found.error().message);
+        return found->size();
+    };
+    expect(gt(offered(std::format("run/{}/**", id)), 0uz)) << "the one that runs has its way";
+    expect(eventually([&] { return offered("run/**") == offered(std::format("run/{}/**", id)); })) << offered("run/**");
+    expect(eq(luban({"stop", "--now", std::to_string(id)}).status, 0));
+    static_cast<void>(works.wait());
+    expect(eventually([&] { return offered("run/**") == 0; })) << offered("run/**");
+}};

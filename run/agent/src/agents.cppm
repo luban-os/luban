@@ -69,6 +69,9 @@ void Service::attend(xbus::Call call, std::string_view asked) {
         const auto said = answered(call.body(), [&](const Json& with) -> Answer {
             auto what = with;
             what.erase("asks");
+            // What an agent program wrote down, and was told, is as what stands on a terminal.
+            if (asked == "sessions" && what.contains("file") && !system_.comes_to_terminals(asker_in(with)))
+                return std::unexpected(std::vector<subos::Problem>{{"the session", "is for whoever may come to a run's terminal, as `luban attach` does", "`luban sessions` lists them"}});
             auto answer = agents_.answer(asked, what, asker_in(with));
             if (answer) return std::move(*answer);
             return std::unexpected(answer.error() | std::views::transform([](auto& p) { return subos::Problem{p.where, p.what, p.help}; }) | std::ranges::to<std::vector>());

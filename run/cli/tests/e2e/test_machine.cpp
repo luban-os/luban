@@ -189,10 +189,12 @@ UTest Machine__ItsStreamsAndStatusAreItsOwn{"Machine.ItsStreamsAndStatusAreItsOw
     const auto none = me({"run", "--in", "plain-box", "--", (me.project / "none").string()});
     expect(ne(none.status, 0)) << none.out;
     // No further run is asked for from inside it yet.
-    auto inner = agent("does", {"where"});
-    inner.insert(inner.begin(), {"luban", "run", "--"});
-    const auto refused = me.does({"--in", "plain-box"}, inner);
-    expect(ne(refused.status, 0) && refused.err.contains("starts no further run yet")) << refused.out << refused.err;
+    for (const auto& options : {Words{"luban", "run", "--"}, {"luban", "run", "--memory", "64M", "--"}}) {
+        auto inner = agent("does", {"where"});
+        inner.insert(inner.begin(), options.begin(), options.end());
+        const auto refused = me.does({"--in", "plain-box"}, inner);
+        expect(ne(refused.status, 0) && refused.err.contains("starts no further run yet")) << refused.out << refused.err;
+    }
 }};
 
 UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsListedHeldAndStoppedAndOthersStartedBesideIt", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-JOIN"}, clause{"RUN-PAUSE"}, clause{"RUN-STOP"}, [] {

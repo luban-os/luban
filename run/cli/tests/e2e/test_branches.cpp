@@ -2,6 +2,7 @@
 // dropped after that. The person of these cases has a project of git's, and goes on working in it.
 import std;
 import luban.run.test;
+import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import openkal.fs;
@@ -491,3 +492,97 @@ UTest Branch__GitForARunEndsWithIt{"Branch.GitForARunEndsWithIt", tag{"branch"},
     expect(reads("")) << "something of the git still runs: " << said;
     static_cast<void>(works->wait());
 }};
+
+// What luban starts to look at a run's files is that run's: one look at a time, with a share of what is left of its
+// memory limit, still while the run is paused, and over with the run.
+UTest Branch__ALookIsOfTheRunItLooksAt{"Branch.ALookIsOfTheRunItLooksAt", tag{"branch"}, clause{"RUN-LIMITS"}, clause{"RUN-PAUSE"}, clause{"RUN-STOP"}, [] {
+    const Luban   luban;
+    const Project project{luban.here / "app"};
+    const auto    at = run::plain(fs::canonical(project.at).string());
+    const auto    file = [&](std::string_view name) { return luban.here / name; };
+    const auto    log = file("log"), big = file("big"), slow = file("slow"), ticks = file("ticks"), ready = file("ready"), over = file("over");
+    const auto    named = [](const fs::path& path) { return run::plain(path.generic_string()); };
+    // git runs this for each file that was changed, in every look; it says when it began and ended.
+    const auto filter = std::format("echo s >> '{0}'\n"
+                                    "if [ -f '{1}' ]; then {{ head -c 300M /dev/zero; sleep 1; }} | tail -c 300M > /dev/null; fi\n"
+                                    "if [ -f '{2}' ]; then i=0; while [ $i -lt 100 ]; do echo . >> '{3}'; sleep 0.05; i=$((i+1)); done; else sleep 0.3; fi\n"
+                                    "echo e >> '{0}'\ncat\n",
+                                    named(log), named(big), named(slow), named(ticks));
+    Words options {"run", "--branch"};
+    const bool held = luban::subos::abilities().memory != luban::subos::Held::no;
+    if (held) options.append_range(Words{"--memory", "500M"});
+    options.push_back("--");
+    options.append_range(agent("does", {"write", "filter.sh", filter, ";", "git", "config", "filter.x.clean", "sh filter.sh", ";", "write", ".gitattributes", "src/lines filter=x\n",
+                                        ";", "write", "src/lines", "changed\n", ";", "say", named(ready), ";", "await", named(over)}));
+    auto how = luban.how(options);
+    how.cwd  = project.at;
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    expect(fatal(works.has_value() && eventually([&] { return fs::exists(ready); }, 60s)));
+
+    const auto look = [&] {
+        auto o = luban.how({"__git", "1", "now", at, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"});
+        o.cwd  = project.at;
+        return o;
+    };
+    const auto looks = [&] {
+        const auto done = os::process::run(look(), os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        expect(eq(done->status.shell_code(), 0) && done->out.contains("src/lines")) << done->out << done->err;
+    };
+    const auto begins = [&] {
+        auto o = look();
+        o.in = o.out = o.err = stdio::null;
+        auto started = process::spawn(o);
+        expect(fatal(started.has_value()));
+        return std::move(*started);
+    };
+    const auto said = [&] { return lines(read(log)) | std::views::join | std::ranges::to<std::string>(); };
+    // Asked at once, they take their turns.
+    {
+        std::vector<std::jthread> at_once;
+        for (int i = 0; i < 4; ++i) at_once.emplace_back(looks);
+    }
+    expect(eq(said(), "sesesese")) << said();
+
+    // A look has a share of what is left, half of it, as a run asked for in this one has: one that takes more is ended.
+    if (held) {
+        write(big, ".");
+        const auto done = os::process::run(look(), os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        expect(ne(done->status.shell_code(), 0)) << "it had more than its share: " << done->err;
+        fs::remove(big);
+    }
+    fs::remove(log);
+
+    // Paused, the run's look stands still, and one that is asked for meanwhile does not begin.
+    write(slow, ".");
+    auto one = begins();
+    expect(fatal(counts(ticks)));
+    expect(eq(luban({"pause", "1"}).status, 0));
+    expect(stays(ticks)) << "the look went on";
+    auto waits = begins();
+    fs::remove(slow);
+    expect(stays(log)) << said();
+    // One that waits for its turn ends with whoever asked for it.
+    auto gives_up = begins();
+    std::this_thread::sleep_for(300ms);
+    gives_up.kill();
+    static_cast<void>(gives_up.wait());
+    expect(eq(luban({"resume", "1"}).status, 0));
+    expect(eq(one.wait().value().shell_code(), 0) && eq(waits.wait().value().shell_code(), 0));
+    expect(eq(said(), "sese")) << said();
+
+    // It ends with the run; and of a run that is over, a look has the run's limits alone.
+    write(slow, ".");
+    auto last = begins();
+    expect(fatal(counts(ticks)));
+    write(over, ".");
+    static_cast<void>(works->wait());
+    expect(ne(last.wait().value().shell_code(), 0)) << "the look went on after its run";
+    expect(comes_to_stay(ticks));
+    fs::remove(slow);
+    write(big, ".");
+    looks();
+}};
+

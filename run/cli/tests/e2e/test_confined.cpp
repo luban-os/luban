@@ -14,24 +14,6 @@ namespace {
 
 using Words = std::vector<std::string>;
 
-// The same asked of luban six times at once; how many of them ended well.
-const child kAtOnce{"at-once", [](std::vector<std::string> words) {
-    const auto command = luban_command();
-    std::vector<process> all;
-    for (int i = 0; i < 6; ++i) {
-        spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-        how.args.append_range(words);
-        how.in = stdio::null;
-        how.out = how.err = stdio::inherit;
-        if (auto started = process::spawn(how)) all.push_back(std::move(*started));
-    }
-    int well = 0;
-    for (auto& one : all)
-        if (const auto ended = one.wait(); ended && ended->success()) ++well;
-    std::println("well {}", well);
-    return 0;
-}};
-
 }  // namespace
 
 UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
@@ -101,6 +83,57 @@ UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasI
     // Where the program has none yet there is room for them all the same.
     fs::remove_all(sessions);
     expect(eq(looks({"--as", "dev"}, "devs"), (Words{"a login", "nothing", "x"})));
+}};
+
+// Whatever links lead to the directory a program writes its sessions to, and by whatever name the run finds it, what is
+// there is the agent's own and never the person's.
+UTest Confined__TheSessionsAreTheAgentsWhateverLinksLeadThere{"Confined.TheSessionsAreTheAgentsWhateverLinksLeadThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    enum class Linked { tool, sessions, above };
+    for (const auto linked : {Linked::tool, Linked::sessions, Linked::above}) {
+        const Person me;
+        const auto   person = linked == Linked::above ? me.scratch->at / "by-another-name" : me.itself;
+        const auto   kept   = me.itself / (linked == Linked::tool ? "dotfiles/tool/sessions" : linked == Linked::sessions ? "dotfiles/kept" : ".tool/sessions");
+        write(kept / "persons", "of the person\n");
+        write(me.itself / (linked == Linked::tool ? "dotfiles/tool/login" : ".tool/login"), "a login\n");
+        if (linked == Linked::tool) fs::create_directory_symlink(me.itself / "dotfiles/tool", me.itself / ".tool");
+        if (linked == Linked::sessions) fs::create_directory_symlink("../dotfiles/kept", me.itself / ".tool/sessions");
+        auto with = me;
+        if (linked == Linked::above) {
+            fs::create_directory_symlink(me.itself, person);
+            for (auto& [name, value] : with.more)
+                if (name == "HOME" || name == "USERPROFILE") value = person.string();
+        }
+        // The program needs its own directory; the environment gives the one it really lies in, under that name and under
+        // another.
+        write(with.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"wide\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+        with.defines("wide", linked == Linked::above ? "[has]\nfiles = [{ at = \"/made/up\", from = \"host:~/.tool\" }]\n"
+                                                     : "[has]\nfiles = [{ at = \"~/dotfiles\" }, { at = \"/made/up\", from = \"host:~/dotfiles\" }]\n");
+        expect(eq(with({"agent", "new", "dev"}).status, 0));
+        const auto sessions = person / ".tool/sessions";
+        const auto other    = fs::path{"/made/up"} / (linked == Linked::tool ? "tool/sessions" : linked == Linked::sessions ? "kept" : "sessions");
+        const Words reads {"read", (person / ".tool/login").string(), ";", "read", (sessions / "persons").string(), ";", "read", (kept / "persons").string(), ";",
+                           "read", (other / "persons").string(), ";", "write", (sessions / "devs").string(), "x\n", ";", "read", (kept / "devs").string()};
+        const auto said = with.does({"--as", "dev"}, reads);
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"a login", "nothing", "nothing", "nothing", "x"}))) << int(linked) << said.out << said.err;
+        expect(eq(read(with.home.agents() / "dev/home/.tool/sessions/devs"), "x\n") && !fs::exists(kept / "devs")) << int(linked);
+        // Nothing gives where the link leads: it leads to the agent's own all the same, and to room for what it writes.
+        with.defines("wide", "like = \"confined\"\n");
+        const auto alone = with.does({"--as", "dev"}, reads);
+        expect(eq(alone.status, 0) && eq(lines(alone.out), (Words{"a login", "nothing", "nothing", "nothing", "x"}))) << int(linked) << alone.out << alone.err;
+    }
+}};
+
+// Where the two cannot be kept apart, the run is refused with the reason, and nothing of the person's is in reach.
+UTest Confined__SessionsThatCannotBeKeptApartRefuseTheRun{"Confined.SessionsThatCannotBeKeptApartRefuseTheRun", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    for (const auto& [to, says] : {std::pair{"..", "holds"}, {"../nowhere", "leads to nothing"}, {".", "holds"}}) {
+        const Person me;
+        write(me.itself / ".tool/login", "a login\n");
+        fs::create_directory_symlink(to, me.itself / ".tool/sessions");
+        write(me.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"confined\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+        expect(eq(me({"agent", "new", "dev"}).status, 0));
+        const auto said = me.does({"--as", "dev"}, {"where"});
+        expect(eq(said.status, 125) && said.err.contains("sessions") && said.err.contains(says)) << to << said.out << said.err;
+    }
 }};
 
 UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
@@ -346,6 +379,37 @@ UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWith
     expect(ne(long_one.status, 0) && std::chrono::steady_clock::now() - from < 30s && eq(me.of(me.last()).ending->how, How::time));
 }};
 
+// What nobody stated is taken from what is left when the run is let, however many are asked for at once.
+UTest Confined__RunsAskedForAtOnceEachHaveOfWhatIsLeft{"Confined.RunsAskedForAtOnceEachHaveOfWhatIsLeft", tag{"confined"}, clause{"RUN-LIMITS"}, [] {
+    const Luban luban;
+    if (luban::subos::abilities().memory == luban::subos::Held::no) skip("nothing here holds a run to its memory");
+    const auto counter = (luban.here / "count").string();
+    Words each {"6", "run", "--in", "direct", "--"};
+    each.append_range(agent("count", {counter}));
+    Words all {"run", "--in", "direct", "--memory", "8G", "--time", "1h", "--"};
+    all.append_range(agent("at-once", each));
+    auto how = luban.how(all);
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    expect(fatal(works.has_value()));
+    expect(eventually([&] {
+        const auto runs = luban.runs(true);
+        return runs.size() == 7 && std::ranges::none_of(runs | std::views::values, [](const Record& r) { return r.state == State::preparing; });
+    }, 60s));
+    std::vector<std::uint64_t> had;
+    std::string why;
+    for (const auto& [id, r] : luban.runs(true))
+        if (r.parent) {
+            if (r.state == State::running) had.push_back(r.environment.limits.memory_bytes.value_or(0));
+            else why += run::to_json(r).dump() + "\n";
+        }
+    std::ranges::sort(had, std::greater{});
+    constexpr std::uint64_t kMiB = 1u << 20;
+    expect(eq(had, std::vector<std::uint64_t>{4096 * kMiB, 2048 * kMiB, 1024 * kMiB, 512 * kMiB, 256 * kMiB, 128 * kMiB})) << why;
+    write(counter + std::string{kEnough}, ".");
+    expect(eq(works->wait().value().shell_code(), 0));
+}};
+
 UTest Confined__APersonSaysWhatRunsMayAskFor{"Confined.APersonSaysWhatRunsMayAskFor", tag{"confined"}, clause{"RUN-MAY"}, [] {
     const Person me;
     Words asks {"luban", "run", "--"};
@@ -419,10 +483,10 @@ UTest Confined__RunsThatBeginAtOnceEachReachLuban{"Confined.RunsThatBeginAtOnceE
     Words inner {"run", "--in", "confined", "--"};
     inner.append_range(agent("ask", {"ps"}));
     Words all {"run", "--in", "confined", "--"};
+    inner.insert(inner.begin(), "6");
     all.append_range(agent("at-once", inner));
     auto how = me.how(all);
     how.cwd = me.project;
     const auto done = os::process::run(how, os::process::bounds{.hard = 120s});
     expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
-    expect(done->out.contains("well 6")) << done->out << done->err;
 }};

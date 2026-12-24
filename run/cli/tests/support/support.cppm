@@ -184,6 +184,23 @@ const child kSend{"send", [](std::vector<std::string> a) {
     return count(a.at(0));
 }};
 
+// Asks the luban it can reach for the same thing so many times at once: `at-once <n> <words>`; as many as did not end
+// well is its status.
+const child kAtOnce{"at-once", [](std::vector<std::string> a) {
+    auto command = luban_command();
+    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.args.append_range(a | std::views::drop(1));
+    how.in = stdio::null;
+    how.out = how.err = stdio::inherit;
+    std::vector<process> all;
+    for (int i = std::stoi(a.at(0)); i > 0; --i)
+        if (auto started = process::spawn(how)) all.push_back(std::move(*started));
+    int failed = std::stoi(a.at(0)) - static_cast<int>(all.size());
+    for (auto& one : all)
+        if (const auto ended = one.wait(); !ended || !ended->success()) ++failed;
+    return failed;
+}};
+
 // This test program as one of them: the image itself, which is started as any program is.
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
     auto command = child_command(name, words);
@@ -553,6 +570,13 @@ public:
         end_abruptly(text);
     }
 
+    // Its commands are given by a person whose home directory is that one.
+    void lives_in(const fs::path& itself) {
+        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}};
+        // The loader's cache is found by the home directory where nothing else says where it is.
+        if (const auto cache = run::loaders_cache(run::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(run::kLoadersCache, cache);
+    }
+
     std::vector<std::pair<std::string, std::string>> more;
 };
 
@@ -577,9 +601,7 @@ struct Person : Luban {
         write(itself / ".ssh/id", "a key\n");
         write(itself / ".gitconfig", "[user]\n\tname = me\n");
         write(project / "file", "original\n");
-        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}};
-        // The loader's cache is found by the home directory where nothing else says where it is.
-        if (const auto cache = run::loaders_cache(run::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(run::kLoadersCache, cache);
+        lives_in(itself);
     }
     // An environment the person has written.
     void defines(std::string_view name, std::string_view text) const { write(home.environments() / std::format("{}.toml", name), text); }
