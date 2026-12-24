@@ -69,8 +69,8 @@ RUN-BRANCH
 # the histories of others, the store and the records are not in the reach of a run
 RUN-HISTORIES
 
-# what a run changed is taken into the project with what was changed there meanwhile, files and commits; the project's
-# settings, hooks and secrets are never taken
+# what a run changed is taken into the project with what was changed there meanwhile, files and commits; a repository's
+# settings and hooks and a person's secrets are never taken, whoever made the repository
 RUN-TAKE
 
 # what does not join is said, all of it, and nothing is written until it is decided

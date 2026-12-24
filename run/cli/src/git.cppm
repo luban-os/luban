@@ -5,7 +5,7 @@
 //
 // What happens to the names is what happens to files: changed on one side, that side has it; changed on both, git
 // merges the commits of the branch that is checked out, and says of any other that both changed it. All of it is
-// found out before any of it is done.
+// found out before any of it is done. A repository the run made comes the same way, into one that git makes here.
 export module luban.run.git;
 
 import std;
@@ -35,6 +35,7 @@ struct Repository {
     std::string at;      // its working tree, as the run finds it
     std::string git;     // where the repository itself is, as the run finds that
     std::string here;    // the working tree as whoever takes finds it
+    bool        anew { false };    // the run made it: whoever takes has none there
 };
 
 // How git is started where the run worked: as that is now, or as it was when the run began.
@@ -55,11 +56,13 @@ struct Joining {
     std::size_t       commits { 0 };
     std::vector<std::string> notes;    // what whoever takes is told
     bool              kept { false };  // something of the run's is left beneath refs/luban/ for them
+    std::vector<std::string> left;     // ... and the commits and tags those names are at
     // Files git has settled, from the working tree's top: as whoever takes has them, or as they lie in `room`.
     std::vector<std::string> ours, made;
-    std::string       room;            // a working tree of git's with the merged commit; empty: none was needed
+    std::string       room;            // a working tree of git's with the merged commit; empty: none was needed. Of a
+                                       // repository that is new here: a bare one with all that comes
 
-    bool changes_anything() const { return !head.empty() || !moves.empty(); }
+    bool changes_anything() const { return !head.empty() || !moves.empty() || repository.anew; }
 };
 
 // Brings the commits, beneath refs/luban/run-<n>/, and says what is to become of them. A refusal says what both
@@ -73,12 +76,13 @@ void clear_away(const Git& git, const Joining& joining, RunId run);
 // Where one of these texts stands in the commits that come, every one of them: what one adds and the next takes out is in the
 // history all the same. Files from the working tree's top, and commits that say it of themselves.
 struct Said {
-    std::vector<std::string> files, messages;
+    std::vector<std::string> files, messages;    // the latter by what says it: `commit 1a2b…`, `tag v1`
 };
 Said committed_with(const Git& git, const Joining& joining, const std::vector<std::string>& texts);
 
-// Of these paths, from a working tree's top, those its repository ignores.
-std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths);
+// Of these paths, from a working tree's top, those its repository ignores: here, or where the run worked, which may have said
+// so itself or made the repository.
+std::set<std::string> ignored_by(const Git& git, const Repository& repository, const Theirs& theirs, const std::vector<std::string>& paths);
 
 // What a run committed on the branch it was on: a line for each commit, the newest first.
 std::expected<std::vector<std::string>, std::string> commits_of(const Repository& repository, const Theirs& theirs, const Git& git);
@@ -156,6 +160,8 @@ std::set<std::string> not_committed(Run&& run) {
     return out;
 }
 
+const std::vector<std::string> kIgnored {"check-ignore", "-z", "--stdin"};
+
 // The commits a head has and another has not, a line for each.
 const std::vector<std::string> kLog {"log", "--no-show-signature", "--no-color", "--format=%h %s"};
 bool is_a_commit(std::string_view word) { return word.size() >= 40 && word.size() <= 64 && word.find_first_not_of("0123456789abcdef") == word.npos; }
@@ -165,7 +171,7 @@ bool is_a_commit(std::string_view word) { return word.size() >= 40 && word.size(
 bool is_asked_there(When when, std::span<const std::string> words) {
     if (words.size() == 2 && words[0] == "upload-pack") return true;    // the second is the repository's name, which it is started in
     if (when == When::began) return false;
-    if (std::ranges::any_of(kNotCommitted, [&](const auto& known) { return std::ranges::equal(known, words); })) return true;
+    if (std::ranges::equal(kIgnored, words) || std::ranges::any_of(kNotCommitted, [&](const auto& known) { return std::ranges::equal(known, words); })) return true;
     if (words.size() < kLog.size() + 2 || !std::ranges::equal(words.first(kLog.size()), kLog)) return false;
     auto rest = words.subspan(kLog.size());
     if (!is_a_commit(rest.front()) || rest.back() != "--") return false;
@@ -221,18 +227,77 @@ std::vector<std::string> through(const Theirs& theirs, When when, const Reposito
     return {std::format("--upload-pack={}", for_a_shell(theirs(when, r.git, {"upload-pack"})))};
 }
 
+// A directory that is there, to start git in: of a repository that is new here its own may not be yet.
+std::string started_in(const Repository& r) {
+    std::error_code none;
+    std::filesystem::path at {r.here};
+    while (at.has_relative_path() && !std::filesystem::is_directory(at, none)) at = at.parent_path();
+    return at.string();
+}
+
 std::expected<Refs, std::string> refs_of(const Git& git, const Repository& r, std::vector<std::string> how = {}) {
     how.insert(how.begin(), {"ls-remote", "--symref"});
     how.push_back(r.here);
-    return refs_in(git(r.here, std::move(how)));
+    return refs_in(git(started_in(r), std::move(how)));
+}
+
+// What the run's side began with; of a repository it made nothing.
+std::expected<Refs, std::string> began_of(const Git& git, const Repository& r, const Theirs& theirs) {
+    return r.anew ? std::expected<Refs, std::string>{Refs{}} : refs_of(git, r, through(theirs, When::began, r));
+}
+
+// A repository the run made: git makes one in `room` and brings into it the commits, branches and tags.
+std::expected<Joining, Problems> joined_anew(const Git& git, const Repository& r, const Refs& now, const Theirs& theirs, const std::string& room) {
+    const auto refuse = [&](const Git::Ran& ran) { return std::unexpected(Problems{{r.here, std::format("the run made a repository, which did not come: {}", ran.why()), {}}}); };
+    Joining out {.repository = r, .head = now.head, .branch = now.branch, .room = room};
+    std::error_code ignored;
+    std::filesystem::create_directories(room, ignored);
+    std::vector<std::string> init {"init", "-q", "--bare", "--template="};
+    const auto& any = now.names.empty() ? now.head : now.names.begin()->second;
+    if (any.size() == 64) init.push_back("--object-format=sha256");
+    if (const auto made = git(room, std::move(init)); !made.ok()) return refuse(made);
+    if (any.empty()) return out;    // nothing was committed in it
+    std::vector<std::string> fetch {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--update-head-ok"};
+    fetch.append_range(through(theirs, When::now, r));
+    fetch.append_range(std::vector<std::string>{r.here, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"});
+    if (now.branch.empty()) fetch.push_back("+HEAD:refs/luban/HEAD");
+    if (const auto done = git(room, std::move(fetch)); !done.ok()) return refuse(done);
+    const auto said = git(room, {"rev-list", "--count", "--all"}).out;
+    std::from_chars(said.data(), said.data() + said.size(), out.commits);
+    out.notes.push_back(std::format("{} is a repository the run made: its commits came, and not its settings and hooks", r.here));
+    return out;
+}
+
+// The one in the room becomes that of the working tree, whose files are written: made there by git, with the settings and
+// hooks of whoever takes and none of the run's.
+Problems settled_anew(const Git& git, const Joining& j) {
+    const auto& at    = j.repository.here;
+    const auto  wrong = [&](const Git::Ran& ran) { return Problems{{at, std::format("the files are written, and git did not make the repository: {}", ran.why()), {}}}; };
+    std::error_code ignored;
+    std::filesystem::create_directories(at, ignored);
+    std::vector<std::string> init {"init", "-q"};
+    if (j.head.size() == 64) init.push_back("--object-format=sha256");
+    if (const auto done = git(at, std::move(init)); !done.ok()) return wrong(done);
+    if (const auto done = git(at, {"-c", "gc.auto=0", "fetch", "-q", "--no-tags", "--update-head-ok", j.room, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", "+refs/luban/*:refs/luban/*"}); !done.ok()) return wrong(done);
+    if (!j.branch.empty())
+        if (const auto done = git(at, {"symbolic-ref", "HEAD", j.branch}); !done.ok()) return wrong(done);
+    if (j.head.empty()) return {};
+    if (j.branch.empty()) {
+        if (const auto done = git(at, {"update-ref", "--no-deref", "HEAD", j.head}); !done.ok()) return wrong(done);
+        static_cast<void>(git(at, {"update-ref", "-d", "refs/luban/HEAD"}));
+    }
+    if (const auto done = git(at, {"read-tree", j.head}); !done.ok()) return wrong(done);
+    static_cast<void>(git(at, {"update-index", "-q", "--refresh"}));
+    return {};
 }
 
 }  // namespace
 
 std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId run, const Theirs& theirs, const std::string& room) {
     const auto refuse = [&](std::string what, std::string help = {}) { return std::unexpected(Problems{{r.here, std::move(what), std::move(help)}}); };
-    const auto began = refs_of(git, r, through(theirs, When::began, r)), now = refs_of(git, r, through(theirs, When::now, r));
+    const auto began = began_of(git, r, theirs), now = refs_of(git, r, through(theirs, When::now, r));
     if (!began || !now) return refuse(std::format("what the run committed cannot be read: {}", !began ? began.error() : now.error()));
+    if (r.anew) return joined_anew(git, r, *now, theirs, room);
     Joining out {.repository = r};
     if (*began == *now) return out;
 
@@ -334,6 +399,7 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
         }
         if (name.starts_with(kHeads) && ancestor(is, own)) continue;
         out.kept = true;
+        out.left.push_back(is);
         out.notes.push_back(std::format("{} is another on both sides: the run's is {}", short_name(name), brought(run, name)));
     }
     if (!tips.empty()) {
@@ -348,6 +414,7 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
 }
 
 Problems settle(const Git& git, Joining& j, RunId run) {
+    if (j.repository.anew) return settled_anew(git, j);
     const auto& at   = j.repository.here;
     const auto  word = std::format("luban: run {} taken", run);
     const auto  wrong = [&](const Git::Ran& ran) {
@@ -380,6 +447,7 @@ Problems settle(const Git& git, Joining& j, RunId run) {
 }
 
 void clear_away(const Git& git, const Joining& j, RunId run) {
+    if (j.repository.anew) return;    // it lies in the room of whoever takes alone
     const auto& at = j.repository.here;
     if (!j.room.empty()) static_cast<void>(git(at, {"worktree", "remove", "--force", j.room}));
     if (j.kept) return;
@@ -388,15 +456,29 @@ void clear_away(const Git& git, const Joining& j, RunId run) {
 }
 
 Said committed_with(const Git& git, const Joining& j, const std::vector<std::string>& texts) {
-    const auto& at = j.repository.here;
+    const bool  anew = j.repository.anew;
+    const auto& at   = anew ? j.room : j.repository.here;
+    // All that comes: to the names here, and to where what cannot join is left for whoever takes.
     auto heads = j.moves | std::views::transform(&Joining::Move::to) | std::ranges::to<std::set<std::string>>();
+    heads.insert_range(j.left);
     if (!j.head.empty()) heads.insert(j.head);
+    if (anew) heads.insert_range(parts(git(at, {"for-each-ref", "--format=%(objectname)"}).out, '\n'));
     if (texts.empty() || heads.empty()) return {};
     // Those no name of whoever takes has yet.
     std::vector<std::string> coming {heads.begin(), heads.end()};
-    coming.append_range(std::array<std::string, 3>{"--not", "--branches", "--tags"});
+    if (!anew) coming.append_range(std::array<std::string, 3>{"--not", "--branches", "--tags"});
     if (!j.from.empty()) coming.push_back(j.from);
     std::set<std::string> files, messages;
+    // A tag says something of itself too.
+    const auto asked = heads | std::views::join_with('\n') | std::ranges::to<std::string>();
+    for (const auto& line : parts(git(at, {"cat-file", "--batch-check"}, asked + "\n").out, '\n')) {
+        const auto words = parts(line, ' ');
+        if (words.size() < 2 || words[1] != "tag") continue;
+        const auto tag = git(at, {"cat-file", "tag", words[0]}).out;
+        if (std::ranges::none_of(texts, [&](const std::string& one) { return tag.contains(one); })) continue;
+        const auto named = tag.find("\ntag ");
+        messages.insert(std::format("tag {}", named == tag.npos ? words[0].substr(0, 12) : tag.substr(named + 5, tag.find('\n', named + 5) - named - 5)));
+    }
     constexpr std::size_t kAtOnce = 500;    // as many as a line of a command holds
     for (std::size_t from = 0; from < texts.size(); from += kAtOnce) {
         // A mark has nothing in it that an expression reads otherwise.
@@ -406,7 +488,7 @@ Said committed_with(const Git& git, const Joining& j, const std::vector<std::str
             words.append_range(coming);
             return parts(git(at, std::move(words)).out, '\n') | std::ranges::to<std::set<std::string>>();
         };
-        for (const auto& commit : with({"-E", "--grep=" + any})) messages.insert(commit.substr(0, 12));
+        for (const auto& commit : with({"-E", "--grep=" + any})) messages.insert("commit " + commit.substr(0, 12));
         for (const auto& commit : with({"-m", "--no-renames", "--pickaxe-regex", "-S" + any})) {
             // As it is in that commit: one that takes a mark out is none that holds it.
             auto names = parts(git(at, {"diff-tree", "-r", "-m", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", "--pickaxe-regex", "-S" + any, commit}).out, '\0');
@@ -419,15 +501,18 @@ Said committed_with(const Git& git, const Joining& j, const std::vector<std::str
     return {files | std::ranges::to<std::vector>(), messages | std::ranges::to<std::vector>()};
 }
 
-std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths) {
-    if (paths.empty()) return {};
+std::set<std::string> ignored_by(const Git& git, const Repository& r, const Theirs& theirs, const std::vector<std::string>& paths) {
+    std::set<std::string> out;
+    if (paths.empty()) return out;
     std::string asked;
     for (const auto& p : paths) asked += p + '\0';
-    return parts(git(at, {"check-ignore", "-z", "--stdin"}, asked).out, '\0') | std::ranges::to<std::set<std::string>>();
+    if (!r.anew) out.insert_range(parts(git(r.here, kIgnored, asked).out, '\0'));
+    out.insert_range(parts(Git::run(started_in(r), theirs(When::now, r.at, kIgnored), asked).out, '\0'));
+    return out;
 }
 
 std::expected<std::vector<std::string>, std::string> commits_of(const Repository& r, const Theirs& theirs, const Git& git) {
-    const auto began = refs_of(git, r, through(theirs, When::began, r)), now = refs_of(git, r, through(theirs, When::now, r));
+    const auto began = began_of(git, r, theirs), now = refs_of(git, r, through(theirs, When::now, r));
     if (!began) return std::unexpected(began.error());
     if (!now) return std::unexpected(now.error());
     if (now->head.empty() || now->head == began->head) return std::vector<std::string>{};
@@ -435,7 +520,7 @@ std::expected<std::vector<std::string>, std::string> commits_of(const Repository
     words.push_back(now->head);
     if (!began->head.empty()) words.push_back("^" + began->head);
     words.push_back("--");
-    const auto said = Git::run(r.here, theirs(When::now, r.at, std::move(words)));
+    const auto said = Git::run(started_in(r), theirs(When::now, r.at, std::move(words)));
     if (!said.ok()) return std::unexpected(said.why());
     return parts(said.out, '\n');
 }

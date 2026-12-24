@@ -40,6 +40,7 @@ import luban.run.git;
 import luban.run.programs;
 import luban.run.home;
 import luban.run.places;
+import luban.run.project;
 import luban.run.record;
 import luban.run.telling;
 import luban.run.variables;
@@ -103,24 +104,28 @@ Theirs theirs_of(RunId run) {
 
 struct Repositories {
     std::vector<Repository> all;
-    std::vector<Repository> moved;    // those whose commits or branches are others now
+    std::vector<Repository> moved;    // those whose commits or branches are others now, and those the run made
     std::string             top;
 
-    Repositories(const Json& json, const Subject& of) : top(of.at) {
+    // Without those the run made where git ignores what is there, unless that is asked for too: what a build fetched.
+    Repositories(const Json& json, const Subject& of, const std::optional<Git>& git, const Theirs& theirs, bool also_ignored) : top(of.at) {
         for (const auto& r : json) {
             const auto at = r.value("at", std::string{});
-            all.push_back({at, r.value("git", std::string{}), of.where(at)});
-            if (r.value("moved", false)) moved.push_back(all.back());
+            all.push_back({at, r.value("git", std::string{}), of.where(at), r.value("new", false)});
+            const auto* around = git && all.back().anew && !also_ignored ? around_it(at) : nullptr;
+            if (around && !ignored_by(*git, *around, theirs, {std::string{*subos::below(at, around->at)}}).empty()) all.pop_back();
+            else if (r.value("moved", false)) moved.push_back(all.back());
         }
     }
-    // The innermost one a path of the project is in.
-    const Repository* of(std::string_view path) const {
-        const auto name = std::format("{}/{}", top, path);
+    // The innermost one a directory lies in, which may be one itself.
+    const Repository* around_it(std::string_view name) const {
         const Repository* found = nullptr;
         for (const auto& r : all)
-            if (subos::below(name, r.at) && (!found || r.at.size() > found->at.size())) found = &r;
+            if (r.at != name && subos::below(name, r.at) && (!found || r.at.size() > found->at.size())) found = &r;
         return found;
     }
+    // The innermost one a path of the project is in.
+    const Repository* of(std::string_view path) const { return around_it(std::format("{}/{}", top, path)); }
     // A name from the repository's top, from the project's.
     std::string from_top(const Repository& r, std::string_view path) const {
         const auto within = *subos::below(r.at, top);
@@ -129,7 +134,7 @@ struct Repositories {
 };
 
 // What git ignores of what changed, asked of the repository each path is in.
-std::vector<std::string> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const std::vector<Changed>& changes) {
+std::vector<std::string> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const Theirs& theirs, const std::vector<Changed>& changes) {
     if (!git || repositories.all.empty()) return {};
     std::map<const Repository*, std::vector<std::string>> by_repository;
     std::vector<std::string> files, made;
@@ -145,7 +150,7 @@ std::vector<std::string> ignored_of(const std::optional<Git>& git, const Reposit
     }
     std::set<std::string> ignored;
     for (const auto& [r, paths] : by_repository)
-        for (const auto& path : ignored_by(*git, r->here, paths)) ignored.insert(repositories.from_top(*r, path));
+        for (const auto& path : ignored_by(*git, *r, theirs, paths)) ignored.insert(repositories.from_top(*r, path));
     return left_out(files, ignored, made);
 }
 
@@ -246,9 +251,10 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
     if (!told) return refuse("what the run changed is not known", told.error(), json);
     const auto git = Git::found();
     const auto& place = told->at("places").at(0);
-    const Repositories repositories {told->value("repositories", Json::array()), *of};
+    const auto theirs = theirs_of(run);
+    const Repositories repositories {told->value("repositories", Json::array()), *of, git, theirs, false};
     const auto changes = read_changes(place.value("changes", Json::array()));
-    const auto ignored = ignored_of(git, repositories, changes);
+    const auto ignored = ignored_of(git, repositories, theirs, changes);
 
     std::vector<Changed> shown;
     std::size_t hidden = 0;
@@ -282,7 +288,7 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
     std::vector<std::pair<std::string, std::vector<std::string>>> commits;
     std::vector<std::string> unknown;
     for (const auto& r : repositories.moved) {
-        const auto said = git ? commits_of(r, theirs_of(run), *git) : std::expected<std::vector<std::string>, std::string>{std::unexpected("git is not on the path")};
+        const auto said = git ? commits_of(r, theirs, *git) : std::expected<std::vector<std::string>, std::string>{std::unexpected("git is not on the path")};
         if (said) commits.emplace_back(r.at, *said);
         else unknown.push_back(std::format("the commits in {} are not known: {}", r.at, said.error()));
     }
@@ -305,7 +311,8 @@ int diff(Outside& outside, RunId run, bool names, bool json) {
 
     const auto color = paint();
     for (const auto& [at, lines] : commits) {
-        std::println("{}{}", count(lines.size(), "commit"), repositories.all.size() > 1 ? std::format(" in {}", at) : "");
+        const bool anew = std::ranges::find(repositories.moved, at, &Repository::at)->anew;
+        std::println("{}{}", count(lines.size(), "commit"), anew ? std::format(" in {}, a repository the run made", at) : repositories.all.size() > 1 ? std::format(" in {}", at) : "");
         for (const auto& l : lines) std::println("  {}", legible(l));
     }
     for (const auto& u : unknown) std::println("{}", legible(u));
@@ -385,19 +392,27 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (!of) return refuse(kNothing, of.error(), how.json);
     const auto met = outside.ask("meet", {{"run", run}}, {}, nullptr, kLong);
     if (!met) return refuse(kNothing, met.error(), how.json);
-    const Repositories repositories {met->value("repositories", Json::array()), *of};
-    const auto git  = Git::found();
-    const auto come = read_changes(met->value("come", Json::array()));
+    const auto git    = Git::found();
+    const auto theirs = theirs_of(run);
+    const auto come   = read_changes(met->value("come", Json::array()));
+    const Repositories repositories {met->value("repositories", Json::array()), *of, git, theirs, how.ignored};
 
     // What git brings is found out first: it may not join.
     const Room room(outside.home() ? outside.home()->taking(run) : os::dirs::temp() / "luban-taking");
     std::vector<Joining> joinings;
-    const auto clear = [&] { for (const auto& j : joinings) clear_away(*git, j, run); };
+    bool writes = false;    // where nothing was taken nothing is left for whoever would have taken it
+    const auto clear = [&] {
+        for (auto& j : joinings) {
+            j.kept = j.kept && writes;
+            clear_away(*git, j, run);
+        }
+    };
     Problems why;
     if (!repositories.moved.empty() && !git)
         return refuse(kNothing, {{std::format("run {}", run), "committed something, and git, which brings that, is not on the path", {}}}, how.json);
     for (const auto& r : repositories.moved) {
-        auto joined = join(*git, r, run, theirs_of(run), r.at == of->at ? room.joined() : std::format("{}/{}", room.joined(), *subos::below(r.at, of->at)));
+        const auto within = r.anew ? std::format("{}/new-{}", room.at(), joinings.size()) : r.at == of->at ? room.joined() : std::format("{}/{}", room.joined(), *subos::below(r.at, of->at));
+        auto joined = join(*git, r, run, theirs, within);
         if (joined) joinings.push_back(std::move(*joined));
         else std::ranges::move(joined.error(), std::back_inserter(why));
     }
@@ -407,18 +422,25 @@ int take(Outside& outside, RunId run, const Taking& how) {
         for (const auto& j : joinings) {
             const auto [files, messages] = committed_with(*git, j, marks);
             for (const auto& file : files) why.push_back({repositories.from_top(j.repository, file), "was committed with marks in place of secrets the run did not see", {}});
-            for (const auto& commit : messages) why.push_back({std::format("commit {}", commit), "has marks in what is said of it, in place of secrets the run did not see", {}});
+            for (const auto& one : messages) why.push_back({one, "has marks in what it says, in place of secrets the run did not see", {}});
         }
     if (!why.empty()) {
         why.back().help = std::format("take the commits as they are: luban take --marks {}", run);
         return clear(), refuse(kNothing, why, how.json);
     }
 
-    // The rest is merged by file, but for what is settled: a repository is its own, what it ignores stays where it
-    // was built, and git has the last word on what it brought.
-    std::vector<std::string> ours, made;
-    for (const auto& r : repositories.all) ours.push_back(repositories.from_top(r, ".git"));
-    const auto ignored = how.ignored ? std::vector<std::string>{} : ignored_of(git, repositories, come);
+    // The rest is merged by file, but for what is settled: a repository is its own -- no `.git` is ever copied, whoever made
+    // it: git runs what its settings and hooks say --, what git ignores stays where it was built, and git has the last word
+    // on what it brought.
+    std::vector<std::string> ours, made, elsewhere;
+    for (const auto& r : repositories.all)
+        if (!r.anew) ours.push_back(repositories.from_top(r, ".git"));
+    const auto ignored = how.ignored ? std::vector<std::string>{} : ignored_of(git, repositories, theirs, come);
+    for (const auto& c : come) {
+        if (c.path != ".git" && !c.path.ends_with("/.git")) continue;
+        ours.push_back(c.path);
+        if (!c.directory && c.what == "added" && !among(c.path, ignored)) elsewhere.push_back(c.path.substr(0, c.path.size() - 5));
+    }
     ours.append_range(ignored);
     for (const auto& j : joinings) {
         for (const auto& f : j.ours) ours.push_back(repositories.from_top(j.repository, f));
@@ -438,10 +460,12 @@ int take(Outside& outside, RunId run, const Taking& how) {
         const auto clash = c.value("clash", std::string{});
         const auto holds = c.value("holds", std::string{});
         either = either && holds.empty();
-        why.push_back({c.value("path", std::string{}), !holds.empty()        ? std::format("is no directory any more in the run, and holds {} here, which stays: the run did not see its secrets", holds)
-                                                       : clash == "contents" ? "was changed on both sides, in the same lines"
-                                                       : clash == "kinds"    ? "is another kind of thing on each side"
-                                                                             : "was changed on one side and removed on the other", {}});
+        const auto path = c.value("path", std::string{});
+        why.push_back({path, holds == path         ? "is a directory in the run, and a file with secrets here, which stays: the run did not see them"
+                             : !holds.empty()      ? std::format("is no directory any more in the run, and holds {} here, which stays: the run did not see its secrets", holds)
+                             : clash == "contents" ? "was changed on both sides, in the same lines"
+                             : clash == "kinds"    ? "is another kind of thing on each side"
+                                                   : "was changed on one side and removed on the other", {}});
     }
     if (!why.empty()) {
         why.back().help = either ? "--mine keeps these as they are here, --theirs takes them as the run has them; the rest is taken from both"
@@ -464,6 +488,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     // Of what is taken: what git ignores stays as it is here.
     for (const auto& n : met->value("notes", Json::array()))
         if (const auto path = n.value("path", std::string{}); !among(path, ignored)) notes.push_back(std::format("{} {}", path, n.value("what", std::string{})));
+    for (const auto& at : elsewhere) notes.push_back(std::format("{} is a submodule or another working tree, whose repository lies elsewhere: git submodule update --init", at));
     auto left = lines_of_left(met->value("left", Json::array()));
     if (!behind.empty()) left.push_back(std::format("not taken: {} git ignores, gone with the run: {} (--ignored takes them)", count(behind.size(), "file"), some_of(behind)));
     const auto tells = [&](std::ostream& to) {
@@ -482,6 +507,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     }
 
     // The files, then the names git has: ended between the two, the files are there, and taking again does the rest.
+    writes = true;
     Json written = Json::object();
     if (!changes.empty()) {
         const auto done = outside.ask("write", {{"run", run}, {"ours", met->at("ours")}, {"merged", merged->at("merged")}}, {}, nullptr, kLong);

@@ -420,6 +420,9 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
             found["nothing"] = told.files == 0 && !told.commits;
             if (told.files != 0 || told.commits)
                 std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);
+            else if (!told.kept.empty())
+                std::println(std::cerr, "luban: run {} changed {}, and nothing else: that is a person's, is never taken, and is here as it was", record.id,
+                             told.kept | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
         }
     }
     post.on_another({});

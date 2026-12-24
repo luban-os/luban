@@ -31,7 +31,7 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "92117e88e95b108cd161842c6638ac53a629b694" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "89fb26b75fda125ccdf5ea4bae3d8335b442f921" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "a4981d6755166563db486a7116494d723fc6538b" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "14d803f3fd73a00de556cbdad30a46438c6c1ef1" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "39de4738b61bf59220c34ee9dbca6241869df642" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }

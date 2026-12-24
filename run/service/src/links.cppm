@@ -27,8 +27,10 @@ namespace luban::run {
 namespace {
 
 constexpr std::size_t kMost = 1000, kDeep = 64;    // names, and parts of one: links that lead into themselves end here
+constexpr int         kLinks = 40;                 // on the way of one, as many as a system follows
 
 using Parts = std::vector<std::string>;
+using Links = std::map<std::string, std::string>;
 
 Parts parts_of(std::string_view path) {
     Parts out;
@@ -43,8 +45,11 @@ std::string from_the_top(std::span<const std::string> parts) {
     return out;
 }
 
-// Where the link at `at` leads, from the top; nothing where that is outside.
-std::optional<Parts> where(std::string_view at, std::string_view says, std::span<const std::string> tops) {
+// Where the link at `at` leads, from the top, as the system goes there: through every link on the way, so that `..` is above
+// what one leads to and not above its name. The last part may be a link itself. Nothing where it leaves the directory.
+std::optional<Parts> where(std::string_view at, const Links& links, std::span<const std::string> tops, int& left) {
+    if (left-- <= 0) return std::nullopt;
+    std::string_view says = links.find(std::string{at})->second;
     Parts out;
     if (says.starts_with('/') || (says.size() > 1 && says[1] == ':')) {
         const auto top = std::ranges::find_if(tops, [&](const std::string& t) { return says.starts_with(t) && (says.size() == t.size() || says[t.size()] == '/'); });
@@ -53,11 +58,22 @@ std::optional<Parts> where(std::string_view at, std::string_view says, std::span
     } else if (const auto slash = at.rfind('/'); slash != at.npos) {
         out = parts_of(at.substr(0, slash));
     }
-    for (auto& part : parts_of(says)) {
-        if (part == ".") continue;
-        if (part != "..") out.push_back(std::move(part));
-        else if (out.empty()) return std::nullopt;
-        else out.pop_back();
+    const auto parts = parts_of(says);
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (parts[i] == ".") continue;
+        if (parts[i] == "..") {
+            if (out.empty()) return std::nullopt;
+            out.pop_back();
+            continue;
+        }
+        out.push_back(parts[i]);
+        while (i + 1 < parts.size() && !out.empty()) {
+            const auto here = from_the_top(out).substr(1);
+            if (!links.contains(here)) break;
+            auto to = where(here, links, tops, left);
+            if (!to) return std::nullopt;
+            out = std::move(*to);
+        }
     }
     return out;
 }
@@ -94,7 +110,8 @@ Led led(std::span<const std::string> names, const std::map<std::string, std::str
         for (const auto& [at, says] : links) {
             const auto rest = meant.beneath(at);
             if (!rest) continue;
-            const auto to = where(at, says, tops);
+            int        left = kLinks;
+            const auto to   = where(at, links, tops, left);
             if (!to) {
                 out.out.emplace(at, says);
                 continue;

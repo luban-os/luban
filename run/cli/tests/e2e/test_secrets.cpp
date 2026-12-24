@@ -62,6 +62,7 @@ UTest Secrets__WhatNobodyNamedIsAsItIs{"Secrets.WhatNobodyNamedIsAsItIs", tag{"s
     expect(seen.contains(std::format("API_KEY={}", kKey)) && seen.contains(std::format("LOCAL_KEY={}", kKey)) && !seen.contains("<secret:")) << seen;
     expect(luban.of(run).branches[0].marked.empty() && luban.of(run).hide_secrets_in.empty());
     expect(eq(read(p.at / ".env"), std::format("API_KEY={}\nMODE=a\n", kKey))) << "a person's keys stay a person's";
+    expect(seen.contains(std::format("run {} changed .env, and nothing else: that is a person's, is never taken", run))) << "and that is said: " << seen;
 }};
 
 UTest Secrets__AKeyStaysHereWhileARunWorksOnItsFile{"Secrets.AKeyStaysHereWhileARunWorksOnItsFile", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
@@ -296,7 +297,11 @@ UTest Secrets__NamesAreFollowedThroughLinks{"Secrets.NamesAreFollowedThroughLink
     if (wrong) skip("this system makes no link here");
     fs::create_symlink("private/real.env", p.at / "prod.env");
     fs::create_directory_symlink("private", p.at / "current");
-    for (const auto& name : {"conf/", "prod*", "current/real.env", "current", "conf/app.env"}) {
+    // What is above a directory that is a link is above what that leads to.
+    fs::create_directories(p.at / "private/sub");
+    fs::create_directory_symlink("private/sub", p.at / "deep");
+    fs::create_symlink("deep/../real.env", p.at / "up.env");
+    for (const auto& name : {"conf/", "prod*", "current/real.env", "current", "conf/app.env", "up.env"}) {
         const auto [run, seen] = ran(luban, p.at, {"read", "conf/app.env", ";", "read", "private/real.env", ";", "read", "prod.env"}, {"--agent", "--hide-secrets-in", name});
         expect(!seen.contains(kWord) && seen.contains("DB_PASSWORD=<secret:") && !seen.contains("has no secret")) << name << ": " << seen;
         expect(luban.of(run).branches[0].marked == Words{"private/real.env"} && std::ranges::contains(luban.of(run).hide_secrets_in, "/private/real.env") == (std::string_view{name} != "current")) << name;
@@ -331,10 +336,92 @@ UTest Secrets__NoCommitBringsAMark{"Secrets.NoCommitBringsAMark", tag{"secrets"}
     expect(eq(files.status, 1) && files.err.contains("setting was committed with marks in place of secrets")) << files.out << files.err;
     const auto [says, none] = ran(luban, p.at, {"write", "other", "x\n", ";", "git", "add", "other", ";", "git", "commit", "-q", "-m", "with " + mark}, hiding);
     const auto message = luban({"take", std::to_string(says), "--yes"});
-    expect(eq(message.status, 1) && message.err.contains("has marks in what is said of it")) << message.out << message.err;
+    expect(eq(message.status, 1) && message.err.contains("has marks in what it says")) << message.out << message.err;
+    const auto [tags, no] = ran(luban, p.at, {"git", "commit", "-q", "--allow-empty", "-m", "three", ";", "git", "tag", "-a", "v1", "-m", "the password is " + mark}, hiding);
+    const auto tag = luban({"take", std::to_string(tags), "--yes"});
+    expect(eq(tag.status, 1) && tag.err.contains("tag v1 has marks in what it says") && git(p.at, {"tag"}).empty()) << tag.out << tag.err;
     const auto [plain, nothing] = ran(luban, p.at, {"write", "other", "x\n", ";", "git", "add", "other", ";", "git", "commit", "-q", "-m", "no <secret:key:0000>"}, hiding);
     const auto taken = luban({"take", std::to_string(plain), "--yes"});
     expect(eq(taken.status, 0)) << "one that stands for none of its secrets is a text like any: " << taken.err;
+    // Also where the commits cannot come to the branch, and would be left for whoever takes to join.
+    const auto [aside, one] = ran(luban, p.at, {"write", "setting", "a = " + mark + "\n", ";", "git", "add", "setting", ";", "git", "commit", "-q", "-m", "aside"}, hiding);
+    git(p.at, {"commit", "-q", "--allow-empty", "-m", "here as well"});
+    git(p.at, {"checkout", "-q", "-b", "elsewhere"});
+    const auto left = luban({"take", std::to_string(aside), "--yes"});
+    expect(eq(left.status, 1) && left.err.contains("setting was committed with marks") && git(p.at, {"for-each-ref", "refs/luban"}).empty()) << left.out << left.err;
+}};
+
+// All that a run was not shown is known as long as its branch is there: what one it started took out, whoever kept it ended since,
+// and what came with the changes of another.
+UTest Secrets__WhatWasTakenOutStaysHidden{"Secrets.WhatWasTakenOutStaysHidden", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-SUB-AGENT"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / "db.env", std::format("DB_PASSWORD={}\nMODE=a\n", kWord));    // no history has it yet, and git does not ignore it
+    write(p.at / "two.env", "API_PASSWORD=zebra4stripes77\n");
+    const Words hiding {"--agent", "--hide-secrets-in", "db.env"};
+    const auto  mark = mark_in(ran(luban, p.at, {"read", "db.env"}, hiding).second);
+    const auto  outer = luban.runs(true).rbegin()->first + 1;
+    const auto  taken = run::plain((luban.home.root / "taken").string()), on = run::plain((luban.home.root / "on").string());
+    auto        steps = asks_for({"write", "db.env", "MODE=a\n"});
+    steps.append_range(Words{";", "luban", "take", std::to_string(outer + 1), "--yes", ";", "say", taken, ";", "await", on, ";", "luban", "diff", std::to_string(outer)});
+    std::jthread ends {[&] {
+        if (!eventually([&] { return fs::exists(taken); }, 60s)) return;
+        luban.end("versions");
+        write(on, ".");
+    }};
+    const auto seen = ran(luban, p.at, steps, hiding).second;
+    expect(seen.contains("-DB_PASSWORD=" + mark) && !seen.contains(kWord)) << seen;
+    // It wrote the mark of what is there no more: that is said, and it is put back where it stands.
+    const auto told = luban({"take", std::to_string(outer), "--yes"});
+    expect(eq(told.status, 0) && told.out.contains("db.env no longer holds 1 of the secrets it has here")) << told.out << told.err;
+
+    // What one it started wrote down is a secret to the next, whatever it writes around the mark of it.
+    const auto zebra = mark_in(ran(luban, p.at, {"read", "two.env"}, {"--agent", "--hide-secrets-in", "two.env"}).second);
+    const auto next  = luban.runs(true).rbegin()->first + 1;
+    auto       more  = asks_for({"write", "db.env", "API_PASSWORD=zebra4stripes77\n"});
+    more.append_range(Words{";", "luban", "take", std::to_string(next + 1), "--yes", ";", "write", "db.env", std::format("note {}\n", zebra), ";"});
+    more.append_range(asks_for({"read", "db.env"}));
+    const auto third = ran(luban, p.at, more, hiding).second;
+    expect(third.contains("note " + zebra) && !third.contains("note zebra")) << third;
+}};
+
+// The person is told what is lost and what holds a mark also where the run saw the file change under its hands.
+UTest Secrets__WhatAChildTookOutIsSaidToThePerson{"Secrets.WhatAChildTookOutIsSaidToThePerson", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / ".env", std::format("DB_PASSWORD={}\nAPI_PASSWORD=zebra4stripes77\n", kWord));
+    write(p.at / "one.env", std::format("DB_PASSWORD={}\n", kWord));
+    const auto mark = mark_in(ran(luban, p.at, {"read", "one.env"}, {"--agent", "--hide-secrets-in", "one.env"}).second);
+    const auto with = [&](Words last) {
+        const auto outer = luban.runs(true).rbegin()->first + 1;
+        auto       steps = asks_for({"without", ".env", "DB_PASSWORD"});
+        steps.append_range(Words{";", "luban", "take", std::to_string(outer + 1), "--yes", "--ignored", ";", "write", "setting", std::format("password = {}\n", mark)});
+        steps.append_range(last);
+        ran(luban, p.at, steps, kOfLogin);
+        return luban({"take", std::to_string(outer), "--yes", "--ignored"});
+    };
+    const auto committed = with({";", "git", "add", "setting", ";", "git", "commit", "-q", "-m", "s"});
+    expect(eq(committed.status, 1) && committed.err.contains("setting was committed with marks")) << committed.out << committed.err;
+    const auto written = with({});
+    expect(eq(written.status, 0) && written.out.contains(".env no longer holds 1 of the secrets it has here") && written.out.contains("setting holds " + mark)) << written.out << written.err;
+    expect(!written.out.contains(".git/")) << "what is a repository's own is not taken, and not told: " << written.out;
+}};
+
+// A file that stays leaves no room for a directory of its name: what is in that is not left without a word.
+UTest Secrets__AFileThatBecameADirectoryIsSaid{"Secrets.AFileThatBecameADirectoryIsSaid", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-CONFLICT"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / "local.env", std::format("DB_PASSWORD={}\n", kWord));
+    const auto [run, unused] = ran(luban, p.at, {"remove", "local.env", ";", "write", "local.env/notes", "work\n", ";", "write", "more", "x\n"}, {"--agent", "--hide-secrets-in", "local.env"});
+    for (const Words& how : {Words{"--yes"}, Words{"--yes", "--theirs"}}) {
+        Words words {"take", std::to_string(run)};
+        words.append_range(how);
+        const auto refused = luban(words);
+        expect(eq(refused.status, 1) && refused.err.contains("local.env is a directory in the run, and a file with secrets here, which stays") && refused.err.contains("--mine")) << refused.out << refused.err;
+        expect(!fs::exists(p.at / "more") && read(p.at / "local.env").contains(kWord));
+    }
+    const auto mine = luban({"take", std::to_string(run), "--yes", "--mine"});
+    expect(eq(mine.status, 0) && eq(read(p.at / "more"), "x\n") && read(p.at / "local.env").contains(kWord)) << mine.err;
 }};
 
 // Of a file as large as any it is said what became of its secrets; and only of what is taken.

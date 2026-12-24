@@ -240,6 +240,49 @@ UTest Branch__WhatWasBuiltAndWhatIsAPersonsStays{"Branch.WhatWasBuiltAndWhatIsAP
     expect(eq(decide(luban, "take", more, {"--yes", "--ignored"}).status, 0) && eq(p.text("built/deep/two"), "built\n"));
 }};
 
+// A repository comes by git, whoever made it. Its settings and hooks are programs that git would start: none of them comes.
+UTest Branch__ARepositoryTheRunMadeComesByGit{"Branch.ARepositoryTheRunMadeComesByGit", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto hook = run::plain((luban.here / "outside").string());
+    const auto made = works(luban, p.at, {"git", "init", "-q", "sub", ";", "git", "-C", "sub", "config", "core.fsmonitor", std::format("touch {}; false", hook), ";",
+                                     "write", "sub/.git/hooks/pre-commit", std::format("#!/bin/sh\ntouch {}\n", hook), ";",
+                                     "write", "sub/file", "hi\n", ";", "write", "sub/.gitignore", "build/\n", ";", "write", "sub/build/large", "made\n", ";",
+                                     "git", "-C", "sub", "-c", "core.fsmonitor=false", "add", ".", ";",
+                                     "git", "-C", "sub", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "its first"});
+    fs::remove(hook);
+    const auto shown = luban({"diff", std::to_string(made)});
+    expect(shown.out.contains("a repository the run made") && shown.out.contains("its first") && shown.out.contains("sub/file") && !shown.out.contains(".git/")) << shown.out << shown.err;
+    const auto taken = decide(luban, "take", made);
+    expect(eq(taken.status, 0) && taken.out.contains("taken: 1 commit and 2 files") && taken.out.contains("its commits came, and not its settings and hooks")) << taken.out << taken.err;
+    expect(eq(git(p.at / "sub", {"log", "--format=%s"}), "its first") && git(p.at / "sub", {"status", "--porcelain"}).empty()) << git(p.at / "sub", {"status", "--porcelain"});
+    expect(!read(p.at / "sub/.git/config").contains("fsmonitor") && !fs::exists(p.at / "sub/.git/hooks/pre-commit") && !fs::exists(hook));
+    expect(!fs::exists(p.at / "sub/build")) << "what it says is ignored stays, as in every repository";
+
+    // One with nothing in it but its commits, and one whose files git ignores around it.
+    const auto alone = works(luban, p.at, {"git", "init", "-q", "empty", ";", "git", "-C", "empty", "commit", "-q", "--allow-empty", "-m", "nothing yet"});
+    const auto also  = decide(luban, "take", alone);
+    expect(eq(also.status, 0) && eq(git(p.at / "empty", {"log", "--format=%s"}), "nothing yet")) << also.out << also.err;
+    write(p.at / ".gitignore", "target/\n");
+    const auto fetched = works(luban, p.at, {"git", "init", "-q", "target/dep", ";", "write", "target/dep/file", "x\n", ";", "git", "-C", "target/dep", "add", ".", ";",
+                                        "git", "-C", "target/dep", "commit", "-q", "-m", "a dependency", ";", "write", "kept", "k\n"});
+    const auto rest = decide(luban, "take", fetched);
+    expect(eq(rest.status, 0) && eq(read(p.at / "kept"), "k\n") && !fs::exists(p.at / "target")) << rest.out << rest.err;
+}};
+
+// Where the project is in no repository, and the run makes it one: what it committed is looked through as every commit is.
+UTest Branch__AProjectBecomesARepository{"Branch.AProjectBecomesARepository", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    const auto  at = luban.here / "plain";
+    write(at / "readme", "r\n");
+    write(at / "db.env", "DB_PASSWORD=hunter2horse9\n");
+    const Words commits {"git", "init", "-q", ";", "git", "add", ".", ";", "git", "commit", "-q", "-m", "all of it"};
+    const auto refused = decide(luban, "take", works(luban, at, commits, {"--agent", "--branch", "--hide-secrets-in", "db.env"}));
+    expect(eq(refused.status, 1) && refused.err.contains("db.env was committed with marks") && !fs::exists(at / ".git")) << refused.out << refused.err;
+    const auto taken = decide(luban, "take", works(luban, at, commits));
+    expect(eq(taken.status, 0) && eq(git(at, {"log", "--format=%s"}), "all of it") && git(at, {"status", "--porcelain"}).empty()) << taken.out << taken.err;
+}};
+
 UTest Branch__ARunThatChangesNothingLeavesNothing{"Branch.ARunThatChangesNothingLeavesNothing", tag{"branch"}, clause{"RUN-DROP"}, [] {
     const Luban luban;
     const Project p{luban.here / "app"};

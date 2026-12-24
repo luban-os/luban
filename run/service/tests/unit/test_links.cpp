@@ -23,8 +23,11 @@ UTest Links__ANameLeadsToTheFileItIsOf{"Links.ANameLeadsToTheFileItIsOf", tag{"r
     expect(eq(to({"prod*"}, {{"a/prod.env", "/work/app/keys/1"}, {"prod2", "/mnt/app/keys/2"}}), Words{"/keys/1", "/keys/2"}));
     // Through a directory that is a link, and on through what that leads to.
     expect(eq(to({"conf/app.env"}, {{"conf", "private"}}), Words{"/private/app.env"}));
-    expect(eq(to({"conf/*.env"}, {{"conf", "a/b"}, {"a", "c"}, {"c/b", "./d/."}}), Words{"/a/b/*.env", "/c/b/*.env", "/c/d/*.env"}));
+    expect(eq(to({"conf/*.env"}, {{"conf", "a/b"}, {"a", "c"}, {"c/b", "./d/."}}), Words{"/c/b/*.env", "/c/d/*.env"}));
     expect(eq(to({"one"}, {{"one", "two"}, {"two", "three"}}), Words{"/three", "/two"}));
+    // What is above a directory that is a link is above what that leads to, as the system has it.
+    expect(eq(to({"app.env"}, {{"app.env", "cur/../real.env"}, {"cur", "private/sub"}}), Words{"/private/real.env"}));
+    expect(eq(to({"app.env"}, {{"app.env", "a/../x"}, {"a", "b"}, {"b", "one/two/three"}}), Words{"/one/two/x"}));
     const auto by = led(Words{"conf/app.env", "x"}, {{"conf", "private"}, {"private/app.env", "../k"}}, kTops);
     expect(eq(by.to.at("/k"), std::string{"conf/app.env"})) << "it is known which name led there";
 }};
@@ -39,4 +42,7 @@ UTest Links__WhereNothingLeads{"Links.WhereNothingLeads", tag{"run"}, clause{"RU
     expect(eq(to({"a"}, {{"a", "b"}, {"b", "a"}}), Words{"/a", "/b"}));
     expect(eq(to({"a"}, {{"a", "a"}}), Words{"/a"}) && to({"a"}, {{"a", "."}}).empty());
     expect(to({"a/x"}, {{"a", "a/a"}}).size() < 100u) << "one that leads into itself ends";
+    const auto round = led(Words{"a"}, {{"a", "b/../x"}, {"b", "c"}, {"c", "b"}}, kTops);
+    expect(round.to.empty() && round.out.contains("a")) << "it leads nowhere, and is said";
+    expect(led(Words{"a"}, {{"a", "b/../x"}, {"b", "../beside"}}, kTops).out.contains("a"));
 }};

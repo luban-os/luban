@@ -121,7 +121,7 @@ UTest Secrets__AFileThatWasNamedIsReadMoreStrictly{"Secrets.AFileThatWasNamedIsR
         expect(eq(of(text, true), Words{})) << text;
 }};
 
-// Found once in such a file it is hidden wherever else it stands there; a word that also stands for itself is not.
+// Found once in such a file it is hidden wherever else it stands there: a word or a number where it is a word of its own.
 UTest Secrets__OneIsHiddenWhereverItStandsInItsFile{"Secrets.OneIsHiddenWhereverItStandsInItsFile", tag{"run"}, clause{"RUN-SECRETS"}, [] {
     const std::string value = "hunter2horse9";
     const std::string file  = std::format("DB_PASSWORD={0}\nDSN=Server=db;Uid=app;Pwd={0};\n# was: {0}\nPGPASS=db:5432:app:app:{0}\npwd: {0}\nx{0}y\n", value);
@@ -130,8 +130,32 @@ UTest Secrets__OneIsHiddenWhereverItStandsInItsFile{"Secrets.OneIsHiddenWherever
     expect(!named.text.contains(value) && named.text.contains("x" + named.found[0].mark + "y")) << named.text;
     expect(eq(shown_again(named.text, named.found), file) && eq(shown_again(named.text, what_was_hidden(named.text, file, kKey)), file));
     expect(shown(file).contains("# was: " + value)) << "a file nobody named is told by its rules alone";
-    const std::string words = "password: letmein\n# letmein is the word of the house\n";
-    expect(hidden(words, kKey, secret_rules(), true).text.ends_with("# letmein is the word of the house\n"));
+    const std::string plain = "DB_PASSWORD=swordfish\n# was swordfish\nswordfishes=1\nDB2_PASSWORD=90210777\nPGPASS=db:5432:app:app:90210777\nid=190210777\n"
+                              "API_PASSWORD=Pa55w\nAUTH=app:Pa55w\n";
+    const auto words = hidden(plain, kKey, secret_rules(), true);
+    const auto mark  = [&](std::string_view of) {
+        const auto it = std::ranges::find(words.found, of, &Secret::value);
+        return it == words.found.end() ? std::string{"(not hidden)"} : it->mark;
+    };
+    expect(eq(words.text, std::format("DB_PASSWORD={0}\n# was {0}\nswordfishes=1\nDB2_PASSWORD={1}\nPGPASS=db:5432:app:app:{1}\nid=190210777\n"
+                                      "API_PASSWORD={2}\nAUTH=app:{2}\n", mark("swordfish"), mark("90210777"), mark("Pa55w"))));
+    expect(eq(shown_again(words.text, what_was_hidden(words.text, plain, kKey)), plain));
+}};
+
+// However many there are and however alike they begin: tokens of one maker have the same first half.
+UTest Secrets__ManyThatBeginAlikeAreFoundInOneReading{"Secrets.ManyThatBeginAlikeAreFoundInOneReading", tag{"run"}, clause{"RUN-SECRETS"}, [] {
+    std::string file;
+    for (int i = 0; i < 12000; ++i) file += std::format("A{0}_PASSWORD=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9-{0:08}\n", i);
+    const auto begun = std::chrono::steady_clock::now();
+    const auto out   = hidden(file, kKey, secret_rules(), true);
+    expect(eq(out.found.size(), 12000uz) && !out.text.contains("eyJ"));
+    expect(eq(shown_again(out.text, what_was_hidden(out.text, file, kKey)), file));
+    expect(eq(hidden(file, kKey, secret_rules(), true, out.found).text, out.text));
+    // Each of them looked for at each place where one begins took minutes here.
+    expect(std::chrono::steady_clock::now() - begun < std::chrono::seconds{30});
+    // One that begins another, and one within another, are found where they stand.
+    const std::set<std::string_view> texts {"token", "tokens", "tokens-of", "kens", "other"};
+    expect(those_in("a tokens-off", texts) == std::set<std::string_view>{"token", "tokens", "tokens-of", "kens"} && those_in("toke nope", texts).empty());
 }};
 
 // What is known to be hidden is hidden by its value, whatever stands around it and whatever the rules say.

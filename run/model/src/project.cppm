@@ -20,6 +20,9 @@ std::expected<Project, subos::Problem> project_of(const std::string& directory, 
 // Where the repository of a working tree is, from what its `.git` holds where that is a file.
 std::optional<std::string> named_in(std::string_view git_file, std::string_view directory);
 
+// Whether a path is a repository's own: a `.git`, or what is in one.
+bool of_a_repository(std::string_view path);
+
 }  // namespace luban::run
 
 module :private;
@@ -65,6 +68,10 @@ std::string first_line(std::string_view text) {
 }
 
 }  // namespace
+
+bool of_a_repository(std::string_view path) {
+    return path == ".git" || path.starts_with(".git/") || path.ends_with("/.git") || path.contains("/.git/");
+}
 
 std::optional<std::string> named_in(std::string_view git_file, std::string_view directory) {
     constexpr std::string_view kSays = "gitdir: ";

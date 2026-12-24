@@ -69,10 +69,9 @@ struct Summary {
     std::uint64_t files { 0 };        // of the project, without what its repositories keep for themselves
     bool          commits { false };  // what they say of commits and branches
     std::string   text;               // for a person: `3 files and its commits`
+    std::vector<std::string> kept;    // files it changed that are never taken: they are a person's
 };
 Summary summary_of(const Json& changes);
-// Whether a path is a repository's own.
-bool of_a_repository(std::string_view path);
 
 }  // namespace luban::run
 
@@ -480,15 +479,14 @@ std::expected<Opened, Problems> open_in(const subos::Environment& environment, c
     return Opened{std::move(*running), std::move(elsewhere)};
 }
 
-bool of_a_repository(std::string_view path) {
-    return path == ".git" || path.starts_with(".git/") || path.ends_with("/.git") || path.contains("/.git/");
-}
-
 Summary summary_of(const Json& changes) {
     Summary out;
     for (const auto& place : changes.value("places", Json::array()))
         for (const auto& c : place.value("changes", Json::array()))
             if (!c.value("directory", false) && !of_a_repository(c.value("path", std::string{}))) ++out.files;
+    for (const auto& place : changes.value("places", Json::array()))
+        for (const auto& l : place.value("left", Json::array()))
+            if (l.value("why", std::string{}) == "carried") out.kept.push_back(l.value("path", std::string{}));
     for (const auto& r : changes.value("repositories", Json::array())) out.commits = out.commits || r.value("moved", false);
     out.text = out.files == 0 ? "" : std::format("{} file{}", out.files, out.files == 1 ? "" : "s");
     if (out.commits) out.text += out.text.empty() ? "commits or branches" : " and what is committed";
