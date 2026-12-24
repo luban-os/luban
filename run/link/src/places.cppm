@@ -64,6 +64,10 @@ struct Opened {
 };
 std::expected<Opened, Problems> open_in(const subos::Environment& environment, const Places& places, Problems& notes);
 
+// How this system holds an environment, or all that is missing, with what a person does about it: in the words of luban and
+// of a definition, where those of the plan are its library's.
+std::expected<subos::Plan, Problems> planned(const subos::Environment& environment);
+
 // What a plan leaves to whoever starts the environment, without what luban does: its tools and its hosts.
 Problems notes_of(const subos::Plan& plan);
 
@@ -467,12 +471,28 @@ void forget_own(const Home& home, RunId run) {
     if (const auto above = open_directory(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
 }
 
+std::expected<subos::Plan, Problems> planned(const subos::Environment& environment) {
+    auto plan = subos::plan(environment, subos::abilities());
+    if (plan) return std::move(*plan);
+    constexpr std::pair<std::string_view, std::string_view> kHelp[] = {
+        {"isolation", "luban setup"}, {"network", "connect = \"all\""}, {"limits.memory", "no `memory`"}, {"limits.processors", "no `processors`"}};
+    auto& missing = plan.error();
+    for (auto p = missing.begin(); p != missing.end(); ++p) {
+        const auto help = std::ranges::find(kHelp, p->where, &std::pair<std::string_view, std::string_view>::first);
+        if (help == std::end(kHelp)) continue;
+        // Said once, where there are several of a kind.
+        const bool last = std::next(p) == missing.end() || std::next(p)->where != p->where;
+        p->help = last ? std::format("{}; or a Linux of its own: kernel = \"linux\"", help->second) : std::string{};
+    }
+    return std::unexpected(std::move(missing));
+}
+
 Problems notes_of(const subos::Plan& plan) {
     return plan.notes | std::views::filter([](const auto& n) { return n.where != "hosts" && !n.where.starts_with("tools["); }) | std::ranges::to<Problems>();
 }
 
 std::expected<Opened, Problems> open_in(const subos::Environment& environment, const Places& places, Problems& notes) {
-    auto plan = subos::plan(environment, subos::abilities());
+    auto plan = planned(environment);
     if (!plan) return std::unexpected(std::move(plan.error()));
     // What cannot be shown at its name is worked on where it lies.
     plan->elsewhere_accepted = true;

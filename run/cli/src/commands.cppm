@@ -523,32 +523,31 @@ int setup(const Typed& t) {
     if (subos::abilities().names || t.has("--check")) return say_abilities() || !t.has("--check") ? 0 : 1;
     const auto loader = os::env::loader();
     if (!loader) return say("nothing was prepared", {{"the loader of this program", "is not known", {}}}), kFailed;
-    const auto prepare = [&](std::vector<std::string> before) {
-        before.insert(before.end(), {plain(loader->string()), "--prepare"});
-        os::process::spawn_options how {.program = before.front(), .args = {before.begin() + 1, before.end()}};
+    // Whoever is no administrator learns first whether one is needed.
+    constexpr int kNotAdministrator = 77;
+    const std::vector<std::string> prepare {plain(loader->string()), "--prepare"};
+    const auto tried = os::process::run({.program = prepare.front(), .args = {prepare.back()}}, os::process::bounds{.hard = std::chrono::minutes{1}});
+    if (!tried) return say("nothing was prepared", {{prepare.front(), tried.error().message(), {}}}), kFailed;
+    const auto at_this_terminal = [](std::vector<std::string> words) {
+        os::process::spawn_options how {.program = words.front(), .args = {words.begin() + 1, words.end()}};
         how.in = how.out = how.err = os::process::stdio::inherit;
-        auto started = os::process::process::spawn(how);
-        const auto ended = started ? started->wait() : std::unexpected(started.error());
+        auto       started = os::process::process::spawn(how);
+        const auto ended   = started ? started->wait() : std::unexpected(started.error());
         return ended ? ended->shell_code() : kFailed;
     };
-    constexpr int kNotAdministrator = 77;
-    int status = prepare({});
-    if (status == kNotAdministrator) {
+    int status = tried->status.shell_code();
+    if (status != kNotAdministrator) std::print("{}", tried->out), std::print(std::cerr, "{}", tried->err);
+    else {
         const auto sudo = os::env::find_executable("sudo");
-        if (!sudo) return say("this is an administrator's to do", {{"run as one", std::format("{} --prepare", plain(loader->string())), {}}}), kFailed;
+        if (!sudo) return say("this is an administrator's to do", {{"run as one", std::format("{} --prepare", prepare.front()), {}}}), kFailed;
         std::println("An administrator does this once: it installs the program that starts others with the names luban gives them, "
                      "and a rule that lets it. Nothing else of the system changes.");
         std::fflush(nullptr);
-        status = prepare({plain(sudo->string())});
+        status = at_this_terminal({plain(sudo->string()), prepare.front(), prepare.back()});
     }
-    if (status != 0) return status;
     // What can be done is found by a program that starts now.
-    auto again = command_of(Part::luban, {"setup", "--check"});
-    os::process::spawn_options how {.program = again.front(), .args = {again.begin() + 1, again.end()}};
-    how.in = how.out = how.err = os::process::stdio::inherit;
-    auto check = os::process::process::spawn(how);
-    if (check) static_cast<void>(check->wait());
-    return 0;
+    if (status == 0) static_cast<void>(at_this_terminal(command_of(Part::luban, {"setup", "--check"})));
+    return status;
 }
 
 // ── what is not of runs ──────────────────────────────────────────────

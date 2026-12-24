@@ -26,7 +26,7 @@ Json explained(const Request& request, Choice& choice, const Home& home) {
     const auto& d = choice.from;
     if (!request.path.empty())
         if (auto unknown = not_known_to_start(request.path, home)) r.notes.push_back(std::move(*unknown));
-    const auto plan = subos::plan(r.environment, subos::abilities());
+    const auto plan = planned(r.environment);
     if (plan) r.notes.append_range(notes_of(*plan));
     auto out  = to_json(r);
     out["by"] = {{"in", d.in.by}, {"files", d.files.by}, {"agent", d.agent.by}, {"detached", d.detached.by}};

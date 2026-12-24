@@ -578,12 +578,12 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     const auto& of = *found;
     if (of.terminal.empty()) notes.push_back({"terminal", "openhal-terminal, as one file that needs no other, is not here, so programs in the machine have no terminal of their own", {}});
 
-    auto planned = subos::plan(record.environment, subos::abilities());
-    if (!planned) return std::unexpected(std::move(planned.error()));
-    if (!planned->machine) return refused("kernel", "is this system's own");
-    notes.append_range(notes_of(*planned));
+    auto layers = planned(record.environment);
+    if (!layers) return std::unexpected(std::move(layers.error()));
+    if (!layers->machine) return refused("kernel", "is this system's own");
+    notes.append_range(notes_of(*layers));
 
-    auto shared = shares_of(record, places, planned->machine->outer.isolation != subos::Isolation::agreed);
+    auto shared = shares_of(record, places, layers->machine->outer.isolation != subos::Isolation::agreed);
     if (!shared) return std::unexpected(std::move(shared.error()));
     const auto owner = person();
     std::string cache;
@@ -611,7 +611,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
 
     // The program that runs the machine, held to what it needs: what it shares is at names of its own there, so that no
     // place lies within another, or within where the program itself is.
-    auto outer = planned->machine->outer;
+    auto outer = layers->machine->outer;
     outer.places.clear();
     outer.devices.clear();
     outer.tools.clear();
@@ -637,7 +637,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
         if (!of.mvm_is_an_image) own.append_range(std::vector<std::string>{"/usr", "/lib", "/lib64", "/bin", "/etc"});
         for (const auto& at : own) add(at, at, false, only_read(open_directory(at)));
     }
-    auto plan = subos::plan(outer, subos::abilities());
+    auto plan = planned(outer);
     if (!plan) return std::unexpected(std::move(plan.error()));
     plan->elsewhere_accepted = true;
     auto running = subos::Running::open(std::move(*plan), std::move(given));

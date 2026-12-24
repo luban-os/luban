@@ -5,6 +5,7 @@
 # does the same started through a link to it, as a person puts a program on their path. On Linux, an
 # environment with a Linux of its own (`kernel = "linux"`) finds the package's mvm and provider.
 #
+# PREPARE lets it prepare a system that asks for that (`luban setup`), by sudo and for good.
 #   tests/e2e/luban_package_test.sh <luban-<version>-<platform>.tar.gz | .zip>
 #
 # KERNEL_HOME, an xlings home with linux-kernel-virt installed, also runs a program in such an
@@ -133,6 +134,28 @@ fi
 if [[ -z "$windows" ]]; then
     log "openhal-terminal --check"
     as_person "$top/bin/openhal-terminal" --check || fail "openhal-terminal cannot make a terminal here"
+fi
+# A system may keep ordinary programs from showing others names of their own (Ubuntu does), until it is prepared once.
+if [[ "$(uname -s)" == Linux ]]; then
+    if ! as_person "$luban" setup --check >/dev/null 2>&1; then
+        log "what this system does not let luban do yet says how it would"
+        out=$(as_person "$luban" run --in confined -- true 2>&1) && fail "a confined run was started where luban says there is none: $out"
+        echo "$out"
+        grep -qF "luban setup" <<<"$out" || fail "what was refused does not name the command that changes it: $out"
+        if [[ -n "${PREPARE:-}" ]]; then
+            log "luban setup"
+            out=$(as_person "$luban" setup 2>&1) || fail "luban setup (exit $?): $out"
+            echo "$out"
+        fi
+    fi
+    if as_person "$luban" setup --check >/dev/null 2>&1; then
+        log "luban run --in confined"
+        echo "of the person" > "$root/home/letter"
+        out=$(as_person "$luban" run --in confined -- sh -c 'pwd; ls ~' 2>&1) || fail "luban run --in confined (exit $?): $out"
+        grep -qxF "$root/work" <<<"$out" && ! grep -qF letter <<<"$out" || fail "a confined run finds more or less than its project: $out"
+    elif [[ -n "${PREPARE:-}" ]]; then
+        fail "luban setup prepared this system, and it still cannot: $(as_person "$luban" setup --check 2>&1)"
+    fi
 fi
 # A Linux of its own for a run. All that makes a machine is the package's; a kernel is what the person installs.
 mkdir -p "$root/home/.luban/environments"

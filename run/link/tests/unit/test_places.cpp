@@ -52,3 +52,18 @@ UTest Places__ADirectoryIsOpenedByItsName{"Places.ADirectoryIsOpenedByItsName", 
     }
     expect(there > 0 && !open_directory("/there/is/none").valid() && !open_directory("").valid());
 }};
+
+// What this system does not hold is said with what a person types or writes, once for several of a kind.
+UTest Places__WhatIsMissingIsSaidInAPersonsWords{"Places.WhatIsMissingIsSaidInAPersonsWords", tag{"run"}, clause{"RUN-REFUSED"}, [] {
+    const subos::Environment e {.name = "strict", .places = {{.at = "/p", .from = "host:/p"}}, .network = subos::Network::named, .hosts = {"example.org"},
+                                .isolation = subos::Isolation::kernel, .limits = {.memory_bytes = 1u << 30, .processors = 4}};
+    const auto held = planned(e);
+    expect(fatal(!held.has_value())) << "nothing holds a unit to a number of processors";
+    std::map<std::string, int> helped;
+    for (const auto& p : held.error()) {
+        expect(!p.help.contains("own_linux") && !p.help.contains("isolation =") && !p.help.contains("network =")) << p.help;
+        helped[p.where] += p.help.contains("kernel = \"linux\"") ? 1 : 0;
+    }
+    expect(helped.contains("limits.processors"));
+    for (const auto& [where, times] : helped) expect(eq(times, 1)) << where;
+}};

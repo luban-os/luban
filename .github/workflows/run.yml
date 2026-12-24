@@ -249,6 +249,7 @@ jobs:
           echo "LUBAN_E2E_MACHINE=1" >> "$GITHUB_ENV"
 
       - run: bash tests/e2e/luban_package_test.sh package/luban-*
+        env: { PREPARE: 1 }
 
       # Then the cases of runs against it, which need what runs test images.
       - uses: actions/download-artifact@v4
