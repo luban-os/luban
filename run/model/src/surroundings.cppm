@@ -33,6 +33,7 @@ struct Around {
     std::string              door;       // the directory of the run's name
     std::string              own_home { "home" };    // which of luban's directories its own home is
     std::function<bool(const std::string&)>        there;    // whether a directory is
+    std::function<std::vector<std::string>(const std::string&)> in;    // the names of the directories in one
     std::function<std::string(const std::string&)> real;     // the file a name leads to, through every link
     // Whether whoever asks has this place, and reaches this host. What nobody stated is given as far as they do.
     std::function<bool(const subos::Place&)>       given;
@@ -122,6 +123,19 @@ public:
             if (at.starts_with('~') || at.empty() || !around_.there(at)) continue;
             Place p {.at = at, .from = std::string{kind} + at, .write = write};
             if (around_.given(p)) add(std::move(p));
+        }
+    }
+    // Where a directory that was given holds more than was meant, the rest of it is covered by nothing.
+    void only(const std::map<std::string, std::vector<std::string>, std::less<>>& shown) {
+        for (const auto& [name, those] : shown) {
+            const auto star = name.ends_with("/*");
+            const auto top  = at_home(star ? std::string_view{name}.substr(0, name.size() - 2) : std::string_view{name}, around_.home);
+            if (top.starts_with('~') || top.empty() || std::ranges::none_of(e_.places, [&](const Place& p) { return p.from == std::string{kHost} + p.at && subos::below(top, p.at); })) continue;
+            std::vector<std::string> each {top};
+            if (star) each = around_.in(top) | std::views::transform([&](const auto& one) { return top + "/" + one; }) | std::ranges::to<std::vector<std::string>>();
+            for (const auto& directory : each)
+                for (const auto& one : around_.in(directory))
+                    if (const auto at = directory + "/" + one; !std::ranges::contains(those, one)) add({.at = at, .from = std::string{kEmpty} + at});
         }
     }
     void own_places(const std::vector<std::string>& names) {
@@ -233,6 +247,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
         now.known_places(known().system, kHost, false);
         now.known_places(known().tools, kHost, false);
         now.known_places(known().apart, kApart, true);
+        now.only(known().only);
     } else if (stand_in && !out.tools.empty()) {
         for (const auto& [at, part] : {std::pair{"/usr", ""}, {"/bin", "/bin"}, {"/sbin", "/sbin"}, {"/lib", "/lib"}, {"/lib64", "/lib64"}})
             now.add({.at = at, .from = std::string{kOfTools} + part});

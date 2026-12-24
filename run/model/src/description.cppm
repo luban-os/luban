@@ -12,12 +12,19 @@ struct Asked {
     std::vector<std::string>            program;    // the file, then its arguments
     std::optional<std::string>          in;         // the environment, by name
     std::optional<std::string>          files;      // `original` or `branch`
+    // Files and directories of the project whose secrets a branch is given as marks (luban.run.secrets); none: all is as
+    // it is. What several say adds up.
+    std::vector<std::string>            hide_secrets_in;
     std::optional<bool>                 agent;      // a new agent, or none
     std::optional<std::string>          as;         // an agent that has a name
     std::optional<bool>                 detached;
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
     Wants                               needs;      // of an environment that gives only what it names
+    // Of a program that is the body of an agent, for whoever knows the agents (luban.agentsys): the arguments by which it
+    // is told who it is and by which it goes on, and where it writes its sessions. Nothing here reads them.
+    std::vector<std::string>            told, again;
+    std::optional<std::string>          sessions;
     bool operator==(const Asked&) const = default;
 };
 
@@ -46,6 +53,7 @@ struct Description {
     std::optional<Said<std::uint64_t>>        memory;
     std::optional<Said<std::chrono::seconds>> time;
     Wants                                     needs;    // what every source says, the first ones first
+    std::vector<std::string>                  hide_secrets_in;
 };
 
 // Those items of a TOML text, `needs` a table of its own.
@@ -85,11 +93,15 @@ Asked read_asked(Written& table) {
     out.program  = table.words("program").value_or(std::vector<std::string>{});
     out.in       = table.word("in");
     out.files    = table.word("files");
+    out.hide_secrets_in = table.words("hide_secrets_in").value_or(std::vector<std::string>{});
     out.as       = table.word("as");
     out.agent    = table.yes("agent");
     out.detached = table.yes("detached");
     out.memory   = table.bytes("memory");
     out.time     = table.time("time");
+    out.told     = table.words("told").value_or(std::vector<std::string>{});
+    out.again    = table.words("again").value_or(std::vector<std::string>{});
+    out.sessions = table.word("sessions");
     auto needs   = table.table("needs");
     out.needs    = read_wants(needs);
     return out;
@@ -112,10 +124,13 @@ Description described(std::span<const Source> sources) {
                      .detached = first_or(sources, &Asked::detached, false),
                      .memory   = first(sources, &Asked::memory),
                      .time     = first(sources, &Asked::time),
-                     .needs    = {}};
+                     .needs    = {},
+                     .hide_secrets_in = {}};
     for (const auto& s : sources) {
         if (out.program.empty()) out.program = s.asked.program;
         add(out.needs, s.asked.needs);
+        for (const auto& one : s.asked.hide_secrets_in)
+            if (!std::ranges::contains(out.hide_secrets_in, one)) out.hide_secrets_in.push_back(one);
     }
     // In their order: a name is an agent's, and where an earlier source wants no agent, a later one's name is
     // not asked for.

@@ -18,6 +18,7 @@ public:
     ~Written();
 
     bool                     has(std::string_view name) const;
+    bool                     is(std::string_view name, std::string_view word);    // that word
     std::vector<std::string> names() const;    // all there are
     std::optional<std::string>               word(std::string_view name);     // never an empty one
     std::optional<std::vector<std::string>>  words(std::string_view name);
@@ -47,6 +48,15 @@ private:
     std::string                        where_;
     std::set<std::string, std::less<>> known_;
 };
+
+// The same text with one word of its own said so, `value` as TOML writes it; all else of it stays as a person wrote it.
+// Nothing where the text does not read.
+std::optional<std::string> with_word(std::string_view toml, std::string_view name, std::string_view value);
+// The same text without a word of its own, each line of it.
+std::optional<std::string> without_word(std::string_view toml, std::string_view name);
+// Words as TOML writes them.
+std::string as_toml(std::string_view word);
+std::string as_toml(std::span<const std::string> words);
 
 std::optional<std::uint64_t>        read_bytes(std::string_view text);
 std::optional<std::chrono::seconds> read_time(std::string_view text);
@@ -160,6 +170,11 @@ std::optional<std::vector<std::string>> Written::words_or_word(std::string_view 
     return word(name).transform([](std::string one) { return std::vector{std::move(one)}; });
 }
 
+bool Written::is(std::string_view name, std::string_view word) {
+    const auto* n = node(name);
+    return n && n->value_exact<std::string>() == word;
+}
+
 std::optional<bool> Written::yes(std::string_view name) {
     const auto* n = node(name);
     if (!n) return std::nullopt;
@@ -231,6 +246,72 @@ void Written::rest() {
             file_->wrong.push_back({std::format("{}{} (line {})", where_, key.str(), at), "is not known here",
                                     known_ | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()});
         }
+}
+
+std::string as_toml(std::string_view word) {
+    std::string out {'"'};
+    for (const char c : word) {
+        if (c == '"' || c == '\\') (out += '\\') += c;
+        else if (c == '\n') out += "\\n";
+        else if (static_cast<unsigned char>(c) < 0x20) out += std::format("\\u{:04x}", static_cast<unsigned>(c));
+        else out += c;
+    }
+    return out + '"';
+}
+
+std::string as_toml(std::span<const std::string> words) {
+    return std::format("[{}]", words | std::views::transform([](const std::string& w) { return as_toml(std::string_view{w}); })
+                                   | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+}
+
+namespace {
+
+// Where in a text a place in its source is.
+std::size_t place_in(std::string_view text, const toml::source_position& at) {
+    std::size_t from = 0;
+    for (std::uint32_t line = 1; line < at.line; ++line) from = text.find('\n', from) + 1;
+    // A column counts characters, and one may be several bytes.
+    for (std::uint32_t column = 1; column < at.column && from < text.size(); ++column)
+        do ++from; while (from < text.size() && (static_cast<unsigned char>(text[from]) & 0xc0) == 0x80);
+    return from;
+}
+
+}  // namespace
+
+std::optional<std::string> without_word(std::string_view toml, std::string_view name) {
+    std::string text {toml};
+    try {
+        const auto table = toml::parse(toml);
+        for (const auto& [key, one] : table) {
+            if (key.str() != name) continue;
+            const auto from = place_in(text, key.source().begin), to = text.find('\n', place_in(text, one.source().end));
+            return text.erase(from, to == text.npos ? to : to + 1 - from);
+        }
+        return text;
+    } catch (const toml::parse_error&) {
+        return std::nullopt;
+    }
+}
+
+std::optional<std::string> with_word(std::string_view toml, std::string_view name, std::string_view value) {
+    std::string text {toml};
+    const auto  place = [&](const toml::source_position& at) { return place_in(text, at); };
+    try {
+        const auto table = toml::parse(toml);
+        if (const auto* node = table.get(name)) {
+            const auto from = place(node->source().begin), to = place(node->source().end);
+            return text.replace(from, to - from, value);
+        }
+        // Before the first table, where the words of the whole file are.
+        std::size_t at = 0;
+        for (const auto& [key, one] : table)
+            if (one.is_value() || (one.is_array() && !one.as_array()->is_array_of_tables())) at = std::max(at, place(one.source().end));
+        if (at != 0) at = std::min(text.find('\n', at), text.size());
+        const auto line = std::format("{} = {}", name, value);
+        return at == 0 ? std::format("{}\n{}", line, text) : text.insert(at, "\n" + line);
+    } catch (const toml::parse_error&) {
+        return std::nullopt;
+    }
 }
 
 Problems Written::problems() {

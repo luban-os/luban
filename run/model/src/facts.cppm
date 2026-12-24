@@ -10,8 +10,7 @@ export namespace luban::run {
 inline constexpr std::string_view kFacts = R"toml(
 # `base = "host"`: what programs of a system cannot do without. Only read.
 [system]
-files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store",
-         "/snap", "/run/xlings"]
+files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store", "/snap"]
 # Directories a run has of its own where nothing else is given at the name: empty at its start, gone with it.
 own   = ["~", "/tmp", "/var/tmp"]
 
@@ -20,8 +19,18 @@ own   = ["~", "/tmp", "/var/tmp"]
 files = ["~/.xlings", "~/.local/bin", "~/.local/lib", "~/.local/share/claude", "~/.local/share/mise",
          "~/.local/share/pnpm", "~/.local/share/uv", "~/.local/pipx", "~/.cargo/bin", "~/.rustup", "~/.nvm", "~/.fnm",
          "~/.volta", "~/.bun", "~/.deno", "~/.pyenv", "~/.rbenv", "~/.sdkman", "~/.dotnet", "~/go/bin", "~/.nix-profile"]
-# What tools keep for themselves: read as it is; what is written goes with the run.
-apart = ["~/.mcpp", "~/.cargo/registry", "~/.npm", "~/go/pkg", "~/.gradle", "~/.m2", "~/.nuget"]
+# What tools keep for themselves: read as it is; what is written goes with the run. The settings beside it, which may
+# hold a key, are not given.
+apart = ["~/.mcpp", "~/.cargo/registry", "~/.npm/_cacache", "~/go/pkg", "~/.gradle/caches", "~/.gradle/wrapper",
+         "~/.m2/repository", "~/.nuget/packages"]
+
+# Directories above that hold more than tools: beneath each, only those named here are shown, and of the others that
+# there is one. `*` is each directory there: an environment of xlings has a home of its own in it.
+[only]
+"~/.xlings"         = ["abi.gen", "bin", "config", "data", "domains", "subos"]
+"~/.xlings/subos/*" = [".shim-view", "bin", "content", "etc", "generations", "lib", "lib64", "share", "shim-records", "subos", "usr"]
+"~/.deno"           = ["bin"]
+"~/.dotnet"         = ["host", "packs", "sdk", "sdk-manifests", "shared", "templates", "tools", "toolResolverCache"]
 
 # A run's own home begins with these. No key is among them.
 [home]
@@ -102,6 +111,54 @@ variables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
 
 [wine]
 needs = { files = [{ at = "~/.wine", apart = true }] }
+)toml";
+
+// A skill that has been tried is trusted once it has solved its problem so many times in a row.
+inline constexpr std::uint32_t kSolvedToTrust = 3;
+// A skill is read whole, by those who did not write it: this much at most.
+inline constexpr std::size_t kSkillFiles = 256, kSkillBytes = 16 * 1024 * 1024;
+
+// What is a secret in text (luban.run.secrets), in the form of a person's secrets.toml, which adds to these.
+inline constexpr std::string_view kSecrets = R"toml(
+# A key known by how it begins: `least` is its length at the shortest, the beginning with it. `after` is a word that
+# stands before it and is no part of it.
+form = [
+    { kind = "anthropic",    begins = "sk-ant-",     least = 24 },
+    { kind = "openai",       begins = "sk-",         least = 20 },
+    { kind = "github",       begins = "ghp_",        least = 36 },
+    { kind = "github",       begins = "gho_",        least = 36 },
+    { kind = "github",       begins = "ghu_",        least = 36 },
+    { kind = "github",       begins = "ghs_",        least = 36 },
+    { kind = "github",       begins = "ghr_",        least = 36 },
+    { kind = "github",       begins = "github_pat_", least = 30 },
+    { kind = "gitlab",       begins = "glpat-",      least = 26 },
+    { kind = "slack",        begins = "xoxb-",       least = 20 },
+    { kind = "slack",        begins = "xoxa-",       least = 20 },
+    { kind = "slack",        begins = "xoxp-",       least = 20 },
+    { kind = "slack",        begins = "xoxr-",       least = 20 },
+    { kind = "slack",        begins = "xoxs-",       least = 20 },
+    { kind = "aws",          begins = "AKIA",        least = 20 },
+    { kind = "aws",          begins = "ASIA",        least = 20 },
+    { kind = "google",       begins = "AIza",        least = 39 },
+    { kind = "google",       begins = "ya29.",       least = 30 },
+    { kind = "huggingface",  begins = "hf_",         least = 34 },
+    { kind = "npm",          begins = "npm_",        least = 36 },
+    { kind = "pypi",         begins = "pypi-",       least = 40 },
+    { kind = "sendgrid",     begins = "SG.",         least = 50 },
+    { kind = "stripe",       begins = "sk_live_",    least = 24 },
+    { kind = "stripe",       begins = "rk_live_",    least = 24 },
+    { kind = "stripe",       begins = "sk_test_",    least = 24 },
+    { kind = "digitalocean", begins = "dop_v1_",     least = 40 },
+    { kind = "shopify",      begins = "shpat_",      least = 32 },
+    { kind = "jwt",          begins = "eyJ",         least = 36 },
+    { kind = "bearer",       after = "Bearer ",       least = 20 },
+    { kind = "basic",        after = "Basic ",        least = 16 },
+]
+# A value under a name that ends in one of these, in any case, `-` read as `_`.
+names = ["token", "apikey", "api_key", "secret", "secret_key", "secretkey", "access_key", "accesskey", "private_key",
+         "privatekey", "password", "passwd", "passphrase", "_pwd", "_auth", "authtoken", "credential", "credentials"]
+# The same, for a line as of a shell or a file of variables (`NAME=value`) alone.
+env_names = ["_key", "_pass"]
 )toml";
 
 }  // namespace luban::run

@@ -47,6 +47,7 @@ struct Branch {
     std::string                  at;         // the directory
     std::string                  began;      // the version it was made from; empty: it is not made yet
     std::optional<std::uint64_t> changed;    // how many names differed when the run's program had ended
+    std::vector<std::string>     marked;     // files that were given to it with marks in place of the secrets in them
     bool operator==(const Branch&) const = default;
 };
 
@@ -77,12 +78,16 @@ struct Record {
     std::optional<RunId>     parent;       // the run whose program asked for this one
     std::string              actor;        // who does it and for whom, as openas writes it
     std::string              once;         // the word of whoever asked, by which the same question is known again
+    std::optional<RunId>     beside;       // the run that asked for it, where it is not beneath that one but beside it
+    std::vector<std::string> may;          // what whoever started it passed on of what they may, without the actor
+    bool                     stopped { false };    // somebody asked it to end
     bool                     agent { false };
     std::string              path;         // the program, named as its environment finds it
     std::vector<std::string> arguments;    // the first is the name it is told it has
     std::vector<Through>     through;      // what starts it, where this system does not; its own runner first
     std::string              work;         // the directory it starts in
     std::string              files;        // `original` or `branch`
+    std::vector<std::string> hide_secrets_in;    // of its branches: files and directories whose secrets are given as marks
     bool                     detached { false };
     bool                     terminal { false };    // it has one of its own, which is left and joined again
     subos::Environment       environment;
@@ -111,6 +116,9 @@ struct Record {
     // Changes the state, and says whether that may happen to it now.
     bool happen(Happened what);
 };
+
+// The name a person calls a program by: its file's, without what a system or an image adds at the end.
+std::string called(std::string_view path);
 
 // What a shell would say of a program that ended so.
 int status_of(const Ending& ending);
@@ -209,6 +217,13 @@ Started started_through(std::span<const Through> through, const std::string& pat
     out.arguments.push_back(path);
     out.arguments.append_range(arguments | std::views::drop(1));
     return out;
+}
+
+std::string called(std::string_view path) {
+    if (const auto slash = path.rfind('/'); slash != path.npos) path.remove_prefix(slash + 1);
+    for (const std::string_view end : {".oke", ".okb", ".exe", ".toml"})
+        if (path.size() > end.size() && path.ends_with(end)) path.remove_suffix(end.size());
+    return std::string{path};
 }
 
 int status_of(const Ending& ending) {
@@ -354,6 +369,10 @@ Json to_json(const Record& r) {
     if (r.state == State::lost) out["before"] = word(kStates, r.before);
     if (r.tried) out["tried"] = true;
     if (!r.once.empty()) out["once"] = r.once;
+    if (r.beside) out["beside"] = *r.beside;
+    if (!r.may.empty()) out["may"] = r.may;
+    if (r.stopped) out["stopped"] = true;
+    if (!r.hide_secrets_in.empty()) out["hide_secrets_in"] = r.hide_secrets_in;
     if (r.terminal) out["terminal"] = true;
     if (!r.reference.empty()) out["reference"] = r.reference;
     if (!r.belonging.empty()) out["belonging"] = r.belonging;
@@ -370,6 +389,7 @@ Json to_json(const Record& r) {
         for (const auto& b : r.branches) {
             Json one {{"at", b.at}, {"began", b.began}};
             if (b.changed) one["changed"] = *b.changed;
+            if (!b.marked.empty()) one["marked"] = b.marked;
             branches.push_back(std::move(one));
         }
         out["branches"] = std::move(branches);
@@ -395,11 +415,15 @@ std::expected<Record, std::string> read_record(const Json& json) {
     if (const auto* through = r.at("through")) out.through = read_through(*through);
     r.take("work", out.work);
     r.take("files", out.files);
+    r.take("hide_secrets_in", out.hide_secrets_in);
     r.take("detached", out.detached);
     r.take("state", kStates, out.state);
     r.take("before", kStates, out.before);
     r.take("tried", out.tried);
     r.take("once", out.once);
+    r.take("may", out.may);
+    r.take("stopped", out.stopped);
+    r.take("beside", out.beside);
     r.take("reference", out.reference);
     r.take("belonging", out.belonging);
     r.take("asked", out.asked);
@@ -419,6 +443,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
             Reading of {one};
             of.take("at", b.at);
             of.take("began", b.began);
+            of.take("marked", b.marked);
             of.take("changed", b.changed);
             if (!of.wrong().empty()) r.wrong("branches");
             out.branches.push_back(std::move(b));

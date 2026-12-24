@@ -82,6 +82,8 @@ std::expected<Project, subos::Problem> project_of(const std::string& directory, 
     if (!is(here, fs::file_type::directory)) return refuse(directory, "is not a directory");
 
     Project out;
+    // Where an agent works that is in nobody's project is a directory of its own, whatever lies above it.
+    if (subos::below(here, real(home.agents().string()))) out.directories.push_back(here);
     for (std::optional<std::string> at = here; at && out.directories.empty(); at = parent_of(*at)) {
         if (is_repository(*at)) return refuse(*at, "is a git directory itself, which holds no files to work on", "start it in the working tree");
         const auto git = (at->ends_with('/') ? *at : *at + "/") + ".git";

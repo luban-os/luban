@@ -28,6 +28,9 @@ struct Request {
     std::optional<Text>      file;         // a description it names
     std::optional<Text>      environment;  // a definition it names
     std::string              once;         // the same where the same thing is asked again, its answer having been lost
+    std::optional<Text>      definition;   // what the definition of the agent it is says of its run, where that has a name
+    bool                     beside { false };     // not beneath the run it is asked for in, but as its owner would start it
+    std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     bool operator==(const Request&) const = default;
 };
 Json                                to_json(const Request& request);
@@ -36,7 +39,8 @@ std::expected<Request, std::string> read_request(const Json& json);
 // What is there already when a run is chosen.
 struct Before {
     RunId                                      id { 0 };                 // the number it will have
-    const Record*                              parent { nullptr };       // the run it is asked for in
+    const Record*                              parent { nullptr };       // the run it is asked for in, and beneath
+    const Record*                              asker { nullptr };        // the run it is asked for in, where it will be beside it
     std::function<const Record*(RunId)>        run {};                   // one whoever asks may name
 };
 
@@ -50,10 +54,9 @@ std::expected<Choice, Problems> choose(const Home& home, const Request& request,
 
 // Who does a run, in openas's form: the agent named, a new one called after its program and the run's number, or
 // the program itself; for the person, and for whoever asked for the run it is asked in.
-std::string actor_of(const Choice& choice, const Request& request, const Record* parent);
-
-// The name a person calls a program by: its file's, without what a system or an image adds at the end.
-std::string called(std::string_view path);
+std::string actor_of(const Choice& choice, const Request& request, const Record* asker);
+// What the name of an actor cannot hold (openas 2.4), and that of a person or a program may, is a `-` there.
+std::string as_actors_name(std::string name);
 
 // The number of a run, where a name is one.
 std::optional<RunId> number_of(std::string_view name);
@@ -79,6 +82,7 @@ Json to_json(const Asked& a) {
     Json out = Json::object();
     if (a.in) out["in"] = *a.in;
     if (a.files) out["files"] = *a.files;
+    if (!a.hide_secrets_in.empty()) out["hide_secrets_in"] = a.hide_secrets_in;
     if (a.agent) out["agent"] = *a.agent;
     if (a.as) out["as"] = *a.as;
     if (a.detached) out["detached"] = *a.detached;
@@ -96,6 +100,7 @@ Asked read_line(const Json& json) {
     Asked a;
     take(json, "in", a.in);
     take(json, "files", a.files);
+    a.hide_secrets_in = json.value("hide_secrets_in", std::vector<std::string>{});
     take(json, "agent", a.agent);
     take(json, "as", a.as);
     take(json, "detached", a.detached);
@@ -195,6 +200,8 @@ public:
         if (from.memory) out_.record.environment.limits.memory_bytes = from.memory->value;
         if (from.time) out_.record.environment.limits.time = from.time->value;
         identity();
+        if (!from.hide_secrets_in.empty() && out_.record.branches.empty() && wrong_.empty())
+            wrong_.push_back({"hide_secrets_in", "is for a branch, and this run works on the files themselves", "luban run --branch"});
         // One that is in another's environment has that one, and nothing more to be judged.
         if (before_.parent && wrong_.empty() && !in_anothers_) {
             // What is made for the run alone gives nothing that was there before, and no run outside has it.
@@ -210,9 +217,11 @@ public:
         r.agent     = from.agent.value;
         r.path      = path_;
         r.arguments = request_.arguments.empty() ? std::vector{path_} : request_.arguments;
+        r.may = request_.may;
         r.through   = request_.through;
         r.work      = request_.work;
         r.files     = from.files.value;
+        r.hide_secrets_in = secrets_hidden();
         r.detached  = from.detached.value;
         return std::move(out_);
     }
@@ -228,6 +237,7 @@ private:
             else name_the_file(wrong_, name, std::move(asked.error()));
         };
         if (request_.file) read(request_.file->name, request_.file->text);
+        if (request_.definition) read(request_.definition->name, request_.definition->text);
         sources.append_range(of_program(called(request_.path.empty() ? typed() : request_.path)));
         return sources;
     }
@@ -307,6 +317,12 @@ private:
             .door    = home_.door(before_.id).string(),
             .own_home = from.as ? std::format("{}{}/home", kAgents, from.as->value) : std::string{"home"},
             .there   = [&](const std::string& d) { return std::filesystem::is_directory(d, ignored); },
+            .in      = [&](const std::string& d) {
+                std::vector<std::string> out;
+                for (std::filesystem::directory_iterator it {d, ignored}, end; !ignored && it != end; it.increment(ignored))
+                    if (it->is_directory(ignored) && !it->is_symlink(ignored)) out.push_back(plain(it->path().filename().string()));
+                return out;
+            },
             .real    = [&](const std::string& f) { return plain(std::filesystem::weakly_canonical(f, ignored).string()); },
             .given   = [&](const subos::Place& p) { return !before_.parent || had(before_.parent->environment, {.places = {p}}); },
             .reached = [&](const std::string& h) {
@@ -326,8 +342,24 @@ private:
             out_.record.keys = definition.wants.variables;
             out_.record.keys.append_range(from.needs.variables);
             copies(definition.wants.copies);
+            if (from.as || from.agent.value) skills(e);
         }
         weaker_where_it_must(e);
+    }
+
+    // An agent finds the skills it may use at their own names, and its own where agent programs look for them as well.
+    void skills(subos::Environment& e) const {
+        const auto give = [&](const std::string& at, const std::filesystem::path& directory) {
+            const subos::Place p {.at = at, .from = std::string{kHost} + directory.string()};
+            std::error_code    none;
+            if (!std::filesystem::is_directory(directory, none) || std::ranges::contains(e.places, at, &subos::Place::at)) return;
+            if (!before_.parent || had(before_.parent->environment, {.places = {p}})) e.places.push_back(p);
+        };
+        give(home_.skills().string(), home_.skills());
+        if (!out_.from.as) return;
+        const auto own = home_.agents() / out_.from.as->value / "skills";
+        give(own.string(), own);
+        give(home_.person_home + "/.agents/skills", own);
     }
 
     // What luban knows of a program is no person's word: where this system cannot hold it so, it runs on a branch,
@@ -359,6 +391,22 @@ private:
         }
     }
 
+    // Files and directories from the top of the project. What is hidden from whoever asks is hidden from what it asks for.
+    std::vector<std::string> secrets_hidden() const {
+        const auto& r = out_.record;
+        if (r.branches.empty()) return {};
+        std::vector<std::string> out;
+        for (auto one : out_.from.hide_secrets_in) {
+            for (const auto& b : r.branches)
+                if (const auto rest = subos::below(one, b.at); rest && !rest->empty()) one = std::string{*rest};
+            out.push_back(std::move(one));
+        }
+        if (const auto* asks = before_.parent ? before_.parent : before_.asker)
+            for (const auto& one : asks->hide_secrets_in)
+                if (!std::ranges::contains(out, one)) out.push_back(one);
+        return out;
+    }
+
     // Whether it is asked for in a run that has nothing but what it was given.
     bool held_within() const { return before_.parent && before_.parent->environment.isolation != subos::Isolation::agreed; }
 
@@ -367,8 +415,7 @@ private:
         if (!as) return;
         if (held_within()) return wrong_.push_back({"as", std::format("agent {} has a home of its own, which is not in the environment outside", as->value), {}});
         out_.agent = as->value;
-        std::error_code ec;
-        if (!subos::plain_path(as->value) || as->value.contains('/') || !std::filesystem::exists(home_.agents() / as->value, ec))
+        if (!is_agent(home_, as->value))
             wrong_.push_back({"as", std::format("there is no agent `{}`, said by {}", as->value, as->by), std::format("luban agent new {}", as->value)});
     }
 
@@ -389,6 +436,9 @@ Json to_json(const Request& r) {
     Json out {{"path", r.path}, {"arguments", r.arguments}, {"work", r.work}, {"person", r.person}, {"line", to_json(r.line)}};
     if (!r.through.empty()) out["through"] = to_json(r.through);
     if (!r.once.empty()) out["once"] = r.once;
+    if (r.definition) out["definition"] = {{"name", r.definition->name}, {"text", r.definition->text}};
+    if (r.beside) out["beside"] = true;
+    if (!r.may.empty()) out["may"] = r.may;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
     if (r.environment) out["environment"] = {{"name", r.environment->name}, {"text", r.environment->text}};
     return out;
@@ -399,17 +449,11 @@ std::expected<Request, std::string> read_request(const Json& json) {
         return Request{.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
-                       .once = json.value("once", std::string{})};
+                       .once = json.value("once", std::string{}), .definition = read_text(json, "definition"),
+                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
     } catch (const Json::exception& e) {
         return std::unexpected(std::format("what was asked does not read: {}", e.what()));
     }
-}
-
-std::string called(std::string_view path) {
-    if (const auto slash = path.rfind('/'); slash != path.npos) path.remove_prefix(slash + 1);
-    for (const std::string_view end : {".oke", ".okb", ".exe", ".toml"})
-        if (path.size() > end.size() && path.ends_with(end)) path.remove_suffix(end.size());
-    return std::string{path};
 }
 
 std::optional<RunId> number_of(std::string_view name) {
@@ -419,25 +463,26 @@ std::optional<RunId> number_of(std::string_view name) {
 }
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before) {
-    if (!before.parent) return Choosing{home, request, before}.done();
+    const auto* within = before.parent ? before.parent : before.asker;
+    if (!within) return Choosing{home, request, before}.done();
     auto named = request;
-    for (auto* path : {&named.path, &named.work}) *path = at_its_name(*before.parent, std::move(*path));
-    for (auto& one : named.through) one.command.front() = at_its_name(*before.parent, std::move(one.command.front()));
+    for (auto* path : {&named.path, &named.work}) *path = at_its_name(*within, std::move(*path));
+    for (auto& one : named.through) one.command.front() = at_its_name(*within, std::move(one.command.front()));
     return Choosing{home, named, before}.done();
 }
 
-std::string actor_of(const Choice& choice, const Request& request, const Record* parent) {
-    // What the name of an actor cannot hold (openas 2.4), and that of a person or a program may, is a `-` there.
-    const auto as_actors = [](std::string name) {
-        std::ranges::replace_if(name, [](char c) {
-            return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view{"-_.@"}.contains(c));
-        }, '-');
-        return name;
-    };
-    const auto above = parent ? openas::parse(parent->actor) : std::nullopt;
-    const auto whose = above.value_or(openas::Actor{openas::Kind::person, as_actors(request.person), {}});
-    const auto name  = as_actors(called(request.path));
-    const auto does  = choice.agent          ? openas::delegate(whose, openas::Kind::agent, as_actors(*choice.agent))
+std::string as_actors_name(std::string name) {
+    std::ranges::replace_if(name, [](char c) {
+        return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view{"-_.@"}.contains(c));
+    }, '-');
+    return name;
+}
+
+std::string actor_of(const Choice& choice, const Request& request, const Record* asker) {
+    const auto above = asker ? openas::parse(asker->actor) : std::nullopt;
+    const auto whose = above.value_or(openas::Actor{openas::Kind::person, as_actors_name(request.person), {}});
+    const auto name  = as_actors_name(called(request.path));
+    const auto does  = choice.agent          ? openas::delegate(whose, openas::Kind::agent, as_actors_name(*choice.agent))
                        : choice.record.agent ? openas::delegate(whose, openas::Kind::agent, std::format("{}-{}", name, choice.record.id))
                                              : openas::delegate(whose, openas::Kind::program, name);
     return openas::format(does);

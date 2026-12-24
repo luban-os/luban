@@ -18,6 +18,7 @@ marzer.tomlplusplus.workspace = true
 openlifa.openas.workspace = true
 mcpplibs.os.workspace = true
 luban.subos-core.workspace = true
+luban.sha.workspace = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

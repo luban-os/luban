@@ -9,7 +9,8 @@ export namespace luban::run {
 enum class Part : std::uint8_t {
     luban,    // what a person or an agent types, and the guard of the run it waits for
     init,     // the system's side: the first program in an environment and in a machine, and what sees to the services
-    service   // one of the services, by its name
+    service,  // one of the services, by its name
+    agent     // the service of the agents
 };
 
 // The file of one: beside this program's, else in a directory `kPrograms` names.
@@ -46,7 +47,7 @@ const std::vector<std::string>& own() {
 }  // namespace
 
 std::string file_of(Part part) {
-    static constexpr std::string_view names[] = {"luban", "luban-init", "luban-service"};
+    static constexpr std::string_view names[] = {"luban", "luban-init", "luban-service", "luban-agent"};
     const fs::path mine {own().back()};
     const auto     name = std::string{names[static_cast<std::size_t>(part)]} + mine.extension().string();
     if (mine.filename() == name) return own().back();

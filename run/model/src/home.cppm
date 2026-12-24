@@ -41,8 +41,17 @@ struct Home {
     std::filesystem::path environments() const { return root / "environments"; }
     std::filesystem::path programs() const { return root / "programs"; }
     std::filesystem::path agents() const { return root / "agents"; }
+    std::filesystem::path skills() const { return root / "skills"; }    // the system's
     std::filesystem::path runners() const { return root / "runners"; }
+    // While it is there, the service of that name has something to see to, and is started with the others.
+    std::filesystem::path stays(std::string_view service) const { return bus() / (std::string{service} + ".stays"); }
 };
+
+// An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
+// that looks after the system is there without one. Small letters, digits, `-` and `_`.
+inline constexpr std::string_view kAdmin = "admin";
+bool is_agents_name(std::string_view name);
+bool is_agent(const Home& home, std::string_view name);
 
 // The name a system gave this program, with `/` between its parts: beneath a volume (`C:\work`) it is given
 // with the other separator.
@@ -81,6 +90,15 @@ std::expected<Home, std::string> Home::of_this_person() {
     }
     if (!home) return std::unexpected(std::format("no home directory is known, and {} is not set", kHome));
     return Home{std::filesystem::path{person} / ".luban", person};
+}
+
+bool is_agents_name(std::string_view name) {
+    return !name.empty() && name.size() <= 64 && std::ranges::all_of(name, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'; });
+}
+
+bool is_agent(const Home& home, std::string_view name) {
+    std::error_code none;
+    return is_agents_name(name) && (name == kAdmin || std::filesystem::is_directory(home.agents() / name, none));
 }
 
 std::string plain(std::string name) {

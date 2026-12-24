@@ -15,6 +15,11 @@ UTest Known__TheDataReads{"Known.TheDataReads", tag{"run"}, clause{"RUN-KNOWN"},
     for (const auto* list : {&all.system, &all.tools, &all.apart, &all.own, &all.copies})
         for (const auto& name : *list) expect(name == "~" || name.starts_with("~/") || name.starts_with('/')) << name;
     expect(std::ranges::contains(all.own, "~"));
+    // Neither a home of an environment nor what tools keep their passwords in.
+    for (const auto& [name, those] : all.only)
+        for (const auto& one : those) expect(one != "home" && one != "tmp" && one != "root" && one != "run") << name << one;
+    for (const auto* settings : {"~/.m2", "~/.gradle", "~/.nuget", "~/.npm", "~/.cargo", "~/.docker", "~/.config"})
+        for (const auto* list : {&all.tools, &all.apart}) expect(!std::ranges::contains(*list, settings)) << settings;
     // A file that holds a key is a program's to ask for, and nobody's by default.
     for (const auto& file : all.copies) expect(!file.contains("credential") && !file.contains(".ssh")) << file;
 }};

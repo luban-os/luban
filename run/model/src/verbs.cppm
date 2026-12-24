@@ -1,0 +1,130 @@
+// luban.run.verbs: all that can be asked of luban, said once: what each is called, what it does to the world, and
+// whether it is the owner's alone. The help of the commands, what a program reads of them, what the bus tells of them
+// and what is judged come from here.
+export module luban.run.verbs;
+
+import std;
+import openas;
+
+export namespace luban::run {
+
+struct Verb {
+    std::string_view name;      // as openas writes one
+    openas::Effect   effect;    // the highest it may have
+    std::string_view does;      // in a line
+    bool             owners { false };    // the owner's alone: no grant reaches it
+    bool             stops { false };     // it only stops: whoever sees what runs may
+};
+
+inline constexpr Verb kVerbs[] = {
+    {"me",              openas::Effect::read,         "Who this is and for whom, where it is, what it may do, and what waits for it"},
+    {"run.start",       openas::Effect::external,     "Run a program, and know it: what it starts, how it ends"},
+    {"run.beside",      openas::Effect::external,     "Start a run beside the one that asks, with what its owner could give it"},
+    {"run.list",        openas::Effect::read,         "What runs, who started it, and what it uses"},
+    {"run.show",        openas::Effect::read,         "One thing, whole: a run by its number, agent/<name>, service/<name> or environment/<name>"},
+    {"run.pause",       openas::Effect::reversible,   "Hold every program of a run still, and of those it asked for"},
+    {"run.resume",      openas::Effect::reversible,   "Let a paused run go on"},
+    {"run.stop",        openas::Effect::irreversible, "Ask a run to end, and end it: every program of it and of those it asked for", false, true},
+    {"run.attach",      openas::Effect::external,     "Come to the terminal of a run that goes on by itself; Ctrl-\\ leaves it"},
+    {"run.diff",        openas::Effect::read,         "What a run changed on its branch: its commits, and its files"},
+    {"run.take",        openas::Effect::irreversible, "Take what a run changed into the project: its commits by git, the rest by file"},
+    {"run.drop",        openas::Effect::irreversible, "Forget what a run changed on its branch"},
+    {"connect",         openas::Effect::external,     "Reach a host the run's environment names"},
+    {"may.list",        openas::Effect::read,         "What waits for a word, and what was let"},
+    {"may.allow",       openas::Effect::reversible,   "Let what a question asks for be done: once, for a time, or always", true},
+    {"may.deny",        openas::Effect::reversible,   "Say no to a question, or take back one of your own, or what was let", true},
+    {"agent.list",      openas::Effect::read,         "The agents that have a name"},
+    {"agent.new",       openas::Effect::reversible,   "Make an agent that has a name: what it is for, and the program that is its body"},
+    {"agent.set",       openas::Effect::reversible,   "Give an agent another program, purpose or environment; it stays the same agent"},
+    {"agent.remove",    openas::Effect::irreversible, "Remove an agent, with its home and what it knows"},
+    {"agent.admin",     openas::Effect::external,     "Come to the agent that looks after this system"},
+    {"agent.tell",      openas::Effect::reversible,   "Say something to an agent, at its terminal: it is told who says it, and does what it may do itself"},
+    {"agent.history",   openas::Effect::read,         "Where an agent comes from, and what it lived through"},
+    {"agent.fork",      openas::Effect::reversible,   "Make another agent from one: a number of its own, and what is passed on of what the first knows and can do"},
+    {"agent.export",    openas::Effect::external,     "Give the self of an agent into a directory, to be gone on with on another system"},
+    {"agent.import",    openas::Effect::reversible,   "Go on here with an agent that was given"},
+    {"notify",          openas::Effect::reversible,   "Tell the owner something they should know; it waits for no answer"},
+    {"notices",         openas::Effect::read,         "What the owner was told, and what agents did that cannot be taken back"},
+    {"service.list",    openas::Effect::read,         "Luban's own services: which run, and since when"},
+    {"service.restart", openas::Effect::reversible,   "Start a service of luban's again"},
+    {"memory.recall",   openas::Effect::read,         "What is known of something: the most useful first"},
+    {"memory.remember", openas::Effect::reversible,   "Keep something that was learnt, or say whether it helped"},
+    {"memory.forget",   openas::Effect::irreversible, "Forget something that was kept"},
+    {"events",          openas::Effect::read,         "What has happened that whoever asks may see, the weightiest first"},
+    {"sessions",        openas::Effect::read,         "What the agent programs here wrote down, the latest first; or the end of one"},
+    {"setup",           openas::Effect::external,     "What this system lets luban do, and what an administrator does once where it asks for that"},
+    {"skill.list",      openas::Effect::read,         "The skills that fit: one's own and the system's, the best first"},
+    {"skill.new",       openas::Effect::reversible,   "Write a skill as a draft, among one's own"},
+    {"skill.check",     openas::Effect::reversible,   "Prove a skill: run its check in a branch"},
+    {"skill.run",       openas::Effect::external,     "Run the program of a skill, with the permissions of whoever runs it"},
+    {"skill.share",     openas::Effect::irreversible, "Give the system a skill of one's own, for every agent to use"},
+    {"skill.remove",    openas::Effect::irreversible, "Remove a skill, with what it has done"},
+    {"skill.reflex",    openas::Effect::reversible,   "Let a skill run by itself when its problem comes, or no longer"},
+};
+
+// The verb of that name; a name that is none ends the program: it is written here and not given.
+const Verb& verb(std::string_view name);
+bool        is_verb(std::string_view name);
+
+// A question somebody may ask of luban, by the word it is asked with. All are asked of the manager of runs, which knows
+// who asks; what another service answers it hands on to that one (luban.run.services), with who asked.
+struct Ask {
+    std::string_view asked, verb;
+    std::string_view service { "runs" };
+    bool             persons { false };    // only outside of every run
+};
+std::span<const Ask> asks();
+const Ask*           ask_of(std::string_view asked);
+// Nothing where it is between luban's own programs.
+const Verb*          verb_of(std::string_view asked);
+
+}  // namespace luban::run
+
+module :private;
+
+namespace luban::run {
+
+namespace {
+
+constexpr std::string_view kAgents = "agents";
+constexpr Ask kAsks[] = {
+    {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
+    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"},         {"connect", "connect"},
+    {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"},
+    {"drop", "run.drop"},     {"may", "may.list"},          {"allow", "may.allow"},       {"deny", "may.deny"},
+    {"services", "service.list"},     {"service-restart", "service.restart"},     {"events", "events"},
+    {"mine", "me", kAgents},          {"as", "run.start", kAgents},
+    {"agents", "agent.list", kAgents},         {"agent-new", "agent.new", kAgents},     {"agent-set", "agent.set", kAgents},
+    {"agent-remove", "agent.remove", kAgents}, {"agent-tell", "agent.tell", kAgents},   {"want", "agent.admin", kAgents, true},
+    {"agent-history", "agent.history", kAgents}, {"agent-fork", "agent.fork", kAgents}, {"agent-export", "agent.export", kAgents, true}, {"agent-import", "agent.import", kAgents, true},
+    {"notify", "notify", kAgents},             {"notices", "notices", kAgents},
+    {"recall", "memory.recall", kAgents},      {"cases", "memory.recall", kAgents},     {"remember", "memory.remember", kAgents},
+    {"useful", "memory.remember", kAgents},    {"forget", "memory.forget", kAgents},    {"sessions", "sessions", kAgents},
+    {"skills", "skill.list", kAgents},         {"skill-new", "skill.new", kAgents},     {"skill-check", "skill.check", kAgents},
+    {"skill-run", "skill.run", kAgents},       {"skill-share", "skill.share", kAgents}, {"skill-remove", "skill.remove", kAgents},
+    {"skill-reflex", "skill.reflex", kAgents},
+};
+
+}  // namespace
+
+bool is_verb(std::string_view name) { return std::ranges::contains(kVerbs, name, &Verb::name); }
+
+const Verb& verb(std::string_view name) {
+    const auto one = std::ranges::find(kVerbs, name, &Verb::name);
+    if (one == std::end(kVerbs)) std::unreachable();
+    return *one;
+}
+
+std::span<const Ask> asks() { return kAsks; }
+
+const Ask* ask_of(std::string_view asked) {
+    const auto one = std::ranges::find(kAsks, asked, &Ask::asked);
+    return one == std::end(kAsks) ? nullptr : one;
+}
+
+const Verb* verb_of(std::string_view asked) {
+    const auto* one = ask_of(asked);
+    return one ? &verb(one->verb) : nullptr;
+}
+
+}  // namespace luban::run

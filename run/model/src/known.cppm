@@ -11,6 +11,7 @@ export namespace luban::run {
 struct Known {
     std::vector<std::string> system, tools, apart;    // directories, by names that may begin with `~`
     std::vector<std::string> own;                     // those a run has of its own, where nothing else is there
+    std::map<std::string, std::vector<std::string>, std::less<>> only;    // beneath these, what is shown of them; `*`: each there
     std::vector<std::string> copies;                  // files its home begins with
     std::map<std::string, std::vector<std::string>, std::less<>> hosts;    // by what they are for
     std::vector<Runner>      runners;
@@ -48,13 +49,14 @@ Read read() {
         Written file {kFacts};
         const auto list = [](Written& t, std::string_view name) { return t.words(name).value_or(std::vector<std::string>{}); };
         {
-            auto system = file.table("system"), tools = file.table("tools"), home = file.table("home"), hosts = file.table("hosts");
+            auto system = file.table("system"), tools = file.table("tools"), home = file.table("home"), hosts = file.table("hosts"), only = file.table("only");
             out.facts.system = list(system, "files");
             out.facts.own    = list(system, "own");
             out.facts.tools  = list(tools, "files");
             out.facts.apart  = list(tools, "apart");
             out.facts.copies = list(home, "copies");
             for (const auto& name : hosts.names()) out.facts.hosts.emplace(name, list(hosts, name));
+            for (const auto& name : only.names()) out.facts.only.emplace(name, list(only, name));
         }
         out.wrong = file.problems();
     }

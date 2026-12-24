@@ -10,7 +10,7 @@ using namespace luban::run;
 namespace {
 std::string actor(std::string path, std::string person, std::optional<std::string> agent = {}, bool is_agent = false, const Record* parent = nullptr) {
     Choice c {.record = {.id = 7, .agent = is_agent}, .from = {}, .agent = std::move(agent)};
-    return actor_of(c, {.path = std::move(path), .arguments = {}, .work = {}, .person = std::move(person), .line = {}, .file = {}, .environment = {}}, parent);
+    return actor_of(c, {.path = std::move(path), .arguments = {}, .through = {}, .work = {}, .person = std::move(person), .line = {}, .file = {}, .environment = {}, .once = {}, .definition = {}, .may = {}}, parent);
 }
 }  // namespace
 

@@ -3,13 +3,14 @@
 export module luban.run.services;
 
 import std;
+export import luban.run.programs;
 
 export namespace luban::run {
 
 enum class When : std::uint8_t {
     first,    // before the others, and there for as long as one of them is
     with,     // as soon as the first answers
-    asked     // when it is asked for
+    asked     // when it is asked for; and with the others for as long as it says that it stays (Home::stays)
 };
 
 struct Service {
@@ -17,6 +18,7 @@ struct Service {
     std::string_view path;      // what it answers at begins with it: `<path>/hello`, and what it is for
     std::string_view called;    // where something is said of it
     When             when;
+    Part             part { Part::service };    // the program it is, which is given its name
 };
 
 // One that fails is started again, but for those started when asked for: they are asked for again.
@@ -25,6 +27,7 @@ inline constexpr Service kServices[] = {
     {"runs", "runs", "the manager of runs", When::with},
     {"versions", "versions", "the versions of files", When::asked},
     {"network", "network", "the network", When::asked},
+    {"agents", "agents", "the agents", When::asked, Part::agent},
 };
 
 const Service* service(std::string_view name);

@@ -15,13 +15,16 @@ namespace {
 using Words = std::vector<std::string>;
 
 struct Here {
-    std::set<std::string>              directories {"/usr", "/lib64", "/etc", "/home/me/.cargo/bin", "/home/me/.npm", "/home/me/notes", "/home/me/.omp", "/opt/tool/bin"};
+    std::set<std::string>              directories {"/usr", "/lib64", "/etc", "/home/me/.cargo/bin", "/home/me/.npm/_cacache", "/home/me/.xlings", "/home/me/notes", "/home/me/.omp", "/opt/tool/bin"};
     std::map<std::string, std::string> links;
+    std::map<std::string, Words>       beneath {{"/home/me/.xlings", {"bin", "data", "run", "subos"}}, {"/home/me/.xlings/subos", {"box", "default"}},
+                                                {"/home/me/.xlings/subos/box", {"bin", "home", "tmp", "usr"}}, {"/home/me/.xlings/subos/default", {"bin", "lib"}}};
 
     Around around(std::string program = "/usr/bin/sh") const {
         return {.home = "/home/me", .typed = program, .program = program, .luban = {"/opt/luban/bin/okrun"}, .cache = "",
                 .door = "/run/luban/7/door",
                 .there = [this](const std::string& d) { return directories.contains(d); },
+                .in = [this](const std::string& d) { const auto it = beneath.find(d); return it == beneath.end() ? Words{} : it->second; },
                 .real = [this](const std::string& f) { const auto it = links.find(f); return it == links.end() ? f : it->second; },
                 .given = [](const subos::Place&) { return true; },
                 .reached = [](const std::string&) { return true; },
@@ -57,7 +60,7 @@ UTest Surroundings__OnlyWhatIsNamedIsThere{"Surroundings.OnlyWhatIsNamedIsThere"
     const auto w = completed(defined(), here.around());
     expect(eq(w.wrong.size(), 0uz));
     expect(eq(from(w, "/work"), "xfs:app w") && eq(from(w, "/usr"), "host:/usr") && eq(from(w, "/home/me/.cargo/bin"), "host:/home/me/.cargo/bin"));
-    expect(eq(from(w, "/home/me/.npm"), "apart:/home/me/.npm w"));
+    expect(eq(from(w, "/home/me/.npm/_cacache"), "apart:/home/me/.npm/_cacache w"));
     expect(eq(from(w, "/home/me"), "own:home w") && eq(from(w, "/tmp"), "own:tmp w"));
     expect(eq(from(w, "/opt/luban/bin"), "host:/opt/luban/bin") && eq(from(w, "/run/luban/7/door"), "luban:door"));
     // Neither what nobody named nor a directory that is not there.
@@ -67,6 +70,24 @@ UTest Surroundings__OnlyWhatIsNamedIsThere{"Surroundings.OnlyWhatIsNamedIsThere"
     expect(w.environment.network == subos::Network::none);
     const auto wrong = subos::problems(w.environment);
     expect(wrong.empty()) << (wrong.empty() ? "" : wrong.front().where + " " + wrong.front().what);
+}};
+
+// A directory of tools that holds the homes of others shows its tools.
+UTest Surroundings__OfADirectoryOnlyWhatIsMeantIsShown{"Surroundings.OfADirectoryOnlyWhatIsMeantIsShown", tag{"run"}, clause{"RUN-CONFINED"}, [] {
+    const Here here;
+    const auto w = completed(defined(), here.around());
+    expect(eq(from(w, "/home/me/.xlings"), "host:/home/me/.xlings"));
+    for (const auto* covered : {"/home/me/.xlings/run", "/home/me/.xlings/subos/box/home", "/home/me/.xlings/subos/box/tmp"}) expect(eq(from(w, covered), std::string{"empty:"} + covered)) << covered;
+    for (const auto* shown : {"/home/me/.xlings/bin", "/home/me/.xlings/subos", "/home/me/.xlings/subos/box", "/home/me/.xlings/subos/box/usr", "/home/me/.xlings/subos/default/lib"}) expect(eq(from(w, shown), "")) << shown;
+    // A run asked for in it cannot have the rest by another name.
+    auto more = w.environment;
+    more.places.push_back({.at = "/x", .from = "host:/home/me/.xlings/subos/box/home"});
+    expect(!subos::wider(w.environment, more).empty());
+    more.places.back().from = "host:/home/me/.xlings/subos/box";
+    expect(!subos::wider(w.environment, more).empty());
+    // What a person names there they mean.
+    const auto named = completed(defined("[has]\nfiles = [{ at = \"~/.xlings/subos/box/home\" }]\n"), [&] { auto a = here.around(); a.there = [](const std::string&) { return true; }; return a; }());
+    expect(eq(from(named, "/home/me/.xlings/subos/box/home"), "host:/home/me/.xlings/subos/box/home"));
 }};
 
 UTest Surroundings__APersonsWordComesFirst{"Surroundings.APersonsWordComesFirst", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
