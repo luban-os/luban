@@ -84,7 +84,8 @@ public:
 
 private:
     void offer(const std::string& prefix, From from);
-    void withdraw();
+    // What was offered for a run is withdrawn when that is over: a bus holds so many names of one program.
+    void withdraw(From of);
     void attend(xbus::Call call, std::string_view verb, From from);
     Answer answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out);
 
@@ -148,7 +149,7 @@ private:
     bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     std::mutex               offering_;
-    std::vector<std::string> offered_;
+    std::map<From, std::vector<std::string>> offered_;    // by whom it is for: a run, or whoever is in none
     std::atomic<int>        attending_ { 0 };
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
 };
@@ -193,6 +194,7 @@ void Manager::finish(RunId id, const Ending& ending) {
         happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), r.waits() ? ", and what it changed waits for a decision" : ""));
     }
     later([this, id] {
+        withdraw(id);    // however far its way came
         static_cast<void>(board_.node->call("doors/close", Json{{"run", id}}.dump(), 5s));
         std::error_code ignored;
         std::filesystem::remove_all(board_.home.door(id), ignored);
@@ -1049,14 +1051,22 @@ void Manager::offer(const std::string& prefix, From from) {
     constexpr std::string_view everybody[] = {"decide", "git", "not-started"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open", "attend",
                                               "sees", "judge", "system", "attended", "told", "happened"};
+    const std::scoped_lock held{offering_};
+    // One that is over has no way any more: its names are withdrawn, or are about to be.
+    if (from) {
+        const std::scoped_lock table{board_.lock};
+        const auto* record = board_.table.find(*from);
+        if (!record || !record->active()) return;
+    }
+    auto& names = offered_[from];
+    names.clear();
     const auto add = [&](std::string_view asked) {
         const auto name = prefix + std::string{asked};
         // What it is and does is told on the bus with it.
         xbus::OfferOptions options;
         if (const auto* does = verb_of(asked)) options.verb = does->name, options.effect = openas::name(does->effect);
         static_cast<void>(board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
-        const std::scoped_lock held{offering_};
-        offered_.push_back(name);
+        names.push_back(name);
     };
     for (const auto& ask : asks())
         if (!from || !ask.persons) add(ask.asked);
@@ -1066,11 +1076,12 @@ void Manager::offer(const std::string& prefix, From from) {
     add("hello");    // last: who hears this may ask for the rest
 }
 
-// What is asked from now on is asked of the next one.
-void Manager::withdraw() {
+void Manager::withdraw(From of) {
     const std::scoped_lock held{offering_};
-    for (const auto& name : offered_ | std::views::reverse) board_.node->withdraw(name);
-    offered_.clear();
+    const auto it = offered_.find(of);
+    if (it == offered_.end()) return;
+    for (const auto& name : it->second | std::views::reverse) board_.node->withdraw(name);
+    offered_.erase(it);
 }
 
 std::expected<void, std::string> Manager::run(Over& over) {
@@ -1099,8 +1110,14 @@ std::expected<void, std::string> Manager::run(Over& over) {
         look();
         watch_the_room();
     } while (!over.within(kTick) && !idle());
-    // What was asked before the names went is answered, but for what takes longer than whoever ends this one waits.
-    withdraw();
+    // What is asked from now on is asked of the next one. What was asked before the names went is answered, but for what
+    // takes longer than whoever ends this one waits.
+    std::vector<From> all;
+    {
+        const std::scoped_lock held{offering_};
+        all.append_range(offered_ | std::views::keys);
+    }
+    for (const auto of : all) withdraw(of);
     std::this_thread::sleep_for(50ms);
     for (const auto until = Clock::now() + kGoing; attending_ > 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
     board_.node->close();
