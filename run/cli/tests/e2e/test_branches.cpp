@@ -504,10 +504,10 @@ UTest Branch__ALookIsOfTheRunItLooksAt{"Branch.ALookIsOfTheRunItLooksAt", tag{"b
     const auto    named = [](const fs::path& path) { return run::plain(path.generic_string()); };
     // git runs this for each file that was changed, in every look; it says when it began and ended.
     const auto filter = std::format("echo s >> '{0}'\n"
-                                    "if [ -f '{1}' ]; then {{ head -c 300M /dev/zero; sleep 1; }} | tail -c 300M > /dev/null; fi\n"
+                                    "if [ -f '{1}' ]; then {{ head -c {4} /dev/zero; sleep 1; }} | tail -c {4} > /dev/null; fi\n"
                                     "if [ -f '{2}' ]; then i=0; while [ $i -lt 100 ]; do echo . >> '{3}'; sleep 0.05; i=$((i+1)); done; else sleep 0.3; fi\n"
                                     "echo e >> '{0}'\ncat\n",
-                                    named(log), named(big), named(slow), named(ticks));
+                                    named(log), named(big), named(slow), named(ticks), 300uz << 20);
     Words options {"run", "--branch"};
     const bool held = luban::subos::abilities().memory != luban::subos::Held::no;
     if (held) options.append_range(Words{"--memory", "500M"});
