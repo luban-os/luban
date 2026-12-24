@@ -190,7 +190,10 @@ bool put(const std::string& from, const fs::path& to, bool run) {
     if (!run) return true;
     const auto text = to.string();
     const auto name = kal::fs::locate(text.data(), text.size());
-    return name.base.h != 0 && kal_fs_set_executable_at(name.base, text.data() + name.rest, text.size() - name.rest, 1) == kal_ok;
+    if (name.base.h == 0) return false;
+    // Where files are not said to be programs (Windows), the machine finds each of them to be one.
+    const int e = kal_fs_set_executable_at(name.base, text.data() + name.rest, text.size() - name.rest, 1);
+    return e == kal_ok || e == kal_err_not_supported;
 }
 
 std::expected<void, Problems> write_initial(const std::string& loader, const fs::path& archive) {
