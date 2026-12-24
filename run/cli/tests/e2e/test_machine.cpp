@@ -2,9 +2,11 @@
 // its programs see and what a person does with it are what they are where this system holds a program itself. Where no
 // machine can be made these cases are skipped, with what is missing; LUBAN_E2E_MACHINE says that they are not to be.
 import std;
+import luban.run.first;
 import luban.run.test.terminal;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
+import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -21,7 +23,6 @@ void defines_box(const Luban& me) { write(me.home.environments() / "box.toml", k
 // Where nothing can make a machine here, what is missing; where something else fails, the case does.
 void have_machines(const Luban& me) {
     static const std::string without = [&]() -> std::string {
-        if (!fs::exists("/dev/kvm")) return "this system has no /dev/kvm";
         defines_box(me);
         auto words = agent("exit", {"0"});
         words.insert(words.begin(), {"run", "--in", "box", "--"});
@@ -30,7 +31,7 @@ void have_machines(const Luban& me) {
         const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
         expect(fatal(done.has_value()));
         if (done->status.success()) return {};
-        for (const std::string_view missing : {"has no Linux kernel", "needs mvm", "needs a processors' provider", "cannot be given the loader", "/dev/kvm"})
+        for (const std::string_view missing : {"has no Linux kernel", "needs mvm", "needs a processors' provider", "needs a loader", "cannot be given the loader", "cannot be made", "/dev/kvm"})
             for (const auto& line : lines(done->err))
                 if (line.contains(missing)) return line;
         expect(fatal(false)) << "a machine does not run here: " << done->err;
@@ -59,6 +60,29 @@ Words others(const std::string& text) {
     std::erase(out, ".cache");
     return out;
 }
+
+// A person in their project on any system: also where it holds no program to what it is given, a machine does.
+struct Anywhere : Luban {
+    fs::path project = here / "app";
+    Anywhere() {
+        have_machines(*this);
+        defines_box(*this);
+        write(project / "file", "original\n");
+    }
+    Said runs(Words words, std::string_view input = {}) const {
+        words.insert(words.begin(), "run");
+        auto o = how(words);
+        o.cwd  = project;
+        const auto done = os::process::run(o, os::process::bounds{.hard = 120s}, input);
+        expect(fatal(done.has_value() && !done->timed_out)) << (done ? done->err : done.error().message());
+        return {done->status.shell_code(), done->out, done->err};
+    }
+    Said there(Words words, std::string_view input = {}) const {
+        words.insert_range(words.begin(), Words{"--in", "box", "--"});
+        return runs(std::move(words), input);
+    }
+    RunId last() const { return Luban::runs(true).rbegin()->first; }
+};
 
 // A person at a terminal, in their project.
 struct AtWork : AtATerminal {
@@ -239,8 +263,54 @@ UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsLis
     expect(eq(static_cast<int>(ends[1].first), static_cast<int>(ends[0].first)) && eq(ends[1].second, ends[0].second));
 }};
 
+UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
+    const Anywhere me;
+    const auto     project = run::in_a_machine(run::plain(me.project.string()));
+    const auto     said    = me.there(agent("does", {"where", ";", "read", "file", ";", "write", "file", "changed\n", ";", "write", "made", "there\n", ";", "read", "file", ";",
+                                                     "variable", "HOME", ";", "variable", "LUBAN_HOME"}));
+    expect(fatal(eq(said.status, 0))) << said.out << said.err;
+    const auto told = lines(said.out);
+    expect(fatal(eq(told.size(), 5uz))) << said.out;
+    expect(eq(told[0], project) && eq(told[1], "original") && eq(told[2], "changed") && told[3].starts_with('/')) << said.out;
+    expect(eq(project != run::plain(me.project.string()), said.err.contains(std::format("at {}", project)))) << "it is said where the project is: " << said.err;
+    // What it changed is on its branch, and comes with a word.
+    const auto id = std::to_string(me.last());
+    expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.project / "made"));
+    const auto diff = me({"diff", id, "--names"});
+    expect(diff.out.contains("file") && diff.out.contains("made")) << diff.out << diff.err;
+    expect(eq(me({"take", id, "--yes"}).status, 0) && eq(read(me.project / "file"), "changed\n") && eq(read(me.project / "made"), "there\n"));
+    // Its streams and its status are the program's.
+    const auto tells = me.there(agent("tell", {"a b", ""}), "one\ntwo\n");
+    expect(eq(tells.status, 5) && tells.out.contains("[a b]") && tells.out.contains("<one>") && tells.err.contains("said")) << tells.out << tells.err;
+    // It is held still, let go and stopped as any run.
+    RunId counting = 0;
+    auto  there = me;
+    there.here  = me.project;
+    auto works  = there.start({"--in", "box"}, agent("count", {"tally"}), counting);
+    const auto number = std::to_string(counting);
+    for (const auto& [verb, state] : {std::pair{"pause", State::paused}, {"resume", State::running}}) {
+        const auto done = me({verb, number});
+        expect(eq(done.status, 0) && eq(me.of(counting).state, state)) << verb << done.err;
+    }
+    expect(eq(me({"stop", number}).status, 0) && ended(me, counting));
+    static_cast<void>(works.wait());
+}};
+
+// Where the system is a Linux it is started as any program is; elsewhere its run has a machine, and it is the same program.
+UTest Machine__AProgramForLinuxRunsHere{"Machine.AProgramForLinuxRunsHere", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-RUNNER"}, [] {
+    const Anywhere me;
+    const auto* loader = std::getenv("LUBAN_LOADER");
+    if (!loader) skip("LUBAN_LOADER names no loader of images for Linux: one file that needs no other");
+    fs::copy_file(loader, me.project / "tool");
+    static_cast<void>(os::fs::set_executable(me.project / "tool", true));
+    const auto said = me.runs({"--", "./tool", "--version"});
+    expect(eq(said.status, 0) && said.out.contains("okrun")) << said.out << said.err;
+    const auto kernel = me({"show", std::to_string(me.last())}).out.contains("a Linux of its own");
+    expect(eq(kernel, os::env::system().value_or("") != "linux")) << said.err;
+}};
+
 UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-TERMINAL"}, [] {
-    { const Inside me; }    // machines can be had
+    { const Anywhere me; }    // machines can be had
     const AtWork me;
     {
         // Started at a terminal: the program in the machine has one of its own, which follows its size.
