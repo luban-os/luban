@@ -27,7 +27,8 @@ import luban.run.places;
 import luban.run.programs;
 import luban.run.record;
 import luban.run.system;
-import luban.run.take;
+import luban.run.changes;
+import luban.run.git_there;
 import luban.run.telling;
 import luban.run.terminal;
 import luban.run.through;
@@ -466,9 +467,10 @@ int changes(const Typed& t) {
     if (t.has("--mine") && t.has("--theirs")) return misunderstood("--mine and --theirs are two answers to one question", t.command);
     auto outside = Outside::here();
     if (!outside) return refuse("nothing was done", outside.error(), t.json());
-    if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.json());
-    if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.json());
-    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.json(), .files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")});
+    const Told told {.yes = t.has("--yes"), .json = t.json()};
+    if (t.command == "diff") return tell_diff(*outside, *id, t.has("--names"), t.json());
+    if (t.command == "drop") return do_drop(*outside, *id, told);
+    return do_take(*outside, *id, {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")}, told);
 }
 
 int come_to(const Typed& t) {

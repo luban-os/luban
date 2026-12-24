@@ -189,7 +189,7 @@ UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAt
     git(me.where, {"init", "-q"});
     git(me.where, {"add", "."});
     git(me.where, {"commit", "-q", "-m", "first"});
-    auto words = agent("does", {"write", "file", "changed\n", ";", "git", "add", "file", ";", "git", "commit", "-q", "-m", "of the run", ";", "write", "beside", "and this\n"});
+    auto words = agent("does", {"write", "file", "changed\n", ";", "git", "add", "file", ";", "git", "commit", "-q", "-m", "of the run", ";", "write", "beside", "and this\n", ";", "write", "turned\u202eround", "x\n"});
     words.insert_range(words.begin(), Words{"run", "--branch", "--"});
     auto how = me.how(words);
     how.cwd  = me.where;
@@ -202,7 +202,8 @@ UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAt
         expect(eq(screen.ends(), 0)) << screen.shown();
     }
     auto screen = me.at({100, 40}, {"take", id});
-    expect(fatal(screen.shows("[y/N]"))) << screen.shown();
+    // The run chose the names of its files: none turns around what a person reads before they agree.
+    expect(fatal(screen.shows("turned\\u202eround") && screen.shows("[y/N]"))) << screen.shown();
     screen.types("y\r");
     expect(eq(screen.ends(), 0)) << screen.shown();
     expect(eq(read(me.where / "file"), "changed\n") && eq(read(me.where / "beside"), "and this\n"));

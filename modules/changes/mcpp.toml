@@ -1,0 +1,25 @@
+[package]
+namespace   = "luban.run"
+name        = "changes"
+version     = "0.1.0"
+description = "What a run changed on its branches: looked at, taken, dropped"
+license     = "Apache-2.0"
+
+[targets.changes]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.run.model = { path = "../model" }
+luban.run.link = { path = "../link" }
+mcpplibs.os.workspace = true
+luban.subos-core.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

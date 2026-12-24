@@ -17,6 +17,7 @@ sources = ["src/*.cppm"]
 luban.run.model = { path = "../../modules/model" }
 luban.run.link  = { path = "../../modules/link" }
 luban.run.guard = { path = "../../modules/guard" }
+luban.run.changes = { path = "../../modules/changes" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true

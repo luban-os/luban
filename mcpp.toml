@@ -5,11 +5,12 @@
 #   model     runs, environments and what a program needs, as data, and the rules between them
 #   link      how the programs speak: the questions, the handles beside them, streams and terminals
 #   guard     holds one run: its directories, its start, its machine
+#   changes   what a run changed: looked at, taken, dropped
 #
 # native/ is a workspace of its own and no member of this one: nothing here builds it (native/README.md).
 [workspace]
 members = [
-    "modules/exec", "modules/model", "modules/link", "modules/guard",
+    "modules/exec", "modules/model", "modules/link", "modules/guard", "modules/changes",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
 ]
 
