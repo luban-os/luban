@@ -178,11 +178,12 @@ UTest Secrets__WhatIsHiddenIsWhatNobodyElseHas{"Secrets.WhatIsHiddenIsWhatNobody
     fs::create_symlink("keys/real.env", p.at / "link.env", wrong);
     if (wrong) return;    // this system makes no link here
     const auto [through, linked] = ran(luban, p.at, {"read", "link.env"}, {"--agent", "--hide-secrets-in", "link.env"});
-    expect(!linked.contains(kKey) && linked.contains("API_KEY=<secret:") && std::ranges::contains(luban.of(through).hide_secrets_in, "keys/real.env")) << linked;
+    expect(!linked.contains(kKey) && linked.contains("API_KEY=<secret:") && eq(luban.of(through).hide_secrets_in, Words{"link.env", "/keys/real.env"})) << linked;
+    expect(!linked.contains("link.env has no secret")) << "what it leads to is what was meant: " << linked;
     write(luban.here / "beside.env", std::format("API_KEY={}\n", kKey));
     fs::create_symlink(luban.here / "beside.env", p.at / "out.env");
     const auto [out, leads] = ran(luban, p.at, {"where"}, {"--agent", "--hide-secrets-in", "out.env"});
-    expect(luban({"show", std::to_string(out)}).out.contains("out.env leads out of the project")) << leads;
+    expect(leads.contains("out.env leads out of the project") && !leads.contains("out.env has no secret")) << leads;
     // Only what is hidden is named: nothing is shown again by a name.
     auto words = agent("exit", {"0"});
     words.insert_range(words.begin(), Words{"run", "--agent", "--hide-secrets-in", "!.env", "--"});
@@ -216,4 +217,154 @@ UTest Secrets__TheWordsOfAProgramAreToldWithoutThem{"Secrets.TheWordsOfAProgramA
         const auto said = luban(tells);
         expect(eq(said.status, 0) && !said.out.contains(kKey)) << said.out;
     }
+}};
+
+namespace {
+
+// A project with one password, which nothing but the name before it gives away.
+const std::string kWord = "hunter2horse9";
+struct Login : Project {
+    explicit Login(const fs::path& where) : Project(where) { write(at / ".env", std::format("DB_PASSWORD={}\nMODE=a\n", kWord)); }
+};
+const Words kOfLogin {"--agent", "--hide-secrets-in", ".env"};
+// The step by which a run starts another, on a branch of its own, that does this one step.
+Words asks_for(Words step) {
+    Words out {"luban", "run", "--agent", "--branch", "--"};
+    out.append_range(agent("does", std::move(step)));
+    return out;
+}
+
+}  // namespace
+
+// Whoever has the mark can write other words around it: it is hidden by its value from all that comes of the run.
+UTest Secrets__WhatIsHiddenStaysHiddenWhateverStandsAroundIt{"Secrets.WhatIsHiddenStaysHiddenWhateverStandsAroundIt", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    const auto mark = mark_in(ran(luban, p.at, {"read", ".env"}, kOfLogin).second);
+    for (const auto& text : {std::format("note {}\n", mark), std::format("x{}y{}\n", mark, mark), std::format("API=no\n# {}\n", mark)}) {
+        Words steps {"write", ".env", text, ";"};
+        steps.append_range(asks_for({"read", ".env"}));
+        const auto [run, seen] = ran(luban, p.at, steps, kOfLogin);
+        expect(seen.contains(mark) && !seen.contains(kWord)) << text << seen;
+    }
+    // And with what makes it no text.
+    Words nul {"zero", ".env", ";"};
+    nul.append_range(asks_for({"read", ".env"}));
+    const auto [binary, none] = ran(luban, p.at, nul, kOfLogin);
+    expect(none.contains(mark) && !none.contains(kWord)) << none;
+    // Nor does it come back by what it asks for: one of them wrote around it, another took it out and was taken first, and
+    // whoever kept what was hidden ended meanwhile.
+    const auto outer = luban.runs(true).rbegin()->first + 1;
+    const auto taken = run::plain((luban.home.root / "taken").string()), on = run::plain((luban.home.root / "on").string());
+    auto       steps = asks_for({"write", ".env", std::format("note {}\n", mark)});
+    steps.push_back(";");
+    steps.append_range(asks_for({"write", ".env", "MODE=b\n"}));
+    steps.append_range(Words{";", "luban", "take", std::to_string(outer + 2), "--yes", "--ignored", ";", "read", ".env", ";", "say", taken, ";", "await", on, ";",
+                             "luban", "take", std::to_string(outer + 1), "--yes", "--ignored", "--theirs", ";", "read", ".env", ";", "luban", "diff", std::to_string(outer)});
+    std::jthread ends {[&] {
+        if (!eventually([&] { return fs::exists(taken); }, 60s)) return;
+        luban.end("versions");
+        write(on, ".");
+    }};
+    const auto [run, seen] = ran(luban, p.at, steps, kOfLogin);
+    expect(eq(run, outer + 2) && seen.contains("MODE=b") && seen.contains("note " + mark) && !seen.contains(kWord)) << seen;
+    // The person has it as it is.
+    expect(eq(luban({"take", std::to_string(outer), "--yes", "--ignored"}).status, 0) && eq(read(p.at / ".env"), std::format("note {}\n", kWord))) << read(p.at / ".env");
+}};
+
+// One that hides less from itself than from what it asks for: that one has marks, and what it changed comes back whole.
+UTest Secrets__OneMayHideWhatItSeesItself{"Secrets.OneMayHideWhatItSeesItself", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-SUB-AGENT"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    // Its steps are its own, not those of the one that asks: they are in a file.
+    const auto inner = luban.home.root / "inner.toml";
+    write(inner, std::format("program = {}\nagent = true\nfiles = \"branch\"\nhide_secrets_in = [\".env\"]\n", Json(agent("does", {"read", ".env", ";", "add", ".env", "MORE=1\n"})).dump()));
+    const Words steps {"luban", "run", "--from", run::plain(inner.string()), ";", "luban", "take", "2", "--yes", "--ignored", ";", "read", ".env"};
+    const auto [run, seen] = ran(luban, p.at, steps, {"--agent", "--branch"});
+    expect(seen.contains("DB_PASSWORD=<secret:") && !seen.contains(".env has no secret")) << seen;
+    expect(seen.contains(std::format("DB_PASSWORD={}\nMODE=a\nMORE=1\n", kWord))) << "whoever asked has it as it was, with what was added: " << seen;
+}};
+
+// What lies in a directory that is named, or is found by a pattern, may be a link; and a name may go through one.
+UTest Secrets__NamesAreFollowedThroughLinks{"Secrets.NamesAreFollowedThroughLinks", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / "private/real.env", std::format("DB_PASSWORD={}\n", kWord));
+    fs::create_directories(p.at / "conf");
+    std::error_code wrong;
+    fs::create_symlink("../private/real.env", p.at / "conf/app.env", wrong);
+    if (wrong) skip("this system makes no link here");
+    fs::create_symlink("private/real.env", p.at / "prod.env");
+    fs::create_directory_symlink("private", p.at / "current");
+    for (const auto& name : {"conf/", "prod*", "current/real.env", "current", "conf/app.env"}) {
+        const auto [run, seen] = ran(luban, p.at, {"read", "conf/app.env", ";", "read", "private/real.env", ";", "read", "prod.env"}, {"--agent", "--hide-secrets-in", name});
+        expect(!seen.contains(kWord) && seen.contains("DB_PASSWORD=<secret:") && !seen.contains("has no secret")) << name << ": " << seen;
+        expect(luban.of(run).branches[0].marked == Words{"private/real.env"} && std::ranges::contains(luban.of(run).hide_secrets_in, "/private/real.env") == (std::string_view{name} != "current")) << name;
+    }
+}};
+
+// What was given to git and is in no commit is in the repository a run has: that is said, for it cannot be hidden there.
+UTest Secrets__WhatGitWasGivenIsSaid{"Secrets.WhatGitWasGivenIsSaid", tag{"secrets"}, clause{"RUN-SECRETS"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / "example.env", std::format("DB_PASSWORD={}\n", kWord));
+    const Words hiding {"--agent", "--hide-secrets-in", "example.env"};
+    expect(!ran(luban, p.at, {"where"}, hiding).second.contains("was given to git")) << "it is in the directory only";
+    git(p.at, {"add", "example.env"});
+    const auto staged = ran(luban, p.at, {"read", "example.env"}, hiding).second;
+    expect(staged.contains("example.env was given to git with its secrets") && !staged.contains(kWord)) << staged;
+    git(p.at, {"stash", "push", "-q"});
+    write(p.at / "example.env", std::format("DB_PASSWORD={}\nA=1\n", kWord));
+    expect(ran(luban, p.at, {"where"}, hiding).second.contains("example.env was given to git with its secrets")) << "by a stash as well";
+}};
+
+// Every commit that comes is one of the project's history: also one whose marks the next takes out, and what is said of it.
+UTest Secrets__NoCommitBringsAMark{"Secrets.NoCommitBringsAMark", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / "local.env", std::format("DB_PASSWORD={}\n", kWord));
+    const Words hiding {"--agent", "--hide-secrets-in", "local.env"};
+    const auto mark = mark_in(ran(luban, p.at, {"read", "local.env"}, hiding).second);
+    const auto [both, unused] = ran(luban, p.at, {"write", "setting", "a = " + mark + "\n", ";", "git", "add", "setting", ";", "git", "commit", "-q", "-m", "one", ";",
+                                                  "write", "setting", "a = 1\n", ";", "git", "commit", "-q", "-a", "-m", "two"}, hiding);
+    const auto files = luban({"take", std::to_string(both), "--yes"});
+    expect(eq(files.status, 1) && files.err.contains("setting was committed with marks in place of secrets")) << files.out << files.err;
+    const auto [says, none] = ran(luban, p.at, {"write", "other", "x\n", ";", "git", "add", "other", ";", "git", "commit", "-q", "-m", "with " + mark}, hiding);
+    const auto message = luban({"take", std::to_string(says), "--yes"});
+    expect(eq(message.status, 1) && message.err.contains("has marks in what is said of it")) << message.out << message.err;
+    const auto [plain, nothing] = ran(luban, p.at, {"write", "other", "x\n", ";", "git", "add", "other", ";", "git", "commit", "-q", "-m", "no <secret:key:0000>"}, hiding);
+    const auto taken = luban({"take", std::to_string(plain), "--yes"});
+    expect(eq(taken.status, 0)) << "one that stands for none of its secrets is a text like any: " << taken.err;
+}};
+
+// Of a file as large as any it is said what became of its secrets; and only of what is taken.
+UTest Secrets__WhatIsSaidIsOfWhatIsTaken{"Secrets.WhatIsSaidIsOfWhatIsTaken", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    std::string large;
+    while (large.size() < (5u << 20)) large += "0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 \n";
+    write(p.at / "large.env", large + std::format("DB_PASSWORD={}\n", kWord));
+    const Words hiding {"--agent", "--hide-secrets-in", "large.env", "--hide-secrets-in", ".env"};
+    const auto mark = mark_in(ran(luban, p.at, {"read", ".env"}, hiding).second);
+    const auto [run, unused] = ran(luban, p.at, {"copy", "large.env", "copy", ";", "without", "large.env", "DB_PASSWORD", ";", "write", ".env", "MODE=b\n"}, hiding);
+    const auto taken = luban({"take", std::to_string(run), "--yes"});
+    expect(eq(taken.status, 0) && taken.out.contains("copy holds " + mark) && taken.out.contains("large.env no longer holds 1 of the secrets")) << taken.out.substr(0, 2000) << taken.err;
+    expect(!std::ranges::contains(lines(taken.out), true, [](const std::string& l) { return l.starts_with(".env no longer"); })) << "it is git's to ignore, and is not taken: " << taken.out;
+}};
+
+// A directory that holds a file the run did not see whole does not become something else by taking.
+UTest Secrets__ADirectoryOfWhatStaysStays{"Secrets.ADirectoryOfWhatStaysStays", tag{"secrets"}, clause{"RUN-SECRETS"}, clause{"RUN-CONFLICT"}, [] {
+    const Luban luban;
+    const Login p{luban.here / "app"};
+    write(p.at / "conf/key", std::format("DB_PASSWORD={}\n", kWord));
+    const auto [run, unused] = ran(luban, p.at, {"remove", "conf", ";", "write", "conf", "a file\n", ";", "write", "more", "x\n"}, {"--agent", "--hide-secrets-in", "conf/"});
+    for (const Words& how : {Words{"--yes"}, Words{"--yes", "--theirs"}}) {
+        Words words {"take", std::to_string(run)};
+        words.append_range(how);
+        const auto refused = luban(words);
+        expect(eq(refused.status, 1) && refused.err.contains("conf is no directory any more in the run, and holds conf/key here") && refused.err.contains("--mine") && !refused.err.contains("--theirs takes")) << refused.err;
+        expect(!fs::exists(p.at / "more"));
+    }
+    const auto mine = luban({"take", std::to_string(run), "--yes", "--mine"});
+    expect(eq(mine.status, 0) && eq(read(p.at / "more"), "x\n") && read(p.at / "conf/key").contains(kWord)) << mine.err;
 }};

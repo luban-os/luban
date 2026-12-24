@@ -389,7 +389,7 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 }};
 
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
-// `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`, `say <file>` (makes it),
+// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`, `say <file>` (makes it),
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback). The status is 0, or the number of
 // the step that was not done.
@@ -407,6 +407,13 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             std::error_code ignored;
             if (fs::path{word(1)}.has_parent_path()) fs::create_directories(fs::path{word(1)}.parent_path(), ignored);
             std::ofstream{word(1), what == "add" ? std::ios::binary | std::ios::app : std::ios::binary} << word(2);
+        } else if (what == "zero") std::ofstream{word(1), std::ios::binary | std::ios::app}.put('\0');
+        else if (what == "copy") std::ofstream{word(2), std::ios::binary} << read(word(1));
+        else if (what == "without") {
+            std::string left;
+            for (const auto part : std::views::split(read(word(1)), '\n'))
+                if (const std::string_view line{part}; !line.empty() && !line.contains(word(2))) left += std::format("{}\n", line);
+            std::ofstream{word(1), std::ios::binary} << left;
         } else if (what == "remove") done = fs::remove_all(word(1)) > 0;
         else if (what == "read") std::print("{}", fs::exists(word(1)) ? read(word(1)) : "nothing\n");
         else if (what == "list") {

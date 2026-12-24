@@ -70,8 +70,12 @@ Problems settle(const Git& git, Joining& joining, RunId run);
 // Removes what join() made, and what it brought unless something of it is kept.
 void clear_away(const Git& git, const Joining& joining, RunId run);
 
-// Of the files the commits have that come, from the working tree's top, those that hold one of these texts.
-std::vector<std::string> committed_with(const Git& git, const Joining& joining, const std::vector<std::string>& texts);
+// Where one of these texts stands in the commits that come, every one of them: what one adds and the next takes out is in the
+// history all the same. Files from the working tree's top, and commits that say it of themselves.
+struct Said {
+    std::vector<std::string> files, messages;
+};
+Said committed_with(const Git& git, const Joining& joining, const std::vector<std::string>& texts);
 
 // Of these paths, from a working tree's top, those its repository ignores.
 std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths);
@@ -383,18 +387,36 @@ void clear_away(const Git& git, const Joining& j, RunId run) {
     if (names.ok() && !names.out.empty()) static_cast<void>(git(at, {"update-ref", "--stdin"}, names.out));
 }
 
-std::vector<std::string> committed_with(const Git& git, const Joining& j, const std::vector<std::string>& texts) {
-    std::set<std::string> out;
-    if (texts.empty()) return {};
+Said committed_with(const Git& git, const Joining& j, const std::vector<std::string>& texts) {
+    const auto& at = j.repository.here;
     auto heads = j.moves | std::views::transform(&Joining::Move::to) | std::ranges::to<std::set<std::string>>();
     if (!j.head.empty()) heads.insert(j.head);
-    for (const auto& head : heads) {
-        std::vector<std::string> words {"grep", "-l", "-z", "-a", "-F", "--no-color", "--full-name"};
-        for (const auto& text : texts) words.insert(words.end(), {"-e", text});
-        words.push_back(head);
-        for (const auto& one : parts(git(j.repository.here, std::move(words)).out, '\0')) out.insert(one.substr(one.find(':') + 1));
+    if (texts.empty() || heads.empty()) return {};
+    // Those no name of whoever takes has yet.
+    std::vector<std::string> coming {heads.begin(), heads.end()};
+    coming.append_range(std::array<std::string, 3>{"--not", "--branches", "--tags"});
+    if (!j.from.empty()) coming.push_back(j.from);
+    std::set<std::string> files, messages;
+    constexpr std::size_t kAtOnce = 500;    // as many as a line of a command holds
+    for (std::size_t from = 0; from < texts.size(); from += kAtOnce) {
+        // A mark has nothing in it that an expression reads otherwise.
+        const auto any  = texts | std::views::drop(from) | std::views::take(kAtOnce) | std::views::join_with('|') | std::ranges::to<std::string>();
+        const auto with = [&](std::vector<std::string> words) {
+            words.insert(words.begin(), {"log", "--format=%H"});
+            words.append_range(coming);
+            return parts(git(at, std::move(words)).out, '\n') | std::ranges::to<std::set<std::string>>();
+        };
+        for (const auto& commit : with({"-E", "--grep=" + any})) messages.insert(commit.substr(0, 12));
+        for (const auto& commit : with({"-m", "--no-renames", "--pickaxe-regex", "-S" + any})) {
+            // As it is in that commit: one that takes a mark out is none that holds it.
+            auto names = parts(git(at, {"diff-tree", "-r", "-m", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", "--pickaxe-regex", "-S" + any, commit}).out, '\0');
+            if (names.empty()) continue;
+            std::vector<std::string> words {"--literal-pathspecs", "grep", "-l", "-z", "-a", "-E", "--no-color", "--full-name", "-e", any, commit, "--"};
+            words.append_range(names);
+            for (const auto& one : parts(git(at, std::move(words)).out, '\0')) files.insert(one.substr(one.find(':') + 1));
+        }
     }
-    return out | std::ranges::to<std::vector>();
+    return {files | std::ranges::to<std::vector>(), messages | std::ranges::to<std::vector>()};
 }
 
 std::set<std::string> ignored_by(const Git& git, const std::string& at, const std::vector<std::string>& paths) {

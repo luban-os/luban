@@ -401,8 +401,11 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (!why.empty()) return clear(), refuse(kNothing, why, how.json);
     // A commit is taken as it is: what was hidden from the run would be in the project's history as marks.
     if (const auto marks = met->value("marks", std::vector<std::string>{}); !how.marks && !marks.empty())
-        for (const auto& j : joinings)
-            for (const auto& file : committed_with(*git, j, marks)) why.push_back({repositories.from_top(j.repository, file), "was committed with marks in place of secrets the run did not see", {}});
+        for (const auto& j : joinings) {
+            const auto [files, messages] = committed_with(*git, j, marks);
+            for (const auto& file : files) why.push_back({repositories.from_top(j.repository, file), "was committed with marks in place of secrets the run did not see", {}});
+            for (const auto& commit : messages) why.push_back({std::format("commit {}", commit), "has marks in what is said of it, in place of secrets the run did not see", {}});
+        }
     if (!why.empty()) {
         why.back().help = std::format("take the commits as they are: luban take --marks {}", run);
         return clear(), refuse(kNothing, why, how.json);
@@ -427,12 +430,19 @@ int take(Outside& outside, RunId run, const Taking& how) {
         merged = outside.ask("merge", ask, room.handle(), nullptr, kLong);
     }
     if (!merged) return clear(), refuse(kNothing, merged.error(), how.json);
-    for (const auto& c : merged->at("conflicts"))
-        why.push_back({c.value("path", std::string{}), c.value("clash", std::string{}) == "contents" ? "was changed on both sides, in the same lines"
-                                                       : c.value("clash", std::string{}) == "kinds"  ? "is another kind of thing on each side"
-                                                                                                     : "was changed on one side and removed on the other", {}});
+    bool either = true;
+    for (const auto& c : merged->at("conflicts")) {
+        const auto clash = c.value("clash", std::string{});
+        const auto holds = c.value("holds", std::string{});
+        either = either && holds.empty();
+        why.push_back({c.value("path", std::string{}), !holds.empty()        ? std::format("is no directory any more in the run, and holds {} here, which stays: the run did not see its secrets", holds)
+                                                       : clash == "contents" ? "was changed on both sides, in the same lines"
+                                                       : clash == "kinds"    ? "is another kind of thing on each side"
+                                                                             : "was changed on one side and removed on the other", {}});
+    }
     if (!why.empty()) {
-        why.back().help = "--mine keeps these as they are here, --theirs takes them as the run has them; the rest is taken from both";
+        why.back().help = either ? "--mine keeps these as they are here, --theirs takes them as the run has them; the rest is taken from both"
+                                 : "--mine keeps these as they are here, and takes the rest; or move what holds the secrets away first";
         return clear(), refuse(kNothing, why, how.json);
     }
 
@@ -448,7 +458,9 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (!anything && !behind.empty())
         return clear(), refuse(kNothing, {{std::format("run {}", run), std::format("changed only what git ignores: {}", some_of(behind)), std::format("luban take --ignored {0}, or luban drop {0}", run)}}, how.json);
     std::vector<std::string> notes;
-    for (const auto& n : met->value("notes", Json::array())) notes.push_back(std::format("{} {}", n.value("path", std::string{}), n.value("what", std::string{})));
+    // Of what is taken: what git ignores stays as it is here.
+    for (const auto& n : met->value("notes", Json::array()))
+        if (const auto path = n.value("path", std::string{}); !among(path, ignored)) notes.push_back(std::format("{} {}", path, n.value("what", std::string{})));
     auto left = lines_of_left(met->value("left", Json::array()));
     if (!behind.empty()) left.push_back(std::format("not taken: {} git ignores, gone with the run: {} (--ignored takes them)", count(behind.size(), "file"), some_of(behind)));
     const auto tells = [&](std::ostream& to) {
