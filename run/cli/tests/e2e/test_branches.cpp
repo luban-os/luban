@@ -583,6 +583,39 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     expect(eq(decide(luban, "take", 1).status, 0) && eq(p.text("made"), "before\nafter\n"));
 }};
 
+// Whoever loses an answer with the bus asks again, and may be at it twice at once. A branch is made once, and what is decided
+// is decided once; each is told that it is so.
+UTest Branch__WhatIsAskedAgainIsSoOnce{"Branch.WhatIsAskedAgainIsSoOnce", tag{"branch"}, clause{"RUN-VERSIONS"}, clause{"RUN-DROP"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    for (int i = 0; i < 400; ++i) write(p.at / std::format("many/{}/{}", i % 20, i), std::format("{}\n", i));
+    const auto run     = works(luban, p.at, {"write", "made", "new\n"});
+    const auto manager = run::Outside::manager(luban.home).value();
+    const auto at_once = [&](const std::function<run::Answer()>& asks) {
+        std::mutex            lock;
+        std::set<std::string> said;
+        {
+            std::vector<std::jthread> each;
+            for (int i = 0; i < 6; ++i)
+                each.emplace_back([&] {
+                    const auto answer = asks();
+                    const std::scoped_lock held{lock};
+                    said.insert(answer ? answer->dump() : run::text_of(answer.error()));
+                });
+        }
+        return said;
+    };
+    const Json branch {{"run", 1000}, {"places", {{{"at", run::plain(p.at.string())}}}}};
+    const auto made = at_once([&] { return run::ask_service(*manager.node(), luban.home, "versions", "derive", branch); });
+    expect(eq(made.size(), 1u) && made.begin()->contains("began")) << (made | std::views::join_with('\n') | std::ranges::to<std::string>());
+
+    const auto dropped = at_once([&] { return run::Outside{manager}.ask("decide", {{"run", run}, {"outcome", "dropped"}}); });
+    expect(eq(dropped.size(), 1u) && !dropped.begin()->contains("dropped")) << (dropped | std::views::join_with('\n') | std::ranges::to<std::string>());
+    expect(eq(outcome(luban, run), "dropped") && eq(decide(luban, "drop", run).status, 0));
+    expect(decide(luban, "take", run).err.contains("which were dropped"));
+    expect(eq(std::ranges::count_if(lines(read(luban.home.journal())), [](const std::string& l) { return l.contains("\"what\":\"dropped\""); }), 1)) << "it is written down once";
+}};
+
 // What a run changed is looked at when its program has ended, and that takes as long as it takes: here for ever. Whoever asks the
 // run to end then does not wait for it, and finds what changed when it can be looked at.
 UTest Branch__ALookThatTakesLongHoldsNoRun{"Branch.ALookThatTakesLongHoldsNoRun", tag{"branch"}, clause{"RUN-STOP"}, clause{"RUN-VERSIONS"}, [] {

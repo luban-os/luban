@@ -141,6 +141,7 @@ private:
     bool idle();
 
     Board     board_;
+    Turns     turns_;    // of whoever asks for a run
     Files     files_;
     Authority authority_;
     Events    events_;
@@ -377,6 +378,7 @@ bool Manager::idle() {
 std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bool by_luban) {
     const auto request = read_request(with);
     if (!request) return refused("the question", request.error());
+    const Turns::Turn turn{turns_, request->once};
     auto admitted = run::admitted(board_, authority_, *request, from, by_luban);
     if (!admitted || admitted->again) return admitted;
     const auto& record = admitted->record;
@@ -1120,12 +1122,14 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     // The parts of a taking put what they are given where it is said: that is for whoever has both in their hands. And all
     // that a run changed is decided about once it changes no more, so that what is let is what was read.
     const bool part = asked == "meet" || asked == "merge" || asked == "write" || taken;
+    const bool is_so = asked == "decide" && files_.is_decided(id, word);
     if (from && (part || asked == "bring" || asked == "decide")) {
         if (!of->own && !desk_.sees(from, std::format("{}/{}", at::runs, id))) return refused(called, std::string{kNotThere});
         if (part && !(of->own && files_.in_its_hands(*from, id)))
             return refused(called, "is taken by luban, for whoever has not both sides in their own hands", std::format("luban take {}", id));
-        if (const auto over = files_.can_be_decided(id); !over) return std::unexpected(over.error());
+        if (const auto over = files_.can_be_decided(id); !over && !is_so) return std::unexpected(over.error());
     }
+    if (is_so) return nothing();
     std::string line;
     {
         const std::scoped_lock held{board_.lock};

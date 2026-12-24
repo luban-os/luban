@@ -22,8 +22,10 @@ public:
     Answer open(RunId id, const Json& with, Handles& out);
     // What changed, joined with what is there, and written.
     Answer about(std::string_view verb, RunId id, const Json& with, From from, Handles brought);
-    // What becomes of a run's changes is decided once, and its branches are gone then.
+    // What becomes of a run's changes is decided once, and its branches are gone then. Said again, its answer having been lost, it
+    // is so already.
     Answer decide(RunId id, const Json& with);
+    bool   is_decided(RunId id, std::string_view outcome) const;
     // Whether whoever asks takes what that run changed into what is in its own hands: all that a person has, or a branch
     // of its own of the same directory.
     bool in_its_hands(RunId asks, RunId id) const;
@@ -42,6 +44,7 @@ private:
 
     Board&             board_;
     std::atomic<RunId> still_ { 0 };
+    Turns              deciding_;    // about which run
 };
 
 }  // namespace luban::run
@@ -287,9 +290,17 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
     return into && verb == "meet" ? still(*into, done) : done();
 }
 
+bool Files::is_decided(RunId id, std::string_view outcome) const {
+    const std::scoped_lock held{board_.lock};
+    const auto* r = board_.table.find(id);
+    return r && !r->branches.empty() && r->outcome != Outcome::undecided && name_of(r->outcome) == outcome;
+}
+
 Answer Files::decide(RunId id, const Json& with) {
     const auto word    = with.value("outcome", std::string{});
     const auto outcome = word == name_of(Outcome::taken) ? Outcome::taken : word == name_of(Outcome::dropped) ? Outcome::dropped : Outcome::none;
+    const Turns::Turn turn{deciding_, std::to_string(id)};
+    if (is_decided(id, word)) return nothing();
     const auto r = with_branches(id, true);
     if (!r) return std::unexpected(r.error());
     if (auto gone = versions("drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;

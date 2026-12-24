@@ -536,6 +536,31 @@ UTest Run__WhatIsAskedAgainIsDoneOnce{"Run.WhatIsAskedAgainIsDoneOnce", tag{"run
     expect(eq(works.wait()->shell_code(), 0));
 }};
 
+// The same, where it is asked again while whoever is asked is at it still: one is done, and each is told of that one.
+UTest Run__WhatIsAskedAtOnceIsDoneOnce{"Run.WhatIsAskedAtOnceIsDoneOnce", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    expect(luban.runs(true).empty());    // the first question starts the manager
+    const auto manager = run::Outside::manager(luban.home).value();
+    const auto itself  = agent("exit", {"0"});
+    const Json ask {{"path", itself.front()}, {"arguments", itself}, {"work", run::plain(luban.here.string())}, {"line", {{"in", "direct"}, {"detached", true}}}, {"once", "the same"}, {"variables", os::env::variables()}};
+    std::mutex            lock;
+    std::multiset<RunId>  told;
+    std::set<std::string> wrong;
+    {
+        std::vector<std::jthread> each;
+        for (int i = 0; i < 8; ++i)
+            each.emplace_back([&, asks = run::Outside{manager}]() mutable {
+                const auto said   = asks.ask("start", ask);
+                const auto record = said ? run::read_record(*said) : std::unexpected(run::text_of(said.error()));
+                const std::scoped_lock held{lock};
+                if (record) told.insert(record->id);
+                else wrong.insert(record.error());
+            });
+    }
+    expect(eq(told.size(), 8u) && eq(std::set(told.begin(), told.end()).size(), 1u)) << (wrong.empty() ? "" : *wrong.begin());
+    expect(eq(luban.runs(true).size(), 1u));
+}};
+
 UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;
     expect(luban.runs(true).empty());

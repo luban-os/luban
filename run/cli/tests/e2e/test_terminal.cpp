@@ -83,9 +83,14 @@ UTest Terminal__WhoInterruptsDoesNotWaitForALook{"Terminal.WhoInterruptsDoesNotW
     expect(screen.shows("<one>")) << screen.shown();
     screen.types("end\r");
     expect(screen.shows("<end>")) << screen.shown();
-    std::this_thread::sleep_for(700ms);
-    screen.types("\x03");
-    expect(screen.shows("what run 1 changed was not waited for")) << screen.shown();
+    // Typed until it is heard: before the end of its program was seen it is the program that is interrupted.
+    bool heard = false;
+    for (int i = 0; i < 10 && !heard; ++i) {
+        std::this_thread::sleep_for(500ms);
+        screen.types("\x03");
+        heard = screen.shows("what run 1 changed was not waited for", 2s);
+    }
+    expect(heard) << screen.shown();
     expect(eq(screen.ends(), 7));
     static_cast<void>(program("kill", me.here, {"-CONT", keeper}, false));
     expect(eventually([&] { return me.of(1).outcome == run::Outcome::none; })) << "it is found out later";

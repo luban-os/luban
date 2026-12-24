@@ -142,6 +142,7 @@ private:
     mutable std::mutex lock_;       // of the maps
     std::shared_mutex using_;    // of the store: every question shares it, and collecting has it alone
     std::mutex opening_;    // a branch is opened once
+    Turns      turns_;      // of the runs whose branches are made
     std::map<std::string, std::mutex>                 looking_;
     std::map<std::pair<RunId, std::string>, Working>  open_;
     std::map<std::pair<RunId, std::string>, std::map<std::string, xfs::Change, std::less<>>> last_;    // changes as they were told
@@ -333,6 +334,7 @@ std::expected<Versions::Begin, Problems> Versions::begin_with(const Question& q,
 // A branch of each place, for the run and called after it. Asked again, after one of the programs between ended,
 // the answer is the branch there is.
 Answer Versions::derive(const Question& q, Handles&, Handles& out) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
     if (auto read = hiding_.read_rules(); !read) return std::unexpected(read.error());
     Json files = Json::array();
     bool made_now = false;

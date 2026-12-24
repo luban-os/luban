@@ -90,6 +90,28 @@ std::expected<void, std::string> have_service(xbus::Node& node, std::string_view
 // One service asks another, which luban-init is asked for when nobody answers, and again when it has gone.
 Answer ask_service(xbus::Node& node, const Home& home, std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
 
+// Of what is asked for by the same word one at a time. A question whose answer was lost with the bus is asked again, and may come
+// while whoever answers is at the first one still: it waits, and finds what became of that. An empty word is nobody's.
+class Turns {
+public:
+    class Turn {
+    public:
+        Turn(Turns& of, std::string word);
+        ~Turn();
+        Turn(const Turn&)            = delete;
+        Turn& operator=(const Turn&) = delete;
+
+    private:
+        Turns&      of_;
+        std::string word_;
+    };
+
+private:
+    std::mutex              lock_;
+    std::condition_variable over_;
+    std::set<std::string>   now_;
+};
+
 // What copies whole directories takes as long as there is to copy.
 inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
 
@@ -253,6 +275,21 @@ std::expected<void, std::string> have_service(xbus::Node& node, std::string_view
             static_cast<void>(node.call("init/start", Json{{"name", name}}.dump(), 2s));
     }
     return std::unexpected(why);
+}
+
+Turns::Turn::Turn(Turns& of, std::string word) : of_(of), word_(std::move(word)) {
+    if (word_.empty()) return;
+    std::unique_lock held{of_.lock_};
+    of_.over_.wait(held, [&] { return of_.now_.insert(word_).second; });
+}
+
+Turns::Turn::~Turn() {
+    if (word_.empty()) return;
+    {
+        const std::scoped_lock held{of_.lock_};
+        of_.now_.erase(word_);
+    }
+    of_.over_.notify_all();
 }
 
 Answer ask_service(xbus::Node& node, const Home& home, std::string_view name, std::string_view verb, const Json& with, Handles handles, Handles* brought) {
