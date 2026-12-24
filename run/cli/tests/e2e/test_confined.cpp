@@ -431,6 +431,25 @@ UTest Confined__APersonSaysWhatRunsMayAskFor{"Confined.APersonSaysWhatRunsMayAsk
     expect(me.does({"--in", "confined"}, asks).err.contains("evrything"));
 }};
 
+// What a run worked on is not there for one that was not given it: how to come to it is said where it is asked about.
+UTest Confined__AWayToWhatIsNotHereIsSaid{"Confined.AWayToWhatIsNotHereIsSaid", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-ME"}, [] {
+    const Person me;
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    write(me.home.root / "may.toml", "grants = [\"agent:dev=read#runs\"]\n");
+    const auto elsewhere = me.here / "elsewhere";
+    fs::create_directories(elsewhere);
+    auto how = me.how({"run", "--", "git", "--version"});
+    how.cwd  = elsewhere;
+    expect(fatal(os::process::run(how, os::process::bounds{.hard = 60s}).has_value()));
+    const auto id = std::to_string(me.last());
+    const auto asked = std::format("luban run --beside -- ls -la {}", run::plain(elsewhere.string()));
+    const auto text = me.does({"--as", "dev", "--in", "confined"}, {"luban", "show", id});
+    expect(text.out.contains(asked) && text.out.contains("its files are not here")) << text.out << text.err;
+    const auto json = me.does({"--as", "dev", "--in", "confined"}, {"luban", "show", id, "--json"});
+    expect(json.out.contains("--beside") && json.out.contains("its files are not here")) << json.out << json.err;
+    expect(!me({"show", id}).out.contains("its files are not here")) << "a person finds them";
+}};
+
 UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsForgotten", tag{"confined"}, clause{"RUN-DROP"}, [] {
     const Person me;
     me.defines("trial", "[keeps]\nchanges = \"discard\"\n");

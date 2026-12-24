@@ -397,7 +397,15 @@ int show(const Typed& t) {
     if (!shown) return refuse("the run is not known", shown.error(), t.json());
     const auto r = read_record(*shown);
     if (!r) return misunderstood(r.error());
-    if (t.json()) return give(*shown, next_of(*r));
+    auto            next = next_of(*r);
+    std::error_code none;
+    // Whoever asks in a run finds what that was given, and what another worked on may be no part of it: how to come to it
+    // is said, or it is looked for everywhere.
+    const auto away = outside->in_a_run() && !r->work.empty() && !std::filesystem::exists(r->work, none)
+                          ? std::optional{Step{"its files are not here: this asks for a look at them", {"luban", "run", "--beside", "--", "ls", "-la", r->work}}}
+                          : std::nullopt;
+    if (away) next.push_back(*away);
+    if (t.json()) return give(*shown, next);
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_of(*r)}, {"file", r->path},
         {"directory", r->work}, {"who", r->actor}, {"in", r->environment.name}};
@@ -429,6 +437,7 @@ int show(const Typed& t) {
     if (r->state == State::lost)
         std::println("Its guard is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
+    if (away) std::println("next: {}    {}", line_of(*away), away->why);
     return 0;
 }
 
