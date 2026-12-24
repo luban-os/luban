@@ -16,8 +16,6 @@ public:
     Door& operator=(const Door&) = delete;
     // What the control port said; it is not waited on.
     void hear(std::string_view bytes);
-    // Nothing more is said there: the machine is gone, and so is the luban in it for whoever waits for its answer.
-    void close();
 
 private:
     struct State;
@@ -58,7 +56,7 @@ struct Door::State {
             {
                 std::unique_lock held{lock};
                 changed.wait(held, [&] { return over || !heard.empty(); });
-                if (over) return drop();
+                if (over) return;
                 bytes = std::exchange(heard, {});
             }
             frames.feed(bytes);
@@ -125,16 +123,13 @@ Door::Door(fs::path directory, std::function<void(std::string)> tell) : state_(s
 }
 
 Door::~Door() {
-    close();
-    state_->passing.join();
-}
-
-void Door::close() {
     {
         const std::scoped_lock held{state_->lock};
         state_->over = true;
     }
     state_->changed.notify_all();
+    state_->passing.join();
+    state_->drop();
 }
 
 void Door::hear(std::string_view bytes) {

@@ -250,9 +250,27 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     kal_stream  logged() const { return kal_stream_of(kal_handle{kal::kind::file, log.handle()}); }
     void note(std::string_view line) const { static_cast<void>(write_all(logged(), std::format("luban: {}\n", line))); }
 
-    // What the luban in the machine is asked.
+    // What the luban in the machine is asked. A machine that is gone is not waited for: the bus reaches it through this
+    // program and does not know yet.
     std::expected<Json, std::string> ask(std::string_view name, const Json& with, std::chrono::milliseconds most = 30s) {
-        const auto said = node->call(at(name), with.dump(-1, ' ', false, Json::error_handler_t::replace), most);
+        using Said = std::expected<std::vector<std::string>, xbus::CallError>;
+        const auto came = std::make_shared<std::optional<Said>>();
+        std::thread([self = shared_from_this(), came, path = at(name), body = with.dump(-1, ' ', false, Json::error_handler_t::replace), most] {
+            auto answer = self->node->call(path, body, most);
+            const std::scoped_lock held{self->lock};
+            came->emplace(std::move(answer));
+            self->changed.notify_all();
+        }).detach();
+        std::optional<Said> said;
+        {
+            std::unique_lock held{lock};
+            changed.wait(held, [&] { return over || came->has_value(); });
+            said = std::move(*came);
+        }
+        if (!said) return std::unexpected("the machine has ended");
+        return answer_in(*said);
+    }
+    static std::expected<Json, std::string> answer_in(const std::expected<std::vector<std::string>, xbus::CallError>& said) {
         if (!said) return std::unexpected(said.error().message);
         const auto answer = answer_of(*said | std::views::join | std::ranges::to<std::string>());
         if (!answer) return std::unexpected(std::format("{} {}", answer.error().front().where, answer.error().front().what));
@@ -668,7 +686,6 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
         mine.h, [s = state.get()](std::string_view bytes) { static_cast<void>(write_all(s->logged(), bytes)); },
         [s = state.get()](std::string_view bytes) { s->door->hear(bytes); },
         [s = state.get()] {
-            s->door->close();
             const std::scoped_lock held{s->lock};
             s->over = true;
             s->changed.notify_all();
