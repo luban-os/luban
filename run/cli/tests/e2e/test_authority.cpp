@@ -471,6 +471,37 @@ UTest Authority__AnAnswerLetsWhatWasRead{"Authority.AnAnswerLetsWhatWasRead", ta
     expect(eq(starts({}, agent("exit", {"0"})).status, 0));
 }};
 
+// A definition whoever asks has written is not taken for one the owner knows, by its name or by the question about it.
+UTest Authority__TheQuestionSaysWhatABroughtDefinitionGives{"Authority.TheQuestionSaysWhatABroughtDefinitionGives", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-BESIDE"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    const std::string wide = "[has]\nconnect = \"all\"\ncopies = [\"~/.netrc\"]\n";
+    for (const auto* name : {"mine.toml", "confined.toml", "theirs.toml"}) write(luban.here / name, wide);
+    write(luban.home.environments() / "theirs.toml", "[has]\nconnect = [\"example.org\"]\n");
+    const auto starts = [&](const std::string& file) {
+        Words words {"run", "--beside", "--in", "./" + file, "--"};
+        words.append_range(agent("exit", {"0"}));
+        return asks(luban, "dev", words);
+    };
+    for (const auto* name : {"confined.toml", "theirs.toml"}) {
+        const auto refused = starts(name);
+        expect(ne(refused.status, 0) && ne(refused.status, kAsked) && refused.err.contains("is the name of another environment")) << refused.out << refused.err;
+    }
+    expect(questions(luban).empty());
+    const auto asked = starts("mine.toml");
+    expect(fatal(eq(asked.status, kAsked))) << asked.out << asked.err;
+    expect(asked.err.contains("in `mine`, held to what that gives it, which whoever asks has written and which, beyond `confined`, connects to all and copies ~/.netrc"))
+        << asked.err;
+    const auto one = luban({"may", "1"});
+    expect(one.out.contains("defined by whoever asks") && one.out.contains("all of it") && one.out.contains("home begins with")) << one.out;
+    // What is too long to be read in passing is not listed in the question, which says where it is.
+    std::string copies;
+    for (int i = 0; i < 12; ++i) copies += std::format("{}\"~/a-file-{}\"", i ? ", " : "", i);
+    write(luban.here / "long.toml", "[has]\ncopies = [" + copies + "]\n");
+    const auto long_one = starts("long.toml");
+    expect(long_one.err.contains("gives more than `confined` (`luban may 2` shows what)")) << long_one.err;
+}};
+
 // What a run was passed on is its own, and that of those above it: another that is called the same has nothing of it.
 UTest Authority__WhatIsPassedOnIsOfThatRun{"Authority.WhatIsPassedOnIsOfThatRun", tag{"authority"}, clause{"RUN-MAY"}, [] {
     const Luban luban;

@@ -50,6 +50,8 @@ struct Choice {
     Record                     record;     // its number is given, and who does it is left to `actor_of`
     Description                from;       // which source decided what
     std::optional<std::string> agent;      // the agent's name, where it has one
+    std::string                defined;    // who wrote the definition of the environment; empty where it is another run's
+    std::optional<Definition>  brought;    // that definition, where it came with the request
 };
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before);
@@ -280,15 +282,35 @@ private:
             name_the_file(wrong_, file, std::move(definition.error()));
             return std::nullopt;
         };
-        if (request_.environment && request_.environment->name == name) return read(name, request_.environment->text);
+        if (request_.environment && request_.environment->name == name) {
+            auto definition = read(name, request_.environment->text);
+            if (!definition || of_another(definition->environment.name, request_.environment->text)) return std::nullopt;
+            out_.defined = "whoever asks";
+            out_.brought = *definition;
+            return definition;
+        }
         const auto text = written(home_.environments(), name);
         if (!text) return wrong_.push_back(text.error()), std::nullopt;
-        if (*text) return read(std::format("environments/{}.toml", name), **text);
+        const auto file = std::format("environments/{}.toml", name);
+        out_.defined    = *text ? file : "a preset";
+        if (*text) return read(file, **text);
         if (name == "system") return wrong_.push_back({"in", "`system` is a root of its own, and names none", "luban new makes one"}), std::nullopt;
         if (auto preset = subos::preset(name)) return Definition{.environment = std::move(*preset), .wants = {}};
         wrong_.push_back({"in", std::format("there is no environment `{}`, said by {}", name, out_.from.in.by),
                           std::format("direct, branch, confined, a number of a run, or one written in {}", home_.environments().string())});
         return std::nullopt;
+    }
+
+    // A definition that comes with a request is not called what a preset is, or a file of the person's that says
+    // something else: whoever answers a question would take it for that one.
+    bool of_another(const std::string& name, std::string_view text) {
+        const auto theirs = written(home_.environments(), name);
+        if (!theirs) wrong_.push_back(theirs.error());
+        else if (subos::preset(name) || (*theirs && **theirs != text))
+            wrong_.push_back({"in", std::format("`{}` is the name of another environment, and the definition that was brought is not it", name),
+                              "give its file another name, and `name` in it where it states one"});
+        else return false;
+        return true;
     }
 
     void environment(Definition definition) {
@@ -395,6 +417,8 @@ private:
         out_.from.in    = {instead, by};
         out_.from.files = {"", by};
         out_.record     = {};
+        out_.defined    = "a preset";
+        out_.brought.reset();
         environment({.environment = *subos::preset(instead), .wants = {}});
         out_.record.notes.push_back({"in", std::format("is `{}`, not `confined`: {}", instead, why.what), "luban setup"});
     }

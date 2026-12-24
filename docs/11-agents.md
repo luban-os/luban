@@ -91,7 +91,8 @@ asked again it is the same question. `luban may 4 --wait` waits for the answer, 
 question back.
 
 **What is let is what was read.** A question says all that would be done: of a program every word, where it starts and
-whether anything holds it; `luban may 4` shows the whole of it, as `luban run --explain` does. An answer lets that, once,
+whether anything holds it; `luban may 4` shows the whole of it, as `luban run --explain` does: all that the environment
+gives, and who wrote its definition. An answer lets that, once,
 for a time or always. With one word changed, or where the same words come to another environment, it is another question.
 What a run changed is asked about once the run has ended. A question names files and does not hold them: a program is what
 its file is when it starts. What takes more than 4000 bytes to say is not asked. The owner's `luban deny 4` says no, or

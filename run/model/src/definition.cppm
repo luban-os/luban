@@ -30,11 +30,16 @@ struct Definition {
     subos::Environment environment;    // without places
     Wants              wants;
     bool               system { true };    // the directories programs of the host need, and the person's tools
+    std::string        like;               // the preset it begins with
 };
 
 // `files`, `connect`, `tools`, `devices`, `variables` and `copies` of a table.
 Wants read_wants(Written& table);
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name);
+
+// What a definition gives that the preset it is like does not: each kind of it, in words, with what it is of. Nothing
+// about how strong its boundary is, which is said of every environment.
+std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const Definition& definition);
 
 }  // namespace luban::run
 
@@ -97,9 +102,9 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
     Written    file {toml};
     Definition out;
 
-    const auto like = file.word("like").value_or("confined");
-    if (auto known = preset(like)) out.environment = std::move(*known);
-    else file.say("like", std::format("is `{}`, which is no environment to begin with", like), "confined, branch, direct, system, machine");
+    out.like = file.word("like").value_or("confined");
+    if (auto known = preset(out.like)) out.environment = std::move(*known);
+    else file.say("like", std::format("is `{}`, which is no environment to begin with", out.like), "confined, branch, direct, system, machine");
     auto& e = out.environment;
     e.name  = file.word("name").value_or(std::string{name});
     {
@@ -126,6 +131,31 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
     }
     auto wrong = file.problems();
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    return out;
+}
+
+std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const Definition& d) {
+    const auto  like = subos::preset(d.like);
+    const auto& w    = d.wants;
+    std::vector<std::string> written, read;
+    for (const auto& p : w.places) {
+        // The project is there without being named.
+        if (p.at == kProject) continue;
+        const bool elsewhere = !p.from.empty() && !p.from.starts_with(kApart);
+        (p.write && !p.from.starts_with(kApart) ? written : read).push_back(elsewhere ? p.from.substr(p.from.find(':') + 1) : p.at);
+    }
+    if (like && like->changes != subos::Changes::keep && d.environment.changes == subos::Changes::keep) written.push_back("the project itself");
+    std::vector<std::pair<std::string_view, std::vector<std::string>>> out;
+    const auto say = [&](std::string_view kind, std::vector<std::string> what) {
+        if (!what.empty()) out.emplace_back(kind, std::move(what));
+    };
+    say("writes", std::move(written));
+    say("reads", std::move(read));
+    if (like && like->network != subos::Network::all) say("connects to", w.every_host ? std::vector<std::string>{"all"} : w.hosts);
+    say("copies", w.copies);
+    say("passes", w.variables);
+    say("has the tools", w.tools);
+    say("has the devices", w.devices);
     return out;
 }
 

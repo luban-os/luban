@@ -31,6 +31,7 @@ Json explained(const Request& request, Choice& choice, const Home& home) {
     auto out  = to_json(r);
     out["by"] = {{"in", d.in.by}, {"files", d.files.by}, {"agent", d.agent.by}, {"detached", d.detached.by}};
     if (choice.agent) out["as"] = *choice.agent;
+    if (!choice.defined.empty()) out["defined"] = choice.defined;
     if (d.as) out["by"]["as"] = d.as->by;
     if (d.memory) out["by"]["memory"] = d.memory->by;
     if (d.time) out["by"]["time"] = d.time->by;

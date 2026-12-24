@@ -89,6 +89,22 @@ std::string words_of(std::span<const std::string> words) {
     return words | std::views::transform([](const std::string& w) { return word_of(w); }) | std::views::join_with(' ') | std::ranges::to<std::string>();
 }
 
+// Of an environment whose definition came with the request, that whoever asks has written it, and what it gives beyond
+// the one it is like: its name alone reads as one the owner knows.
+std::string written_by_whoever_asks(const Choice& choice) {
+    constexpr std::size_t kShort = 100;    // bytes: more is not read in passing
+    if (!choice.brought) return {};
+    const std::string out  = ", which whoever asks has written";
+    const auto        more = beyond(*choice.brought);
+    if (choice.record.environment.isolation == subos::Isolation::agreed || more.empty()) return out;
+    std::string listed;
+    for (std::size_t i = 0; i < more.size(); ++i)
+        listed += std::format("{}{} {}", i == 0 ? "" : i + 1 == more.size() ? " and " : ", ", more[i].first,
+                              more[i].second | std::views::transform(word_of) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+    if (listed.size() > kShort) return out + std::format(", and which gives more than `{}` (`luban may {}` shows what)", choice.brought->like, kItsNumber);
+    return out + std::format(" and which, beyond `{}`, {}", choice.brought->like, listed);
+}
+
 // What would be started, all of it: whoever lets it lets this.
 std::string all_of(const Choice& choice, bool beside) {
     const auto& r = choice.record;
@@ -98,8 +114,10 @@ std::string all_of(const Choice& choice, bool beside) {
     out += std::format(", in {}", word_of(r.work));
     if (choice.agent) out += std::format(", as agent {}", *choice.agent);
     if (beside) out += ", beside what asks for it and not within that";
-    return out + (r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", r.environment.name)
-                                                                      : std::format(", in `{}`, held to what that gives it", r.environment.name));
+    const auto name = word_of(r.environment.name);
+    out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
+                                                               : std::format(", in `{}`, held to what that gives it", name);
+    return out + written_by_whoever_asks(choice);
 }
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a

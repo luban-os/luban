@@ -26,6 +26,9 @@ struct Question {
     std::uint32_t        ran { 0 };
 };
 
+// Where this stands in what a question says, its number is said.
+inline constexpr std::string_view kItsNumber = "\x01";
+
 // How somebody lets it.
 struct Let {
     std::optional<std::chrono::seconds> lasts;     // from now
@@ -185,6 +188,7 @@ std::expected<void, Problems> Authority::judge(const Act& act, const openas::Act
     if (same != all_.end() && same->state == Question::State::denied)
         return refused(std::string{act.verb.name}, std::format("was denied: question {}", same->id));
     if (same == all_.end()) {
+        for (auto at = what.find(kItsNumber); at != what.npos; at = what.find(kItsNumber)) what.replace(at, kItsNumber.size(), std::to_string(next_));
         if (what.size() > kRead)
             return refused(std::string{act.verb.name}, std::format("needs the owner's word, and is said in {} bytes: nobody reads more than {} before they answer", what.size(), kRead), "put what is long into a file, and ask with its name");
         all_.push_back({.id = next_++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .would = would ? would() : Json{}, .run = run, .asked = now()});
