@@ -172,8 +172,6 @@ Paint paint() {
 
 char mark_of(std::string_view what) { return what == "added" ? 'A' : what == "removed" ? 'D' : what == "attributes" ? 'T' : 'M'; }
 
-std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
-
 // As it is where a program reads it.
 void print_text(std::string_view text, const Paint& paint) {
     const bool read_here = os::terminal::interactive(os::terminal::stream::out);

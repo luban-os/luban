@@ -37,6 +37,7 @@ int give(Json answer, const Steps& next = {});
 // Rows with their columns beneath each other, each cell as it can be read.
 void        table(std::vector<std::vector<std::string>> rows);
 std::string since(std::int64_t from, std::int64_t to);
+std::string count(std::size_t n, std::string_view one);    // `1 file`, `2 files`
 std::string how(const Ending& ending);
 // Who does it, without for whom: `agent dev`.
 std::string who_of(std::string_view actor);
@@ -178,6 +179,8 @@ int show_explained(const Record& record, const Json& told) {
     if (told.contains("missing")) return refuse("this would not run", read_problems(told["missing"]), false);
     return 0;
 }
+
+std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
 
 std::optional<std::string> asked_here(std::string_view question) {
     using namespace mcpplibs::os;

@@ -52,7 +52,6 @@ int done(const Typed& t, const Json& said) { return t.json() ? give(said) : 0; }
 // What an answer says, as a person reads it: in one line, or in those it has.
 std::string word(const Json& of, const char* name) { return legible(of.value(name, std::string{})); }
 std::string text_in(const Json& of, const char* name) { return legible(of.value(name, std::string{}), true); }
-std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
 // What was not done as it was asked, beside the answer and not in it: another program may read that.
 void tell_notes(const Json& said) {
     for (const auto& n : read_problems(said.value("notes", Json::array()))) std::println(std::cerr, "note: {}", line_of(n));

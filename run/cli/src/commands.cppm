@@ -419,7 +419,7 @@ int show(const Typed& t) {
     if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
     if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
-        rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? std::format("{} files, ", *r->branches.front().changed) : "", r->id)
+        rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
                                               : std::string{name_of(r->outcome)}});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});
     if (!r->terminal) rows.push_back({"output", "goes to where it was started, and is not kept"});
