@@ -186,13 +186,15 @@ bool had(const subos::Environment& outer, subos::Environment inner) {
 
 class Choosing {
 public:
-    Choosing(const Home& home, const Request& request, const Before& before) : home_(home), request_(request), before_(before) {}
+    Choosing(const Home& home, const Request& request, const Before& before) : home_(home), request_(request), before_(before) {
+        std::ranges::copy_if(request.through, std::back_inserter(programs_), [](const Through& t) { return t.kernel.empty(); });
+    }
 
     std::expected<Choice, Problems> done() {
         auto sources = sources_of();
         out_.from    = described(sources);
         auto& from   = out_.from;
-        for (const auto& one : request_.through)
+        for (const auto& one : programs_)
             for (const auto& source : of_program(called(one.command.front()))) add(from.needs, source.asked.needs);
         // An agent that is asked for in one that is confined is confined, where nobody says another.
         if (held_within() && (from.in.by == kOfAgents || from.in.by == kOfThisAgent || from.in.by == kKnown)) from.in.value = "confined";
@@ -240,7 +242,7 @@ public:
         r.path      = path_;
         r.arguments = request_.arguments.empty() ? std::vector{path_} : request_.arguments;
         r.may = request_.may;
-        r.through   = request_.through;
+        r.through   = programs_;
         r.work      = request_.work;
         r.files     = from.files.value;
         r.hide_secrets_in = secrets_hidden();
@@ -333,6 +335,11 @@ private:
     void environment(Definition definition) {
         auto& from = out_.from;
         auto& e    = out_.record.environment = definition.environment;
+        if (e.kernel == subos::Kernel::outer && programs_.size() != request_.through.size()) {
+            e.kernel    = subos::Kernel::own_linux;
+            e.isolation = subos::Isolation::separate;
+            out_.record.notes.push_back({"kernel", std::format("is a Linux of the run's own: {} is a program for Linux, which this system does not start", typed()), {}});
+        }
         if (from.files.value.empty()) from.files.value = e.changes == subos::Changes::keep ? "original" : "branch";
         const bool branched = from.files.value == "branch", only_named = e.isolation != subos::Isolation::agreed;
         if (!branched && from.files.value != "original") {
@@ -354,7 +361,7 @@ private:
             .home    = home_.person_home,
             .typed   = typed(),
             .program = request_.path,
-            .through = request_.through | std::views::transform([](const Through& t) { return t.command.front(); }) | std::ranges::to<std::vector<std::string>>(),
+            .through = programs_ | std::views::transform([](const Through& t) { return t.command.front(); }) | std::ranges::to<std::vector<std::string>>(),
             .luban   = luban_files(),
             .cache   = loaders_cache(home_.person_home),
             .door    = home_.door(before_.id).string(),
@@ -545,6 +552,7 @@ private:
     const Home&    home_;
     const Request& request_;
     const Before&  before_;
+    std::vector<Through> programs_;    // what starts the run's, but for a kernel
     Choice         out_;
     std::string    path_ {request_.path};
     Problems       wrong_;
@@ -590,7 +598,8 @@ std::expected<Choice, Problems> choose(const Home& home, const Request& request,
     auto named = request;
     if (const auto* within = before.parent ? before.parent : before.asker) {
         for (auto* path : {&named.path, &named.work}) *path = at_its_name(*within, std::move(*path));
-        for (auto& one : named.through) one.command.front() = at_its_name(*within, std::move(one.command.front()));
+        for (auto& one : named.through)
+            if (!one.command.empty()) one.command.front() = at_its_name(*within, std::move(one.command.front()));
     }
     auto choice = Choosing{home, named, before}.done();
     if (choice) choice->asked = std::move(named);

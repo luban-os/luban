@@ -114,12 +114,13 @@ std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, con
         if (held == places.held.end() || !held->directory.valid()) return refused(p.at, "was given no directory");
         auto whole = p.write ? beneath(held->directory, ".") : only_read(held->directory);
         if (!whole.valid()) return refused(p.at, "cannot be shared with the machine: its directory cannot be opened");
-        out.push_back({p.at, {}, p.write, std::move(whole)});
+        const auto at = in_a_machine(p.at);
+        out.push_back({at, {}, p.write, std::move(whole)});
         if (!p.write) continue;
         for (const auto& path : p.read_only) {
             auto part = only_read(beneath(held->directory, path));
             if (!part.valid()) return refused(p.at + "/" + path, "has no directory of its own there to hold");
-            out.push_back({p.at + "/" + path, {}, false, std::move(part)});
+            out.push_back({at + "/" + path, {}, false, std::move(part)});
         }
     }
     std::ranges::stable_sort(out, {}, &Shared::at);
@@ -142,6 +143,19 @@ std::string person() {
     return number("-u") + ":" + number("-g");
 }
 
+// What a program there is told where this system is no Linux: what the environment names, and what its terminal and its
+// language are. All else speaks of this system's programs and places.
+std::vector<std::string> meant_there(const Record& record, const Home& home, std::vector<std::string> variables) {
+    static constexpr std::string_view kAlso[] = {"TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE", "TZ"};
+    std::erase_if(variables, [&](const std::string& v) {
+        const auto name = v.substr(0, v.find('=', 1));
+        return !std::ranges::contains(kAlso, name) && !std::ranges::contains(record.keys, name);
+    });
+    variables.push_back(std::format("PATH={}/usr/local/bin:/usr/bin:/bin", record.tools.empty() ? std::string{} : in_a_machine(record.tools) + ":"));
+    if (!home.person_home.empty()) variables.push_back("HOME=" + in_a_machine(home.person_home));
+    return variables;
+}
+
 // The file `first` (openkal-linux, src/first.cpp): what is mounted, who the program is, and its words. A path or a
 // word with a line's end cannot be said.
 std::expected<std::string, Problems> first_of(const Record& record, const Home& home, const std::vector<Shared>& shared,
@@ -157,9 +171,9 @@ std::expected<std::string, Problems> first_of(const Record& record, const Home& 
     for (const auto& s : shared)
         if (const auto said = say(std::format("place {} {}", s.tag, s.write ? "rw" : "ro"), s.at); !said) return std::unexpected(said.error());
     std::vector<std::pair<std::string_view, std::string>> rest;
-    rest.emplace_back("in", record.work.empty() ? std::string{"/"} : record.work);
+    rest.emplace_back("in", record.work.empty() ? std::string{"/"} : in_a_machine(record.work));
     rest.emplace_back("with PATH=/usr/bin:/bin", "");
-    if (!home.person_home.empty()) rest.emplace_back("with", "HOME=" + home.person_home);
+    if (!home.person_home.empty()) rest.emplace_back("with", "HOME=" + in_a_machine(home.person_home));
     if (!cache.empty()) rest.emplace_back("with", std::format("{}={}", kLoadersCache, cache));
     for (auto& [key, value] : rest) {
         if (value.empty()) out += std::format("{}\n", key);
@@ -309,6 +323,8 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     // Has it started in the machine. A program that did not start is `{"not_started", "found"}`.
     std::expected<Json, std::string> start_in(const std::shared_ptr<Program>& one, Json with) {
         with["number"] = one->number;
+        for (const auto* name : {"path", "work"})
+            if (const auto said = with.find(name); said != with.end() && said->is_string()) *said = in_a_machine(said->get<std::string>());
         {
             const std::scoped_lock held{lock};
             programs.insert_or_assign(one->number, one);
@@ -553,7 +569,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     if (!shared) return std::unexpected(std::move(shared.error()));
     const auto owner = person();
     std::string cache;
-    if (const auto at = loaders_cache(home.person_home); !at.empty() && std::ranges::contains(*shared, at, &Shared::at)) cache = at;
+    if (const auto at = loaders_cache(home.person_home); of.of_a_linux && !at.empty() && std::ranges::contains(*shared, at, &Shared::at)) cache = at;
 
     // What the machine starts with: the loader as its first program, and in a share of its own what that one starts.
     const auto first = state->directory / "first";
@@ -661,7 +677,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
             s->changed.notify_all();
         });
 
-    state->variables = std::move(variables);
+    state->variables = of.of_a_linux ? std::move(variables) : meant_there(record, home, std::move(variables));
     state->offer();
 
     Machinery made_of {.kernel = kal_handle{kal::kind::file, kernel->handle()}, .files = kal_handle{kal::kind::file, initrd->handle()},

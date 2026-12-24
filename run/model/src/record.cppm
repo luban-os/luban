@@ -64,10 +64,12 @@ enum class Outcome : std::uint8_t {
     dropped
 };
 
-// One that starts another program: the run's, or the one before it.
+// One that starts another program: the run's, or the one before it. Or a kernel the environment has to have for that; that is
+// asked for, and of a run that is there its environment says it.
 struct Through {
     std::string              name;       // the runner's
     std::vector<std::string> command;    // its file, and its own arguments
+    std::string              kernel {};  // or `linux`
     bool operator==(const Through&) const = default;
 };
 // A program as the kernel is asked for it.
@@ -300,7 +302,10 @@ bool Record::happen(Happened what) {
 
 Json to_json(std::span<const Through> through) {
     Json out = Json::array();
-    for (const auto& one : through) out.push_back({{"name", one.name}, {"command", one.command}});
+    for (const auto& one : through) {
+        out.push_back({{"name", one.name}, {"command", one.command}});
+        if (!one.kernel.empty()) out.back()["kernel"] = one.kernel;
+    }
     return out;
 }
 
@@ -312,7 +317,8 @@ std::vector<Through> read_through(const Json& json) {
             Reading r {one};
             r.take("name", t.name);
             r.take("command", t.command);
-            if (!t.command.empty()) out.push_back(std::move(t));
+            r.take("kernel", t.kernel);
+            if (t.command.empty() != t.kernel.empty()) out.push_back(std::move(t));
         }
     return out;
 }

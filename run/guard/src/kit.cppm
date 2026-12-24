@@ -1,6 +1,7 @@
-// luban.run.kit: what a machine is made of, found on this system: the loader that is running this program, which is
-// the machine's first program and starts luban-init, a Linux kernel, `mvm` and a processors' provider, and a program that makes
-// terminals inside. What is missing is said with what brings it.
+// luban.run.kit: what a machine is made of, found on this system: a loader of images for Linux, which is the machine's
+// first program and starts luban-init, a Linux kernel, `mvm` and a processors' provider, and a program that makes terminals
+// inside. On a Linux the loader is the one that is running this program; elsewhere a package of luban has the two Linux
+// programs in the directory `machine` beside its images. What is missing is said with what brings it.
 export module luban.run.kit;
 
 import std;
@@ -9,11 +10,12 @@ export import luban.run.asking;
 export namespace luban::run {
 
 struct Kit {
-    std::string loader, image;       // okrun, and luban-init's image
+    std::string loader, image;       // okrun ($LUBAN_LOADER where this system is no Linux), and luban-init's image
     std::string kernel;              // $LUBAN_KERNEL, else the newest installed package linux-kernel-virt
     std::string mvm, provider;       // $LUBAN_MVM and $LUBAN_PROVIDER, else beside the loader, installed, or on PATH
     std::string terminal;            // $LUBAN_TERMINAL, else found so, one file that needs no other; empty: none, and programs have pipes
     bool        mvm_is_an_image { true };
+    bool        of_a_linux { true }; // this system is one: its programs, variables and names mean the same in the machine
 };
 
 // `said`: the variables of the person who asks, where the run is a person's own; else empty. `person`: their
@@ -129,13 +131,21 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     const auto loader = os::env::loader();
     const auto image  = os::env::image();
     if (!loader || !image) return refused("a machine", "is made by luban as it is released: an image and its loader", "install luban's package");
-    out.loader = plain(loader->string());
-    out.image  = file_of(Part::init);
-    if (!stands_alone(out.loader))
+    out.loader     = plain(loader->string());
+    out.image      = file_of(Part::init);
+    out.of_a_linux = kind_of(out.loader).value_or(Kind{}).system == "Linux";
+
+    Problems missing;
+    const auto of_the_machine = fs::path{out.image}.parent_path() / "machine";
+    if (!out.of_a_linux) {
+        out.loader = plain(find.set("LUBAN_LOADER").value_or((of_the_machine / "okrun").string()));
+        if (!there(out.loader))
+            missing.push_back({"a machine", std::format("needs a loader of images for Linux, and {} is not there", out.loader), "name okrun for Linux in LUBAN_LOADER"});
+    }
+    if (there(out.loader) && !stands_alone(out.loader))
         return refused("a machine", std::format("cannot be given the loader {}: it needs the system's C library", out.loader),
                        "xlings install okrun");
 
-    Problems missing;
     if (const auto named = find.set("LUBAN_KERNEL")) out.kernel = plain(*named);
     else
         for (const auto& version : find.installed(kKernelPackage)) {
@@ -155,11 +165,13 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     if (!there(out.mvm))
         missing.push_back({"a machine", "needs mvm, which is not here", "put it beside the loader, or name it in LUBAN_MVM"});
     else out.mvm_is_an_image = kind_of(out.mvm).value_or(Kind{}).form == Form::image;
-    out.provider = program("LUBAN_PROVIDER", "openhal-cpu-kvm", {"openhal-cpu-kvm"});
+    // One for each system's hypervisor, and a package has the one that is its system's.
+    out.provider = program("LUBAN_PROVIDER", "openhal-cpu", {"openhal-cpu-kvm", "openhal-cpu-hvf", "openhal-cpu-whp.exe"});
     if (!there(out.provider))
-        missing.push_back({"a machine", "needs a processors' provider (openhal-cpu-kvm), which is not here",
+        missing.push_back({"a machine", "needs a processors' provider (openhal-cpu-kvm, -hvf or -whp, as the system is), which is not here",
                            "put it beside the loader, or name it in LUBAN_PROVIDER"});
-    out.terminal = program("LUBAN_TERMINAL", "openhal-terminal", {"openhal-terminal"});
+    out.terminal = out.of_a_linux ? program("LUBAN_TERMINAL", "openhal-terminal", {"openhal-terminal"})
+                                  : plain(find.set("LUBAN_TERMINAL").value_or((of_the_machine / "openhal-terminal").string()));
     // In the machine it has no other program to load it.
     if (!there(out.terminal) || !stands_alone(out.terminal)) out.terminal.clear();
     if (!missing.empty()) return std::unexpected(std::move(missing));

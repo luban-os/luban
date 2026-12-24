@@ -218,6 +218,12 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
         auto made = Machine::start(home, manager, record, places, with_the_cache(tell(with_tools(std::move(variables), record.tools, only_named(record)))), notes);
         if (!made) return std::unexpected(Refusal{kFailed, std::move(made.error())});
         machine = std::move(*made);
+        for (const auto& p : record.environment.places) {
+            const auto where = in_a_machine(p.at);
+            if (where == p.at || p.from.starts_with("luban:")) continue;
+            elsewhere.emplace(p.at, where);
+            if (std::ranges::contains(record.branches, p.at, &Branch::at)) std::println(std::cerr, "luban: run {} works on {} at {}: a Linux has no drives", record.id, p.at, where);
+        }
         return machine->unit();
     }
     auto opened = open_in(record.environment, places, notes);

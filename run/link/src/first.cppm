@@ -26,6 +26,9 @@ inline constexpr std::chrono::milliseconds kInsideEnds {250}, kInsideTold {500};
 inline constexpr std::string_view kWithinStart = "within/start", kWithinWait = "within/wait", kWithinStop = "within/stop",
                                   kWithinResize = "within/resize", kWithinEnd = "within/end";
 inline constexpr std::string_view kMachineReady = "machine/ready", kMachineStream = "machine/stream", kMachineConnect = "machine/connect";
+// The name a machine's Linux has for a path of this system: one that begins with a drive lies beneath `/mnt` there, as
+// `C:/work` at `/mnt/c/work`. Every other is the same.
+std::string in_a_machine(std::string_view path);
 // Where a machine has what its first program is given, and where the programs inside find their luban.
 inline constexpr std::string_view kWithinGiven = "/.first", kWithinDirectory = "/dev/shm/luban";
 inline constexpr std::string_view kWithinTerminal = "openhal-terminal";    // the maker of terminals, among what is given
@@ -35,6 +38,12 @@ inline constexpr std::string_view kWithinTerminal = "openhal-terminal";    // th
 module :private;
 
 namespace luban::run {
+
+std::string in_a_machine(std::string_view path) {
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    if (path.size() < 2 || path[1] != ':' || !letter(path[0]) || (path.size() > 2 && path[2] != '/')) return std::string{path};
+    return std::format("/mnt/{}{}", static_cast<char>(path[0] | 0x20), path.size() == 3 ? std::string_view{} : path.substr(2));
+}
 
 std::string hosts_word(const Record& r) { return r.environment.network == subos::Network::named ? "hosts" : "none"; }
 

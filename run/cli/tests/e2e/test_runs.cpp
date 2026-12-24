@@ -420,6 +420,10 @@ UTest Run__AProgramOfAnotherSystemIsStartedByItsRunner{"Run.AProgramOfAnotherSys
     expect(r.actor.starts_with("program:tool"));
     expect(luban({"ps", "--all"}).out.contains("tool one two") && luban({"show", std::to_string(r.id)}).out.contains("mine  (")) << "and what starts it is said where it is asked for";
     expect(luban({"run", "--explain", tool}).out.contains("mine  ("));
+    // One that is a kernel gives the run a machine: its files are on the branch they would be on, and it is told why.
+    std::ofstream{luban.home.runners() / "mine.toml"} << "runs = [\"openbsd-x86_64\"]\non = \"ok\"\nkernel = \"linux\"\n";
+    const auto kernel = luban({"run", "--explain", tool});
+    expect(eq(kernel.status, 0) && kernel.out.contains("a Linux of its own") && kernel.out.contains("is a program for Linux")) << kernel.out << kernel.err;
     // What is written wrong is said, and nothing is started.
     std::ofstream{luban.home.runners() / "mine.toml"} << "runs = [\"openbsd-x86_64\"]\nprogramme = \"x\"\n";
     const auto wrong = luban({"run", tool});

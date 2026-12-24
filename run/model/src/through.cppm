@@ -9,8 +9,9 @@ export import luban.run.runners;
 
 export namespace luban::run {
 
-// For whoever asks for a run: the file is read, and the runners' programs are looked for, where they are. Nothing where
-// the system starts the file itself, and where nothing that is here does; what a person has written wrong is said.
+// For whoever asks for a run: the file is read, and the runners' programs are looked for, where they are; a kernel of its own
+// is said where nothing else starts it. Nothing where the system starts the file itself, and where nothing that is here
+// does; what a person has written wrong is said.
 std::expected<std::vector<Through>, Problems> through_here(const std::string& file, const std::optional<Home>& home);
 
 // What would start such a file, for a person who is told that nothing does.
@@ -80,10 +81,14 @@ std::expected<std::vector<Through>, Problems> through_here(const std::string& fi
     Problems wrong;
     const auto all = runners(home, wrong);
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
-    const auto found = way(format, format_here(), all, [](const Runner& r) { return program_of(r).has_value(); });
+    const auto found = way(format, format_here(), all, [](const Runner& r) { return r.kernel == "linux" || program_of(r).has_value(); });
     if (!found) return out;
+    // What a machine starts there it has to find there: a runner of this system's is none of its programs.
+    if (found->size() > 1 && std::ranges::any_of(*found, [](const Runner& r) { return !r.kernel.empty(); })) return out;
     for (const auto& r : *found) {
-        out.push_back({r.name, {*program_of(r)}});
+        out.push_back({.name = r.name, .command = {}, .kernel = r.kernel});
+        if (!r.kernel.empty()) continue;
+        out.back().command.push_back(*program_of(r));
         out.back().command.append_range(r.program | std::views::drop(1));
     }
     return out;
@@ -111,8 +116,8 @@ std::string what_would(const Kind& kind, const std::optional<Home>& home) {
         }
     }
     if (!kernel.empty())
-        return std::format("{}a {} of its own would run it, and luban makes no machine for a program on this system yet",
-                           names.empty() ? "" : names + " on ", kernel);
+        return std::format("{} in a {} of its own would run it, which finds none of this system's programs: state an environment with `kernel = \"{}\"` and what it needs",
+                           names, kernel, kernel);
     return std::format("{} would start it{}{}", names, install.empty() ? "" : ": xlings install", install);
 }
 
