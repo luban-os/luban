@@ -97,7 +97,8 @@ A run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by th
 What an environment is, and what holds it, is subos's (`luban.subos-core`); `model/src/surroundings.cppm` says what a
 confined one is given, `facts.cppm` what is known of systems, programs and runners, as TOML. For `kernel = "linux"` the
 guard starts `mvm` in a confined environment that holds the shared directories, and the loader with `luban-init` inside
-as the machine's first program (`guard/src/machine.cppm`, `init/src/within.cppm`).
+as the machine's first program (`guard/src/machine.cppm`, `init/src/within.cppm`). Where the system is no Linux, that loader
+is a package's own for the machine, and the runner of programs for Linux is this kernel (`guard/src/kit.cppm`).
 
 ## An environment from an edition
 

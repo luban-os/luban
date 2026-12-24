@@ -110,6 +110,10 @@ goes wrong in the program that runs the machine is held to those places as well.
 `[bounds]` states nothing, and its first program starts about half a second after it was asked for. It ends with that
 program, and starts no runs of its own yet.
 
+On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
+runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
+others. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.
+
 ## What a program needs
 
 `~/.luban/programs/<name>.toml` says what holds each time a program of that name runs; `--from <file>` says the same
@@ -135,7 +139,7 @@ programs here. Which that is follows from the file; the run is the program's, wi
 | A program for | on Linux | on macOS | on Windows |
 |---|---|---|---|
 | openkal (`.oke`) | the loader | the loader | the loader |
-| Linux | the system; on x86_64 that of another processor by `qemu` | not yet | not yet |
+| Linux | the system; on x86_64 that of another processor by `qemu` | a Linux of the run's own, for this processor | a Linux of the run's own, for this processor |
 | Windows | `wine`, on x86_64 | not yet | the system |
 
 `~/.luban/runners/<name>.toml` states one of one's own:
@@ -220,7 +224,7 @@ do what are in [Agents](11-agents.md).
 |---|---|---|---|
 | a branch at the project's own path | after `luban setup` on systems that restrict user namespaces | at another path | at another path |
 | `confined` | the same | refused where a person asks for it; agents run on a `branch`, the admin `direct` | the same as on macOS |
-| another kernel | on x86_64, with `/dev/kvm` | not yet | not yet |
+| another kernel | with `/dev/kvm` | with Apple silicon and macOS 15; not tried on a real Mac yet | on x86_64, with the Windows Hypervisor Platform switched on |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 
 ## Luban's own services
