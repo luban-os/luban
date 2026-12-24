@@ -44,7 +44,7 @@ mcpplibs.os         = "0.4.22"
 mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libc"] }
 nlohmann.json       = "3.12.0"
 openlifa.openas     = "0.2.1"
-openlifa.openhal    = { git = "https://github.com/openlifa/openhal.git", rev = "6d2028789f0764d66e1e74a5f6ea358bd94aacc5" }   # 0.6.0, until it is indexed (D70)
+openlifa.openhal    = { git = "https://github.com/openlifa/openhal.git", rev = "6459665b616d2f55ad907c8d35cb93a812034aff" }   # 0.6.0, until it is indexed (D70)
 luban-test-support  = { path = "tests/support" }
 luban-system  = { path = "os/system" }
 luban-cli     = { path = "os/cli" }
@@ -64,4 +64,4 @@ luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2b
 luban.term      = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
 openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }   # openlifa (D83)
 luban.i18n      = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "459da52dead69db1cecbca812fb122e82d7c9503" }
+openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "33946c743b576b933ace5eb8bb7c23aea2df05a5" }

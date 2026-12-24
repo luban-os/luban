@@ -19,8 +19,8 @@ luban.subos = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb
 luban-service = { path = "../service" }
 opensal-wlr = { path = "../../adapters/opensal-wlr" }
 opensal.opensal   = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6d2028789f0764d66e1e74a5f6ea358bd94aacc5" }   # 0.6.0, until it is indexed (D70)
-openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "459da52dead69db1cecbca812fb122e82d7c9503" }
+openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6459665b616d2f55ad907c8d35cb93a812034aff" }   # 0.6.0, until it is indexed (D70)
+openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "33946c743b576b933ace5eb8bb7c23aea2df05a5" }
 luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
 luban.telemetry = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
 
