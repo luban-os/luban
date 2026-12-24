@@ -165,10 +165,9 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     if (!there(out.mvm))
         missing.push_back({"a machine", "needs mvm, which is not here", "put it beside the loader, or name it in LUBAN_MVM"});
     else out.mvm_is_an_image = kind_of(out.mvm).value_or(Kind{}).form == Form::image;
-    // One for each system's hypervisor, and a package has the one that is its system's.
-    out.provider = program("LUBAN_PROVIDER", "openhal-cpu", {"openhal-cpu-kvm", "openhal-cpu-hvf", "openhal-cpu-whp.exe"});
+    out.provider = program("LUBAN_PROVIDER", "openhal-cpu", {"openhal-cpu", "openhal-cpu.exe"});
     if (!there(out.provider))
-        missing.push_back({"a machine", "needs a processors' provider (openhal-cpu-kvm, -hvf or -whp, as the system is), which is not here",
+        missing.push_back({"a machine", "needs a processors' provider, openhal-cpu, which is not here",
                            "put it beside the loader, or name it in LUBAN_PROVIDER"});
     out.terminal = out.of_a_linux ? program("LUBAN_TERMINAL", "openhal-terminal", {"openhal-terminal"})
                                   : plain(find.set("LUBAN_TERMINAL").value_or((of_the_machine / "openhal-terminal").string()));

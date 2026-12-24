@@ -39,9 +39,8 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "0cd9f6c71a8d262113dc795e4eeb98084d5d4550" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "f132236d59b7465b6f5af3f04d0fafb7edeaef0c" }
-luban.xfs-names  = { git = "https://github.com/luban-os/xfs.git", rev = "f132236d59b7465b6f5af3f04d0fafb7edeaef0c" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "5ecd4b87996bd3ec9332ee9ecd96c7c8d92885d2" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "adc326d450e14b5ec7cd02f5ba6f3481b8445052" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "a181d543dceccda849e536674c383f1e9979bcbd" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2f48ad443316dfb0c9cc428d93a799fc9f541a85" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }

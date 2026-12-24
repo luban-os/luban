@@ -14,9 +14,8 @@
 #
 # A run whose environment is another kernel's needs, beside the loader (modules/machine/src/kit.cppm):
 #   bin/mvm.oke           the machine's program (tools/ci/mvm.sh), taken from beside <luban.oke>
-#   bin/openhal-cpu-kvm   the processors' provider (luban-os/ohal) of this system: -kvm on Linux, static and linked with
-#                         glibc (it includes linux/landlock.h, which the musl toolchain's kernel headers, 4.19, do not
-#                         have), -hvf on macOS, signed for its hypervisor, -whp on Windows
+#   bin/openhal-cpu       the processors' provider (luban-os/ohal), over this system's hypervisor: on Linux static and by
+#                         whichever C library the build of its processor takes, on macOS signed for the hypervisor
 #   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals
 #                         (tools/ci/machine.sh), taken from beside <luban.oke>
 # The Linux itself is a package of its own, linux-kernel-virt.
@@ -56,9 +55,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 arch=$(uname -m); [[ "$arch" == arm64 ]] && arch=aarch64
 exe=; target=
 case "$(uname -s)" in
-    Linux)  plat="linux-$arch"; target="$arch-linux-musl"; provider=cpu-kvm ;;
-    Darwin) plat=macosx-arm64; provider=cpu-hvf ;;
-    MINGW*|MSYS*|CYGWIN*) plat=windows-x86_64; exe=.exe; provider=cpu-whp ;;
+    Linux)  plat="linux-$arch"; target="$arch-linux-musl" ;;
+    Darwin) plat=macosx-arm64 ;;
+    MINGW*|MSYS*|CYGWIN*) plat=windows-x86_64; exe=.exe ;;
     *) fail "unknown host $(uname -s)" ;;
 esac
 python=python3; [[ -z "$exe" ]] || python=python
@@ -116,10 +115,10 @@ ohal_program() {    # package, the target's directory under target/, mcpp's opti
 }
 if [[ -n "$target" ]]; then
     ohal_program terminal "$target" --target "$target"
-    ohal_program "$provider" "" --static    # by whichever C library the build of this processor takes
+    ohal_program cpu "" --static    # by whichever C library the build of this processor takes
 else
     ohal_program terminal ""
-    ohal_program "$provider" ""
+    ohal_program cpu ""
 fi
 [[ "$plat" != macosx-* ]] || bash "$ohal/tools/sign-macos.sh" "${built[1]}"
 

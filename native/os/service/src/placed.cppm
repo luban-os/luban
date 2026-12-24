@@ -83,7 +83,7 @@ std::expected<void, std::string> place_luban(const fs::path& native, const fs::p
     const auto images = images_of(here);
     if (!loader || !record || !images) return put(beside("luban").value_or(native), bin / "luban");
     // What starts the others comes last, so `luban` is never a name with something missing behind it.
-    for (const auto name : {"mvm.oke", "openhal-cpu-kvm", "openhal-terminal"})
+    for (const auto name : {"mvm.oke", "openhal-cpu", "openhal-terminal"})
         if (const auto file = beside(name))
             if (auto placed = put(*file, bin / name); !placed) return placed;
     for (const auto name : kImages)

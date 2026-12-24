@@ -19,7 +19,6 @@ luban.ipc                  = { path = "../ipc" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 luban.subos-core.workspace = true
-luban.xfs-names.workspace  = true
 luban.xfs.workspace        = true
 
 [dev-dependencies]

@@ -9,7 +9,7 @@ kernel=6.12.112-r3
 bash tools/ci/mvm.sh "$work/images" x86_64
 
 bash tools/ci/terminal.sh "$work/ohal"
-(cd "$work/ohal" && mcpp build -p cpu-kvm --profile dist)
+(cd "$work/ohal" && mcpp build -p cpu --profile dist)
 
 xlings install -y "linux-kernel-virt@$kernel"
 
@@ -26,7 +26,7 @@ terminal=$(found "maker of terminals" "$work/ohal/target" -type f -name openhal-
 {
   echo "LUBAN_KERNEL=$(found kernel "$HOME/.xlings/data/xpkgs/xim-x-linux-kernel-virt/$kernel" -type f -name vmlinuz)"
   echo "LUBAN_MVM=$work/images/x86_64/programs/mvm.oke"
-  echo "LUBAN_PROVIDER=$(found provider "$work/ohal/target" -type f -name openhal-cpu-kvm -path '*/bin/*')"
+  echo "LUBAN_PROVIDER=$(found provider "$work/ohal/target" -type f -name openhal-cpu -path '*/bin/*')"
   echo "LUBAN_TERMINAL=$terminal"
   echo "RUN_TEST_LOADER=$(found okrun "$okrun" -type f -path '*/bin/okrun')"
   echo "LUBAN_E2E_MACHINE=1"

@@ -57,9 +57,9 @@ for file in luban-init.oke luban-service.oke luban-agent.oke; do
 done
 # What makes a machine: where the system is no Linux, the machine's own programs as well.
 case "$(uname -s)" in
-    Linux)  parts=(bin/openhal-cpu-kvm) ;;
-    Darwin) parts=(bin/openhal-cpu-hvf "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
-    *)      parts=(bin/openhal-cpu-whp.exe "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
+    Linux)  parts=(bin/openhal-cpu) ;;
+    Darwin) parts=(bin/openhal-cpu "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
+    *)      parts=(bin/openhal-cpu.exe "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
 esac
 for file in bin/mvm.oke "${parts[@]}"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"

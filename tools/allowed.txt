@@ -41,7 +41,6 @@ depend luban.agentsys
 in modules/provision
 import luban.xfs*
 depend luban.xfs
-depend luban.xfs-names
 in apps/luban-service
 import luban.xfs*
 depend luban.xfs
@@ -49,7 +48,6 @@ in mcpp.toml
 depend luban.mvm
 depend luban.agentsys
 depend luban.xfs
-depend luban.xfs-names
 # The cases read what the agents' service answers.
 in apps/luban/tests
 import luban.agentsys*
