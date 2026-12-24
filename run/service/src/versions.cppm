@@ -156,10 +156,10 @@ std::mutex& Versions::one_at_a_time(const std::string& at) {
     return looking_[at];
 }
 
-// The directory of that name in the system.
+// The directory of that name in the system, as the system finds it: a person said it.
 xfs::Result<xfs::Directory> named_directory(std::string_view name) {
     const auto at = kal::fs::locate(name.data(), name.size());
-    return xfs::open_directory(at.base, name.substr(at.rest));
+    return xfs::open_directory(xfs::trusted(at.base), name.substr(at.rest));
 }
 
 // The name a directory has in the system; none where the handle is all there is of it.
@@ -249,15 +249,15 @@ Answer Versions::look(const Question& q, Handles&, Handles&) {
         Json one {{"at", p.at}, {"known", last->has_value()}};
         if (!*last) {
             std::uint64_t files = 0, bytes = 0;
-            const auto name = kal::fs::locate(p.at.data(), p.at.size());
-            std::vector<std::string> todo {std::string{std::string_view{p.at}.substr(name.rest)}};
-            while (name.base.h != 0 && !todo.empty()) {
+            const auto top = named_directory(p.at);
+            std::vector<std::string> todo(top ? 1 : 0);
+            while (!todo.empty()) {
                 const auto directory = std::move(todo.back());
                 todo.pop_back();
-                const auto names = xfs::list(name.base, directory);
+                const auto names = xfs::list(top->get(), directory);
                 if (!names) continue;    // recording says what cannot be read
                 for (const auto& [entry, info] : *names) {
-                    if (info.node == xfs::Node::directory) todo.push_back(directory + "/" + entry);
+                    if (info.node == xfs::Node::directory) todo.push_back(directory.empty() ? entry : directory + "/" + entry);
                     else ++files, bytes += info.size;
                 }
             }
@@ -390,13 +390,15 @@ Json Versions::of_git(const Question& q) {
     const auto& top  = q.places.front();
     const auto  work = top.hidden.empty() ? std::unexpected(Problems{}) : working(q.run, top.at);
     if (!work) return Json::array();
-    // The repository is in the project, or in another directory that is branched, which a file there names; by directories
-    // themselves, for a link may lead anywhere.
-    auto git = beneath(given((*work)->directory()), ".git");
-    if (const auto info = xfs::look((*work)->directory(), ".git"); info && info->node == xfs::Node::file && info->size < 4096) {
-        const auto text  = xfs::read_text((*work)->directory(), ".git");
-        const auto named = text ? named_in(*text, top.at) : std::nullopt;
-        const auto in    = std::ranges::find_if(q.places, [&](const Place& p) { return named && subos::below(*named, p.at).has_value(); });
+    // The repository is in the project, or in another directory that is branched, which a file or a link there names.
+    const auto                 here = (*work)->directory();
+    const auto                 info = xfs::look(here, ".git");
+    std::optional<std::string> named;
+    if (info && info->node == xfs::Node::link) named = xfs::read_link(here, ".git").transform([&](std::string to) { return beneath(std::move(to), top.at); }).value_or("");
+    if (info && info->node == xfs::Node::file && info->size < 4096) named = named_in(xfs::read_text(here, ".git").value_or(""), top.at).value_or("");
+    auto git = beneath(given(here), ".git");
+    if (named) {
+        const auto in    = std::ranges::find_if(q.places, [&](const Place& p) { return subos::below(*named, p.at).has_value(); });
         const auto other = in == q.places.end() ? std::unexpected(Problems{}) : working(q.run, in->at);
         if (!other) return Json::array();
         const auto rest = *subos::below(*named, in->at);

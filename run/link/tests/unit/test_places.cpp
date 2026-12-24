@@ -53,6 +53,30 @@ UTest Places__ADirectoryIsOpenedByItsName{"Places.ADirectoryIsOpenedByItsName", 
     expect(there > 0 && !open_directory("/there/is/none").valid() && !open_directory("").valid());
 }};
 
+// What somebody else may write in is reached from directory to directory, and what a link leads to is not.
+UTest Places__WhatALinkLeadsToIsNotBeneath{"Places.WhatALinkLeadsToIsNotBeneath", tag{"run"}, clause{"RUN-NEVER-MORE"}, [] {
+    namespace fs = std::filesystem;
+    const auto top = temp_dir() / "beneath";
+    fs::create_directories(top / "in/deep");
+    fs::create_directories(top / "out");
+    std::ofstream{top / "in/deep/file", std::ios::binary} << "0123456789";
+    std::ofstream{top / "out/file", std::ios::binary} << "outside";
+    const auto in   = open_directory((top / "in").string());
+    const auto text = [&](std::string_view path, std::size_t most) {
+        const auto end = end_of((top / "in").string(), path, most);
+        return end ? std::format("{}{}", end->text, end->whole ? "." : "") : std::string{"nothing"};
+    };
+    expect(eq(text("deep/file", 100), "0123456789.") && eq(text("deep/file", 10), "0123456789.") && eq(text("deep/file", 4), "6789") && eq(text("deep", 4), "nothing") && eq(text("deep/none", 4), "nothing"));
+    expect(beneath(in, "deep").valid() && beneath(in, ".").valid() && !beneath(in, "deep/file").valid() && !beneath(in, "made/here").valid());
+    expect(beneath(in, "made/here", true).valid() && fs::is_directory(top / "in/made/here") && beneath(in, "made/here").valid());
+    std::error_code wrong;
+    fs::create_directory_symlink(top / "out", top / "in/way", wrong);
+    if (!wrong) fs::create_symlink(top / "out/file", top / "in/one", wrong);
+    if (wrong) skip("this system makes no link here: " + wrong.message());
+    expect(eq(text("way/file", 100), "nothing") && eq(text("one", 100), "nothing"));
+    expect(!beneath(in, "way").valid() && !beneath(in, "way/made", true).valid() && !fs::exists(top / "out/made"));
+}};
+
 // What this system does not hold is said with what a person types or writes, once for several of a kind.
 UTest Places__WhatIsMissingIsSaidInAPersonsWords{"Places.WhatIsMissingIsSaidInAPersonsWords", tag{"run"}, clause{"RUN-REFUSED"}, [] {
     const subos::Environment e {.name = "strict", .places = {{.at = "/p", .from = "host:/p"}}, .network = subos::Network::named, .hosts = {"example.org"},

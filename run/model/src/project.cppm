@@ -11,7 +11,10 @@ import luban.run.record;
 export namespace luban::run {
 
 struct Project {
-    std::vector<std::string> directories;    // each at its own name; the first is the project's top
+    std::vector<std::string>      directories;    // each at its own name; the first is the project's top
+    // Of one whose repository lies elsewhere and does not say that the project is a working tree of its. For whoever is held to the
+    // project: what a project says of itself, which may be anybody's, gives them nothing of another.
+    std::optional<subos::Problem> one_sided {};
 };
 
 // Of a directory in no git project, that directory.
@@ -67,6 +70,61 @@ std::string first_line(std::string_view text) {
     return std::string{text};
 }
 
+std::string_view trimmed(std::string_view text) {
+    constexpr std::string_view kBlank = " \t\r";
+    const auto first = text.find_first_not_of(kBlank);
+    return first == text.npos ? std::string_view{} : text.substr(first, text.find_last_not_of(kBlank) - first + 1);
+}
+
+bool is_called(std::string_view text, std::string_view name) {
+    return std::ranges::equal(text, name, {}, [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+}
+
+// A value as git writes it: in quotes where it holds what would end it.
+std::string value_of(std::string_view text) {
+    std::string out;
+    bool        quoted = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '"') quoted = !quoted;
+        else if (!quoted && (text[i] == '#' || text[i] == ';')) break;
+        else if (text[i] == '\\' && i + 1 < text.size()) out += text[++i];
+        else out += text[i];
+    }
+    return quoted ? out : std::string{trimmed(out)};
+}
+
+// Where a repository says that its files are, `core.worktree` in its settings.
+std::optional<std::string> tree_in(std::string_view settings) {
+    std::optional<std::string> out;
+    bool                       core = false;
+    for (const auto one : settings | std::views::split('\n')) {
+        const auto line = trimmed(std::string_view{one});
+        const auto is_  = line.find('=');
+        if (line.starts_with('[')) core = is_called(trimmed(line.substr(1, line.find(']') - 1)), "core");
+        else if (core && is_ != line.npos && is_called(trimmed(line.substr(0, is_)), "worktree")) out = value_of(trimmed(line.substr(is_ + 1)));
+    }
+    return out;
+}
+
+std::optional<std::string> text_of(const std::string& file) { return read_file(file).value_or(std::nullopt); }
+
+// Whether a repository says that this is a working tree of its: of a worktree in what it keeps for each, where `own` then
+// is, and of any other in its settings, as git writes them for a submodule.
+bool knows(const std::string& shared, const std::string& own, const std::string& tree) {
+    if (own != shared) {
+        const auto name = subos::below(own, shared + "/worktrees");
+        const auto back = text_of(own + "/gitdir");
+        return name && !name->empty() && !name->contains('/') && back && real(beneath(first_line(*back), own)) == real(tree + "/.git");
+    }
+    const auto named = text_of(shared + "/config").and_then([](const std::string& settings) { return tree_in(settings); });
+    return named && real(beneath(*named, shared)) == tree;
+}
+
+subos::Problem unknown_to(const std::string& shared, const std::string& own, const std::string& tree) {
+    return {tree + "/.git", std::format("names the repository {}, which lies elsewhere and does not say that this is a working tree of its: who is held to the project is not given it", shared),
+            own != shared ? std::format("git -C {} worktree repair {}", shared, tree) : std::format("where it is the project's own: git -C {} config core.worktree {}", tree, tree)};
+}
+
 }  // namespace
 
 bool of_a_repository(std::string_view path) {
@@ -97,7 +155,10 @@ std::expected<Project, subos::Problem> project_of(const std::string& directory, 
         if (is(git, fs::file_type::directory)) {
             if (!is_repository(git)) continue;    // git passes it by as well
             out.directories.push_back(*at);
-            if (const auto where = real(git); !subos::below(where, *at)) out.directories.push_back(where);
+            const auto where = real(git);
+            if (subos::below(where, *at)) continue;
+            out.directories.push_back(where);
+            if (!knows(where, where, *at)) out.one_sided = unknown_to(where, where, *at);
         } else if (is(git, fs::file_type::regular)) {
             const auto text  = read_file(git);
             const auto named = text && *text ? named_in(**text, *at) : std::nullopt;
@@ -108,8 +169,10 @@ std::expected<Project, subos::Problem> project_of(const std::string& directory, 
             auto shared = *named;
             if (const auto common = read_file(*named + "/commondir"); common && *common) shared = beneath(first_line(**common), *named);
             out.directories.push_back(*at);
-            for (const auto& where : {real(shared), real(*named)})
+            const auto all = real(shared), own = real(*named);
+            for (const auto& where : {all, own})
                 if (std::ranges::none_of(out.directories, [&](const auto& d) { return subos::below(where, d).has_value(); })) out.directories.push_back(where);
+            if (out.directories.size() > 1 && !knows(all, own, *at)) out.one_sided = unknown_to(all, own, *at);
         }
     }
     if (out.directories.empty()) out.directories.push_back(here);

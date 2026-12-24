@@ -104,6 +104,10 @@ run has, and its start says so. What is only read is not taken when the run chan
 held so by the system. Whatever a run asks for is without the same parts. In another directory nothing can be hidden; a
 place of its own covers one that is in it: `{ at = "~/notes/private", from = "own:nothing" }`.
 
+The repository of a project may lie elsewhere, as that of a worktree and of a submodule does. A run with only what is named
+is given it where the repository itself says that the project is a working tree of its. Where only the project says so,
+which may be anybody's, nothing is started, and the refusal has the git command by which the repository says it.
+
 `luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
 at once, each with its line. A definition or a description of more than 64 KB, and a list of more than 1000 entries,
 the words of a program among them, is not taken; a run has room for 60 directories.
@@ -142,6 +146,10 @@ memory = "16G"
 files   = [{ at = "~/.config/tool", write = true }]
 connect = ["models"]
 ```
+
+What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
+and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also
+for one without luban.
 
 ### A program of another system
 

@@ -423,13 +423,24 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
-// answers), `enter <directory>`, `link <directory> <name>`, `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
+// answers), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
+// again while luban is asked these words, and asked, `@` in them being the number of this run), `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
 // first line of each file beneath them, through links as well, and leaves a file `mark-<mark>` in each directory it can write).
 // The status is 0, or the number of the step that was not done.
 const child kDoes{"does", [](std::vector<std::string> a) {
     int number = 0;
     std::optional<std::string> home;
     std::vector<std::pair<std::string, std::string>> set;
+    const auto starts = [&](std::vector<std::string> command, std::ranges::input_range auto&& words, stdio input) {
+        spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+        how.args.append_range(words);
+        if (home) how.env.emplace_back(run::kHome, *home);
+        for (const auto& [name, value] : set) how.env.emplace_back(name, value);
+        how.in  = input;
+        how.out = how.err = stdio::inherit;
+        auto started = process::spawn(how);
+        return started && started->wait().transform([](const auto& s) { return s.success(); }).value_or(false);
+    };
     for (auto from = a.begin(); from != a.end();) {
         const auto to = std::find(from, a.end(), ";");
         std::vector<std::string> step {from, to};
@@ -503,15 +514,17 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             };
             for (const auto& at : step | std::views::drop(2)) look(at, 0);
         } else if (what == "git" || what == "luban" || what == "tries" || what == "answered") {
-            const auto command = what == "git" ? std::vector<std::string>{"git"} : luban_command();
-            spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-            how.args.append_range(step | std::views::drop(1));
-            if (home) how.env.emplace_back(run::kHome, *home);
-            for (const auto& [name, value] : set) how.env.emplace_back(name, value);
-            how.in  = what == "answered" ? stdio::inherit : stdio::null;
-            how.out = how.err = stdio::inherit;
-            auto started = process::spawn(how);
-            done = started && (started->wait().transform([](const auto& s) { return s.success(); }).value_or(false) || what == "tries");
+            done = starts(what == "git" ? std::vector<std::string>{"git"} : luban_command(), step | std::views::drop(1), what == "answered" ? stdio::inherit : stdio::null) || what == "tries";
+        } else if (what == "swaps") {
+            const auto this_run = fs::path{os::env::get("LUBAN_OUTSIDE").value_or("")}.parent_path().filename().string();
+            const std::jthread other {[name = word(1), link = word(2)](std::stop_token ends) {
+                std::error_code ignored;
+                while (!ends.stop_requested())
+                    for (const auto& [a, b] : {std::pair{name, name + ".aside"}, {link, name}, {name, link}, {name + ".aside", name}}) fs::rename(a, b, ignored);
+            }};
+            auto words = step | std::views::drop(3) | std::ranges::to<std::vector>();
+            std::ranges::replace(words, "@", this_run);
+            for (int i = 0; i < 60; ++i) static_cast<void>(starts(luban_command(), words, stdio::null));
         } else done = false;
         std::fflush(nullptr);
         if (!done) return std::println(std::cerr, "step {} was not done: {}", number, what), number;
@@ -655,13 +668,13 @@ struct Person : Luban {
     void defines(std::string_view name, std::string_view text) const { write(home.environments() / std::format("{}.toml", name), text); }
 
     // An agent that does these steps in the project, and what it said.
-    Said does(std::vector<std::string> options, std::vector<std::string> steps) const {
+    Said does(std::vector<std::string> options, std::vector<std::string> steps, const fs::path& at = {}) const {
         auto words = agent("does", std::move(steps));
         options.insert(options.begin(), "run");
         options.push_back("--");
         words.insert_range(words.begin(), options);
         auto o = how(words);
-        o.cwd = project;
+        o.cwd = at.empty() ? project : at;
         const auto done = os::process::run(o, os::process::bounds{.hard = 60s});
         expect(fatal(done.has_value()));
         return {done->status.shell_code(), done->out, done->err};

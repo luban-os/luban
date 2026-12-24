@@ -56,9 +56,13 @@ Handle open_directory(const std::string& name);
 // when somebody changes the names meanwhile. `make`: those that are missing are made.
 Handle beneath(const Handle& directory, std::string_view path, bool make = false);
 
-// The end of the file `path` beneath a directory, at most so many bytes: a file itself, reached by directories
-// themselves and through no link; nothing where it is none, or another meanwhile.
-std::optional<std::string> end_of(const std::string& directory, std::string_view path, std::size_t most);
+// The end of the file `path` beneath a directory, at most so many bytes, and whether they are all it has: a file itself,
+// reached in the same way; nothing where it is none.
+struct End {
+    std::string text;
+    bool        whole { false };
+};
+std::optional<End> end_of(const std::string& directory, std::string_view path, std::size_t most);
 
 // An environment with its places. `elsewhere`: the ones that are not found at their names.
 struct Opened {
@@ -92,6 +96,7 @@ import luban.run.project;
 import luban.run.surroundings;
 import luban.subos.core.path;
 import luban.xfs.files;
+import luban.xfs.names;
 import openkal.fs;
 import openkal.types;
 
@@ -160,6 +165,10 @@ std::string made(const fs::path& directory) {
 fs::path own_place(const Home& home, const Record& record, const std::string& word) {
     return word.starts_with(kAgents) ? home.root / word : home.own(record.shares.value_or(record.id)) / word;
 }
+// It, made where it is not there. An agent that was in its home before may have left links there: none leads out of it.
+Handle own_directory(const Home& home, const Record& record, const std::string& word) {
+    return beneath(open_directory(made(word.starts_with(kAgents) ? home.root : home.own(record.shares.value_or(record.id)))), word, true);
+}
 
 // The host's directory as it is, with what is written there kept in one of the run's own.
 Handle apart(const Home& home, const Record& record, const std::string& directory) {
@@ -227,7 +236,7 @@ Handle open_here(const Home& home, const Record& record, const Covers& covers, c
         return open_directory(made(empty_place(home, covers, place)));
     }
     if (source(place, kLubans)) return open_directory(made(home.door(record.id)));
-    if (const auto word = source(place, kOwn)) return open_directory(made(own_place(home, record, *word)));
+    if (const auto word = source(place, kOwn)) return own_directory(home, record, *word);
     if (const auto directory = source(place, kHost)) return open_directory(place.write ? made(*directory) : *directory);
     if (const auto directory = source(place, kApart)) {
         if (auto kept = apart(home, record, *directory); kept.valid()) return kept;
@@ -274,6 +283,10 @@ void begin_tools(const Home& home, const Record& record) {
     make_tools(packages, to, command_of(Part::luban).front(), stands_in ? "/" : plain(to.string()));
 }
 
+subos::Problem stands_in_the_way(const std::string& at, const fs::path& directory) {
+    return {at, std::format("cannot be given to the run: {}, or what it is in, is a link or no directory", plain(directory.string())), "look at what was left there, and remove it"};
+}
+
 // A place within another is at a directory of that one: made where the other is the run's own, or one of the person's that
 // a directory of the run's own covers in part. Whoever was in there before may have left links: none leads out of it.
 Problems make_room(const Home& home, const Record& record) {
@@ -283,8 +296,9 @@ Problems make_room(const Home& home, const Record& record) {
         const auto  word  = above ? source(*above, kOwn) : std::nullopt;
         const auto  room  = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, covers_of(home, record), *above)
                           : above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
-        if (!room.empty() && !beneath(open_directory(made(room)), *subos::below(p.at, above->at), true).valid())
-            wrong.push_back({p.at, "has no place in the directory the run has of its own there: something else stands in the way", {}});
+        if (room.empty()) continue;
+        const std::string in {*subos::below(p.at, above->at)};
+        if (!beneath(word ? own_directory(home, record, *word) : open_directory(made(room)), in, true).valid()) wrong.push_back(stands_in_the_way(p.at, room / in));
     }
     return wrong;
 }
@@ -332,6 +346,7 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
         if (has(*places, p.at)) continue;
         auto directory = open_here(home, record, covers_of(home, record), p, places->notes);
         if (directory.valid()) places->held.push_back({p.at, std::move(directory), {}});
+        else if (const auto word = source(p, kOwn)) wrong.push_back(stands_in_the_way(p.at, own_place(home, record, *word)));
         else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
@@ -429,50 +444,39 @@ Handle open_directory(const std::string& name) {
 Handle beneath(const Handle& directory, std::string_view path, bool make) {
     if (!directory.valid()) return {};
     kal_dir at {};
-    if (kal_fs_open_dir(directory_of(directory), ".", 1, &at) != kal_ok) return {};
+    if (xfs::names::open_beneath(directory_of(directory), "", &at) != kal_ok) return {};
     Handle here(static_cast<std::intptr_t>(at.h), kal::kind::dir);
     if (path == ".") return here;
     for (const auto part : path | std::views::split('/')) {
         const std::string_view name {part};
-        auto node = node_at(directory_of(here), name);
-        if (make && (!node || node->kind == kal_node_absent)) {
-            static_cast<void>(kal_fs_mkdir(directory_of(here), name.data(), name.size()));
-            node = node_at(directory_of(here), name);
-        }
         kal_dir next {};
-        if (!node || node->kind != kal_node_directory || kal_fs_open_dir(directory_of(here), name.data(), name.size(), &next) != kal_ok) return {};
-        Handle further(static_cast<std::intptr_t>(next.h), kal::kind::dir);
-        // The one that was looked at, not what somebody put at its name since.
-        const auto found = node_at(next, ".");
-        if (!found || !std::ranges::equal(found->identity, node->identity)) return {};
-        here = std::move(further);
+        int     e = xfs::names::open_directory(directory_of(here), name, &next);
+        if (e == kal_err_not_found && make) {
+            static_cast<void>(kal_fs_mkdir(directory_of(here), name.data(), name.size()));
+            e = xfs::names::open_directory(directory_of(here), name, &next);
+        }
+        if (e != kal_ok) return {};
+        here = Handle(static_cast<std::intptr_t>(next.h), kal::kind::dir);
     }
     return here;
 }
 
-std::optional<std::string> end_of(const std::string& directory, std::string_view path, std::size_t most) {
+std::optional<End> end_of(const std::string& directory, std::string_view path, std::size_t most) {
     const auto slash = path.rfind('/');
-    const auto name  = slash == path.npos ? path : path.substr(slash + 1);
     const auto in    = beneath(open_directory(directory), slash == path.npos ? "." : path.substr(0, slash));
-    if (!in.valid()) return std::nullopt;
-    const auto is_that = [&](const std::optional<kal_node_info>& node, const std::optional<kal_node_info>& other) {
-        return node && other && node->kind == kal_node_file && std::ranges::equal(node->identity, other->identity);
-    };
-    const auto node = node_at(directory_of(in), name);
     kal_file   file {};
-    if (!is_that(node, node) || kal_fs_open(directory_of(in), name.data(), name.size(), kal::fs::open::read.bits, &file) != kal_ok) return std::nullopt;
-    const Handle held(static_cast<std::intptr_t>(file.h), kal::kind::file);
+    if (!in.valid() || xfs::names::open_file(directory_of(in), slash == path.npos ? path : path.substr(slash + 1), kal::fs::open::read, &file) != kal_ok) return std::nullopt;
+    const Handle  held(static_cast<std::intptr_t>(file.h), kal::kind::file);
     std::uint64_t size = 0;
     if (kal_fs_seek(file, 0, kal::fs::seek_end, &size) != kal_ok) return std::nullopt;
-    std::string out(static_cast<std::size_t>(std::min<std::uint64_t>(size, most)), '\0');
+    End out {std::string(static_cast<std::size_t>(std::min<std::uint64_t>(size, most)), '\0'), size <= most};
     std::size_t got = 0;
-    while (got < out.size()) {
-        const auto n = kal_fs_read_at(file, out.data() + got, out.size() - got, size - out.size() + got);
+    while (got < out.text.size()) {
+        const auto n = kal_fs_read_at(file, out.text.data() + got, out.text.size() - got, size - out.text.size() + got);
         if (n <= 0) break;
         got += static_cast<std::size_t>(n);
     }
-    out.resize(got);
-    if (!is_that(node_at(directory_of(in), name), node)) return std::nullopt;
+    out.text.resize(got);
     return out;
 }
 

@@ -20,6 +20,7 @@ luban.xbus.workspace = true
 luban.journal.workspace = true
 luban.subos-core.workspace = true
 luban.xfs.workspace = true
+luban.xfs-names.workspace = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

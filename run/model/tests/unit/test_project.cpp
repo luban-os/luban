@@ -36,6 +36,11 @@ struct Place {
         if (!found) return {"refused: " + found.error().where + " " + found.error().what};
         return found->directories;
     }
+    // Whether what it was found to have is its own by what lies there.
+    bool known(std::string_view name) const {
+        const auto found = project_of(at(name), home);
+        return found && !found->one_sided;
+    }
     bool refused(std::string_view name, std::string_view why) const { return of(name).front().starts_with("refused") && of(name).front().contains(why); }
 };
 using Names = std::vector<std::string>;
@@ -60,17 +65,57 @@ UTest Project__ItBeginsWhereItsRepositoryDoes{"Project.ItBeginsWhereItsRepositor
     // A worktree, whose own directory lies in the repository of the project it is a tree of.
     repository(p.top / "app/.git/worktrees/tree");
     write(p.top / "app/.git/worktrees/tree/commondir", "../..\n");
+    write(p.top / "app/.git/worktrees/tree/gitdir", p.at("tree/.git") + "\n");
     write(p.top / "tree/.git", std::format("gitdir: {}\n", p.at("app/.git/worktrees/tree")));
     fs::create_directories(p.top / "tree/src");
-    expect(eq(p.of("tree/src"), (Names{p.at("tree"), p.at("app/.git")})));
+    expect(eq(p.of("tree/src"), (Names{p.at("tree"), p.at("app/.git")})) && p.known("tree"));
     // A submodule, whose repository is in the one above it, by a relative name.
     repository(p.top / "app/.git/modules/lib");
+    write(p.top / "app/.git/modules/lib/config", "[core]\n\tbare = false\n\tworktree = ../../../deep/lib\n[remote \"origin\"]\n\turl = x\n");
     write(p.top / "app/deep/lib/.git", "gitdir: ../../.git/modules/lib\r\n");
-    expect(eq(p.of("app/deep/lib"), (Names{p.at("app/deep/lib"), p.at("app/.git/modules/lib")})));
+    expect(eq(p.of("app/deep/lib"), (Names{p.at("app/deep/lib"), p.at("app/.git/modules/lib")})) && p.known("app/deep/lib"));
     // A repository beside its files, and beneath them.
     write(p.top / "beneath/.git", "gitdir: repository\n");
     repository(p.top / "beneath/repository");
-    expect(eq(p.of("beneath"), Names{p.at("beneath")}));
+    expect(eq(p.of("beneath"), Names{p.at("beneath")}) && p.known("beneath"));
+}};
+
+// A project may be anybody's, and say anything of where its repository is. Whether it is one of its working trees is that
+// repository's to say.
+UTest Project__ARepositoryElsewhereSaysWhoseItIs{"Project.ARepositoryElsewhereSaysWhoseItIs", tag{"run"}, clause{"RUN-PROJECT"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Place p;
+    repository(p.top / "mine/.git");
+    repository(p.top / "mine/.git/worktrees/tree");
+    write(p.top / "mine/.git/worktrees/tree/commondir", "../..\n");
+    write(p.top / "mine/.git/worktrees/tree/gitdir", p.at("tree/.git") + "\n");
+    const auto claims = [&](std::string_view says) {
+        write(p.top / "theirs/.git", std::format("gitdir: {}\n", says));
+        return !p.known("theirs") && p.of("theirs").size() == 2;
+    };
+    expect(claims(p.at("mine/.git")) && claims("../mine/.git") && claims(p.at("mine/.git/worktrees/tree")));
+    // One that is made in the project says of itself what it likes, and names that repository as the one it is of.
+    repository(p.top / "theirs/made");
+    write(p.top / "theirs/made/commondir", p.at("mine/.git") + "\n");
+    write(p.top / "theirs/made/gitdir", p.at("theirs/.git") + "\n");
+    write(p.top / "theirs/made/config", std::format("[core]\nworktree = {}\n", p.at("theirs")));
+    expect(claims("made"));
+    // What another tree of the repository is told by it is of that one.
+    write(p.top / "mine/.git/config", std::format("[core]\n\tworktree = {}\n", p.at("mine")));
+    expect(claims(p.at("mine/.git")));
+    // It says so by git's own word, however that is written.
+    for (const auto& line : {std::format("[core]\n\tworktree = {}\n", p.at("theirs")), std::format("[Core]\nbare=false\n  WorkTree=\"{}\" ; here\n", p.at("theirs")), std::string{"[core]\nworktree = ../../theirs\r\n"}}) {
+        write(p.top / "mine/.git/config", line);
+        write(p.top / "theirs/.git", std::format("gitdir: {}\n", p.at("mine/.git")));
+        expect(p.known("theirs")) << line;
+    }
+    write(p.top / "mine/.git/config", std::format("[core \"x\"]\nworktree = {}\n[other]\nworktree = {}\n", p.at("theirs"), p.at("theirs")));
+    expect(claims(p.at("mine/.git")));
+    // A link says as little.
+    std::error_code wrong;
+    fs::create_directories(p.top / "linked");
+    fs::create_directory_symlink(p.top / "mine/.git", p.top / "linked/.git", wrong);
+    if (wrong) return;
+    expect(eq(p.of("linked"), (Names{p.at("linked"), p.at("mine/.git")})) && !p.known("linked"));
 }};
 
 UTest Project__WhatCannotBeBranchedIsRefused{"Project.WhatCannotBeBranchedIsRefused", tag{"run"}, clause{"RUN-PROJECT"}, [] {

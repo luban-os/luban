@@ -154,14 +154,17 @@ std::expected<std::optional<std::string>, subos::Problem> written(const std::fil
 }
 
 // The directories that are branched for a run that starts in `work`: those of the project it is in, or, asked for
-// in a run that works on a branch of that project already, the same.
-std::expected<std::vector<std::string>, subos::Problem> directories_of(const Home& home, const std::string& work, const Record* parent) {
+// in a run that works on a branch of that project already, the same. `held`: to what it is given.
+std::expected<std::vector<std::string>, subos::Problem> directories_of(const Home& home, const std::string& work, const Record* parent, bool held) {
     if (parent) {
         const auto branched = parent->environment.places | std::views::filter([](const auto& p) { return p.from.starts_with(kBranched); })
                             | std::views::transform(&subos::Place::at) | std::ranges::to<std::vector>();
         if (!branched.empty() && subos::below(work, branched.front())) return branched;
     }
-    return project_of(work, home).transform([](auto project) { return std::move(project.directories); });
+    auto project = project_of(work, home);
+    if (!project) return std::unexpected(project.error());
+    if (held && project->one_sided) return std::unexpected(*project->one_sided);
+    return std::move(project->directories);
 }
 
 // What a program in a run says of a place it finds at another path is said of the place.
@@ -368,7 +371,7 @@ private:
                                   "without `--branch`, or with `changes = \"keep\"` in the environment, it works there as well"});
         }
         if (branched || only_named) {
-            auto directories = directories_of(home_, request_.work, before_.parent);
+            auto directories = directories_of(home_, request_.work, before_.parent, only_named);
             if (!directories) return wrong_.push_back(std::move(directories.error()));
             for (const auto& d : *directories) e.places.push_back(as_it_is_outside({.at = d, .from = std::string{branched ? kBranched : kHost} + d, .write = true}));
         }

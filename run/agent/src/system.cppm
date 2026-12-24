@@ -33,6 +33,7 @@ public:
     void             told_up_to(std::uint64_t id) override;
     void             happened(agents::Weight weight, std::string_view kind, std::string place, std::string what) override;
     void             note(agents::Json what) override;
+    std::optional<agents::Tail> end_of(const std::filesystem::path& directory, std::string_view beneath, std::size_t most) override;
     std::string      without_secrets(std::string_view text) override;
 
 private:
@@ -53,6 +54,7 @@ import luban.run.asking;
 import luban.run.choice;
 import luban.run.description;
 import luban.run.events;
+import luban.run.places;
 import luban.run.record;
 import luban.run.surroundings;
 import luban.run.terminal;
@@ -246,6 +248,9 @@ void Agents_system::happened(agents::Weight weight, std::string_view kind, std::
 
 void Agents_system::note(agents::Json what) { luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = std::move(what)}); }
 
+std::optional<agents::Tail> Agents_system::end_of(const std::filesystem::path& directory, std::string_view beneath, std::size_t most) {
+    return run::end_of(plain(directory.string()), beneath, most).transform([](End end) { return agents::Tail{std::move(end.text), end.whole}; });
+}
 std::string Agents_system::without_secrets(std::string_view text) { return run::without_secrets(home_, text); }
 
 }  // namespace luban::run

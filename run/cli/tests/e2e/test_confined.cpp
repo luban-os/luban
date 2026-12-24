@@ -636,6 +636,69 @@ UTest Confined__WhatARunLeftInItsBranchLeadsNobodyOut{"Confined.WhatARunLeftInIt
     }
 }};
 
+// Nor does it find what they were looking at replaced while they look.
+UTest Confined__WhatARunPutsInTheWayIsNotReadForIt{"Confined.WhatARunPutsInTheWayIsNotReadForIt", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Person me;
+    write(me.itself / "private/one", "WHAT IS PRIVATE\n");
+    const auto said = me.does({"--in", "confined"}, {"write", "d/one", "its own\n", ";", "link", (me.itself / "private").string(), "way", ";", "swaps", "d", "way", "diff", "@", ";", "read", "way/one"});
+    expect(eq(said.status, 0)) << said.err;
+    expect(said.out.contains("+its own") && !said.out.contains("PRIVATE")) << said.out;
+}};
+
+// An agent has a home that stays. What it left there leads a later run of it nowhere.
+UTest Confined__WhatAnAgentLeftInItsHomeGivesItNothing{"Confined.WhatAnAgentLeftInItsHomeGivesItNothing", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    write(me.itself / "private/one", "WHAT IS PRIVATE\n");
+    write(me.itself / ".tool/login", "a login\n");
+    fs::create_directories(me.itself / ".tool/sessions");
+    const auto about = me.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    // Once for a program that has nothing there, and then for one whose sessions are kept in the agent's home.
+    for (const auto* left : {".tool/sessions", ".tool"}) {
+        fs::remove(about);
+        const auto sessions = me.itself / ".tool/sessions", at = me.itself / left;
+        Words leaves {"list", me.itself.string(), ";"};
+        if (fs::exists(me.home.agents() / "dev/home/.tool")) leaves.append_range(Words{"remove", (me.itself / ".tool").string(), ";"});
+        if (std::string_view{left} == ".tool/sessions") leaves.append_range(Words{"write", (me.itself / ".tool/x").string(), "x", ";"});
+        leaves.append_range(Words{"link", (me.itself / "private").string(), at.string()});
+        const auto made = me.does({"--as", "dev", "--in", "confined"}, leaves);
+        expect(eq(made.status, 0)) << made.err;
+        write(about, "in = \"confined\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+        const auto said = me.does({"--as", "dev"}, {"read", (sessions / "one").string(), ";", "write", (sessions / "made").string(), "x"});
+        expect(ne(said.status, 0) && said.err.contains("is a link or no directory") && !said.out.contains("PRIVATE")) << said.out << said.err;
+        expect(!fs::exists(me.itself / "private/made") && !fs::exists(me.itself / "private/sessions"));
+    }
+}};
+
+// Where the repository of a project lies is said by a file or a link in it, and a project may be anybody's.
+UTest Confined__AProjectIsGivenNoRepositoryThatDoesNotKnowIt{"Confined.AProjectIsGivenNoRepositoryThatDoesNotKnowIt", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-PROJECT"}, [] {
+    const Person me;
+    const auto   other = me.itself / "other";
+    write(other / "one", "WHAT IS PRIVATE\n");
+    git(other, {"init", "-q"});
+    git(other, {"add", "."});
+    git(other, {"commit", "-q", "-m", "first"});
+    const auto reads = [&](Words options, const fs::path& at) { return me.does(options, {"tries", "me", ";", "git", "show", "HEAD:one"}, at); };
+    // One that says it is of that repository, by a file and by a link.
+    for (const auto* how : {"file", "link"}) {
+        const auto claims = me.itself / "claims" / how;
+        write(claims / "file", "x\n");
+        if (std::string_view{how} == "file") write(claims / ".git", std::format("gitdir: {}\n", (other / ".git").string()));
+        else fs::create_directory_symlink(other / ".git", claims / ".git");
+        const auto said = reads({"--in", "confined"}, claims);
+        expect(ne(said.status, 0) && said.err.contains("does not say that this is a working tree of its") && said.err.contains("config core.worktree")) << said.err;
+        expect(!said.out.contains("PRIVATE")) << said.out;
+        // On a branch nothing is held back from it, and the repository is branched along.
+        expect(reads({"--in", "branch"}, claims).out.contains("PRIVATE"));
+    }
+    // A worktree is one the repository knows, and so is one it was told of.
+    git(other, {"worktree", "add", "-q", (me.itself / "tree").string()});
+    expect(reads({"--in", "confined"}, me.itself / "tree").out.contains("PRIVATE"));
+    const auto apart = me.itself / "claims/file";
+    git(apart, {"config", "core.worktree", apart.string()});
+    expect(reads({"--in", "confined"}, apart).out.contains("PRIVATE"));
+}};
+
 // A word that would hide nothing is refused before anything starts.
 UTest Confined__WhatCannotBeHiddenIsRefused{"Confined.WhatCannotBeHiddenIsRefused", tag{"confined"}, clause{"RUN-DEFINITION"}, clause{"RUN-CONFINED"}, [] {
     const Person me;

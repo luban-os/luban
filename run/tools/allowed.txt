@@ -28,6 +28,7 @@ depend openlifa.openas
 depend luban.subos-core
 depend luban.xbus
 depend luban.xfs
+depend luban.xfs-names
 depend luban.mvm
 depend luban.agentsys
 depend luban.climodel
