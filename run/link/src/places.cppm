@@ -246,8 +246,8 @@ void begin_tools(const Home& home, const Record& record) {
     make_tools(packages, to, command_of(Part::luban).front(), stands_in ? "/" : plain(to.string()));
 }
 
-// A place within another is at a directory of that one: made where the other is the run's own. Whoever was in there
-// before may have left links: none leads out of it.
+// A place within another is at a directory of that one: made where the other is the run's own, or one of the person's that
+// a directory of the run's own covers in part. Whoever was in there before may have left links: none leads out of it.
 Problems make_room(const Home& home, const Record& record) {
     Problems wrong;
     for (const auto& p : record.environment.places) {
@@ -255,7 +255,8 @@ Problems make_room(const Home& home, const Record& record) {
         for (const auto& q : record.environment.places)
             if (const auto rest = subos::below(p.at, q.at); rest && !rest->empty() && (!above || q.at.size() > above->at.size())) above = &q;
         const auto word = above ? source(*above, kOwn) : std::nullopt;
-        const auto room = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, record, *above) : fs::path{};
+        const auto room = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, record, *above)
+                          : above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
         if (!room.empty() && !beneath(opened(made(room)), *subos::below(p.at, above->at), true).valid())
             wrong.push_back({p.at, "has no place in the directory the run has of its own there: something else stands in the way", {}});
     }

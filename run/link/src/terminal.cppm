@@ -23,6 +23,12 @@ std::string no_terminals();
 std::expected<mcpplibs::os::process::process, std::string>
 start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::vector<std::string>& command);
 
+// What was written on it last, as text and at most so many bytes, from the start of a line. It is there for a moment after
+// the run has ended; empty where nothing was written, or nobody offers it.
+std::string written_last(xbus::Node& node, RunId run, std::size_t most);
+// What a terminal was sent, as lines: without colours and without what a line held before it was written over.
+std::string as_text(std::string_view written);
+
 }  // namespace luban::run
 
 module :private;
@@ -78,6 +84,64 @@ start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::v
         }
     }
     return std::move(*started);
+}
+
+std::string written_last(xbus::Node& node, RunId run, std::size_t most) {
+    constexpr std::size_t kAll = 1024 * 1024;
+    auto stream = node.open(terminal_of(run));
+    if (!stream) return {};
+    std::string written;
+    // What was kept comes at once; a program that still writes is not waited for.
+    while (written.size() < kAll) {
+        const auto piece = stream->read(written.empty() ? 1000ms : 100ms);
+        if (!piece) break;
+        written += piece->bytes;
+    }
+    stream->close();
+    auto text = as_text(written);
+    if (text.size() <= most) return text;
+    auto from = text.size() - most;
+    if (const auto line = text.find('\n', from); line != text.npos) from = line + 1;
+    while (from < text.size() && (static_cast<unsigned char>(text[from]) & 0xc0) == 0x80) ++from;
+    return text.substr(from);
+}
+
+std::string as_text(std::string_view written) {
+    std::string out;
+    std::size_t line = 0;          // where the present one begins
+    bool        again = false;     // the cursor is at its beginning
+    const auto ends = [&] {
+        while (out.size() > line && out.back() == ' ') out.pop_back();
+        if (out.size() > line || !(out.empty() || out.ends_with("\n\n"))) out += '\n';    // of empty lines one is enough
+        line  = out.size();
+        again = false;
+    };
+    for (std::size_t i = 0; i < written.size(); ++i) {
+        const char c = written[i];
+        if (c == '\x1b') {
+            const char kind = ++i < written.size() ? written[i] : '\0';
+            if (kind == '[') {
+                while (++i < written.size() && !(written[i] >= '@' && written[i] <= '~')) {}
+                // The cursor goes elsewhere: what comes is no part of this line.
+                if (i < written.size() && out.size() > line && std::string_view{"ABEFHJdf"}.contains(written[i])) ends();
+            } else if (std::string_view{"]PX^_"}.contains(kind)) {
+                while (++i < written.size() && written[i] != '\a' && !(written[i] == '\\' && written[i - 1] == '\x1b')) {}
+            } else {
+                while (i < written.size() && written[i] >= ' ' && written[i] <= '/') ++i;
+            }
+        } else if (c == '\n') ends();
+        else if (c == '\r') again = true;
+        else if (c == '\b') {
+            while (out.size() > line && (static_cast<unsigned char>(out.back()) & 0xc0) == 0x80) out.pop_back();
+            if (out.size() > line) out.pop_back();
+        } else if (c == '\t' || static_cast<unsigned char>(c) >= ' ') {
+            if (std::exchange(again, false)) out.resize(line);
+            if (c != '\x7f') out += c;
+        }
+    }
+    ends();
+    while (out.ends_with('\n')) out.pop_back();
+    return out;
 }
 
 }  // namespace luban::run

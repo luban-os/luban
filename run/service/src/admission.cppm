@@ -104,11 +104,11 @@ std::string all_of(const Choice& choice, bool beside) {
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a
 // project's repository is. What is made for the run alone gives nothing that is there, and is called by its number.
-std::string print_of(const Request& request, const Choice& choice) {
+std::string print_of(const Choice& choice) {
     const auto& r = choice.record;
     auto environment = r.environment;
     std::erase_if(environment.places, made_for_the_run);
-    Json all {{"asked", to_json(request)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
+    Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
     all["asked"].erase("once");
     return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);
 }
@@ -214,7 +214,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     // One beside has what the owner could give it, so it is a thing of its own to ask. What is let is this one and no
     // other: its print is in the place.
     const bool outside = from && request.beside;
-    const Act  act {.verb = verb(outside ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(request, *choice)), .own = !outside, .known = true};
+    const Act  act {.verb = verb(outside ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !outside, .known = true};
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
     if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, who, passes, all_of(*choice, outside), from, would); !may) return std::unexpected(std::move(may.error()));
 

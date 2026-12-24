@@ -22,9 +22,9 @@ struct Asked {
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
     Wants                               needs;      // of an environment that gives only what it names
     // Of a program that is the body of an agent, for whoever knows the agents (luban.agentsys): the arguments by which it
-    // is told who it is and by which it goes on, and where it writes its sessions. Nothing here reads them.
+    // is told who it is and by which it goes on. Nothing here reads them.
     std::vector<std::string>            told, again;
-    std::optional<std::string>          sessions;
+    std::optional<std::string>          sessions;   // the directory it writes its sessions to
     bool operator==(const Asked&) const = default;
 };
 
@@ -56,6 +56,7 @@ struct Description {
     std::optional<Said<std::chrono::seconds>> time;
     Wants                                     needs;    // what every source says, the first ones first
     std::vector<std::string>                  hide_secrets_in;
+    std::optional<Said<std::string>>          sessions;
 };
 
 // Those items of a TOML text, `needs` a table of its own.
@@ -127,7 +128,8 @@ Description described(std::span<const Source> sources) {
                      .memory   = first(sources, &Asked::memory),
                      .time     = first(sources, &Asked::time),
                      .needs    = {},
-                     .hide_secrets_in = {}};
+                     .hide_secrets_in = {},
+                     .sessions = first(sources, &Asked::sessions)};
     for (const auto& s : sources) {
         if (out.program.empty()) out.program = s.asked.program;
         add(out.needs, s.asked.needs);

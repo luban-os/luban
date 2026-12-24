@@ -62,6 +62,29 @@ UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnother
     expect(eq(lines(there.out), (Words{"original", "nothing"}))) << there.out << there.err;
 }};
 
+// The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
+UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    const auto   tool = me.itself / ".tool", sessions = tool / "sessions";
+    write(tool / "login", "a login\n");
+    write(sessions / "persons", "of the person\n");
+    write(me.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"confined\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0) && eq(me({"agent", "new", "eve"}).status, 0));
+    const auto looks = [&](Words options, const std::string& writes) {
+        const auto said = me.does(std::move(options), {"read", (tool / "login").string(), ";", "read", (sessions / "persons").string(), ";", "read", (sessions / "devs").string(), ";", "write", (sessions / writes).string(), "x\n"});
+        expect(eq(said.status, 0)) << said.err;
+        return lines(said.out);
+    };
+    expect(eq(looks({"--as", "dev"}, "devs"), (Words{"a login", "nothing", "nothing"})) && eq(looks({"--as", "dev"}, "devs"), (Words{"a login", "nothing", "x"})));
+    expect(eq(read(me.home.agents() / "dev/home/.tool/sessions/devs"), "x\n") && !fs::exists(sessions / "devs"));
+    expect(eq(looks({"--as", "eve"}, "eves"), (Words{"a login", "nothing", "nothing"})));
+    // One without a name works for the person, and goes on with what they began.
+    expect(eq(looks({"--agent"}, "one"), (Words{"a login", "of the person", "nothing"})) && fs::exists(sessions / "one"));
+    // Where the program has none yet there is room for them all the same.
+    fs::remove_all(sessions);
+    expect(eq(looks({"--as", "dev"}, "devs"), (Words{"a login", "nothing", "x"})));
+}};
+
 UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
     write(me.itself / "cache/there", "kept\n");

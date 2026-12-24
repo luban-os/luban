@@ -76,12 +76,14 @@ package = "xim:linux-kernel-virt"
 )toml";
 
 // By the names programs are called by, in the form of a person's programs/<name>.toml. An agent program that is here
-// runs `confined` where this system can hold it so.
+// runs `confined` where this system can hold it so. `sessions`: where it writes down its work, of one that finds that by the
+// directory alone; an agent that has a name has its own there.
 inline constexpr std::string_view kPrograms = R"toml(
 [omp]
-agent = true
-in    = "confined"
-needs = { files = [{ at = "~/.omp", write = true }], connect = ["models", "packages"] }
+agent    = true
+in       = "confined"
+needs    = { files = [{ at = "~/.omp", write = true }], connect = ["models", "packages"] }
+sessions = "~/.omp/agent/sessions"
 
 [codex]
 agent = true
@@ -101,8 +103,9 @@ files   = [{ at = "~/.config/opencode" }, { at = "~/.local/share/opencode", writ
 connect = ["models", "packages", "opencode.ai"]
 
 [claude]
-agent = true
-in    = "confined"
+agent    = true
+in       = "confined"
+sessions = "~/.claude/projects"
 [claude.needs]
 files     = [{ at = "~/.claude", write = true }]
 copies    = ["~/.claude.json"]

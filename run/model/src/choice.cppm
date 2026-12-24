@@ -46,6 +46,7 @@ struct Before {
 };
 
 struct Choice {
+    Request                    asked;      // with the places a run finds elsewhere said by their own names
     Record                     record;     // its number is given, and who does it is left to `actor_of`
     Description                from;       // which source decided what
     std::optional<std::string> agent;      // the agent's name, where it has one
@@ -346,6 +347,7 @@ private:
             out_.record.keys.append_range(from.needs.variables);
             copies(definition.wants.copies);
             if (from.as || from.agent.value) skills(e);
+            if (from.as) own_sessions(e);
         }
         weaker_where_it_must(e);
     }
@@ -363,6 +365,22 @@ private:
         const auto own = home_.agents() / out_.from.as->value / "skills";
         give(own.string(), own);
         give(home_.person_home + "/.agents/skills", own);
+    }
+
+    // Its program is given a directory of the person's, for its login and its settings; what an agent that has a name wrote
+    // down of its work is in its own home all the same, and it finds nobody else's.
+    void own_sessions(subos::Environment& e) const {
+        const auto& said = out_.from.sessions;
+        if (!said || !said->value.starts_with("~/") || !subos::plain_path(std::string_view{said->value}.substr(2))) return;
+        const auto at    = at_home(said->value, home_.person_home);
+        const bool given = std::ranges::any_of(e.places, [&](const auto& p) {
+            const auto rest = subos::below(at, p.at);
+            return p.write && p.from == std::string{kHost} + p.at && rest && !rest->empty();
+        });
+        // One that is a link leads to where the run finds nothing.
+        std::error_code none;
+        if (!given || plain(std::filesystem::weakly_canonical(at, none).string()) != plain(std::filesystem::weakly_canonical(home_.person_home, none).string()) + said->value.substr(1)) return;
+        e.places.push_back({.at = at, .from = std::format("{}{}{}/home/{}", kOwn, kAgents, out_.from.as->value, said->value.substr(2)), .write = true});
     }
 
     // What luban says of a program or of an agent is no person's word: where this system cannot hold it so, a program runs
@@ -498,12 +516,14 @@ std::optional<RunId> number_of(std::string_view name) {
 }
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before) {
-    const auto* within = before.parent ? before.parent : before.asker;
-    if (!within) return Choosing{home, request, before}.done();
     auto named = request;
-    for (auto* path : {&named.path, &named.work}) *path = at_its_name(*within, std::move(*path));
-    for (auto& one : named.through) one.command.front() = at_its_name(*within, std::move(one.command.front()));
-    return Choosing{home, named, before}.done();
+    if (const auto* within = before.parent ? before.parent : before.asker) {
+        for (auto* path : {&named.path, &named.work}) *path = at_its_name(*within, std::move(*path));
+        for (auto& one : named.through) one.command.front() = at_its_name(*within, std::move(one.command.front()));
+    }
+    auto choice = Choosing{home, named, before}.done();
+    if (choice) choice->asked = std::move(named);
+    return choice;
 }
 
 std::string as_actors_name(std::string name) {

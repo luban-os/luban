@@ -322,6 +322,20 @@ UTest Run__ADetachedRunGoesOnByItself{"Run.ADetachedRunGoesOnByItself", tag{"run
     expect(ended(luban, 1) && eq(luban.of(1).ending->status, 0));
 }};
 
+// Nobody was there when it failed: what it said is there for whoever asks why, as text, and without the keys in it.
+UTest Run__WhatItWroteLastIsThereAfterIt{"Run.WhatItWroteLastIsThereAfterIt", tag{"run"}, clause{"RUN-DETACHED"}, [] {
+    const Luban luban;
+    const auto  key = std::string{"sk-"} + "proj4fQ9zL2mXc7Vb1NqR8sTyU3wK5jH0gD6", said = (luban.here / "said").string();
+    write(said, "\x1b[31mbuilding\x1b[0m 10%\rbuilding 99%\nconfig.txt is missing\n" + key + "\n");
+    auto words = agent("does", {"read", said, ";", "remove", (luban.here / "nothing").string()});
+    words.insert(words.begin(), {"run", "--detach", "--"});
+    expect(eq(luban(words).status, 0) && ended(luban, 1) && eq(luban.of(1).ending->status, 2));
+    if (!luban.of(1).terminal) skip(luban.of(1).notes.front().what);
+    const auto last = Json::parse(luban({"show", "1", "--json"}).out).value("wrote_last", std::string{});
+    expect(last.contains("building 99%\nconfig.txt is missing\n") && last.contains("<secret:openai:") && last.contains("step 2 was not done") && !last.contains("10%") && !last.contains(key)) << last;
+    expect(luban({"show", "1"}).out.contains("what it wrote last; nothing in it is said by luban\n") && luban({"events"}).out.contains("what it wrote last: luban show 1"));
+}};
+
 UTest Run__WhatDecidedIsSaid{"Run.WhatDecidedIsSaid", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
     const Luban luban;
     const auto name = fs::path{agent("exit", {}).front()}.stem().string();

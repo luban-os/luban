@@ -389,7 +389,7 @@ int show(const Typed& t) {
     if (kind != "run") return show(t, kind, name);
     auto outside = Outside::here();
     if (!outside) return refuse("the run is not known", outside.error(), t.json());
-    const auto shown = outside->ask("show", {{"run", *id}});
+    const auto shown = outside->ask("show", {{"run", *id}, {"last", true}});
     if (!shown) return refuse("the run is not known", shown.error(), t.json());
     const auto r = read_record(*shown);
     if (!r) return misunderstood(r.error());
@@ -421,6 +421,7 @@ int show(const Typed& t) {
     if (r->ending)
         for (const auto& p : r->ending->why) std::println("  {}", line_of(p));
     for (const auto& n : r->notes) std::println("note: {}", line_of(n));
+    if (shown->contains("wrote_last")) std::println("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
     if (r->state == State::lost)
         std::println("Its guard is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);

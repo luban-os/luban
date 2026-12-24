@@ -63,6 +63,7 @@ constexpr auto kIdle    = 5s;       // without a run and without a question
 constexpr auto kGoing   = 8s;       // for the last answers; luban-init waits a little longer
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
 constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
+constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal of its own last
 
 // What can be said of a taking, as `luban take` names it.
 constexpr std::array<std::string_view, 4> kHow = {"ignored", "mine", "theirs", "marks"};
@@ -103,6 +104,8 @@ private:
     Answer list(bool all, bool use, From from);
     Json   told_of(const Record& record, bool own) const;
     Answer show(RunId id, bool own);
+    // Of a run that has ended and had a terminal of its own: what was written on that last.
+    std::string wrote_last(RunId id) const;
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
     // This program again, for whoever asked, with their streams, to its end.
@@ -179,7 +182,7 @@ void Manager::finish(RunId id, const Ending& ending) {
         std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
         for (const auto& p : r.ending->why) why += std::format("; {} {}", p.where, p.what);
         // Whoever waited for it has its status: it is news where nobody did.
-        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}", id, line_of(r), why));
+        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}{}", id, line_of(r), why, r.terminal ? std::format("; what it wrote last: luban show {}", id) : ""));
     } else {
         happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), r.waits() ? ", and what it changed waits for a decision" : ""));
     }
@@ -188,6 +191,8 @@ void Manager::finish(RunId id, const Ending& ending) {
         std::error_code ignored;
         std::filesystem::remove_all(board_.home.door(id), ignored);
     });
+    // Its terminal is there for a moment more.
+    if (r.terminal) later([this, id] { static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, id, kLast)))); });
     // What an environment had of its own goes with the last run in it, and what the run was given of its parent's
     // limit is the parent's again.
     const auto owner = r.shares.value_or(id);
@@ -454,6 +459,21 @@ Answer Manager::hold(const Json& with, Handles brought) {
             std::thread([this, id] { static_cast<void>(board_.act(id, "resume")); }).detach();
     }
     return Json{{"state", name_of(board_.table.find(id)->state)}};
+}
+
+std::string Manager::wrote_last(RunId id) const {
+    std::int64_t over = 0;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (r && r->terminal && !r->active()) over = r->over;
+    }
+    // One that has just ended is still being read.
+    for (; over != 0; std::this_thread::sleep_for(20ms)) {
+        if (const auto text = read_file(board_.home.last(id)); text && *text) return **text;
+        if (now() - over > 3000) break;
+    }
+    return {};
 }
 
 // Its guard has written the end down, and says whether something of it goes on and what its branches hold.
@@ -956,6 +976,8 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "decide") return files_.decide(id, with);
     if (asked == "show") {
         auto shown = show(id, of->own);
+        if (shown && with.value("last", false))
+            if (auto text = wrote_last(id); !text.empty()) (*shown)["wrote_last"] = std::move(text);
         // Where a run finds its own places, for what it does there itself.
         if (const std::scoped_lock held{board_.lock}; shown && from) (*shown)["here"] = board_.table.find(*from)->elsewhere;
         return shown;
