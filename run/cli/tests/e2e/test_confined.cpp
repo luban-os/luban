@@ -361,9 +361,10 @@ UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheR
     git(me.project, {"init", "-q"});
     git(me.project, {"add", "."});
     git(me.project, {"commit", "-q", "-m", "first"});
-    me.defines("looks", "[has]\nfiles = [{ at = \"project\", hide = [\"keys\"] }]\n");
+    me.defines("looks", "[has]\nfiles = [{ at = \"project\", hide = [\"keys\"] }, { at = \"~/notes\", hide = [\"private\"] }]\n");
     const auto one = (me.itself / ".xlings/private-dir/key").string(), two = (me.itself / ".xlings/subos/default/private/key").string();
-    const auto filter = std::format("cat '{}' '{}' >&2\necho \"the filter ran with ${{MY_API_TOKEN:-no token}}\" >&2\ncat\n", one, two);
+    const auto three = (me.itself / "notes/private/key").string();
+    const auto filter = std::format("cat '{}' '{}' '{}' >&2\necho \"the filter ran with ${{MY_API_TOKEN:-no token}}\" >&2\ncat\n", one, two, three);
     // The run makes what was hidden from it, and finds that.
     const auto said = me.does({"--in", "looks"}, {"write", "filter.sh", filter, ";", "git", "config", "filter.x.clean", "sh filter.sh", ";", "write", ".gitattributes", "*.txt filter=x\n", ";",
                                                   "write", "a.txt", "changed\n", ";", "write", "keys/made", "by the run\n", ";", "read", one});
@@ -379,4 +380,11 @@ UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheR
     expect(eq(looked->status.shell_code(), 0) && looked->out.contains("a.txt")) << looked->err;
     expect(looked->err.contains("the filter ran with no token") && !looked->err.contains("KEY-")) << looked->err;
     expect(!fs::exists(me.home.own(id))) << "looking leaves nothing of the run's own";
+    // A directory of the person's that a place hides, and that was made since: it stays hidden, and what cannot be held
+    // so is not looked at.
+    write(me.itself / "notes/private/key", "KEY-THREE\n");
+    const auto since = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(since.has_value()));
+    expect(!since->err.contains("KEY-") && !since->out.contains("KEY-")) << since->err;
+    expect(ne(since->status.shell_code(), 0) && since->err.contains("is in the directory given for the place")) << since->err;
 }};

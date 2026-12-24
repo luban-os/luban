@@ -39,8 +39,8 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
 // `room`: a directory of the caller's for what stands in the way, gone once it has looked.
 subos::Environment              to_read(const Record& record);
 std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began, const std::filesystem::path& room);
-// `to_read` with the places as they are now: what the run made at a name that was kept from it, it finds there all the
-// same, and what is gone needs no cover.
+// `to_read` with the places as they are now: what the run made at a name that was kept from its branch, it finds there
+// all the same, and what is gone needs no cover.
 void as_it_is_now(subos::Environment& environment, const Places& places);
 
 // What a run had of its own, removed.
@@ -389,8 +389,10 @@ std::expected<Places, Problems> places_to_read(const Home& home, Outside& manage
 
 void as_it_is_now(subos::Environment& environment, const Places& places) {
     for (auto& p : environment.places) {
+        // What is kept from a branch was never laid out there. In a directory of the host it stands for as long as the
+        // person has it, and stays hidden.
         const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
-        if (held == places.held.end()) continue;
+        if (!p.from.starts_with(kBranched) || held == places.held.end()) continue;
         std::erase_if(p.hidden, [&](const std::string& name) {
             const auto node = node_at(directory_of(held->directory), name);
             return node && node->kind != kal_node_absent;
