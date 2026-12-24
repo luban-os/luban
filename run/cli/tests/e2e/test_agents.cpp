@@ -113,10 +113,11 @@ UTest Agent__TheOneThatLooksAfterTheSystemIsThere{"Agent.TheOneThatLooksAfterThe
 UTest Agent__ItIsToldWhatHappens{"Agent.ItIsToldWhatHappens", tag{"agents"}, clause{"RUN-EVENTS"}, [] {
     const LookedAfter luban;
     const auto hears = [&](std::string_view what) { return eventually([&] { return read(luban.told).contains(what); }, 20s); };
-    // A failure whoever started it has seen waits for the next that is told; one that nobody waited for is told.
+    // A failure whoever started it has seen waits for the next that is told; one that nobody waited for is told. A disk that
+    // is nearly full is such a next.
     static_cast<void>(luban([&] { Words w {"run", "--"}; w.append_range(agent("exit", {"5"})); return w; }()));
     std::this_thread::sleep_for(3s);
-    expect(!read(luban.told).contains("failed")) << read(luban.told);
+    expect(!read(luban.told).contains("failed") || read(luban.told).contains("little room")) << read(luban.told);
     static_cast<void>(luban([&] { Words w {"run", "--detach", "--"}; w.append_range(agent("exit", {"3"})); return w; }()));
     expect(hears("failed: returned 3") && read(luban.told).contains("failed: returned 5")) << read(luban.told);
     for (const auto& line : lines(read(luban.told)))

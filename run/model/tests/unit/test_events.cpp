@@ -43,3 +43,11 @@ UTest Events__OneIsReadAsItWasWritten{"Events.OneIsReadAsItWasWritten", tag{"run
     const Snapshot is {.running = 2, .questions = 1, .room = 5u, .whole = 9u, .services = {"bus"}};
     expect(read_snapshot(to_json(is)) == is);
 }};
+
+UTest Events__LittleRoomIsLittleOnAnyDisk{"Events.LittleRoomIsLittleOnAnyDisk", tag{"run"}, clause{"RUN-EVENTS"}, [] {
+    constexpr std::uint64_t kGiB = 1ull << 30;
+    const auto little = [](std::uint64_t room, std::uint64_t whole) { return little_room({.room = room, .whole = whole}); };
+    expect(!little(30 * kGiB, 2000 * kGiB) && little(4 * kGiB, 2000 * kGiB));
+    expect(!little(4 * kGiB, 16 * kGiB) && little(1 * kGiB, 16 * kGiB));
+    expect(!little_room({}));
+}};

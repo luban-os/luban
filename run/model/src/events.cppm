@@ -55,7 +55,7 @@ Json to_json(const Snapshot& snapshot);
 Snapshot    read_snapshot(const Json& json);
 std::string line_of(const Snapshot& now);
 std::string size_of(std::uint64_t bytes);
-bool        little_room(const Snapshot& now);
+bool        little_room(const Snapshot& now);    // less than 5 GiB, and less than a tenth of all there is
 
 }  // namespace luban::run
 
@@ -141,8 +141,8 @@ Snapshot read_snapshot(const Json& json) {
 }
 
 bool little_room(const Snapshot& s) {
-    constexpr std::uint64_t kLittle = 2ull << 30;
-    return s.room && s.whole && (*s.room < kLittle || *s.room < *s.whole / 50);
+    constexpr std::uint64_t kLittle = 5ull << 30;
+    return s.room && s.whole && *s.room < std::min(kLittle, *s.whole / 10);
 }
 
 std::string line_of(const Snapshot& s) {
