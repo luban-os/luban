@@ -46,6 +46,7 @@ import luban.run.proxy;
 import luban.run.table;
 import luban.run.through;
 import luban.run.use;
+import luban.run.variables;
 import luban.subos.core;
 import luban.xbus.node;
 import mcpplibs.os.env;
@@ -178,34 +179,6 @@ struct Refusal {
 
 using Started = std::expected<subos::Unit, Refusal>;
 
-// Whether a variable is called as those are that hold a key.
-bool holds_a_key(std::string_view variable) {
-    const auto name = variable.substr(0, variable.find('=')) | std::views::transform([](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - ('a' - 'A')) : c; })
-                    | std::ranges::to<std::string>();
-    return std::ranges::any_of(std::initializer_list<std::string_view>{"TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "APIKEY", "ACCESS_KEY", "PRIVATE_KEY"},
-                               [&](std::string_view part) { return name.contains(part); });
-}
-
-// What a program in an environment that gives only what it names is told by variables: no key it was not said to
-// need, no name of a place that is not there, and where its temporary files go.
-std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes) {
-    std::vector<std::string> kept_back;
-    if (record.environment.network != subos::Network::all) variables = without_proxies(std::move(variables));
-    std::erase_if(variables, [&](const std::string& v) {
-        const auto name = v.substr(0, v.find('='));
-        if (std::ranges::contains(std::initializer_list<std::string_view>{"TMPDIR", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "DBUS_SESSION_BUS_ADDRESS"}, name)) return true;
-        if (!holds_a_key(v) || std::ranges::contains(record.keys, name)) return false;
-        kept_back.push_back(name);
-        return true;
-    });
-    if (!kept_back.empty()) {
-        notes.push_back({kept_back | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(),
-                         "not passed: a variable of such a name holds a key", "what needs it names it in `variables`"});
-        note(notes.back());
-    }
-    return variables;
-}
-
 bool only_named(const Record& r) { return r.environment.isolation != subos::Isolation::agreed; }
 
 // The directory of the environment's tools before those the person's programs are looked for in, and after them one
@@ -234,8 +207,15 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
             told_of.push_back(std::format("{}={}", kLoadersCache, cache));
         return told_of;
     };
+    // What was kept back is said.
+    const auto tell = [&](std::vector<std::string> all) {
+        const auto before = notes.size();
+        auto       out    = told(record, std::move(all), notes);
+        if (notes.size() > before) note(notes.back());
+        return out;
+    };
     if (record.environment.kernel != subos::Kernel::outer) {
-        auto made = Machine::start(home, manager, record, places, with_the_cache(told(record, with_tools(std::move(variables), record.tools, only_named(record)), notes)), notes);
+        auto made = Machine::start(home, manager, record, places, with_the_cache(tell(with_tools(std::move(variables), record.tools, only_named(record)))), notes);
         if (!made) return std::unexpected(Refusal{kFailed, std::move(made.error())});
         machine = std::move(*made);
         return machine->unit();
@@ -253,7 +233,7 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
         // The luban there is the first program, and starts the run's.
         program.arguments = command_of(Part::init, first_words(record));
         program.path      = program.arguments.front();
-        program.variables = with_the_cache(told(record, std::move(program.variables), notes));
+        program.variables = with_the_cache(tell(std::move(program.variables)));
     }
     auto unit = opened->running.start(program);
     if (unit) return std::move(*unit);

@@ -50,6 +50,10 @@ struct Choice {
     Record                     record;     // its number is given, and who does it is left to `actor_of`
     Description                from;       // which source decided what
     std::optional<std::string> agent;      // the agent's name, where it has one
+    std::string                defined;    // who wrote the definition of the environment; empty where it is another run's
+    std::optional<Definition>  brought;    // that definition, where it came with the request
+    // Limits that nobody stated: what was left of the run it is asked for in, when this was chosen.
+    bool                       derived_memory { false }, derived_time { false };
 };
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before);
@@ -117,6 +121,21 @@ std::optional<Text> read_text(const Json& json, const char* name) {
     const auto it = json.find(name);
     if (it == json.end()) return std::nullopt;
     return Text{it->at("name").get<std::string>(), it->at("text").get<std::string>()};
+}
+
+// What of a request is longer than is looked through.
+std::optional<std::string> too_much(const Request& r) {
+    std::vector<std::pair<std::string_view, std::size_t>> lists {
+        {"arguments", r.arguments.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
+    for (const auto& one : r.through) lists.emplace_back("through.command", one.command.size());
+    for (const auto& [name, entries] : lists)
+        if (entries > kMostListed) return std::format("`{}` lists {} entries: at most {} are taken", name, entries, kMostListed);
+    std::vector<std::pair<std::string_view, std::size_t>> texts {{"otherwise", r.otherwise.size()}};
+    for (const auto* one : {&r.file, &r.environment, &r.definition})
+        if (*one) texts.emplace_back((*one)->name, (*one)->text.size());
+    for (const auto& [name, size] : texts)
+        if (size > kLongestText) return std::format("`{}` is {} bytes: at most {} are read", name, size, kLongestText);
+    return std::nullopt;
 }
 
 void name_the_file(Problems& wrong, std::string_view file, Problems found) {
@@ -280,15 +299,35 @@ private:
             name_the_file(wrong_, file, std::move(definition.error()));
             return std::nullopt;
         };
-        if (request_.environment && request_.environment->name == name) return read(name, request_.environment->text);
+        if (request_.environment && request_.environment->name == name) {
+            auto definition = read(name, request_.environment->text);
+            if (!definition || of_another(definition->environment.name, request_.environment->text)) return std::nullopt;
+            out_.defined = "whoever asks";
+            out_.brought = *definition;
+            return definition;
+        }
         const auto text = written(home_.environments(), name);
         if (!text) return wrong_.push_back(text.error()), std::nullopt;
-        if (*text) return read(std::format("environments/{}.toml", name), **text);
+        const auto file = std::format("environments/{}.toml", name);
+        out_.defined    = *text ? file : "a preset";
+        if (*text) return read(file, **text);
         if (name == "system") return wrong_.push_back({"in", "`system` is a root of its own, and names none", "luban new makes one"}), std::nullopt;
         if (auto preset = subos::preset(name)) return Definition{.environment = std::move(*preset), .wants = {}};
         wrong_.push_back({"in", std::format("there is no environment `{}`, said by {}", name, out_.from.in.by),
                           std::format("direct, branch, confined, a number of a run, or one written in {}", home_.environments().string())});
         return std::nullopt;
+    }
+
+    // A definition that comes with a request is not called what a preset is, or a file of the person's that says
+    // something else: whoever answers a question would take it for that one.
+    bool of_another(const std::string& name, std::string_view text) {
+        const auto theirs = written(home_.environments(), name);
+        if (!theirs) wrong_.push_back(theirs.error());
+        else if (subos::preset(name) || (*theirs && **theirs != text))
+            wrong_.push_back({"in", std::format("`{}` is the name of another environment, and the definition that was brought is not it", name),
+                              "give its file another name, and `name` in it where it states one"});
+        else return false;
+        return true;
     }
 
     void environment(Definition definition) {
@@ -395,6 +434,8 @@ private:
         out_.from.in    = {instead, by};
         out_.from.files = {"", by};
         out_.record     = {};
+        out_.defined    = "a preset";
+        out_.brought.reset();
         environment({.environment = *subos::preset(instead), .wants = {}});
         out_.record.notes.push_back({"in", std::format("is `{}`, not `confined`: {}", instead, why.what), "luban setup"});
     }
@@ -487,11 +528,13 @@ Json to_json(const Request& r) {
 
 std::expected<Request, std::string> read_request(const Json& json) {
     try {
-        return Request{.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
+        Request out {.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
                        .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
+        if (auto more = too_much(out)) return std::unexpected(std::move(*more));
+        return out;
     } catch (const Json::exception& e) {
         return std::unexpected(std::format("what was asked does not read: {}", e.what()));
     }

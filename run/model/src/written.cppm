@@ -9,10 +9,15 @@ import luban.run.record;
 
 export namespace luban::run {
 
+// What a run is asked with is not looked through beyond this: whoever asks would hold up those who ask after them.
+inline constexpr std::size_t kMostListed  = 1000;      // entries of one list
+inline constexpr std::size_t kLongestText = 64 << 10;  // bytes of a definition or a description
+
 class Written {
 public:
-    // The whole file; nothing in it where it does not read, and that is the problem.
-    explicit Written(std::string_view toml);
+    // The whole file; nothing in it where it does not read, and that is the problem. A list of more than `most` entries
+    // is one too.
+    explicit Written(std::string_view toml, std::size_t most = std::string_view::npos);
     Written(Written&&) noexcept            = default;
     Written& operator=(Written&&) noexcept = default;
     ~Written();
@@ -42,6 +47,7 @@ private:
     Written(std::shared_ptr<File> file, const toml::table* table, std::string where);
     const toml::node* node(std::string_view name);
     void              rest();
+    bool              too_long(std::string_view name, const toml::array* list);
 
     std::shared_ptr<File>              file_;
     const toml::table*                 table_ { nullptr };
@@ -105,9 +111,11 @@ std::optional<std::chrono::seconds> read_time(std::string_view text) {
 struct Written::File {
     toml::table table;
     Problems    wrong;
+    std::size_t most { std::string_view::npos };
 };
 
-Written::Written(std::string_view text) : file_(std::make_shared<File>()) {
+Written::Written(std::string_view text, std::size_t most) : file_(std::make_shared<File>()) {
+    file_->most = most;
     try {
         file_->table = toml::parse(text);
         table_       = &file_->table;
@@ -156,6 +164,7 @@ std::optional<std::vector<std::string>> Written::words(std::string_view name) {
     if (!n) return std::nullopt;
     std::vector<std::string> out;
     const auto* list = n->as_array();
+    if (too_long(name, list)) return std::nullopt;
     if (list)
         for (const auto& one : *list)
             if (auto value = one.value_exact<std::string>()) out.push_back(std::move(*value));
@@ -230,12 +239,19 @@ std::vector<Written> Written::tables(std::string_view name) {
     const auto* n = node(name);
     if (!n) return out;
     const auto* list = n->as_array();
+    if (too_long(name, list)) return out;
     if (list && std::ranges::all_of(*list, [](const auto& one) { return one.is_table(); }))
         for (std::size_t i = 0; i < list->size(); ++i)
             out.push_back(Written{file_, list->get(i)->as_table(), std::format("{}{}[{}].", where_, name, i + 1)});
     else
         say(name, "is not a list of tables");
     return out;
+}
+
+bool Written::too_long(std::string_view name, const toml::array* list) {
+    if (!list || list->size() <= file_->most) return false;
+    say(name, std::format("lists {} entries: at most {} are taken", list->size(), file_->most));
+    return true;
 }
 
 void Written::rest() {

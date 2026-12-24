@@ -68,6 +68,10 @@ constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal
 // What can be said of a taking, as `luban take` names it.
 constexpr std::array<std::string_view, 4> kHow = {"ignored", "mine", "theirs", "marks"};
 
+// The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
+// is a place of its own beneath the run, like the ways `kHow` names.
+constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
+
 // By which what a run changed is taken, never one's own: the parts of it one by one, for whoever puts them where it
 // belongs with hands of its own, and all of it done here.
 constexpr std::string_view kTaking[] = {"meet", "merge", "write", "decide", "bring"};
@@ -108,10 +112,12 @@ private:
     std::string wrote_last(RunId id) const;
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
-    // This program again, for whoever asked, with their streams, to its end.
-    Answer for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables = {});
-    Answer git(RunId id, const Json& with, Handles streams);
-    Answer bring(RunId id, const Json& with, From from, bool own, Handles streams);
+    // This program again, for whoever asked, with their streams, to its end. `gone`: that nobody is there to have it
+    // any more, where it is to end with them: it is asked to, which ends what it started, and is ended if it does not.
+    Answer for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables = {},
+                             const std::function<bool()>& gone = {});
+    Answer git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams);
+    Answer bring(RunId id, const Json& with, From from, Handles streams);
     Answer connect(RunId id, const Json& with, Handles& out);
 
     std::expected<os::process::process, std::string> own_program(std::vector<std::string> words, const Handles& streams,
@@ -338,11 +344,12 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
 Answer Manager::explain(const Json& with, From from) {
     const auto request = read_request(with);
     if (!request) return refused("the question", request.error());
-    return chosen(board_, *request, from).transform([&](Choice choice) {
+    RunId number = 0;
+    {
         const std::scoped_lock held{board_.lock};
-        choice.record.id = board_.table.next();    // the number it would have now
-        return explained(*request, choice, board_.home);
-    });
+        number = board_.table.next();
+    }
+    return chosen(board_, *request, from, number).transform([&](Choice choice) { return explained(*request, choice, board_.home); });
 }
 
 // This program again, with other words and the streams of whoever asked.
@@ -645,18 +652,27 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
     return nothing();
 }
 
-Answer Manager::for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables) {
+Answer Manager::for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables,
+                                  const std::function<bool()>& gone) {
     const auto what    = words.front();
     auto       started = own_program(std::move(words), streams, std::move(variables));
     if (!started) return refused(what, std::format("cannot be started: {}", started.error()));
+    std::optional<Clock::time_point> asked;
+    while (gone) {
+        const auto ended = started->wait_for(50ms);
+        if (!ended) return Json{{"status", kFailed}};
+        if (*ended) return Json{{"status", (*ended)->shell_code()}};
+        if (!asked && gone()) started->terminate(), asked = Clock::now();
+        else if (asked && Clock::now() - *asked > kGrace) started->kill();
+    }
     const auto ended = started->wait();
     return Json{{"status", ended ? ended->shell_code() : kFailed}};
 }
 
 // What another run changed comes into the person's directory by luban's own hand, as if they had taken it: whoever asks
-// says which run, and nothing of what is written. What comes into what is in their own hands they take themselves.
-Answer Manager::bring(RunId id, const Json& with, From from, bool own, Handles streams) {
-    if (!from || (own && files_.in_its_hands(*from, id))) return Json{{"yourself", true}};
+// says which run, and nothing of what is written.
+Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
+    if (!from) return Json{{"yourself", true}};
     std::vector<std::string> words {"take", "--yes"};
     for (const auto word : kHow)
         if (with.value(word, false)) words.push_back(std::format("--{}", word));
@@ -666,14 +682,20 @@ Answer Manager::bring(RunId id, const Json& with, From from, bool own, Handles s
 }
 
 // git, where a run's directories are, for one that may not open them itself. Which words of git's these are is seen to
-// where it is started (luban.run.take).
-Answer Manager::git(RunId id, const Json& with, Handles streams) {
+// where it is started (luban.run.take). Started for a run, it ends with that run, and with whoever waits for it.
+Answer Manager::git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams) {
     std::vector<std::string> words {"__git", std::to_string(id)};
     words.append_range(with.value("words", std::vector<std::string>{}));
     // What the two sides of a fetch speak, which git says by this variable.
     std::vector<std::pair<std::string, std::optional<std::string>>> variables;
     if (const auto protocol = with.value("protocol", std::string{}); !protocol.empty()) variables.emplace_back("GIT_PROTOCOL", protocol);
-    return for_whoever_asked(std::move(words), streams, std::move(variables));
+    return for_whoever_asked(std::move(words), streams, std::move(variables), [this, from, &call] {
+        if (call.cancelled()) return true;
+        if (!from) return false;
+        const std::scoped_lock held{board_.lock};
+        const auto* asker = board_.table.find(*from);
+        return !asker || !asker->active();
+    });
 }
 
 // A connection to a host for a run whose environment names it, made by the program that has the network.
@@ -704,7 +726,7 @@ std::expected<void, Problems> Manager::judge(std::string_view name, const std::s
     }
     // A host its environment names is part of that: to reach it is no act of its own.
     if (const auto agent = name_of_agent(who); !agent.empty() && verb(name).effect != openas::Effect::read && name != "connect")
-        board_.node->publish(std::string{kActs}, Json{{"agent", agent}, {"verb", name}, {"place", place}, {"own", own}}.dump());
+        board_.node->publish(std::string{kActs}, Json{{"agent", agent}, {"verb", name}, {"place", place}, {"own", own}}.dump(-1, ' ', false, Json::error_handler_t::replace));
     return may;
 }
 
@@ -939,7 +961,11 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     }
     // What is somebody's to ask is judged.
     const auto called = std::format("run {}", id);
-    const bool taken  = asked == "decide" && with.value("outcome", std::string{}) == name_of(Outcome::taken);
+    const auto word   = with.value("outcome", std::string{});
+    const bool taken  = asked == "decide" && word == name_of(Outcome::taken);
+    // That there was nothing is found, and nobody's to say.
+    if (asked == "decide" && !taken && word != name_of(Outcome::dropped))
+        return refused(called, std::format("is decided as `taken` or `dropped`, and `{}` is neither", word));
     const auto* does  = asked == "git" ? &verb("run.diff") : verb_of(asked == "decide" ? (taken ? "merge" : "drop") : asked);
     if (!does) return refused("the question", std::format("`{}` is not one of luban's", asked));
     if (from && id == *from && std::ranges::contains(kTaking, asked)) return refused(called, "cannot decide about its own changes: whoever asked for it does");
@@ -957,21 +983,29 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         const std::scoped_lock held{board_.lock};
         line = line_of(*board_.table.find(id));
     }
-    const auto how   = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
-    const auto place = std::format("{}/{}{}{}", at::runs, id, how.empty() ? "" : "/", how);
-    const auto begun = [&] {
-        const std::scoped_lock held{board_.lock};
-        return from && board_.held[*from].taking == id;
-    };
-    if (!(part && asked != "meet" && begun()))
-        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, how.empty() ? "" : ", ", how), from); !yes)
-            return std::unexpected(yes.error());
+    const auto how = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
+    // What a grant covers is its place and all beneath, so the ways of taking stand beside each other: a yes for one is
+    // none for another. By the parts whoever asks chooses the way themselves.
+    const auto way   = part ? std::string{kByHand} : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
+    const auto place = std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way);
+    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : how;
+    // What comes into what is in one's own hands is taken there, part by part, and the parts are what is judged.
+    if (from && asked == "bring" && of->own && files_.in_its_hands(*from, id)) return Json{{"yourself", true}};
+    bool goes_on = false;
     if (from && part) {
         const std::scoped_lock held{board_.lock};
-        board_.held[*from].taking = taken ? 0 : id;
+        goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
-    if (asked == "bring") return bring(id, with, from, of->own, call.take_handles());
-    if (asked == "git") return git(id, with, call.take_handles());
+    if (!goes_on) {
+        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from); !yes)
+            return std::unexpected(yes.error());
+        if (from && part) {
+            const std::scoped_lock held{board_.lock};
+            board_.held[*from].taking.let(asked, id);
+        }
+    }
+    if (asked == "bring") return bring(id, with, from, call.take_handles());
+    if (asked == "git") return git(id, with, from, call, call.take_handles());
     if (asked == "changes" || asked == "texts" || asked == "meet" || asked == "merge" || asked == "write") return files_.about(asked, id, with, from, call.take_handles());
     if (asked == "decide") return files_.decide(id, with);
     if (asked == "show") {

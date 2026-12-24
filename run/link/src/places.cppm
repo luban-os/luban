@@ -33,10 +33,15 @@ public:
 // run holds that this one was asked for in, and what it shares with another. The rest is opened here.
 std::expected<Places, Problems> places_of(const Home& home, Outside& manager, const Record& record);
 
-// To look at what a run left: its branches and what programs of the system need, all of it only read, and no network;
-// its places as they are, or with `began` as they were when it began.
+// To look at what a run left, as a program of the run finds it: its branches and what programs of the system need, with
+// all that the run's environment covers, hides or holds to be read still so, within the run's limits and at most ten
+// minutes; all of it only read, and no network. Its places as they are, or with `began` as they were when it began.
+// `room`: a directory of the caller's for what stands in the way, gone once it has looked.
 subos::Environment              to_read(const Record& record);
-std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began);
+std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began, const std::filesystem::path& room);
+// `to_read` with the places as they are now: what the run made at a name that was kept from its branch, it finds there
+// all the same, and what is gone needs no cover.
+void as_it_is_now(subos::Environment& environment, const Places& places);
 
 // What a run had of its own, removed.
 void forget_own(const Home& home, RunId run);
@@ -183,20 +188,40 @@ bool has(const Places& places, const std::string& at) {
     return it != places.held.end() && it->directory.valid();
 }
 
+// Whether a place lies further in than another.
+bool within(const subos::Place& place, const subos::Place& other) {
+    const auto rest = subos::below(place.at, other.at);
+    return rest && !rest->empty();
+}
+
+// The innermost of the places another one lies in.
+const subos::Place* around(const std::vector<subos::Place>& places, const subos::Place& place) {
+    const subos::Place* found = nullptr;
+    for (const auto& q : places)
+        if (within(place, q) && (!found || q.at.size() > found->at.size())) found = &q;
+    return found;
+}
+
+// The places a cover is among, and the directory those are made in that have places further in.
+struct Covers {
+    const std::vector<subos::Place>& places;
+    fs::path                         room;
+};
+Covers covers_of(const Home& home, const Record& record) { return {record.environment.places, home.own(record.shares.value_or(record.id)) / "empty"}; }
+
 // Where nothing is but what is given further in, there is room for that alone; otherwise all have the same empty one.
-fs::path empty_place(const Home& home, const Record& record, const subos::Place& place) {
-    const auto within = [&](const subos::Place& p) { const auto rest = subos::below(p.at, place.at); return rest && !rest->empty(); };
-    if (std::ranges::none_of(record.environment.places, within)) return home.empty();
+fs::path empty_place(const Home& home, const Covers& covers, const subos::Place& place) {
+    if (std::ranges::none_of(covers.places, [&](const auto& p) { return within(p, place); })) return home.empty();
     std::string name = place.at;
     std::ranges::replace(name, '/', '-');
-    return home.own(record.shares.value_or(record.id)) / "empty" / name;
+    return covers.room / name;
 }
 
 // One that was not brought.
-Handle open_here(const Home& home, const Record& record, const subos::Place& place, Problems& notes) {
+Handle open_here(const Home& home, const Record& record, const Covers& covers, const subos::Place& place, Problems& notes) {
     if (source(place, kEmpty)) {
         static_cast<void>(made(home.versions()));
-        return opened(made(empty_place(home, record, place)));
+        return opened(made(empty_place(home, covers, place)));
     }
     if (source(place, kLubans)) return opened(made(home.door(record.id)));
     if (const auto word = source(place, kOwn)) return opened(made(own_place(home, record, *word)));
@@ -251,11 +276,9 @@ void begin_tools(const Home& home, const Record& record) {
 Problems make_room(const Home& home, const Record& record) {
     Problems wrong;
     for (const auto& p : record.environment.places) {
-        const subos::Place* above = nullptr;
-        for (const auto& q : record.environment.places)
-            if (const auto rest = subos::below(p.at, q.at); rest && !rest->empty() && (!above || q.at.size() > above->at.size())) above = &q;
-        const auto word = above ? source(*above, kOwn) : std::nullopt;
-        const auto room = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, record, *above)
+        const auto* above = around(record.environment.places, p);
+        const auto  word  = above ? source(*above, kOwn) : std::nullopt;
+        const auto  room  = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, covers_of(home, record), *above)
                           : above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
         if (!room.empty() && !beneath(opened(made(room)), *subos::below(p.at, above->at), true).valid())
             wrong.push_back({p.at, "has no place in the directory the run has of its own there: something else stands in the way", {}});
@@ -304,7 +327,7 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
     Problems wrong;
     for (const auto& p : record.environment.places) {
         if (has(*places, p.at)) continue;
-        auto directory = open_here(home, record, p, places->notes);
+        auto directory = open_here(home, record, covers_of(home, record), p, places->notes);
         if (directory.valid()) places->held.push_back({p.at, std::move(directory), {}});
         else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
     }
@@ -313,32 +336,75 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
 }
 
 subos::Environment to_read(const Record& record) {
+    constexpr std::chrono::seconds kMost = std::chrono::minutes{10};
     auto e = record.environment;
-    e.name   = "git";
-    e.limits = {};
-    // What a machine left is looked at here, without one.
-    if (e.kernel != subos::Kernel::outer) e.kernel = subos::Kernel::outer, e.isolation = subos::Isolation::kernel;
+    e.name        = "git";
+    e.limits.time = std::min(e.limits.time.value_or(kMost), kMost);
+    // What a machine left is looked at here, without one, and without what only a machine holds to.
+    if (e.kernel != subos::Kernel::outer) {
+        e.kernel    = subos::Kernel::outer;
+        e.isolation = subos::Isolation::kernel;
+        e.limits.processors.reset();
+        if (subos::abilities().memory == subos::Held::no) e.limits.memory_bytes.reset();
+    }
     const bool only_named = e.isolation != subos::Isolation::agreed;
-    std::erase_if(e.places, [&](const auto& p) {
-        if (p.from.starts_with(kBranched) || (!only_named && p.from.starts_with(kEmpty))) return false;
-        return !only_named || !p.from.starts_with(kHost) || p.write;
-    });
-    for (auto& p : e.places) p.write = false, p.hidden.clear(), p.read_only.clear();
-    if (only_named) e.network = subos::Network::none, e.hosts.clear();
+    // Its branches, and of an environment that gives only what it names, what programs of the system need.
+    const auto stays = [&](const subos::Place& p) { return p.from.starts_with(kBranched) || (only_named && p.from.starts_with(kHost) && !p.write); };
+    std::vector<subos::Place> places;
+    for (auto p : record.environment.places) {
+        const bool inside = std::ranges::any_of(record.environment.places, [&](const auto& q) { return stays(q) && within(p, q); });
+        // Where there is more than what is named, every cover covers something. Elsewhere what lies within a place
+        // that stays is what a program of the run finds there, instead of what that place holds: a directory of the
+        // host as the host has it, and of the run's own, which is gone with it, nothing.
+        if (!stays(p) && !(only_named ? inside : p.from.starts_with(kEmpty))) continue;
+        if (const auto directory = source(p, kApart)) p.from = std::string{kHost} + *directory;
+        else if (p.from.starts_with(kOwn) || p.from.starts_with(kLubans)) p.from = std::string{kEmpty} + p.at;
+        p.write = false;
+        places.push_back(std::move(p));
+    }
+    e.places = std::move(places);
+    // Where everything is there, the network is cut where it can be.
+    if (const auto can = subos::abilities(); only_named || can.own_network || can.no_network) e.network = subos::Network::none, e.hosts.clear();
     return e;
 }
 
-std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began) {
+std::expected<Places, Problems> places_to_read(const Home& home, Outside& manager, const Record& record, bool began, const fs::path& room) {
     Handles brought;
     auto places = given_by(manager.ask("open", {{"run", record.id}, {"began", began}}, {}, &brought, kLong), brought);
     if (!places) return places;
-    for (const auto& p : to_read(record).places) {
+    const auto reading = to_read(record);
+    const Covers covers {reading.places, room};
+    for (const auto& p : reading.places) {
         if (has(*places, p.at)) continue;
-        auto directory = open_here(home, record, p, places->notes);
+        auto directory = open_here(home, record, covers, p, places->notes);
         if (!directory.valid()) return refused(p.at, "cannot be looked at: its directory cannot be opened");
         places->held.push_back({p.at, std::move(directory), {}});
     }
+    // A place within a cover is at a directory of that one.
+    for (const auto& p : reading.places)
+        if (const auto* above = around(reading.places, p); above && source(*above, kEmpty))
+            static_cast<void>(beneath(opened(made(empty_place(home, covers, *above))), *subos::below(p.at, above->at), true));
     return places;
+}
+
+void as_it_is_now(subos::Environment& environment, const Places& places) {
+    for (auto& p : environment.places) {
+        // What is kept from a branch was never laid out there. In a directory of the host it stands for as long as the
+        // person has it, and stays hidden.
+        const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
+        if (!p.from.starts_with(kBranched) || held == places.held.end()) continue;
+        std::erase_if(p.hidden, [&](const std::string& name) {
+            const auto node = node_at(directory_of(held->directory), name);
+            return node && node->kind != kal_node_absent;
+        });
+    }
+    const auto all = environment.places;
+    std::erase_if(environment.places, [&](const subos::Place& p) {
+        const auto* above = p.from.starts_with(kEmpty) ? around(all, p) : nullptr;
+        const auto  host  = above ? source(*above, kHost) : std::nullopt;
+        std::error_code ignored;
+        return host && !fs::is_directory(std::format("{}/{}", *host, *subos::below(p.at, above->at)), ignored);
+    });
 }
 
 Handle beneath(const Handle& directory, std::string_view path, bool make) {

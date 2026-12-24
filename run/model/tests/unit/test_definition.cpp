@@ -104,3 +104,51 @@ UTest Definition__NeedsAddUp{"Definition.NeedsAddUp", tag{"run"}, clause{"RUN-DE
     add(to, {.places = {{.at = "/a"}, {.at = "/b"}}, .hosts = {"x", "y"}, .every_host = true, .tools = {"t"}, .copies = {"~/c"}});
     expect(to == Wants{.places = {{.at = "/a", .write = true}, {.at = "/b"}}, .hosts = {"x", "y"}, .every_host = true, .tools = {"t"}, .copies = {"~/c"}});
 }};
+
+// Said of an environment that whoever asks has written, in the question about it.
+UTest Definition__WhatItGivesBeyondTheOneItIsLikeIsNamed{"Definition.WhatItGivesBeyondTheOneItIsLikeIsNamed", tag{"run"}, clause{"RUN-QUESTIONS"}, [] {
+    const auto said = [](std::string_view toml) {
+        const auto d = read_definition(toml, "mine");
+        std::string out;
+        for (const auto& [kind, names] : d ? beyond(*d) : decltype(beyond(*d)){})
+            out += std::format("{}: {}; ", kind, names | std::views::join_with(' ') | std::ranges::to<std::string>());
+        return out;
+    };
+    expect(eq(said("like = \"confined\""), std::string{}));
+    expect(eq(said("[[has.files]]\nat = \"project\"\nread_only = [\"tests\"]"), std::string{}));
+    expect(eq(said(R"toml(
+[has]
+connect = ["example.org"]
+copies  = ["~/.netrc"]
+variables = ["KEY"]
+tools   = ["xim:git"]
+devices = ["gpu"]
+[[has.files]]
+at    = "~"
+write = true
+[[has.files]]
+at   = "/data"
+from = "host:~/.ssh"
+[keeps]
+changes = "keep"
+)toml"), std::string{"writes: ~ the project itself; reads: ~/.ssh; connects to: example.org; copies: ~/.netrc; passes: KEY; has the tools: xim:git; has the devices: gpu; "}));
+    expect(eq(said("[has]\nconnect = \"all\""), std::string{"connects to: all; "}));
+    expect(eq(said("like = \"branch\"\n[has]\nconnect = \"all\""), std::string{}));
+}};
+
+// What would take long to look through is not looked through.
+UTest Definition__WhatIsTooLongIsRefused{"Definition.WhatIsTooLongIsRefused", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    const auto listing = [](std::size_t n) {
+        std::string out {"[has]\ncopies = ["};
+        for (std::size_t i = 0; i < n; ++i) out += std::format("\"~/{}\",", i);
+        return out + "]\n";
+    };
+    expect(read_definition(listing(1000), "x").has_value());
+    const auto many = read_definition(listing(1001), "x");
+    expect(fatal(!many.has_value()));
+    expect(eq(many.error().size(), 1uz) && many.error()[0].where.starts_with("has.copies") && many.error()[0].what.contains("at most 1000")) << many.error()[0].what;
+    const auto long_one = read_definition("# " + std::string(70'000, 'x'), "x");
+    expect(fatal(!long_one.has_value()));
+    expect(long_one.error()[0].what.contains("65536")) << long_one.error()[0].what;
+}};
+

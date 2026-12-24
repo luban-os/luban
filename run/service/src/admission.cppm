@@ -28,7 +28,8 @@ struct Meant {
 std::expected<Meant, Problems> meant(const Board& board, const Json& with, From from);
 
 // What a request comes to for whoever asks, with nothing written down and nobody asked, or every reason against it.
-std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from);
+// `number`: the one the run will have, or would.
+std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from, RunId number);
 
 struct Admitted {
     Record record;
@@ -64,7 +65,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
             if (r.active() && r.parent == parent.id) given += r.environment.limits.memory_bytes.value_or(0);
         const auto left = *all - std::min(*all, given);
         const bool said = limits.memory_bytes && choice.from.memory;
-        if (!said) limits.memory_bytes = left / 2;
+        if (!said) limits.memory_bytes = left / 2, choice.derived_memory = true;
         if (*limits.memory_bytes == 0 || *limits.memory_bytes >= left)
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
     }
@@ -72,7 +73,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
         const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
         const auto left  = *all - std::min(*all, spent);
         const bool said  = limits.time && choice.from.time;
-        if (!said) limits.time = left;
+        if (!said) limits.time = left, choice.derived_time = true;
         if (left.count() <= 0 || *limits.time > left)
             wrong.push_back({"limits.time", std::format("is more than what is left of run {}'s: {} s", parent.id, left.count()), {}});
     }
@@ -89,6 +90,22 @@ std::string words_of(std::span<const std::string> words) {
     return words | std::views::transform([](const std::string& w) { return word_of(w); }) | std::views::join_with(' ') | std::ranges::to<std::string>();
 }
 
+// Of an environment whose definition came with the request, that whoever asks has written it, and what it gives beyond
+// the one it is like: its name alone reads as one the owner knows.
+std::string written_by_whoever_asks(const Choice& choice) {
+    constexpr std::size_t kShort = 100;    // bytes: more is not read in passing
+    if (!choice.brought) return {};
+    const std::string out  = ", which whoever asks has written";
+    const auto        more = beyond(*choice.brought);
+    if (choice.record.environment.isolation == subos::Isolation::agreed || more.empty()) return out;
+    std::string listed;
+    for (std::size_t i = 0; i < more.size(); ++i)
+        listed += std::format("{}{} {}", i == 0 ? "" : i + 1 == more.size() ? " and " : ", ", more[i].first,
+                              more[i].second | std::views::transform(word_of) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+    if (listed.size() > kShort) return out + std::format(", and which gives more than `{}` (`luban may {}` shows what)", choice.brought->like, kItsNumber);
+    return out + std::format(" and which, beyond `{}`, {}", choice.brought->like, listed);
+}
+
 // What would be started, all of it: whoever lets it lets this.
 std::string all_of(const Choice& choice, bool beside) {
     const auto& r = choice.record;
@@ -98,16 +115,21 @@ std::string all_of(const Choice& choice, bool beside) {
     out += std::format(", in {}", word_of(r.work));
     if (choice.agent) out += std::format(", as agent {}", *choice.agent);
     if (beside) out += ", beside what asks for it and not within that";
-    return out + (r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", r.environment.name)
-                                                                      : std::format(", in `{}`, held to what that gives it", r.environment.name));
+    const auto name = word_of(r.environment.name);
+    out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
+                                                               : std::format(", in `{}`, held to what that gives it", name);
+    return out + written_by_whoever_asks(choice);
 }
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a
-// project's repository is. What is made for the run alone gives nothing that is there, and is called by its number.
+// project's repository is. What is made for the run alone gives nothing that is there, and is called by its number. What
+// nobody stated of what is left changes from one moment to the next, and is no part of what was asked.
 std::string print_of(const Choice& choice) {
     const auto& r = choice.record;
     auto environment = r.environment;
     std::erase_if(environment.places, made_for_the_run);
+    if (choice.derived_memory) environment.limits.memory_bytes.reset();
+    if (choice.derived_time) environment.limits.time.reset();
     Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
     all["asked"].erase("once");
     return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);
@@ -169,23 +191,35 @@ std::expected<Meant, Problems> meant(const Board& board, const Json& with, From 
 
 std::string line_of(const Record& r) {
     std::string out = called(r.arguments.empty() ? r.path : r.arguments.front());
-    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + (a.contains('\n') || a.size() > 80 ? a.substr(0, std::min<std::size_t>(a.find('\n'), 60)) + "..." : a);
-    if (out.size() > 160) out = out.substr(0, 157) + "...";
-    return out;
+    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + (a.contains('\n') || a.size() > 80 ? in_short(a, 63) : a);
+    return in_short(out, 160);
 }
 
-std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from) {
+std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from, RunId number) {
     // Beside the one that asks, or for a person: in no other's environment.
     const bool beside = !from || request.beside;
-    const std::scoped_lock held{board.lock};
-    const Record* asks = from ? board.table.find(*from) : nullptr;
+    // Choosing reads files, and what whoever asks has written: it holds nothing that others wait for. It is of the runs
+    // as each was when it was first looked at.
+    std::optional<Record>   asks;
+    std::vector<RunId>      mine;
+    std::map<RunId, Record> seen;
+    {
+        const std::scoped_lock held{board.lock};
+        if (const auto* r = from ? board.table.find(*from) : nullptr) asks = *r;
+        if (from) mine = board.table.family(*from);
+    }
     if (!beside && !asks) return refused(std::format("run {}", *from), "is ending, and starts nothing new");
-    const auto    mine = from ? board.table.family(*from) : std::vector<RunId>{};
-    auto choice = choose(board.home, request, {.id = board.table.next(), .parent = beside ? nullptr : asks, .asker = beside ? asks : nullptr, .run = [&](RunId id) {
-        return !from || std::ranges::contains(mine, id) ? board.table.find(id) : nullptr;
+    const Record* asked_in = asks ? &*asks : nullptr;
+    auto choice = choose(board.home, request, {.id = number, .parent = beside ? nullptr : asked_in, .asker = beside ? asked_in : nullptr, .run = [&](RunId other) -> const Record* {
+        if (from && !std::ranges::contains(mine, other)) return nullptr;
+        const std::scoped_lock held{board.lock};
+        const auto* r = board.table.find(other);
+        return r ? &seen.try_emplace(other, *r).first->second : nullptr;
     }});
-    if (choice && !beside)
+    if (choice && !beside) {
+        const std::scoped_lock held{board.lock};
         if (auto more = within_its_parents(board, *asks, *choice); !more.empty()) return std::unexpected(std::move(more));
+    }
     return choice;
 }
 
@@ -193,6 +227,10 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     const auto who    = asker(board, from);
     const auto passes = passed(board, from);
     const bool beside = !from || request.beside;
+    for (const auto& text : request.may)
+        if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
+    // Its one number: it is chosen, let and written under it, so that the way to luban it is given is its own.
+    RunId number = 0;
     {
         const std::scoped_lock held{board.lock};
         if (!request.once.empty())
@@ -200,11 +238,12 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
                 if (r.once == request.once && (r.parent == from || r.beside == from)) return Admitted{r, true};
         const Record* asks = from ? board.table.find(*from) : nullptr;
         if (from && (!asks || asks->state == State::stopping || !asks->active())) return refused(std::format("run {}", *from), "is ending, and starts nothing new");
+        const auto taken = board.table.take();
+        if (!taken) return refused("the table of runs", taken.error());
+        number = *taken;
     }
-    for (const auto& text : request.may)
-        if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
 
-    auto choice = chosen(board, request, from);
+    auto choice = chosen(board, request, from, number);
     if (!choice) return std::unexpected(std::move(choice.error()));
 
     // Nobody begins as an agent they do not know of: what is kept under its name would be theirs.
@@ -233,15 +272,13 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     // Whose system it is acts for nobody.
     const auto owner = read_may(board.home).transform([](const May& m) { return m.owner; }).value_or(openas::Actor{openas::Kind::person, {}, {}});
     const bool itself = !from && choice->agent && owner.kind == openas::Kind::agent && owner.name == *choice->agent;
-    choice->record.id     = board.table.next();
     choice->record.actor  = itself ? openas::format(owner) : actor_of(*choice, request, asks);
     choice->record.asked  = now();
     choice->record.once   = request.once;
     choice->record.beside = request.beside ? from : std::nullopt;
-    const auto added = board.table.add(std::move(choice->record));
-    if (!added) return refused("the table of runs", added.error());
-    board.held[*added];
-    const auto record = *board.table.find(*added);
+    if (const auto added = board.table.add(std::move(choice->record)); !added) return refused("the table of runs", added.error());
+    board.held[number];
+    const auto record = *board.table.find(number);
     board.note(luban::journal::Kind::Lifecycle, "asked", record, {{"program", record.arguments}, {"in", record.environment.name}});
     return Admitted{record};
 }

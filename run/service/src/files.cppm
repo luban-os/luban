@@ -259,7 +259,8 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
     Json ask {{"run", id}, {"places", places_of(*r)}};
     for (const auto* more : {"paths", "ours", "theirs", "settled", "merged", "fresh"})
         if (const auto it = with.find(more); it != with.end()) ask[more] = *it;
-    // They come to whoever asks: a person's directory, or the branch of the run that asks.
+    // They come to whoever asks: a person's directory, or the branch of the run that asks. One that is held has no
+    // other, and where it has none any more, nothing comes to it: the person's directory is not its.
     std::optional<RunId> into;
     if (from) {
         Record asks;
@@ -269,6 +270,8 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
         }
         into = owner_of(asks, r->branches.front().at);
         if (into) ask["of"] = *into;
+        else if (asks.environment.isolation != subos::Isolation::agreed && verb != "changes" && verb != "texts")
+            return refused(std::format("run {}", *from), "has no branch any more to take into", std::format("luban take {}", id));
     }
     const auto done = [&] { return versions(verb, ask, std::move(brought)); };
     return into && verb == "meet" ? still(*into, done) : done();

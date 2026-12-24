@@ -91,11 +91,13 @@ asked again it is the same question. `luban may 4 --wait` waits for the answer, 
 question back.
 
 **What is let is what was read.** A question says all that would be done: of a program every word, where it starts and
-whether anything holds it; `luban may 4` shows the whole of it, as `luban run --explain` does. An answer lets that, once,
-for a time or always. With one word changed, or where the same words come to another environment, it is another question.
-What a run changed is asked about once the run has ended. A question names files and does not hold them: a program is what
-its file is when it starts. What takes more than 4000 bytes to say is not asked. The owner's `luban deny 4` says no, or
-takes back what was let.
+whether anything holds it; `luban may 4` shows the whole of it, as `luban run --explain` does: all that the environment
+gives, and who wrote its definition. An answer lets that, once, for a time or always. With one word changed, or where the
+same words come to another environment, it is another question. What a run changed is asked about once the run has ended,
+and a yes is for one taking in the way it was asked: as it is, with `--theirs`, `--mine`, `--ignored` or `--marks`, or by
+hand, each asked of its own. A question names files and does not hold them: a program is what its file is when it starts.
+What takes more than 4000 bytes to say is not asked, nor a program whose run would have more than 64 KB says. Of one
+asker 20 questions wait at a time, and 200 in all. The owner's `luban deny 4` says no, or takes back what was let.
 
 `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
 of the system and not those of the run that asks.

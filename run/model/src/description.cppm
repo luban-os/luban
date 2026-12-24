@@ -111,7 +111,8 @@ Asked read_asked(Written& table) {
 }
 
 std::expected<Asked, Problems> read_asked(std::string_view text) {
-    Written file {text};
+    if (text.size() > kLongestText) return std::unexpected(Problems{{"size", std::format("is {} bytes: a description of at most {} is read", text.size(), kLongestText), {}}});
+    Written file {text, kMostListed};
     auto    out   = read_asked(file);
     auto    wrong = file.problems();
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
