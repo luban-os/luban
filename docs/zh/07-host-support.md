@@ -39,12 +39,12 @@ Ubuntu 23.10 及以后用 AppArmor 限制非特权 user namespace。这项设置
 AppArmor profile——一次，对所有用户生效；它不会关闭这项限制。
 
 ```bash
-luban setup                              # = xlings self doctor --isolation --fix
+luban setup                              # what runs need, then xlings self doctor --isolation --fix
 xlings self doctor --isolation           # what this host can isolate with, and why not
 ```
 
 `luban new` 在下载任何东西之前检查宿主并当场询问；agent 模式下以退出码 2 结束并给出命令。无人值守时（CI、脚本），
-`luban setup -y` 回答它唯一的那个问题。
+`luban setup -y` 回答它唯一的那个问题。环境里的运行需要系统准备的，也由这条命令准备，没有 xlings 时同样可用（[运行](10-runs.md)）。
 
 ## 这台电脑能做什么
 

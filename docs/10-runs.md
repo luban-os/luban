@@ -232,7 +232,8 @@ do what are in [Agents](11-agents.md).
 
 ## This system
 
-`luban setup` says what the system lets luban do, and prepares it once, by an administrator, where that takes one.
+`luban setup` says what the system lets luban do, and prepares it once, by an administrator, where that takes one. Where
+xlings is installed it prepares what the systems of `luban new` need as well.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|

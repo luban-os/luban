@@ -169,7 +169,7 @@ Ubuntu 23.10 及以后，AppArmor 不允许没有 profile 的程序创建环境�
 并询问一次性设置：一个 root 拥有的 bwrap 和一个范围很窄的 AppArmor profile，对这台机器的所有用户生效，只需一次 `sudo`。
 
 ```bash
-luban setup                   # the same setup, whenever you like
+luban setup                   # the same setup, and what runs need, whenever you like
 ```
 
 宿主上完全没有 bwrap 时，同一步里会先从索引装上一个。不保留全部改动的会话（`--temp`、`--persist home`）需要 0.10

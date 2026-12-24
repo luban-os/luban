@@ -202,7 +202,7 @@ anything is downloaded and asks for a one-time setup: a root-owned bwrap and one
 narrow AppArmor profile, for every user of the machine, with one `sudo`.
 
 ```bash
-luban setup                   # the same setup, whenever you like
+luban setup                   # the same setup, and what runs need, whenever you like
 ```
 
 A host with no bwrap at all gets one from the index first, in the same step.

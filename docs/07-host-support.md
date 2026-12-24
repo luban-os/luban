@@ -44,13 +44,15 @@ setup installs a root-owned bwrap and one AppArmor profile that allows it exactl
 that — once, for every user; it does not turn the restriction off.
 
 ```bash
-luban setup                              # = xlings self doctor --isolation --fix
+luban setup                              # what runs need, then xlings self doctor --isolation --fix
 xlings self doctor --isolation           # what this host can isolate with, and why not
 ```
 
 `luban new` checks the host before anything is downloaded and asks for it
 there; in agent mode it exits 2 with the command. Unattended (CI, a script),
-`luban setup -y` answers its one question.
+`luban setup -y` answers its one question. What a run in an environment needs of the
+system is prepared by the same command, for whoever has no xlings as well
+([Runs](10-runs.md#this-system)).
 
 ## What this computer can do
 

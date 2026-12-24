@@ -193,7 +193,7 @@ luban 为查看一次运行的文件而启动的程序（例如比较提交内�
 
 ## 这个系统
 
-`luban setup` 说明系统让 luban 做到哪些；需要管理员时，由管理员准备一次。
+`luban setup` 说明系统让 luban 做到哪些；需要管理员时，由管理员准备一次。装有 xlings 时，也一并准备 `luban new` 的系统需要的。
 
 | | Linux | macOS | Windows |
 |---|---|---|---|

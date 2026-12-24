@@ -517,10 +517,13 @@ bool say_abilities() {
     return a.names;
 }
 
+std::optional<std::string> native();
+int                        hand_on(const std::vector<std::string>& words);
+
 // The loader of this image prepares its system, where that asks an administrator for it (`okrun --prepare`); it
 // says itself where nothing has to be done.
-int setup(const Typed& t) {
-    if (subos::abilities().names || t.has("--check")) return say_abilities() || !t.has("--check") ? 0 : 1;
+int prepare_for_runs() {
+    if (subos::abilities().names) return static_cast<void>(say_abilities()), 0;
     const auto loader = os::env::loader();
     if (!loader) return say("nothing was prepared", {{"the loader of this program", "is not known", {}}}), kFailed;
     // Whoever is no administrator learns first whether one is needed.
@@ -548,6 +551,16 @@ int setup(const Typed& t) {
     // What can be done is found by a program that starts now.
     if (status == 0) static_cast<void>(at_this_terminal(command_of(Part::luban, {"setup", "--check"})));
     return status;
+}
+
+int setup(const Typed& t) {
+    if (t.has("--check")) return say_abilities() ? 0 : 1;
+    if (const int status = prepare_for_runs(); status != 0) return status;
+    // The systems of `luban new` are luban-native's, and stand in what xlings prepares: for whoever has that.
+    if (!native() || !os::env::find_executable("xlings")) return 0;
+    std::println("\nSystems (luban new):");
+    std::fflush(nullptr);
+    return hand_on(t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"});
 }
 
 // ── what is not of runs ──────────────────────────────────────────────

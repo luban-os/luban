@@ -4,6 +4,7 @@ Luban OS: programs and agents, each in an environment that says what it finds, w
 its changes; systems and machines made from the same. Linux, macOS and Windows.
 
 ```bash
+luban setup                        # what this system lets luban do, and what an administrator does once for it
 luban run -- make test             # a command, as a run: listed, paused, stopped with all it started
 luban run --branch -- make test    # on a branch of the project, which stays as it is
 luban run omp                      # an agent, with nothing but what it needs
