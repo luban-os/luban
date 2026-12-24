@@ -36,6 +36,32 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
     expect(eventually([&] { return !fs::exists(me.home.own(id)); }));
 }};
 
+// An environment of xlings has a home and a `/tmp` of its own beneath the directory the tools are in.
+UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnotherEnvironmentIsNotThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    Person     me;
+    const auto box = me.itself / ".xlings/subos/box";
+    write(box / "home/notes", "a note\n");
+    write(box / "tmp/notes", "a note\n");
+    write(box / "bin/tool", "a tool\n");
+    write(me.itself / ".xlings/.xlings.json", "{}\n");
+    write(me.itself / ".m2/settings.xml", "a password\n");
+    write(me.itself / ".m2/repository/one", "a library\n");
+    const Words looks {"read", (box / "home/notes").string(), ";", "read", (box / "tmp/notes").string(), ";", "read", (box / "bin/tool").string(), ";", "read", (me.itself / ".xlings/.xlings.json").string(), ";",
+                       "read", (me.itself / ".m2/settings.xml").string(), ";", "read", (me.itself / ".m2/repository/one").string()};
+    const Words sees {"nothing", "nothing", "a tool", "{}", "nothing", "a library"};
+    const auto  said = me.does({"--in", "confined"}, looks);
+    expect(eq(lines(said.out), sees)) << said.out << said.err;
+    // Neither from a run it asks for, nor by another name.
+    Words asks {"luban", "run", "--"};
+    asks.append_range(agent("does", {"read", (box / "home/notes").string()}));
+    expect(eq(lines(me.does({"--in", "confined"}, asks).out), Words{"nothing"}));
+    // A project that lies there is there, and nothing beside it.
+    me.project = box / "home/app";
+    write(me.project / "file", "original\n");
+    const auto there = me.does({"--in", "confined"}, {"read", "file", ";", "read", (box / "home/notes").string()});
+    expect(eq(lines(there.out), (Words{"original", "nothing"}))) << there.out << there.err;
+}};
+
 UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
     write(me.itself / "cache/there", "kept\n");
@@ -282,15 +308,14 @@ UTest Confined__APersonSaysWhatRunsMayAskFor{"Confined.APersonSaysWhatRunsMayAsk
     const auto above = me.does({"--in", "confined"}, asks);
     expect(ne(above.status, 0) && above.err.contains("no program may have here")) << above.err;
     write(me.home.root / "may.toml", "cap = \"external\"\n");
+    // What is let by no line of it is asked, once; a line lets it for good.
     const auto unsaid = me.does({"--in", "confined"}, asks);
-    const auto grant  = unsaid.err.find("may.toml: \"");
-    expect(fatal(ne(unsaid.status, 0) && grant != unsaid.err.npos)) << unsaid.err;
-    // The line it names is the one that lets it.
-    const auto from = grant + std::string_view{"may.toml: \""}.size();
-    const auto line = unsaid.err.substr(from, unsaid.err.find('"', from) - from);
-    write(me.home.root / "may.toml", std::format("cap = \"external\"\ngrants = [\"{}\"]\n", line));
+    expect(ne(unsaid.status, 0) && unsaid.err.contains("question 1") && me.does({"--in", "confined"}, asks).err.contains("question 1")) << unsaid.err;
+    expect(eq(me({"allow", "1"}).status, 0) && eq(me.does({"--in", "confined"}, asks).status, 0));
+    expect(me.does({"--in", "confined"}, asks).err.contains("question 2")) << "it was let once";
+    write(me.home.root / "may.toml", "cap = \"external\"\ngrants = [\"person=external@run.*\"]\n");
     const auto let = me.does({"--in", "confined"}, asks);
-    expect(eq(let.status, 0)) << line << let.err;
+    expect(eq(let.status, 0)) << let.err;
     write(me.home.root / "may.toml", "cap = \"evrything\"\n");
     expect(me.does({"--in", "confined"}, asks).err.contains("evrything"));
 }};

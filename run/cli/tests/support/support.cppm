@@ -72,7 +72,7 @@ std::vector<fs::path> directories() {
     const auto here = fs::path{luban_command().back()}.parent_path();
     std::error_code none;
     if (fs::exists(here / "luban-init.oke", none)) return {here};
-    return {here, here.parent_path() / "service", here.parent_path() / "init"};
+    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init"};
 }
 std::string programs() { return os::env::join_list(directories()); }
 
@@ -355,6 +355,20 @@ const child kTalks{"talks", [](std::vector<std::string>) {
         const auto size = os::terminal::size().value_or(os::terminal::dimensions{});
         std::println("<{}> {}x{}", line, size.columns, size.rows);
         if (line == "end") return 7;
+    }
+    return 8;
+}};
+
+// The body of an agent that is always there: it writes down each line it is told, and when it began.
+// `fails` in the file beside ends it at once.
+const child kResident{"resident", [](std::vector<std::string> a) {
+    const fs::path said {a.at(0)};
+    std::ofstream{said, std::ios::app} << "began\n";
+    if (fs::exists(said.string() + ".fails")) return 3;
+    for (std::string line; std::getline(std::cin, line);) {
+        while (line.ends_with('\r')) line.pop_back();
+        std::ofstream{said, std::ios::app} << line << "\n";
+        if (line.contains("end yourself")) return 0;
     }
     return 8;
 }};

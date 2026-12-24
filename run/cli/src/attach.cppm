@@ -24,6 +24,7 @@ std::string without_window_changes(std::string_view written, std::string& held);
 
 module :private;
 
+import luban.run.telling;
 import luban.run.terminal;
 import luban.xbus.node;
 import mcpplibs.os.interrupt;
@@ -143,11 +144,7 @@ std::string without_window_changes(std::string_view written, std::string& held) 
 }
 
 int attach(Outside& manager, RunId run, bool json) {
-    const auto refuse = [&](const Problems& why) {
-        if (json) std::println("{}", body_of(std::unexpected(why)));
-        else say("this is not at its terminal", why);
-        return kFailed;
-    };
+    const auto refuse = [&](const Problems& why) { return run::refuse("this is not at its terminal", why, json) == kAsked ? kAsked : kFailed; };
     const auto of = std::format("run {}", run);
     const auto known = [&] { return manager.ask("show", {{"run", run}}).and_then([&](const Json& j) -> std::expected<Record, Problems> {
         auto r = read_record(j);
@@ -173,6 +170,10 @@ int attach(Outside& manager, RunId run, bool json) {
     static_cast<void>(os::terminal::sequences(os::terminal::stream::out));
     auto raw = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true});
     if (!raw) return refuse({{"the terminal", raw.error().message(), {}}});
+    // Said for as long as a person is here: an agent is told of what happens when they have left.
+    std::thread([node = manager.node(), what = Json{{"run", run}}.dump()] {
+        for (;; std::this_thread::sleep_for(500ms)) static_cast<void>(node->call("runs/attend", what, kLong));
+    }).detach();
     const auto asked = os::interrupt::token();
     auto       typed = std::make_shared<Typed>();
     std::thread(type, typed).detach();

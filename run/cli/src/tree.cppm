@@ -1,0 +1,291 @@
+// luban.run.tree: the commands of luban, declared once: the help a person reads, the description a program reads
+// (openas 4 and 6.5) and what a command line may hold all come from here; what each does to the world comes from
+// luban.run.verbs.
+export module luban.run.tree;
+
+import std;
+import luban.run.record;
+import openas;
+
+export namespace luban::run {
+
+bool is_command(std::string_view word);
+
+// A command line that was read: which command, by its words (`agent new`), what is said of it and its other words.
+struct Typed {
+    std::string                                      command;
+    std::vector<std::pair<std::string, std::string>> options;
+    std::vector<std::string>                         words;
+    bool                       has(std::string_view name) const;
+    std::optional<std::string> value(std::string_view name) const;
+    bool                       json() const { return has("--json"); }
+};
+// The words after the program's name, or why they do not read and of which command. Options stand before the word where
+// a program begins, and anywhere where none does.
+struct Misread {
+    std::string what, command;
+};
+std::expected<Typed, Misread> read_line(std::span<const std::string> words);
+
+std::string help(const Typed* of, bool whole);
+// Each command as openas describes a verb, and the object it has for all of them.
+std::vector<openas::Verb> described();
+Json                      description();
+
+}  // namespace luban::run
+
+module :private;
+
+import luban.climodel;
+import luban.run.verbs;
+
+namespace luban::run {
+
+namespace {
+
+namespace spec = luban::climodel::spec;
+using spec::Level;
+
+// What a command does is said by its verb.
+struct Command {
+    std::string                    verb;
+    std::vector<spec::ArgSpec>     arguments {};
+    std::vector<spec::OptionSpec>  options {};
+    Level                          level { Level::Common };
+    std::vector<std::pair<std::string, Command>> children {};
+};
+
+// The commands, and which verb each is, by its words.
+struct All {
+    spec::CommandSpec                               tree;
+    std::map<std::string, std::string, std::less<>> verbs;
+};
+
+spec::CommandSpec spec_of(All& all, const std::string& name, const Command& c, const std::string& above = {}) {
+    const auto words = above.empty() ? name : std::format("{} {}", above, name);
+    const auto& does = verb(c.verb);
+    all.verbs[words] = c.verb;
+    spec::CommandSpec out {.name = name, .description = std::string{does.does}, .arguments = c.arguments, .options = c.options, .level = c.level, .effect = std::string{openas::name(does.effect)}};
+    for (const auto& [child, what] : c.children) out.children.push_back(spec_of(all, child, what, words));
+    return out;
+}
+
+All made() {
+    const spec::ArgSpec run {"run", "Its number", true}, question {"question", "Its number", true}, name {"name", "Its name", true},
+        body {"program", "The program that is its body, and its arguments", false, true, true};
+    const auto more = [](std::string syntax, std::string does) { return spec::OptionSpec{std::move(syntax), std::move(does), false, Level::More}; };
+    const spec::OptionSpec whose {"--agent <NAME>", "What that agent knows, and not whoever asks"};
+    const std::vector<spec::OptionSpec> of_an_agent {
+        {"--purpose <TEXT>", "What it is for, as it is told"}, {"--in <ENVIRONMENT>", "Where it runs: branch, confined, or one you have written"},
+        {"--when <WHEN>", "asked (default), or always: it is there whenever luban is"}, {"--tick <TIME>", "It looks around after so long without an event, as in 30m; or never"}};
+    const std::vector<std::pair<std::string, Command>> commands {
+        {"me", {"me"}},
+        {"run", {"run.start", {{"program", "The program and its arguments", false, true, true}},
+                 {{"--branch", "On a branch of the project it starts in, which stays as it is"},
+                  {"--agent", "It is an agent: a new one, called after the program, on a branch"},
+                  {"--as <NAME>", "It is this agent; without a program, the one that is its body"},
+                  {"--detach", "It goes on by itself, without this terminal"},
+                  more("--in <ENVIRONMENT>", "direct, branch, confined, one you have written, or the number of a run"),
+                  more("--hide-secrets-in <PATH>", "On a branch: a file or directory whose secrets it is given as marks, and has back when its changes are taken; more than once"),
+                  more("--memory <SIZE>", "What it may use at most, as in 8G"),
+                  more("--time <TIME>", "How long it may take at most, as in 30m"),
+                  more("--from <FILE>", "What the options say, from a file"),
+                  more("--beside", "In a run: beside it and not within it, which its owner is asked for"),
+                  more("--may <GRANT>", "What it may do of what you may: <effect>[@<verb>,...][#<place>,...]"),
+                  more("--explain", "Say what would run and what decided it, and run nothing")}}},
+        {"ps", {"run.list", {}, {{"--all", "What has ended too"}}}},
+        {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
+        {"stop", {"run.stop", {{"run", "Its number", false}}, {{"--now", "Without asking first"}, {"--all", "Everything that runs"}}}},
+        {"pause", {"run.pause", {run}, {}, Level::More}},
+        {"resume", {"run.resume", {run}, {}, Level::More}},
+        {"attach", {"run.attach", {run}}},
+        {"diff", {"run.diff", {run}, {{"--names", "The files without their text"}}}},
+        {"take", {"run.take", {run},
+                  {{"--yes", "Without asking"}, more("--mine", "Where both sides changed the same, as it is here"), more("--theirs", "... as the run has it"),
+                   more("--ignored", "Also files git ignores")}}},
+        {"drop", {"run.drop", {run}, {{"--yes", "Without asking"}}}},
+        {"may", {"may.list", {{"question", "One of them, by its number"}}, {{"--wait", "Until it is answered"}}}},
+        {"allow", {"may.allow", {question}, {{"--for <TIME>", "As often as it is needed for so long, as in 2h"}, {"--always", "Until it is taken back with luban deny"}}}},
+        {"deny", {"may.deny", {question}}},
+        {"admin", {"agent.admin"}},
+        {"agent", {"agent.list", {}, {}, Level::Common,
+                   {{"new", {"agent.new", {name, body}, of_an_agent}}, {"set", {"agent.set", {name, body}, of_an_agent}},
+                    {"tell", {"agent.tell", {name, {"words", "What is said to it", false, true, true}}}},
+                    {"history", {"agent.history", {name}}},
+                    {"fork", {"agent.fork", {name, {"new", "The name of the other one", true}, body},
+                              {{"--about <WORDS>", "What is passed on of what it knows and can do: what is about these, more than once"}, {"--all", "All of it, but for what is private"}, {"--purpose <TEXT>", "What the other one is for; else the same"}}}},
+                    {"export", {"agent.export", {name, {"directory", "An empty one, or none yet", true}}}},
+                    {"import", {"agent.import", {{"directory", "That was given", true}}, {{"--as <NAME>", "The name it has here; else the one it had"}}}},
+                    {"rm", {"agent.remove", {name}, {{"--yes", "Without asking"}}}}}}},
+        {"notify", {"notify", {{"words", "What they should know, in a line", false, true, true}}}},
+        {"notices", {"notices", {}, {{"--all", "Those that were seen as well"}}, Level::More}},
+        {"events", {"events", {}, {{"--wait", "Until there is one that was not told yet"}, {"--since <NUMBER>", "Those after this one"}}, Level::More}},
+        {"recall", {"memory.recall", {{"words", "What it is about", false, true}}, {{"--cases", "What was met, and what was done about it"}, whose}, Level::More}},
+        {"remember", {"memory.remember", {{"what", "What to do, in a line", false, true}},
+                      {{"--about <WORD>", "What it is about: a verb, a place, a problem's print; more than once"}, {"--why <TEXT>", "What it rests on"}, {"--shared", "For every agent here"}, {"--private", "Never passed on with a fork"},
+                       {"--useful <NUMBER>", "That one helped"}, {"--wrong <NUMBER>", "That one did not"}}, Level::More}},
+        {"forget", {"memory.forget", {{"number", "Its number", true}}, {{"--shared", "It is of what all share"}, whose}, Level::More}},
+        {"skill", {"skill.list", {}, {{"--for <PRINT>", "That solve this problem"}}, Level::More,
+                   {{"new", {"skill.new", {name},
+                             {{"--description <TEXT>", "When to use it, in a line"}, {"--how <FILE>", "What SKILL.md says"}, {"--run <FILE>", "The program that does it"},
+                              {"--check <FILE>", "The program that proves it: 0 where it works"}, {"--about <FILE>", "Its skill.toml"}, {"--replace", "The one of that name"}}}},
+                    {"check", {"skill.check", {name}}},
+                    {"run", {"skill.run", {name, {"arguments", "Its own", false, true, true}}}},
+                    {"share", {"skill.share", {name}, {{"--replace", "The one of that name"}}}},
+                    {"reflex", {"skill.reflex", {name}, {{"--off", "No longer"}}}},
+                    {"rm", {"skill.remove", {name}, {{"--shared", "The system's"}}}}}}},
+        {"sessions", {"sessions", {{"file", "One of them, whose end is shown"}}, {}, Level::More}},
+        {"services", {"service.list", {}, {}, Level::More, {{"restart", {"service.restart", {name}}}}}},
+        {"setup", {"setup", {}, {{"--check", "Only say it"}}, Level::More}},
+    };
+    All all {.tree = {.name = "luban", .description = "Programs and agents: what runs, for whom, and what it may do",
+                      .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}}},
+             .verbs = {}};
+    for (const auto& [word, command] : commands) all.tree.children.push_back(spec_of(all, word, command));
+    return all;
+}
+
+const All& all() {
+    static const auto one = made();
+    return one;
+}
+
+const spec::CommandSpec& tree() { return all().tree; }
+
+// By the words of a command, as they are written.
+const spec::CommandSpec* found(std::string_view words) {
+    if (!all().verbs.contains(words)) return nullptr;
+    const auto parts = words | std::views::split(' ') | std::views::transform([](auto part) { return std::string_view{part}; }) | std::ranges::to<std::vector<std::string_view>>();
+    return spec::find_in(tree(), parts);
+}
+
+std::string names(const std::vector<std::string>& near) {
+    return near.empty() ? "" : std::format("; {}?", near | std::views::take(3) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+}
+
+}  // namespace
+
+bool is_command(std::string_view word) { return !word.contains(' ') && found(word) != nullptr; }
+
+bool Typed::has(std::string_view name) const { return std::ranges::contains(options | std::views::keys, name); }
+std::optional<std::string> Typed::value(std::string_view name) const {
+    for (const auto& [n, v] : options)
+        if (n == name) return v;
+    return std::nullopt;
+}
+
+std::expected<Typed, Misread> read_line(std::span<const std::string> words) {
+    Typed out;
+    const auto* command = words.empty() ? nullptr : found(words.front());
+    if (!command) return std::unexpected(Misread{std::format("there is no `luban {}`{}", words.empty() ? "" : words.front(), names(words.empty() ? std::vector<std::string>{} : spec::suggest(tree(), tree(), words.front()))), {}});
+    out.command = command->name;
+    std::size_t i = 1;
+    if (!command->children.empty() && i < words.size() && !words[i].starts_with('-')) {
+        const auto child = std::ranges::find(command->children, words[i], &spec::CommandSpec::name);
+        if (child == command->children.end())
+            return std::unexpected(Misread{std::format("there is no `luban {} {}`, but {}", command->name, words[i], command->children | std::views::transform(&spec::CommandSpec::name) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), out.command});
+        command = &*child;
+        out.command += " " + command->name;
+        ++i;
+    }
+    const auto misread  = [&](std::string what) { return std::unexpected(Misread{std::move(what), out.command}); };
+    const auto trailing = std::ranges::find_if(command->arguments, &spec::ArgSpec::trailing);
+    const auto before   = static_cast<std::size_t>(trailing - command->arguments.begin());    // words that are not the program's
+    const bool begins   = trailing != command->arguments.end();
+    auto known = command->options;
+    known.append_range(tree().options);
+    for (; i < words.size(); ++i) {
+        std::string word = words[i];
+        if (word == "--") {
+            out.words.insert(out.words.end(), words.begin() + static_cast<std::ptrdiff_t>(i) + 1, words.end());
+            break;
+        }
+        if (word.size() < 2 || word.front() != '-') {
+            if (begins && out.words.size() >= before) {
+                out.words.insert(out.words.end(), words.begin() + static_cast<std::ptrdiff_t>(i), words.end());
+                break;
+            }
+            out.words.push_back(std::move(word));
+            continue;
+        }
+        std::optional<std::string> given;
+        if (const auto equals = word.find('='); word.starts_with("--") && equals != word.npos) {
+            given = word.substr(equals + 1);
+            word.resize(equals);
+        }
+        const auto option = std::ranges::find_if(known, [&](const auto& o) { return std::ranges::contains(spec::option_aliases(o), word); });
+        if (option == known.end()) return misread(std::format("`luban {}` has no option {}{}", out.command, word, names(spec::suggest(tree(), *command, word))));
+        const auto name  = std::string{spec::option_aliases(*option).back()};
+        const bool takes = option->syntax.contains('<');
+        if (!takes && given) return misread(std::format("{} takes no value", word));
+        if (takes && !given) {
+            if (++i == words.size()) return misread(std::format("{} needs a value", word));
+            given = words[i];
+        }
+        out.options.emplace_back(name, given.value_or(""));
+    }
+    if (out.has("--help")) return out;
+    const auto least = static_cast<std::size_t>(std::ranges::count_if(command->arguments, &spec::ArgSpec::required));
+    if (out.words.size() < least) return misread(std::format("`luban {}` needs a word more: {}", out.command, command->arguments[out.words.size()].description));
+    if (std::ranges::none_of(command->arguments, &spec::ArgSpec::variadic) && out.words.size() > command->arguments.size())
+        return misread(std::format("`luban {}` does not know what `{}` is for", out.command, out.words[command->arguments.size()]));
+    return out;
+}
+
+std::string help(const Typed* of, bool whole) {
+    const auto* command = of ? found(of->command) : &tree();
+    return spec::render_help(tree(), *command, of ? "luban " + of->command : "luban", of || whole ? Level::Expert : Level::Common);
+}
+
+std::vector<openas::Verb> described() {
+    std::vector<openas::Verb> out;
+    const auto one = [&](this auto&& self, const spec::CommandSpec& c, const std::string& above) -> void {
+        const auto  words = above.empty() ? c.name : std::format("{} {}", above, c.name);
+        const auto& does  = verb(all().verbs.at(words));
+        openas::Verb v {.name = std::string{does.name}, .summary = std::string{does.does}, .effect = does.effect};
+        for (const auto& a : c.arguments) v.arguments.push_back({a.name, a.description, a.required, a.variadic, false});
+        for (const auto& o : c.options) {
+            const auto name = std::string{spec::option_aliases(o).back()};
+            v.options.push_back({name, o.description, false, o.description.contains("more than once"), !o.syntax.contains('<')});
+            if (name == "--yes") v.answers.push_back(name);
+        }
+        out.push_back(std::move(v));
+        for (const auto& child : c.children) self(child, words);
+    };
+    for (const auto& c : tree().children) one(c, {});
+    // `run --beside` is judged as a verb of its own, and is described as one, with what `run` takes.
+    const auto& does   = verb("run.beside");
+    auto        beside = *std::ranges::find(out, "run.start", &openas::Verb::name);
+    beside.name = does.name, beside.summary = does.does, beside.effect = does.effect;
+    std::erase_if(beside.options, [](const openas::Param& p) { return p.name == "--beside"; });
+    out.push_back(std::move(beside));
+    return out;
+}
+
+Json description() {
+    const auto param = [](const openas::Param& p) {
+        Json one {{"name", p.name}, {"description", p.description}};
+        if (p.required) one["required"] = true;
+        if (p.repeated) one["repeated"] = true;
+        if (p.flag) one["flag"] = true;
+        return one;
+    };
+    const auto params = [&](const std::vector<openas::Param>& those) {
+        Json out = Json::array();
+        for (const auto& p : those) out.push_back(param(p));
+        return out;
+    };
+    std::map<std::string, std::string> command_of;
+    for (const auto& [words, name] : all().verbs) command_of[name] = words;
+    command_of["run.beside"] = "run --beside";
+    Json verbs = Json::array();
+    for (const auto& v : described()) {
+        Json one {{"name", v.name}, {"summary", v.summary}, {"effect", openas::name(v.effect)}, {"command", "luban " + command_of.at(v.name)}, {"arguments", params(v.arguments)}, {"options", params(v.options)}};
+        if (verb(v.name).owners) one["owner"] = true;
+        if (!v.answers.empty()) one["answers"] = v.answers;
+        verbs.push_back(std::move(one));
+    }
+    return Json{{"openas", openas::version}, {"client", "luban"}, {"verbs", std::move(verbs)}};
+}
+
+}  // namespace luban::run

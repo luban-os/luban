@@ -13,11 +13,11 @@ int luban(std::vector<std::string> words);
 
 module :private;
 
-import luban.climodel;
 import luban.run.asking;
 import luban.run.attach;
 import luban.run.choice;
 import luban.run.description;
+import luban.run.explained;
 import luban.run.guard;
 import luban.run.home;
 import luban.run.first;
@@ -25,10 +25,11 @@ import luban.run.packages;
 import luban.run.places;
 import luban.run.programs;
 import luban.run.record;
-import luban.run.services;
-import luban.run.table;
+import luban.run.system;
 import luban.run.take;
+import luban.run.telling;
 import luban.run.through;
+import luban.run.tree;
 import luban.subos.core;
 import luban.subos.core.path;
 import openas;
@@ -46,125 +47,7 @@ namespace luban::run {
 
 namespace {
 
-namespace os   = mcpplibs::os;
-namespace spec = luban::climodel::spec;
-
-constexpr int kWrong = 2;    // the command line was not understood
-
-// What a person reads: a number of bytes, and rows with their columns beneath each other.
-std::string bytes(std::uint64_t n);
-void        table(const std::vector<std::vector<std::string>>& rows);
-
-const spec::CommandSpec& tree() {
-    static const spec::CommandSpec all {
-        .name = "luban", .description = "Runs: a program and how it runs",
-        .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}},
-        .children = {
-            {.name = "run", .description = "Run a program, and know it: what it starts, how it ends",
-             .arguments = {{"program", "The program and its arguments", true, true, true}},
-             .options = {{"--branch", "On a branch of the project it starts in, which stays as it is"},
-                         {"--agent", "It is an agent: a new one, called after the program, on a branch"},
-                         {"--as <NAME>", "It is this agent"},
-                         {"--in <ENVIRONMENT>", "direct, branch, confined, one you have written, or the number of a run", false, spec::Level::More},
-                         {"--memory <SIZE>", "What it may use at most, as in 8G", false, spec::Level::More},
-                         {"--time <TIME>", "How long it may take at most, as in 30m", false, spec::Level::More},
-                         {"--detach", "It goes on by itself, without this terminal"},
-                         {"--from <FILE>", "What the options say, from a file", false, spec::Level::More},
-                         {"--explain", "Say what would run and what decided it, and run nothing", false, spec::Level::More}},
-             .effect = "external"},
-            {.name = "ps", .description = "What runs, who started it, and what it uses",
-             .options = {{"--all", "What has ended too"}}, .effect = "read"},
-            {.name = "show", .description = "One run: what it is, and each program in it", .arguments = {{"run", "Its number", true}}, .effect = "read"},
-            {.name = "pause", .description = "Hold every program of a run still, and of those it asked for",
-             .arguments = {{"run", "Its number", true}}, .effect = "reversible"},
-            {.name = "resume", .description = "Let a paused run go on", .arguments = {{"run", "Its number", true}}, .effect = "reversible"},
-            {.name = "stop", .description = "Ask a run to end, and end it: every program of it and of those it asked for",
-             .arguments = {{"run", "Its number", true}},
-             .options = {{"--now", "Without asking first"}}, .effect = "irreversible"},
-            {.name = "attach", .description = "Come to the terminal of a run that goes on by itself; Ctrl-\\ leaves it",
-             .arguments = {{"run", "Its number", true}}, .effect = "external"},
-            {.name = "diff", .description = "What a run changed on its branch: its commits, and its files",
-             .arguments = {{"run", "Its number", true}}, .options = {{"--names", "The files without their text"}}, .effect = "read"},
-            {.name = "take", .description = "Take what a run changed into the project: its commits by git, the rest by file",
-             .arguments = {{"run", "Its number", true}},
-             .options = {{"--yes", "Without asking"},
-                         {"--mine", "Where both sides changed the same, as it is here", false, spec::Level::More},
-                         {"--theirs", "... as the run has it", false, spec::Level::More},
-                         {"--ignored", "Also files git ignores", false, spec::Level::More}},
-             .effect = "destructive"},
-            {.name = "drop", .description = "Forget what a run changed on its branch",
-             .arguments = {{"run", "Its number", true}}, .options = {{"--yes", "Without asking"}}, .effect = "irreversible"},
-            {.name = "setup", .description = "What this system lets luban do, and what an administrator does once where it asks for that",
-             .options = {{"--check", "Only say it"}}, .level = spec::Level::More, .effect = "external"},
-            {.name = "agent", .description = "The agents that have a name: list them, make one, remove one",
-             .arguments = {{"what", "ls (default), new or rm"}, {"name", "Its name"}}, .level = spec::Level::More, .effect = "reversible"},
-            {.name = "services", .description = "Luban's own services: which run; what one does and says; or start one again",
-             .arguments = {{"what", "ls (default), show or restart"}, {"name", "Its name"}}, .level = spec::Level::More, .effect = "reversible"},
-        }};
-    return all;
-}
-
-struct Typed {
-    std::string                                      command;
-    std::vector<std::pair<std::string, std::string>> options;
-    std::vector<std::string>                         words;
-    bool        has(std::string_view name) const { return std::ranges::contains(options | std::views::keys, name); }
-    std::optional<std::string> value(std::string_view name) const {
-        for (const auto& [n, v] : options)
-            if (n == name) return v;
-        return std::nullopt;
-    }
-};
-
-// Options up to the first word where a program follows, and anywhere otherwise.
-std::expected<Typed, std::string> typed(const spec::CommandSpec& command, std::span<const std::string> words) {
-    Typed out {.command = command.name, .options = {}, .words = {}};
-    const bool trailing = std::ranges::any_of(command.arguments, &spec::ArgSpec::trailing);
-    auto known = command.options;
-    known.append_range(tree().options);
-    for (std::size_t i = 0; i < words.size(); ++i) {
-        std::string word = words[i];
-        if (word == "--") {
-            out.words.insert(out.words.end(), words.begin() + static_cast<std::ptrdiff_t>(i) + 1, words.end());
-            break;
-        }
-        if (word.size() < 2 || word.front() != '-') {
-            if (trailing) {
-                out.words.assign(words.begin() + static_cast<std::ptrdiff_t>(i), words.end());
-                break;
-            }
-            out.words.push_back(std::move(word));
-            continue;
-        }
-        std::optional<std::string> given;
-        if (const auto equals = word.find('='); word.starts_with("--") && equals != word.npos) {
-            given = word.substr(equals + 1);
-            word.resize(equals);
-        }
-        const auto option = std::ranges::find_if(known, [&](const auto& o) { return std::ranges::contains(spec::option_aliases(o), word); });
-        if (option == known.end()) return std::unexpected(std::format("`luban {}` has no option {}", command.name, word));
-        const auto name = std::string{spec::option_aliases(*option).back()};
-        if (option->syntax.contains('<') && !given) {
-            if (++i == words.size()) return std::unexpected(std::format("{} needs a value", word));
-            given = words[i];
-        }
-        out.options.emplace_back(name, given.value_or(""));
-    }
-    return out;
-}
-
-int misunderstood(std::string_view what, std::string_view command = {}) {
-    std::println(std::cerr, "luban: {}", what);
-    if (!command.empty()) std::println(std::cerr, "  luban {} --help", command);
-    return kWrong;
-}
-
-int refuse(std::string_view what, const Problems& why, bool json) {
-    if (json) std::println("{}", body_of(std::unexpected(why)));
-    else say(what, why);
-    return 1;
-}
-
+namespace os = mcpplibs::os;
 // ── who, where ───────────────────────────────────────────────────────
 
 std::string person() {
@@ -187,14 +70,10 @@ std::optional<std::string> program_file(const std::string& name) {
     return beneath(found->string(), here());
 }
 
-std::expected<Outside, Problems> luban_outside() {
-    if (auto run = Outside::of_this_run()) return std::move(*run);
-    const auto home = Home::of_this_person();
-    if (!home) return refused("luban's directory", home.error());
-    return Outside::manager(*home);
-}
-
 // ── run ──────────────────────────────────────────────────────────────
+
+// What is said of a run and does not read.
+int unread(std::string_view what) { return misunderstood(what, "run"), kFailed; }
 
 struct Wanted {
     Request request;
@@ -210,7 +89,7 @@ std::string beside(const std::string& name, const std::string& file) {
 // A file whoever asks names, as text: what is in it is judged where the run is chosen.
 std::expected<Text, int> text_of(const std::string& name) {
     const auto text = read_file(beneath(name, here()));
-    if (!text || !*text) return std::unexpected(misunderstood(std::format("{}: {}", name, text ? "there is no such file" : text.error())));
+    if (!text || !*text) return std::unexpected(unread(std::format("{}: {}", name, text ? "there is no such file" : text.error())));
     return Text{name, std::move(**text)};
 }
 
@@ -221,14 +100,18 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     if (t.has("--agent")) r.line.agent = true;
     r.line.as = t.value("--as");
     if (t.has("--detach")) r.line.detached = true;
-    if (const auto size = t.value("--memory"); size && !(r.line.memory = read_bytes(*size))) return std::unexpected(misunderstood(std::format("`{}` is no size, as in 512M or 8G", *size), "run"));
-    if (const auto time = t.value("--time"); time && !(r.line.time = read_time(*time))) return std::unexpected(misunderstood(std::format("`{}` is no time, as in 30m or 2h", *time), "run"));
+    r.beside = t.has("--beside");
+    for (const auto& [name, value] : t.options)
+        if (name == "--may") r.may.push_back(value);
+        else if (name == "--hide-secrets-in") r.line.hide_secrets_in.push_back(value.starts_with('.') && value.find('/') < 3 ? beneath(value, here()) : value);
+    if (const auto size = t.value("--memory"); size && !(r.line.memory = read_bytes(*size))) return std::unexpected(unread(std::format("`{}` is no size, as in 512M or 8G", *size)));
+    if (const auto time = t.value("--time"); time && !(r.line.time = read_time(*time))) return std::unexpected(unread(std::format("`{}` is no time, as in 30m or 2h", *time)));
     bool detached = r.line.detached.value_or(false);
     if (const auto file = t.value("--from")) {
         auto text = text_of(*file);
         if (!text) return std::unexpected(text.error());
         const auto asked = read_asked(text->text);
-        if (!asked) return say(*file, asked.error()), std::unexpected(kWrong);
+        if (!asked) return say(*file, asked.error()), std::unexpected(kFailed);
         if (r.arguments.empty()) r.arguments = asked->program;
         if (!r.line.in && asked->in) r.line.in = beside(*asked->in, *file);
         detached = detached || asked->detached.value_or(false);
@@ -239,13 +122,21 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         if (!text) return std::unexpected(text.error());
         r.environment = std::move(*text);
     }
-    if (r.arguments.empty()) return std::unexpected(misunderstood("which program is to run is not said", "run"));
+    // One that has a name is what its definition says, which the service of the agents knows.
+    if (r.line.as) {
+        auto outside = Outside::here();
+        const auto is = outside ? outside->ask("as", {{"name", *r.line.as}, {"program", r.arguments}}) : Answer{std::unexpected(outside.error())};
+        if (!is) return say("nothing was started", is.error()), std::unexpected(kFailed);
+        r.arguments  = is->at("arguments").get<std::vector<std::string>>();
+        r.definition = Text{is->at("file").get<std::string>(), is->at("description").get<std::string>()};
+    }
+    if (r.arguments.empty()) return std::unexpected(unread("which program is to run is not said"));
     // One that is not found here may be of the environment's tools.
     r.path = program_file(r.arguments.front()).value_or("");
     if (!r.path.empty()) {
         const auto home = Home::of_this_person();
         auto       by   = through_here(r.path, home ? std::optional{*home} : std::nullopt);
-        if (!by) return say("nothing was started", by.error()), std::unexpected(kWrong);
+        if (!by) return say("nothing was started", by.error()), std::unexpected(kFailed);
         r.through = std::move(*by);
     }
     // Asked again after an answer that was lost, it is known by this.
@@ -262,8 +153,11 @@ std::string by_names(std::span<const Through> through) {
          | std::views::join_with(std::string_view{", then "}) | std::ranges::to<std::string>();
 }
 
-// The status where nothing was started: a shell's own for a program that is nowhere.
-int of_none(const Wanted& w) { return w.request.path.empty() ? kNotFound : kFailed; }
+// Why nothing was started, and the status: that of a question, or a shell's own for a program that is nowhere.
+int not_started(const Problems& why, const Wanted& w, bool json) {
+    const auto status = refuse("nothing was started", why, json);
+    return status == kAsked ? kAsked : w.request.path.empty() ? kNotFound : kFailed;
+}
 
 // A run asked for inside another, or one that goes on by itself: the manager starts its guard.
 int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
@@ -275,7 +169,7 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
         for (const kal_stream s : {kal_stdin(), kal_stdout(), kal_stderr()})
             streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
     const auto started = outside.ask("start", with, std::move(streams));
-    if (!started) return refuse("nothing was started", started.error(), json), of_none(w);
+    if (!started) return not_started(started.error(), w, json);
     const auto id = started->at("run").get<RunId>();
     if (w.detached) {
         if (json) std::println("{}", started->dump());
@@ -307,27 +201,18 @@ std::string from_where(const subos::Place& p) {
     return rest == p.at ? "" : rest;
 }
 
-int explain(const Wanted& w, const Home& home, bool json) {
-    auto choice = choose(home, w.request, {.id = 0, .parent = nullptr, .run = [](RunId) { return nullptr; }});
-    if (!choice) return refuse("this would not run", choice.error(), json);
-    if (auto unknown = not_known_to_start(w.request.path, home); unknown && !w.request.path.empty()) choice->record.notes.push_back(std::move(*unknown));
-    const auto& d = choice->from;
-    const auto& e = choice->record.environment;
-    const auto  plan = subos::plan(e, subos::abilities());
-    if (json) {
-        Json out = to_json(choice->record);
-        out["by"] = {{"in", d.in.by}, {"files", d.files.by}, {"agent", d.agent.by}, {"detached", d.detached.by}};
-        if (!plan) out["missing"] = to_json(plan.error());
-        std::println("{}", out.dump());
-        return plan ? 0 : 1;
-    }
-    std::vector<std::vector<std::string>> rows {{"program", choice->record.path}, {"in", std::format("{}  ({})", e.name, d.in.by)},
-                                                {"files", std::format("{}  ({})", d.files.value, d.files.by)}};
-    if (!choice->record.through.empty()) rows.insert(rows.begin() + 1, {"through", by_names(choice->record.through)});
-    if (d.as) rows.push_back({"as", std::format("{}  ({})", d.as->value, d.as->by)});
-    else rows.push_back({"agent", std::format("{}  ({})", d.agent.value ? "a new one" : "no", d.agent.by)});
-    if (d.memory) rows.push_back({"memory", std::format("{}  ({})", bytes(d.memory->value), d.memory->by)});
-    if (d.time) rows.push_back({"time", std::format("{} s  ({})", d.time->value.count(), d.time->by)});
+// What would run, as it was told, and by what each part was decided.
+int show_explained(const Record& record, const Json& told, bool json) {
+    if (json) return std::println("{}", told.dump()), told.contains("missing") ? 1 : 0;
+    const auto& e  = record.environment;
+    const auto  by = [&](const char* word) { return told["by"].value(word, "the run it is asked for in"); };
+    std::vector<std::vector<std::string>> rows {{"program", record.path}, {"in", std::format("{}  ({})", e.name, by("in"))}, {"files", std::format("{}  ({})", record.files, by("files"))}};
+    for (std::string_view head = "marks for secrets in"; const auto& one : record.hide_secrets_in) rows.push_back({std::string{std::exchange(head, "")}, one});
+    if (!record.through.empty()) rows.insert(rows.begin() + 1, {"through", by_names(record.through)});
+    if (told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});
+    else rows.push_back({"agent", std::format("{}  ({})", record.agent ? "a new one" : "no", by("agent"))});
+    if (e.limits.memory_bytes) rows.push_back({"memory", std::format("{}  ({})", bytes(*e.limits.memory_bytes), by("memory"))});
+    if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
     for (std::string_view head = "finds"; const auto& p : e.places) {
         const auto from = from_where(p);
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{}  {}{}", p.at, p.write ? "read and written" : "read", from.empty() ? "" : ": " + from)});
@@ -336,10 +221,25 @@ int explain(const Wanted& w, const Home& home, bool json) {
     rows.push_back({"network", e.network == subos::Network::all ? "all of it" : e.network == subos::Network::none ? "none"
                                                                               : e.hosts | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()});
     table(rows);
-    if (!plan) return refuse("this would not run", plan.error(), false);
-    for (const auto& notes : {choice->record.notes, notes_of(*plan)})
-        for (const auto& n : notes) std::println("note: {} {}{}{}", n.where, n.what, n.help.empty() ? "" : ": ", n.help);
+    for (const auto& n : record.notes) std::println("note: {} {}{}{}", n.where, n.what, n.help.empty() ? "" : ": ", n.help);
+    if (told.contains("missing")) return refuse("this would not run", read_problems(told["missing"]), false);
     return 0;
+}
+
+// In a run the manager of runs says it: what is there for that run is known to it alone.
+int explain(const Wanted& w, Outside* outside, bool json) {
+    if (outside) {
+        const auto told = outside->ask("explain", to_json(w.request));
+        if (!told) return refuse("this would not run", told.error(), json);
+        const auto record = read_record(*told);
+        return record ? show_explained(*record, *told, json) : (misunderstood(record.error()), kFailed);
+    }
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("this would not run", {{"luban's directory", home.error(), {}}}, json);
+    auto choice = choose(*home, w.request, {.id = 0, .parent = nullptr, .run = [](RunId) { return nullptr; }});
+    if (!choice) return refuse("this would not run", choice.error(), json);
+    const auto told = explained(w.request, *choice, *home);
+    return show_explained(choice->record, told, json);
 }
 
 // Beside the programs of a run that goes on, on its loopback and among them, where it has a luban of its own in
@@ -412,22 +312,37 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     }
 }
 
+int run(const Typed& t);
+
+// The program of a skill, as any program is run: by whoever asks, with what they have.
+int run_skill(const Typed& t) {
+    const auto name = t.words.front();
+    auto outside = Outside::here();
+    if (!outside) return refuse("the skill was not run", outside.error(), t.json()), kFailed;
+    const auto k = outside->ask("skill-run", {{"name", name}});
+    if (!k) return refuse("the skill was not run", k.error(), t.json()) == kAsked ? kAsked : kFailed;
+    if (!k->value("runs", false)) return refuse("the skill was not run", {{std::format("skill {}", name), "has no program: it says how something is done", std::format("luban show skill/{}", name)}}, t.json()), kFailed;
+    Typed program {.command = "run", .options = {}, .words = {k->at("at").get<std::string>() + "/run"}};
+    program.words.append_range(t.words | std::views::drop(1));
+    return run(program);
+}
+
 int run(const Typed& t) {
     const auto w = wanted(t);
     if (!w) return w.error();
     if (auto outside = Outside::of_this_run()) {
-        if (!*outside) return refuse("nothing was started", outside->error(), t.has("--json")), kFailed;
-        return run_elsewhere(**outside, *w, t.has("--json"));
+        if (!*outside) return refuse("nothing was started", outside->error(), t.json()), kFailed;
+        return t.has("--explain") ? explain(*w, &**outside, t.json()) : run_elsewhere(**outside, *w, t.json());
     }
+    if (t.has("--explain")) return explain(*w, nullptr, t.json());
     const auto home = Home::of_this_person();
-    if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, t.has("--json")), kFailed;
-    if (t.has("--explain")) return explain(*w, *home, t.has("--json"));
+    if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, t.json()), kFailed;
     auto post = Post::open(*home);
-    if (!post) return refuse("nothing was started", post.error(), t.has("--json")), kFailed;
-    if (const auto status = join(post->manager(), *w, t.has("--json"))) return *status;
-    if (w->detached) return run_elsewhere(post->manager(), *w, t.has("--json"));
+    if (!post) return refuse("nothing was started", post.error(), t.json()), kFailed;
+    if (const auto status = join(post->manager(), *w, t.json())) return *status;
+    if (w->detached) return run_elsewhere(post->manager(), *w, t.json());
     const auto begun = post->manager().ask("begin", to_json(w->request));
-    if (!begun) return refuse("nothing was started", begun.error(), t.has("--json")), of_none(*w);
+    if (!begun) return not_started(begun.error(), *w, t.json());
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
     return guard(*home, *post, *record, variables());
@@ -450,55 +365,6 @@ int guard_of(const std::string& number) {
 
 // ── what a person reads ──────────────────────────────────────────────
 
-std::string since(std::int64_t from, std::int64_t to) {
-    const auto s = std::max<std::int64_t>(0, (to - from) / 1000);
-    if (s < 60) return std::format("{}s", s);
-    if (s < 3600) return std::format("{}m", s / 60);
-    if (s < 48 * 3600) return std::format("{}h", s / 3600);
-    return std::format("{}d", s / 86400);
-}
-
-std::string bytes(std::uint64_t n) {
-    constexpr std::string_view unit = "BKMGT";
-    double value = static_cast<double>(n);
-    std::size_t i = 0;
-    for (; value >= 1000 && i + 1 < unit.size(); ++i) value /= 1024;
-    return i == 0 ? std::format("{}B", n) : value < 10 ? std::format("{:.1f}{}", value, unit[i]) : std::format("{:.0f}{}", value, unit[i]);
-}
-
-std::string who(const Record& r) {
-    const auto actor = openas::parse(r.actor);
-    if (!actor) return r.actor;
-    return actor->kind == openas::Kind::agent ? "agent " + actor->name : std::string{openas::name(actor->kind)};
-}
-
-std::string how(const Ending& e) {
-    switch (e.how) {
-        case How::returned: return std::format("returned {}", e.status);
-        case How::refused: return "not started";
-        case How::memory: return "ended: past its memory";
-        case How::time: return "ended: past its time";
-        case How::terminated: return "ended";
-        case How::not_known: break;
-    }
-    return "ended, how is not known";
-}
-
-void table(const std::vector<std::vector<std::string>>& rows) {
-    std::vector<std::size_t> width;
-    for (const auto& row : rows)
-        for (std::size_t c = 0; c < row.size(); ++c) {
-            if (c == width.size()) width.push_back(0);
-            width[c] = std::max(width[c], row[c].size());
-        }
-    for (const auto& row : rows) {
-        std::string line;
-        for (std::size_t c = 0; c < row.size(); ++c) line += std::format("{:<{}}", row[c], c + 1 == row.size() ? 0 : width[c] + 2);
-        while (line.ends_with(' ')) line.pop_back();
-        std::println("{}", line);
-    }
-}
-
 std::string command_of(const Record& r) {
     std::string out = called(r.arguments.empty() ? r.path : r.arguments.front());
     for (const auto& a : r.arguments | std::views::drop(1)) out += " " + a;
@@ -506,11 +372,11 @@ std::string command_of(const Record& r) {
 }
 
 int ps(const Typed& t) {
-    auto outside = luban_outside();
-    if (!outside) return refuse("what runs is not known", outside.error(), t.has("--json"));
+    auto outside = Outside::here();
+    if (!outside) return refuse("what runs is not known", outside.error(), t.json());
     const auto listed = outside->ask("list", {{"all", t.has("--all")}});
-    if (!listed) return refuse("what runs is not known", listed.error(), t.has("--json"));
-    if (t.has("--json")) {
+    if (!listed) return refuse("what runs is not known", listed.error(), t.json());
+    if (t.json()) {
         std::println("{}", listed->dump());
         return 0;
     }
@@ -530,7 +396,7 @@ int ps(const Typed& t) {
         auto command = command_of(r);
         if (command.size() > 60) command = command.substr(0, 57) + "...";
         rows.push_back({std::string(depth * 2, ' ') + std::to_string(id),
-                        r.state == State::ended && r.ending ? how(*r.ending) : std::string{name_of(r.state)}, who(r), r.environment.name,
+                        r.state == State::ended && r.ending ? how(*r.ending) : std::string{name_of(r.state)}, who_of(r.actor), r.environment.name,
                         since(r.started ? r.started : r.asked, r.over ? r.over : now()),
                         use.empty() ? "" : std::format("{}{}", programs, maybe ? "+" : ""), use.contains("memory") ? bytes(use["memory"].get<std::uint64_t>()) : "",
                         std::move(command)});
@@ -551,77 +417,6 @@ int ps(const Typed& t) {
     return 0;
 }
 
-// What a service tells of itself, and the end of what it wrote.
-int show_service(const Home& home, xbus::Node* node, const Service& service, bool json) {
-    constexpr std::size_t kLast = 20;
-    Json out {{"name", service.name}, {"called", service.called}, {"answers_at", std::string{service.path} + "/"}, {"log", plain(home.log(service.name).string())}};
-    if (node)
-        for (const auto& one : node->resolve("node/*/telemetry", "openbus.telemetry@0.1").value_or(std::vector<xbus::Resolved>{}))
-            if (one.name == std::format("luban-{}", service.name))
-                if (const auto said = node->call(one.path, "dump", std::chrono::seconds{10})) out["telemetry"] = Json::parse(*said | std::views::join | std::ranges::to<std::string>(), nullptr, false);
-    std::deque<std::string> last;
-    std::ifstream log {home.log(service.name)};
-    for (std::string line; std::getline(log, line);) {
-        last.push_back(std::move(line));
-        if (last.size() > kLast) last.pop_front();
-    }
-    out["said"] = last;
-    if (json) return std::println("{}", out.dump(-1, ' ', false, Json::error_handler_t::replace)), 0;
-    const auto told = out.value("telemetry", Json::object());
-    std::vector<std::vector<std::string>> rows {{"service", std::string{service.called}}, {"answers at", out["answers_at"]}, {"log", out["log"]}};
-    rows.push_back({"running", told.is_object() && told.contains("uptime_ns") ? since(0, static_cast<std::int64_t>(told["uptime_ns"].get<double>() / 1e6)) : "not needed now"});
-    const auto metrics = told.is_object() ? told.value("metrics", Json::object()) : Json::object();
-    for (const auto& [name, n] : metrics.value("counters", Json::object()).get<std::map<std::string, Json>>())
-        if (n != 0) rows.push_back({name, n.dump()});
-    for (const auto& [name, h] : metrics.value("histograms", Json::object()).get<std::map<std::string, Json>>())
-        if (h.is_object() && h.value("count", 0) != 0) rows.push_back({name, std::format("{}: half within {:.3f} ms, 99 of 100 within {:.3f} ms", h["count"].dump(), h.value("p50", 0.0) / 1e6, h.value("p99", 0.0) / 1e6)});
-    table(rows);
-    for (const auto& line : last) std::println("  {}", line);
-    return 0;
-}
-
-// Of luban-init, which sees to them; it is not started for the question.
-int services(const Typed& t) {
-    if (os::env::get(kOutside)) return refuse("luban's services", {{"they", "are a person's to see to, and this is in a run", {}}}, t.has("--json"));
-    const auto what = t.words.empty() ? std::string{"ls"} : t.words[0];
-    const bool of_one = what == "show" || what == "restart";
-    if ((!of_one && what != "ls") || t.words.size() != (of_one ? 2 : std::min<std::size_t>(t.words.size(), 1)))
-        return misunderstood("`luban services`, `luban services show <name>` or `luban services restart <name>`", "services");
-    if (of_one && !service(t.words[1])) return misunderstood(std::format("`{}` is none of luban's services: `luban services` lists them", t.words[1]), "services");
-    const auto home = Home::of_this_person();
-    if (!home) return refuse("luban's services", {{"luban's directory", home.error(), {}}}, t.has("--json"));
-    const auto node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
-    const auto ask  = [&](std::string_view verb, const Json& with) {
-        const auto said = (*node)->call(std::format("init/{}", verb), with.dump(), std::chrono::seconds{30});
-        // The bus itself goes with the question.
-        if (!said && said.error().code == openbus::ErrorCode::gone && with.value("name", std::string{}) == "bus") return Answer{nothing()};
-        return said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : Answer{refused("luban-init", said.error().message)};
-    };
-    if (what == "show") return show_service(*home, node ? node->get() : nullptr, *service(t.words[1]), t.has("--json"));
-    if (what == "restart") {
-        const auto done = node ? ask("restart", {{"name", t.words[1]}}) : Answer{refused("luban's services", "do not run: they are started where they are needed")};
-        return done ? 0 : refuse(std::format("{} was not started again", t.words[1]), done.error(), t.has("--json"));
-    }
-    const auto listed = node ? ask("list", Json::object()) : Answer{Json::array()};
-    if (!listed) return refuse("which run is not known", listed.error(), t.has("--json"));
-    if (t.has("--json")) {
-        std::println("{}", listed->dump());
-        return 0;
-    }
-    if (listed->empty()) {
-        std::println("none runs: they are started where they are needed, and end when nothing is asked of them");
-        return 0;
-    }
-    std::vector<std::vector<std::string>> rows {{"SERVICE", "STATE", "SINCE", "PROGRAM", "STARTED AGAIN", "WHAT"}};
-    for (const auto& one : *listed) {
-        const bool runs = one.value("running", false);
-        rows.push_back({one.value("name", std::string{}), runs ? "running" : "not needed", runs ? since(one.value("since", std::int64_t{0}), now()) : "",
-                        runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", std::to_string(one.value("again", 0)), one.value("called", std::string{})});
-    }
-    table(rows);
-    return 0;
-}
-
 std::optional<RunId> number(std::string_view text) {
     RunId id = 0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
@@ -629,24 +424,34 @@ std::optional<RunId> number(std::string_view text) {
 }
 
 int show(const Typed& t) {
-    const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
-    if (!id) return misunderstood("`luban show <run>`: its number, as `luban ps --all` lists it", "show");
-    auto outside = luban_outside();
-    if (!outside) return refuse("the run is not known", outside.error(), t.has("--json"));
+    // `agent/dev`, or as a place is written, `agents/dev`.
+    const auto& what  = t.words.front();
+    const auto  slash = what.find('/');
+    auto        kind  = slash == what.npos ? std::string{"run"} : what.substr(0, slash);
+    if (kind.ends_with('s')) kind.pop_back();
+    const auto name = slash == what.npos ? what : what.substr(slash + 1);
+    constexpr std::string_view kinds[] = {"run", "agent", "service", "skill", "environment", "question"};
+    const auto id = number(name);
+    if (!std::ranges::contains(kinds, kind) || name.empty() || (kind == "run" && !id))
+        return misunderstood(std::format("`{}` is none of a run's number, agent/<name>, service/<name>, skill/<name>, environment/<name> and question/<number>", what), "show");
+    if (kind != "run") return show(t, kind, name);
+    auto outside = Outside::here();
+    if (!outside) return refuse("the run is not known", outside.error(), t.json());
     const auto shown = outside->ask("show", {{"run", *id}});
-    if (!shown) return refuse("the run is not known", shown.error(), t.has("--json"));
-    if (t.has("--json")) {
-        std::println("{}", shown->dump());
-        return 0;
-    }
+    if (!shown) return refuse("the run is not known", shown.error(), t.json());
     const auto r = read_record(*shown);
     if (!r) return misunderstood(r.error());
+    if (t.json()) return give(*shown, next_of(*r));
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_of(*r)}, {"file", r->path},
         {"directory", r->work}, {"who", r->actor}, {"in", r->environment.name}};
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
+    if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
+    for (std::string_view head = "may"; const auto& grant : r->may) rows.push_back({std::string{std::exchange(head, "")}, grant});
     for (std::string_view head = "branch of"; const auto& b : r->branches) rows.push_back({std::string{std::exchange(head, "")}, b.at});
+    for (std::string_view head = "with marks in"; const auto& b : r->branches)
+        for (const auto& f : b.marked) rows.push_back({std::string{std::exchange(head, "")}, f});
     if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
     if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
@@ -674,63 +479,35 @@ int changes(const Typed& t) {
     const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
     if (!id) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps --all` lists it", t.command), t.command);
     if (t.has("--mine") && t.has("--theirs")) return misunderstood("--mine and --theirs are two answers to one question", t.command);
-    auto outside = luban_outside();
-    if (!outside) return refuse("nothing was done", outside.error(), t.has("--json"));
-    if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.has("--json"));
-    if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.has("--json"));
-    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.has("--json"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs")});
+    auto outside = Outside::here();
+    if (!outside) return refuse("nothing was done", outside.error(), t.json());
+    if (t.command == "diff") return diff(*outside, *id, t.has("--names"), t.json());
+    if (t.command == "drop") return drop(*outside, *id, t.has("--yes"), t.json());
+    return take(*outside, *id, {.yes = t.has("--yes"), .json = t.json(), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs")});
 }
 
 int come_to(const Typed& t) {
     const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
     if (!id) return misunderstood("`luban attach <run>`: its number, as `luban ps` lists it", "attach");
-    if (Outside::of_this_run()) return refuse("this is not at its terminal", {{std::format("run {}", *id), "has a terminal for a person, and this is asked in a run", {}}}, t.has("--json"));
-    auto outside = luban_outside();
-    if (!outside) return refuse("the run is not known", outside.error(), t.has("--json"));
-    return attach(*outside, *id, t.has("--json"));
+    if (Outside::of_this_run()) return refuse("this is not at its terminal", {{std::format("run {}", *id), "has a terminal for a person, and this is asked in a run", {}}}, t.json());
+    auto outside = Outside::here();
+    if (!outside) return refuse("the run is not known", outside.error(), t.json());
+    return attach(*outside, *id, t.json());
 }
 
 int act(const Typed& t) {
-    const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
-    if (!id) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps` lists it", t.command), t.command);
-    auto outside = luban_outside();
-    if (!outside) return refuse("nothing was done", outside.error(), t.has("--json"));
-    Json with {{"run", *id}};
+    const bool all = t.has("--all");
+    const auto id  = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
+    if (all ? !t.words.empty() : !id) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps` lists it", t.command), t.command);
+    auto outside = Outside::here();
+    if (!outside) return refuse("nothing was done", outside.error(), t.json());
+    Json with = all ? Json{{"all", true}} : Json{{"run", *id}};
     if (t.has("--now")) with["grace"] = 0;
     const auto done = outside->ask(t.command, with);
-    if (!done) return refuse(t.command == "stop" ? "not everything has ended" : "not everything was done", done.error(), t.has("--json"));
-    if (t.has("--json")) std::println("{}", body_of(done));
+    if (!done) return refuse(t.command == "stop" ? "not everything has ended" : "not everything was done", done.error(), t.json());
+    if (t.json()) std::println("{}", body_of(done));
+    else if (all) std::println("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
     return 0;
-}
-
-// An agent that has a name is a directory with it.
-int agent(const Typed& t) {
-    const auto home = Home::of_this_person();
-    if (!home) return misunderstood(home.error());
-    const auto what = t.words.empty() ? std::string{"ls"} : t.words.front();
-    std::error_code ec;
-    if (what == "ls" && t.words.size() <= 1) {
-        std::vector<std::string> names;
-        for (std::filesystem::directory_iterator it {home->agents(), ec}, end; !ec && it != end; it.increment(ec)) names.push_back(it->path().filename().string());
-        std::ranges::sort(names);
-        if (t.has("--json")) std::println("{}", Json(names).dump());
-        else for (const auto& n : names) std::println("{}", n);
-        return 0;
-    }
-    const bool named = t.words.size() == 2 && !t.words[1].empty()
-                    && std::ranges::all_of(t.words[1], [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'; });
-    if (what == "new" || what == "rm") {
-        if (!named) return misunderstood(std::format("`luban agent {} <name>`: small letters, digits, `-` and `_`", what), "agent");
-        const auto at = home->agents() / t.words[1];
-        const bool there = std::filesystem::exists(at, ec);
-        if (there == (what == "new"))
-            return refuse("nothing was done", {{std::format("agent {}", t.words[1]), there ? "is there already" : "is not there", {}}}, t.has("--json"));
-        if (what == "new") std::filesystem::create_directories(at, ec);
-        else std::filesystem::remove_all(at, ec);
-        if (ec) return refuse("nothing was done", {{at.string(), ec.message(), {}}}, t.has("--json"));
-        return 0;
-    }
-    return misunderstood(std::format("`luban agent` does not know `{}`: ls, new, rm", what), "agent");
 }
 
 // ── this system ──────────────────────────────────────────────────────
@@ -832,12 +609,10 @@ int hand_on(const std::vector<std::string>& words) {
     return ended ? ended->shell_code() : kFailed;
 }
 
-int help(const spec::CommandSpec* command) {
-    if (command) {
-        std::print("{}", spec::render_help(tree(), *command, "luban " + command->name, spec::Level::Expert));
-        return 0;
-    }
-    std::print("{}", spec::render_help(tree(), tree(), "luban", spec::Level::Common));
+// Of luban's own commands, and then of those that are luban-native's.
+int help(const Typed& t) {
+    if (t.json()) return give(description());
+    std::print("{}", run::help(nullptr, t.has("--all")));
     std::println("");
     std::fflush(nullptr);
     return hand_on({"--help"});
@@ -847,7 +622,7 @@ int help(const spec::CommandSpec* command) {
 // `luban stop <number>` ends a run, and `luban run <name> [options] -- <command>` runs one in a system. Where a program
 // has the name too, it is the system's if there is that system; `luban run -- <name>` always means the program.
 bool of_a_system(std::string_view command, std::span<const std::string> rest) {
-    if (command == "stop") return std::ranges::none_of(rest, [](const auto& w) { return number(w).has_value() || w == "--help" || w == "-h"; });
+    if (command == "stop") return std::ranges::none_of(rest, [](const auto& w) { return number(w).has_value() || w == "--help" || w == "-h" || w == "--all"; });
     if (command != "run" || !std::ranges::contains(rest, "--")) return false;
     const auto& first = rest.front();
     if (first.starts_with('-') || plain(first).contains('/')) return false;
@@ -868,26 +643,28 @@ int luban(std::vector<std::string> words) {
         before.push_back(words[at]);
         at += words[at] == "--as" ? 2 : 1;
     }
-    if (at == 0 && words.size() == 1 && words[0] == "help") return help(nullptr);
-    if (at >= words.size()) {
-        if (std::ranges::contains(before, "--help") || std::ranges::contains(before, "-h")) return help(nullptr);
-        return hand_on(words);
+    const auto said = [&](std::string_view option) { return std::ranges::contains(before, option) || (at < words.size() && std::ranges::contains(std::span{words}.subspan(at + 1), option)); };
+    if ((at < words.size() && words[at] == "help" && at + (said("--json") ? 1 : 0) + (said("--all") ? 1 : 0) + 1 >= words.size()) || (at >= words.size() && (said("--help") || said("-h")))) {
+        Typed t {.command = "help"};
+        for (const auto option : {"--json", "--all"})
+            if (said(option)) t.options.emplace_back(option, "");
+        return help(t);
     }
+    if (at >= words.size()) return hand_on(words);
     const auto name = words[at];
-    const auto command = std::ranges::find(tree().children, name, &spec::CommandSpec::name);
-    if (command == tree().children.end() || of_a_system(name, std::span{words}.subspan(at + 1))) return hand_on(words);
+    if (!is_command(name) || of_a_system(name, std::span{words}.subspan(at + 1))) return hand_on(words);
 
-    std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at) + 1, words.end()};
-    if (std::ranges::contains(before, "--json")) rest.insert(rest.begin(), "--json");
-    const auto t = typed(*command, rest);
-    if (!t) return misunderstood(t.error(), command->name);
-    if (t->has("--help")) return help(&*command);
+    std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
+    if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
+    const auto t = read_line(rest);
+    if (!t) return misunderstood(t.error().what, t.error().command), name == "run" ? kFailed : kNo;
+    if (t->has("--help")) return std::print("{}", run::help(&*t, true)), 0;
+    if (t->command == "skill run") return run_skill(*t);
+    if (const auto status = of_the_system(*t)) return *status;
     if (name == "run") return run(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "agent") return agent(*t);
-    if (name == "services") return services(*t);
     if (name == "setup") return setup(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     return act(*t);

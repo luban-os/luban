@@ -40,6 +40,7 @@ import luban.run.programs;
 import luban.run.home;
 import luban.run.places;
 import luban.run.record;
+import luban.run.telling;
 import luban.subos.core;
 import luban.subos.core.path;
 import openkal.types;
@@ -171,12 +172,6 @@ void print_text(std::string_view text, const Paint& paint) {
         const char first = line.empty() ? ' ' : line.front();
         std::println("{}", first == '+' ? paint("32", line) : first == '-' ? paint("31", line) : first == '@' ? paint("36", line) : std::string{line});
     }
-}
-
-int refuse(std::string_view what, const Problems& why, bool json) {
-    if (json) std::println("{}", body_of(std::unexpected(why)));
-    else say(what, why);
-    return 1;
 }
 
 // A person is asked; where there is none, somebody has to have said it before.
@@ -439,6 +434,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
 
     std::vector<std::string> notes;
     for (const auto& j : joinings) notes.append_range(j.notes);
+    for (const auto& n : met->value("notes", Json::array())) notes.push_back(std::format("{} {}", n.value("path", std::string{}), n.value("what", std::string{})));
     if (how.json) {
         std::println("{}", Json{{"run", run}, {"files", files}, {"commits", commits}, {"before", written.value("before", std::string{})}, {"notes", notes},
                                 {"ignored", ignored.size()}, {"left", met->value("left", Json::array())}}.dump());
