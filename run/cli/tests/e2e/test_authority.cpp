@@ -661,9 +661,13 @@ UTest Authority__AYesForALimitedRunIsNoneForAnUnlimitedOne{"Authority.AYesForALi
 UTest Authority__SoMuchWaitsForTheOwnerAndNoMore{"Authority.SoMuchWaitsForTheOwnerAndNoMore", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
     const Luban luban;
     expect(eq(luban({"agent", "new", "dev"}).status, 0));
-    // More of what it would have than anybody reads, though the question itself is short.
-    Words much {"run", "--beside", "--branch"};
-    for (int i = 0; i < 300; ++i) much.append_range(Words{"--hide-secrets-in", std::format("{}{}", std::string(240, 'm'), i)});
+    // More of what it would have than anybody reads, though the question itself is short. Part is brought in a definition
+    // and part is said in words: a command line holds less than the whole on some systems, and a definition too.
+    std::string copies;
+    for (int i = 0; i < 400; ++i) copies += std::format("{}\"~/{}{}\"", i ? ", " : "", std::string(120, 'm'), i);
+    write(luban.here / "much.toml", "[has]\ncopies = [" + copies + "]\n");
+    Words much {"run", "--beside", "--in", "./much.toml"};
+    for (int i = 0; i < 80; ++i) much.append_range(Words{"--hide-secrets-in", std::format("{}{}", std::string(240, 'm'), i)});
     much.push_back("--");
     much.append_range(agent("exit", {"0"}));
     const auto refused = asks(luban, "dev", much);
