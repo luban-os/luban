@@ -671,6 +671,10 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
             if (board_.table.find(one)->active()) out.push_back(one);
         return out;
     };
+    const auto prepared = [&](RunId one) {
+        const std::scoped_lock held{board_.lock};
+        return board_.table.find(one)->started == 0 && board_.held[one].supervised;
+    };
     const auto wait_for_the_end = [&](std::chrono::milliseconds up_to) {
         for (const auto until = Clock::now() + up_to; !left().empty() && Clock::now() < until;) std::this_thread::sleep_for(10ms);
     };
@@ -718,7 +722,8 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
     });
     for (const auto one : still_there)
         if (std::ranges::none_of(wrong, [&](const auto& p) { return p.where == std::format("run {}", one); }))
-            wrong.push_back({std::format("run {}", one), "still has a program, or cannot be told to have none", {}});
+            wrong.push_back({std::format("run {}", one), prepared(one) ? "is prepared still: it ends as soon as that is done, and starts nothing"
+                                                                       : "still has a program, or cannot be told to have none", {}});
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
     return nothing();
 }

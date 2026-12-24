@@ -307,6 +307,60 @@ private:
     std::optional<Answer>   said_;
 };
 
+// What is asked of the run by the bus, from the first moment on: a large project is prepared for a while, and a run nobody
+// answers for is taken for lost. That it is to end is noted until it has a program, and it starts none then; what it uses
+// nobody can say yet; everything else waits.
+class Asked {
+public:
+    using Serve = std::function<void(xbus::Call)>;
+
+    void take(xbus::Call call) {
+        const auto json = read_json(call.body());
+        const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
+        std::unique_lock held{lock_};
+        if (serve_) {
+            const auto serve = serve_;
+            held.unlock();
+            return serve(std::move(call));
+        }
+        const bool end = what == "ask" || what == "end";
+        if (!end && what != "use" && !never_) return waiting_.push_back(std::move(call));
+        to_end_ = to_end_ || end;
+        held.unlock();
+        answer_call(call, end ? Answer{nothing()} : Answer{refused("the run", "has not started")});
+    }
+    bool to_end() const {
+        const std::scoped_lock held{lock_};
+        return to_end_;
+    }
+    // It has a program, and `serve` answers for it.
+    void started(Serve serve) {
+        std::vector<xbus::Call> waited;
+        {
+            const std::scoped_lock held{lock_};
+            serve_ = serve;
+            waited = std::exchange(waiting_, {});
+        }
+        for (auto& call : waited) serve(std::move(call));
+    }
+    // It will have none.
+    void never() {
+        std::vector<xbus::Call> waited;
+        {
+            const std::scoped_lock held{lock_};
+            never_ = true;
+            waited = std::exchange(waiting_, {});
+        }
+        for (auto& call : waited) answer_call(call, refused("the run", "has not started"));
+    }
+
+private:
+    mutable std::mutex      lock_;
+    Serve                   serve_;
+    std::vector<xbus::Call> waiting_;
+    bool                    to_end_ { false }, never_ { false };
+};
+
 Ending ending_of(const subos::Exit& exit) {
     using How_ = subos::Exit::How;
     const auto how = exit.how == How_::returned ? How::returned : exit.how == How_::memory ? How::memory : exit.how == How_::time ? How::time : How::terminated;
@@ -330,17 +384,17 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
 
     // Taken over before anything starts, so that a request that comes now is not missed.
     const auto asked = os::interrupt::token();
-    if (const auto may = manager.ask("try", which); !may) {
-        say("nothing was started", may.error());
-        return over({{How::refused, kFailed, may.error()}, now(), false});
-    }
+    const auto by_the_bus = std::make_shared<Asked>();
+    static_cast<void>(manager.node()->offer(std::format("supervisor/{}", record.id), {}, [by_the_bus](xbus::Call call) { by_the_bus->take(std::move(call)); }));
+    const auto refuse = [&](int status, const Problems& why) {
+        say("nothing was started", why);
+        by_the_bus->never();
+        return over({{How::refused, status, why}, now(), false});
+    };
+    if (const auto may = manager.ask("try", which); !may) return refuse(kFailed, may.error());
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
     const auto proxies = proxies_of(variables);
     variables.push_back(std::format("{}={}", kOutside, home.door(record.id).string()));
-    const auto refuse = [&](int status, const Problems& why) {
-        say("nothing was started", why);
-        return over({{How::refused, status, why}, now(), false});
-    };
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.
     if (!record.branches.empty())
         if (const auto much = manager.ask("look", which, {}, nullptr, kLong); much)
@@ -356,12 +410,12 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     // What was settled otherwise than whoever asked may expect.
     std::ranges::for_each(record.notes, note);
     const auto places = places_of(home, manager, record);
+    if (asked.stop_requested() || by_the_bus->to_end()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     if (!places) return refuse(kFailed, places.error());
     // Which files are not there as they are elsewhere: the first of them, where there are many.
     constexpr std::size_t kSaid = 8;
     std::ranges::for_each(places->notes | std::views::take(kSaid), note);
     if (const auto all = places->notes.size(); all > kSaid) note({std::format("{} more", all - kSaid), std::format("are listed by luban show {}", record.id), {}});
-    if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     Problems notes = record.notes;
     std::map<std::string, std::string> elsewhere;
     std::shared_ptr<Machine> machine;
@@ -401,7 +455,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         return unit.ask_stop();
     };
     const auto look = std::make_shared<Look>();
-    static_cast<void>(manager.node()->offer(std::format("supervisor/{}", record.id), {}, [unit = *unit, &places, ask_to_end, machine, look](xbus::Call call) mutable {
+    by_the_bus->started([unit = *unit, &places, ask_to_end, machine, look](xbus::Call call) mutable {
         const auto json = read_json(call.body());
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
         if (what == "ask" || what == "end") look->enough();
@@ -432,7 +486,8 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         else said = refused("the supervisor", std::format("does not know `{}`", what));
         if (!done) said = refused("the run", done.error().what);
         answer_call(call, said, std::move(out));
-    }));
+    });
+    if (by_the_bus->to_end()) static_cast<void>(unit->stop());    // said while it was started
     hold();
     post.on_another(hold);
     if (machine) machine->run();

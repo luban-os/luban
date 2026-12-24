@@ -538,6 +538,46 @@ UTest Branch__ALargeOneThatOutlastsTheServiceIsKnown{"Branch.ALargeOneThatOutlas
     }
 }};
 
+// A branch of a large project takes its time, here that of one that stands in for the service which makes it. The run is
+// prepared that long and not lost, and once it was asked to end it starts nothing.
+UTest Branch__ARunIsPreparedAsLongAsItsBranchTakes{"Branch.ARunIsPreparedAsLongAsItsBranchTakes", tag{"branch"}, clause{"RUN-STATES"}, clause{"RUN-LOST"}, clause{"RUN-STOP"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    static_cast<void>(luban({"ps"}));    // the bus is there
+    std::atomic<bool> enough { false };
+    std::vector<std::jthread> busy;
+    auto node = luban::xbus::Node::connect({.name = "slow", .router = luban::name_in(luban.home.bus()), .telemetry = false});
+    expect(fatal(node.has_value())) << (node ? "" : node.error());
+    static_cast<void>((*node)->offer("versions/look", {}, [](luban::xbus::Call call) { luban::answer_call(call, Json::array()); }));
+    static_cast<void>((*node)->offer("versions/derive", {}, [&](luban::xbus::Call call) {
+        busy.emplace_back([&enough, call] {
+            while (!enough) std::this_thread::sleep_for(20ms);
+            luban::answer_call(call, luban::refused("the branch", "was not made"));
+        });
+    }));
+    static_cast<void>((*node)->offer("versions/hello", {}, [](luban::xbus::Call call) { luban::answer_call(call, Json::object()); }));
+
+    auto words = agent("tell", {"it runs"});
+    words.insert(words.begin(), {"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd  = p.at;
+    auto works = std::async(std::launch::async, [&] { return os::process::run(how, os::process::bounds{.hard = 60s}); });
+    const bool seen = eventually([&] { return luban.runs(true).contains(1) && !busy.empty(); });
+    for (const auto until = std::chrono::steady_clock::now() + 12s; seen && std::chrono::steady_clock::now() < until; std::this_thread::sleep_for(500ms))
+        if (luban.of(1).state != State::preparing) break;
+    const auto state = seen ? luban.of(1).state : State::ended;
+    auto stops = std::async(std::launch::async, [&] { return luban({"stop", "1"}); });
+    std::this_thread::sleep_for(1s);
+    enough = true;
+    const auto stopped = stops.get();
+    const auto run     = works.get();
+    expect(seen && eq(state, State::preparing)) << luban::name_of(state) << read(luban.home.journal());
+    expect(eq(stopped.status, 0)) << stopped.err;
+    expect(fatal(run.has_value()));
+    expect(eq(run->status.shell_code(), 125) && run->err.contains("was asked to end before it had started") && !run->out.contains("it runs")) << run->err;
+    expect(eq(luban.of(1).state, State::ended) && eq(luban.of(1).ending->how, How::refused));
+}};
+
 // An agent another one asks for begins with what that one has now, and gives it back to it.
 UTest Branch__AnAgentsAgentBranchesFromIt{"Branch.AnAgentsAgentBranchesFromIt", tag{"branch"}, clause{"RUN-SUB-AGENT"}, [] {
     const Luban luban;
