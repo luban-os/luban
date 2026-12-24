@@ -49,6 +49,7 @@ import luban.run.hypervisor;
 import luban.run.first;
 import luban.run.kit;
 import luban.run.programs;
+import luban.run.terminal;
 import luban.run.wire;
 import luban.subos.core.path;
 import luban.xbus.raw;
@@ -407,15 +408,15 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         one->streams  = {kal_stdin(), kal_stdout(), kal_stderr()};
         one->terminal = os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out);
         Json with {{"path", path}, {"arguments", arguments}, {"work", work}, {"variables", variables}};
-        std::optional<os::terminal::raw_mode> raw;
+        std::optional<Passing> passing;
         auto size = one->terminal ? size_here() : std::nullopt;
         if (one->terminal) {
             with["terminal"] = {{"columns", size ? size->first : 80}, {"rows", size ? size->second : 24}};
-            if (auto entered = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true})) raw.emplace(std::move(*entered));
+            if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
         }
         const auto said = start_in(one, std::move(with));
         if (!said || said->contains("not_started")) {
-            raw.reset();
+            passing.reset();
             const std::scoped_lock held{lock};
             if (!said) ending = Ending{How::not_known, 0, {{"the program", said.error(), saying()}}};
             else {
@@ -443,7 +444,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
                 });
             follow(one);
             if (resizing.joinable()) resizing.join();
-            raw.reset();
+            passing.reset();
             std::unique_lock held{lock};
             if (one->status) ending = Ending{How::returned, *one->status, {}};
             changed.wait_for(held, kInsideEnds, [&] { return over || beside(&Program::done); });

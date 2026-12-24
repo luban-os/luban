@@ -165,11 +165,9 @@ int attach(Outside& manager, RunId run, bool json) {
     const auto resize = [&] {
         if (size) static_cast<void>(node.call(control, Json{{"op", "resize"}, {"cols", size->columns}, {"rows", size->rows}}.dump(), 2s));
     };
-    // What is shown holds control sequences: a system that must be asked to obey them is, and is left as it was.
-    const auto before = os::terminal::kept_mode::keep();
-    static_cast<void>(os::terminal::sequences(os::terminal::stream::out));
-    auto raw = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true});
-    if (!raw) return refuse({{"the terminal", raw.error().message(), {}}});
+    std::optional<Passing> passing;
+    if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
+    else return refuse({{"the terminal", begun.error(), {}}});
     // Said for as long as a person is here: an agent is told of what happens when they have left.
     std::thread([node = manager.node(), what = Json{{"run", run}}.dump()] {
         for (;; std::this_thread::sleep_for(500ms)) static_cast<void>(node->call("runs/attend", what, kLong));
@@ -212,7 +210,7 @@ int attach(Outside& manager, RunId run, bool json) {
     }
     show(kAsItWas);
     show("\r\n");
-    raw = {};
+    passing.reset();
     if (record && !record->active() && record->ending) {
         std::println(std::cerr, "luban: run {} has ended", run);
         return status_of(*record->ending);

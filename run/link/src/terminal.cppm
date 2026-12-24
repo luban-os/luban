@@ -6,6 +6,7 @@ export module luban.run.terminal;
 import std;
 export import luban.run.asking;
 export import mcpplibs.os.process;
+import mcpplibs.os.terminal;
 
 export namespace luban::run {
 
@@ -22,6 +23,17 @@ std::string no_terminals();
 // The program that is returned ends when `command` has, with its status.
 std::expected<mcpplibs::os::process::process, std::string>
 start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::vector<std::string>& command);
+
+// This program's terminal while it is another program's: what is typed goes there as it is, and what that writes is shown
+// as it is, on a system that must be asked to obey control sequences as well. It is left as it was.
+class Passing {
+public:
+    static std::expected<Passing, std::string> begin();
+
+private:
+    mcpplibs::os::terminal::kept_mode before_;
+    mcpplibs::os::terminal::raw_mode  raw_;
+};
 
 // What was written on it last, as text and at most so many bytes, from the start of a line. It is there for a moment after
 // the run has ended; empty where nothing was written, or nobody offers it.
@@ -84,6 +96,16 @@ start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::v
         }
     }
     return std::move(*started);
+}
+
+std::expected<Passing, std::string> Passing::begin() {
+    Passing out;
+    if (auto before = os::terminal::kept_mode::keep()) out.before_ = std::move(*before);
+    static_cast<void>(os::terminal::sequences(os::terminal::stream::out));
+    auto raw = os::terminal::raw_mode::enter({.keep_interrupt = false, .pass_output = true});
+    if (!raw) return std::unexpected(raw.error().message());
+    out.raw_ = std::move(*raw);
+    return out;
 }
 
 std::string written_last(xbus::Node& node, RunId run, std::size_t most) {
