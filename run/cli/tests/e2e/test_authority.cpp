@@ -634,6 +634,29 @@ UTest Authority__AnAnswerHoldsWhateverIsLeft{"Authority.AnAnswerHoldsWhateverIsL
     expect(eq(starts({"--memory", "1G"}, {"--memory", "100M"}).status, kAsked));
 }};
 
+// Of memory and of time a question says which of three it is: so much, what is left of the run it is asked for in, or
+// no limit. A yes for one is none for another.
+UTest Authority__AYesForALimitedRunIsNoneForAnUnlimitedOne{"Authority.AYesForALimitedRunIsNoneForAnUnlimitedOne", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-LIMITS"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    write(luban.home.root / "may.toml", "cap = \"external\"\n");
+    const auto starts = [&](Words limits) {
+        Words words {"run", "--"};
+        words.append_range(agent("exit", {"0"}));
+        return asks(luban, "dev", words, limits);
+    };
+    const auto limited = starts({"--memory", "1G", "--time", "1h"});
+    expect(fatal(eq(limited.status, kAsked))) << limited.out << limited.err;
+    expect(limited.err.contains("with what is left of run 1's time and memory")) << limited.err;
+    expect(eq(luban({"allow", "1"}).status, 0));
+    const auto unlimited = starts({});
+    expect(eq(unlimited.status, kAsked) && !unlimited.err.contains("what is left")) << unlimited.out << unlimited.err;
+    // Nor is a yes for no limit one for what is left, or one limit's for the other's.
+    expect(eq(luban({"allow", "2"}).status, 0));
+    const auto one = starts({"--memory", "1G"});
+    expect(eq(one.status, kAsked) && one.err.contains("with what is left of run 5's memory")) << one.out << one.err;
+}};
+
 // What waits for the owner is what a person can go through: so many questions of one asker, and so much in each.
 UTest Authority__SoMuchWaitsForTheOwnerAndNoMore{"Authority.SoMuchWaitsForTheOwnerAndNoMore", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
     const Luban luban;

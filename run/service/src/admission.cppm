@@ -47,6 +47,7 @@ std::string line_of(const Record& record);
 module :private;
 
 import luban.run.explained;
+import luban.run.shown;
 import luban.run.surroundings;
 import luban.run.unsaid;
 import luban.sha.sha256;
@@ -108,6 +109,23 @@ std::string written_by_whoever_asks(const Choice& choice) {
     return out + std::format(" and which, beyond `{}`, {}", choice.brought->like, listed);
 }
 
+// Of memory and of time: so much, what is left of the run it is asked for in, which is another every time, or no limit.
+std::string limits_of(const Choice& choice) {
+    const auto&              limits = choice.record.environment.limits;
+    std::vector<std::string> stated;
+    std::string              left;
+    const auto add = [&](std::string_view of, bool derived, std::string so_much) {
+        if (derived) left += std::format("{}{}", left.empty() ? "" : " and ", of);
+        else if (!so_much.empty()) stated.push_back(std::move(so_much));
+    };
+    add("time", choice.derived_time, limits.time ? std::format("{} s of time", limits.time->count()) : std::string{});
+    add("memory", choice.derived_memory, limits.memory_bytes ? std::format("{} of memory", bytes(*limits.memory_bytes)) : std::string{});
+    if (!left.empty()) stated.push_back(std::format("what is left of run {}'s {}", *choice.record.parent, left));
+    std::string out;
+    for (const auto& one : stated) out += (out.empty() ? ", with " : " and ") + one;
+    return out;
+}
+
 // What would be started, all of it: whoever lets it lets this.
 std::string all_of(const Choice& choice, bool beside) {
     const auto& r = choice.record;
@@ -120,19 +138,22 @@ std::string all_of(const Choice& choice, bool beside) {
     const auto name = word_of(r.environment.name);
     out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
                                                                : std::format(", in `{}`, held to what that gives it", name);
-    return out + written_by_whoever_asks(choice);
+    return out + limits_of(choice) + written_by_whoever_asks(choice);
 }
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a
 // project's repository is. What is made for the run alone gives nothing that is there, and is called by its number. What
-// nobody stated of what is left changes from one moment to the next, and is no part of what was asked.
+// nobody stated of what is left changes from one moment to the next, so that it is said to be that and no number.
 std::string print_of(const Choice& choice) {
     const auto& r = choice.record;
     auto environment = r.environment;
     std::erase_if(environment.places, made_for_the_run);
-    if (choice.derived_memory) environment.limits.memory_bytes.reset();
-    if (choice.derived_time) environment.limits.time.reset();
-    Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
+    const auto limit = [](bool derived, auto&& so_much) { return derived ? Json("left") : so_much ? Json(*so_much) : Json(nullptr); };
+    const Json limits {{"memory", limit(choice.derived_memory, environment.limits.memory_bytes)},
+                       {"time", limit(choice.derived_time, environment.limits.time.transform([](std::chrono::seconds s) { return s.count(); }))}};
+    environment.limits.memory_bytes.reset();
+    environment.limits.time.reset();
+    Json all {{"asked", to_json(choice.asked)}, {"environment", to_json(environment)}, {"limits", limits}, {"files", r.files}, {"agent", r.agent}, {"keys", r.keys}, {"copies", r.copies}, {"hide_secrets_in", r.hide_secrets_in}};
     all["asked"].erase("once");
     return luban::sha256::hex(all.dump(-1, ' ', false, Json::error_handler_t::replace)).substr(0, 32);
 }
