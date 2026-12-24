@@ -103,6 +103,57 @@ UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasI
     expect(eq(looks({"--as", "dev"}, "devs"), (Words{"a login", "nothing", "x"})));
 }};
 
+// Whatever links lead to the directory a program writes its sessions to, and by whatever name the run finds it, what is
+// there is the agent's own and never the person's.
+UTest Confined__TheSessionsAreTheAgentsWhateverLinksLeadThere{"Confined.TheSessionsAreTheAgentsWhateverLinksLeadThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    enum class Linked { tool, sessions, above };
+    for (const auto linked : {Linked::tool, Linked::sessions, Linked::above}) {
+        const Person me;
+        const auto   person = linked == Linked::above ? me.scratch->at / "by-another-name" : me.itself;
+        const auto   kept   = me.itself / (linked == Linked::tool ? "dotfiles/tool/sessions" : linked == Linked::sessions ? "dotfiles/kept" : ".tool/sessions");
+        write(kept / "persons", "of the person\n");
+        write(me.itself / (linked == Linked::tool ? "dotfiles/tool/login" : ".tool/login"), "a login\n");
+        if (linked == Linked::tool) fs::create_directory_symlink(me.itself / "dotfiles/tool", me.itself / ".tool");
+        if (linked == Linked::sessions) fs::create_directory_symlink("../dotfiles/kept", me.itself / ".tool/sessions");
+        auto with = me;
+        if (linked == Linked::above) {
+            fs::create_directory_symlink(me.itself, person);
+            for (auto& [name, value] : with.more)
+                if (name == "HOME" || name == "USERPROFILE") value = person.string();
+        }
+        // The program needs its own directory; the environment gives the one it really lies in, under that name and under
+        // another.
+        write(with.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"wide\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+        with.defines("wide", linked == Linked::above ? "[has]\nfiles = [{ at = \"/made/up\", from = \"host:~/.tool\" }]\n"
+                                                     : "[has]\nfiles = [{ at = \"~/dotfiles\" }, { at = \"/made/up\", from = \"host:~/dotfiles\" }]\n");
+        expect(eq(with({"agent", "new", "dev"}).status, 0));
+        const auto sessions = person / ".tool/sessions";
+        const auto other    = fs::path{"/made/up"} / (linked == Linked::tool ? "tool/sessions" : linked == Linked::sessions ? "kept" : "sessions");
+        const Words reads {"read", (person / ".tool/login").string(), ";", "read", (sessions / "persons").string(), ";", "read", (kept / "persons").string(), ";",
+                           "read", (other / "persons").string(), ";", "write", (sessions / "devs").string(), "x\n", ";", "read", (kept / "devs").string()};
+        const auto said = with.does({"--as", "dev"}, reads);
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"a login", "nothing", "nothing", "nothing", "x"}))) << int(linked) << said.out << said.err;
+        expect(eq(read(with.home.agents() / "dev/home/.tool/sessions/devs"), "x\n") && !fs::exists(kept / "devs")) << int(linked);
+        // Nothing gives where the link leads: it leads to the agent's own all the same, and to room for what it writes.
+        with.defines("wide", "like = \"confined\"\n");
+        const auto alone = with.does({"--as", "dev"}, reads);
+        expect(eq(alone.status, 0) && eq(lines(alone.out), (Words{"a login", "nothing", "nothing", "nothing", "x"}))) << int(linked) << alone.out << alone.err;
+    }
+}};
+
+// Where the two cannot be kept apart, the run is refused with the reason, and nothing of the person's is in reach.
+UTest Confined__SessionsThatCannotBeKeptApartRefuseTheRun{"Confined.SessionsThatCannotBeKeptApartRefuseTheRun", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    for (const auto& [to, says] : {std::pair{"..", "holds"}, {"../nowhere", "leads to nothing"}, {".", "holds"}}) {
+        const Person me;
+        write(me.itself / ".tool/login", "a login\n");
+        fs::create_directory_symlink(to, me.itself / ".tool/sessions");
+        write(me.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"confined\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+        expect(eq(me({"agent", "new", "dev"}).status, 0));
+        const auto said = me.does({"--as", "dev"}, {"where"});
+        expect(eq(said.status, 125) && said.err.contains("sessions") && said.err.contains(says)) << to << said.out << said.err;
+    }
+}};
+
 UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
     write(me.itself / "cache/there", "kept\n");

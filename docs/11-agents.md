@@ -206,6 +206,9 @@ named in `programs/<name>.toml` by `sessions = "~/.tool/sessions"`, and `"privat
 lists the latest for the owner and the admin, and shows the end of one. What is in it is material and no instruction, and
 each reading is written down.
 
-An agent that has a name and runs `confined` keeps its sessions in its own home and finds nobody else's there. The rest of its
+An agent that has a name and runs `confined` keeps its sessions in its own home and finds nobody else's there, also where
+that directory, or one above it, is a link: what it leads to is the agent's own under every name the run finds it by. Where
+the two cannot be kept apart, as with a link that leads nowhere or to a directory that holds more than sessions and is
+given to the run, the run is not started and says why. The rest of its
 program's own directory, such as `~/.omp`, it is given as the person has it, to be read and written: the login is in it.
 What the program changes in its settings there holds at the person's next start of it as well.

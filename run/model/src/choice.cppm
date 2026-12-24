@@ -407,19 +407,59 @@ private:
     }
 
     // Its program is given a directory of the person's, for its login and its settings; what an agent that has a name wrote
-    // down of its work is in its own home all the same, and it finds nobody else's.
-    void own_sessions(subos::Environment& e) const {
+    // down of its work is in its own home all the same, and it finds nobody else's. Whatever links lead there, the
+    // directory that really is, and every name the run finds it by, is covered by the agent's own.
+    void own_sessions(subos::Environment& e) {
         const auto& said = out_.from.sessions;
         if (!said || !said->value.starts_with("~/") || !subos::plain_path(std::string_view{said->value}.substr(2))) return;
-        const auto at    = at_home(said->value, home_.person_home);
-        const bool given = std::ranges::any_of(e.places, [&](const auto& p) {
-            const auto rest = subos::below(at, p.at);
-            return p.write && p.from == std::string{kHost} + p.at && rest && !rest->empty();
-        });
-        // One that is a link leads to where the run finds nothing.
+        const auto at     = at_home(said->value, home_.person_home);
+        const auto really = [](const std::string& name) {
+            std::error_code none;
+            const auto      found = std::filesystem::weakly_canonical(name, none);
+            return plain(none ? name : found.string());
+        };
+        const auto refuse = [&](std::string what, std::string help) {
+            wrong_.push_back({std::format("sessions of {}", said->value), std::move(what), std::move(help)});
+        };
+        // The places that show a directory of the host's, the directory it is, and whether one can be made in it.
+        struct Shows {
+            std::string at, of;
+            bool        makes;
+        };
+        std::vector<Shows> shows;
+        for (const auto& p : e.places)
+            for (const auto kind : {kHost, kApart, kBranched})
+                if (const auto from = source(p, kind)) shows.push_back({p.at, really(*from), p.write && kind == kHost});
+        const auto real = really(at);
+        // Where nothing shows it, the run has a home of its own there.
+        if (std::ranges::none_of(shows, [&](const Shows& s) { return subos::below(real, s.of) || subos::below(at, s.at); })) return;
         std::error_code none;
-        if (!given || plain(std::filesystem::weakly_canonical(at, none).string()) != plain(std::filesystem::weakly_canonical(home_.person_home, none).string()) + said->value.substr(1)) return;
-        e.places.push_back({.at = at, .from = std::format("{}{}{}/home/{}", kOwn, kAgents, out_.from.as->value, said->value.substr(2)), .write = true});
+        for (std::filesystem::path name {at}; name.has_relative_path(); name = name.parent_path())
+            if (std::filesystem::is_symlink(name, none) && !std::filesystem::exists(name, none))
+                return refuse(std::format("cannot be kept apart: {} is a link that leads to nothing", plain(name.string())), "make the directory it leads to, or remove the link");
+        if (subos::below(really(home_.person_home), real))
+            return refuse(std::format("cannot be kept apart: the directory they are in, {}, holds the person's home", real), "give them a directory of their own");
+        const bool there = std::filesystem::is_directory(real, none);
+        std::set<std::string> names {real};
+        for (const auto& s : shows) {
+            // What is given by another name than theirs is not theirs to cover.
+            if (s.at != at && subos::below(s.of, real))
+                return refuse(std::format("cannot be kept apart: the directory they are in, {}, holds {}, which the run is given", real, s.at), "give them a directory of their own");
+            const auto rest = subos::below(real, s.of);
+            if (!rest) continue;
+            const auto name = rest->empty() ? s.at : std::format("{}/{}", s.at, *rest);
+            // One that lies deeper shows something else there.
+            if (std::ranges::any_of(e.places, [&](const auto& p) { return p.at.size() > s.at.size() && subos::below(name, p.at); })) continue;
+            if (!there && !s.makes)
+                return refuse(std::format("cannot be kept apart: {} is not there yet, and {} is only read", name, s.at), std::format("make the directory, or give {} to be written", s.at));
+            names.insert(name);
+        }
+        const auto from = std::format("{}{}{}/home/{}", kOwn, kAgents, out_.from.as->value, said->value.substr(2));
+        for (const auto& name : names) {
+            const auto it = std::ranges::find(e.places, name, &subos::Place::at);
+            if (it == e.places.end()) e.places.push_back({.at = name, .from = from, .write = true});
+            else if (std::ranges::any_of(shows, [&](const Shows& s) { return s.at == name && s.of == real; })) *it = {.at = name, .from = from, .write = true};
+        }
     }
 
     // What luban says of a program or of an agent is no person's word: where this system cannot hold it so, a program runs
