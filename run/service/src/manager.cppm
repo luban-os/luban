@@ -118,6 +118,8 @@ private:
     Answer for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables = {},
                              const std::function<bool()>& gone = {});
     Answer git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams);
+    std::expected<std::uint64_t, Problems> turn_to_look(RunId id, const std::function<bool()>& over);
+    void                                   looked(RunId id);
     Answer bring(RunId id, const Json& with, From from, Handles streams);
     Answer connect(RunId id, const Json& with, Handles& out);
 
@@ -146,6 +148,7 @@ private:
     std::vector<Waiting>                              for_events_;
     std::multimap<std::uint32_t, std::shared_ptr<xbus::Call>> for_answers_;    // by the question
     std::map<RunId, std::vector<xbus::Call>>          attended_;    // persons at the terminals of runs
+    std::set<RunId>                                   looking_;     // whose files a look is at; under the board's lock
     bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     std::mutex               offering_;
@@ -575,6 +578,14 @@ Answer Manager::pause(RunId id, bool pause) {
         board_.change(one, [&](Record& r) { r.happen(pause ? Happened::paused : Happened::resumed); });
         board_.note(luban::journal::Kind::Lifecycle, pause ? "paused" : "resumed", *board_.table.find(one));
     }
+    // And the looks at their files.
+    for (const auto one : family) {
+        const bool looked_at = [&] {
+            const std::scoped_lock held{board_.lock};
+            return looking_.contains(one);
+        }();
+        if (looked_at) static_cast<void>(board_.node->call(std::format("look/{}", one), Json{{"do", pause ? "pause" : "resume"}}.dump(), 5s));
+    }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
     return nothing();
 }
@@ -683,21 +694,90 @@ Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
     return for_whoever_asked(std::move(words), streams);
 }
 
-// git, where a run's directories are, for one that may not open them itself. Which words of git's these are is seen to
-// where it is started (luban.run.take). Started for a run, it ends with that run, and with whoever waits for it.
+// git where a run's directories are, for a person and for one that may not open them itself. Which words of git's these
+// are is seen to where it is started (luban.run.take).
+//
+// What luban starts to look at a run's files is that run's: it has the run's limits together with it and not beside them,
+// stands still while the run is paused, and ends when the run or whoever asked ends. So of one run one look is at work at
+// a time, with a share of what is left of its memory limit; a run that is over has no programs, and a look at it has the
+// run's limits alone.
 Answer Manager::git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams) {
     std::vector<std::string> words {"__git", std::to_string(id)};
     words.append_range(with.value("words", std::vector<std::string>{}));
-    // What the two sides of a fetch speak, which git says by this variable.
     std::vector<std::pair<std::string, std::optional<std::string>>> variables;
+    // A person's git is started with their variables, and none of git's that only this program has. One in a run has none
+    // to give: one of them can be a program.
+    if (!from) {
+        for (const auto& v : os::env::variables())
+            if (v.starts_with("GIT_")) variables.emplace_back(v.substr(0, v.find('=')), std::nullopt);
+        for (const auto& v : with.value("variables", std::vector<std::string>{}))
+            if (const auto is = v.find('=', 1); is != v.npos) variables.emplace_back(v.substr(0, is), v.substr(is + 1));
+    }
+    // What the two sides of a fetch speak, which git says by this variable.
     if (const auto protocol = with.value("protocol", std::string{}); !protocol.empty()) variables.emplace_back("GIT_PROTOCOL", protocol);
-    return for_whoever_asked(std::move(words), streams, std::move(variables), [this, from, &call] {
-        if (call.cancelled()) return true;
-        if (!from) return false;
+    const auto active = [this](RunId one) {
+        const auto* r = board_.table.find(one);
+        return r && r->active();
+    };
+    const bool was_at_work = [&] {
         const std::scoped_lock held{board_.lock};
-        const auto* asker = board_.table.find(*from);
-        return !asker || !asker->active();
-    });
+        return active(id);
+    }();
+    const auto over = [&] {
+        if (call.cancelled()) return true;
+        const std::scoped_lock held{board_.lock};
+        return (from && !active(*from)) || (was_at_work && !active(id));
+    };
+    const auto share = turn_to_look(id, over);
+    if (!share) return std::unexpected(share.error());
+    variables.emplace_back(std::string{kLook}, std::to_string(*share));
+    auto said = for_whoever_asked(std::move(words), streams, std::move(variables), over);
+    looked(id);
+    return said;
+}
+
+// Waited for as long as the look itself may take; a paused run has none begin.
+std::expected<std::uint64_t, Problems> Manager::turn_to_look(RunId id, const std::function<bool()>& over) {
+    const auto refuse = [id](std::string why) { return refused(std::format("a look at run {}", id), std::move(why)); };
+    std::chrono::seconds most {};
+    {
+        const std::scoped_lock held{board_.lock};
+        most = *to_read(*board_.table.find(id)).limits.time;
+    }
+    for (const auto until = Clock::now() + most; !over(); std::this_thread::sleep_for(20ms)) {
+        std::uint64_t share = 0;
+        {
+            const std::scoped_lock held{board_.lock};
+            const auto& r = *board_.table.find(id);
+            if (looking_.contains(id) || r.state == State::paused) {
+                if (Clock::now() < until) continue;
+                return refuse(r.state == State::paused ? "the run is paused, and its looks with it" : "another look at it is at work still");
+            }
+            if (const auto all = r.environment.limits.memory_bytes; all && r.active()) {
+                share = (*all - std::min(*all, board_.given(id))) / 2;
+                if (share == 0) return refuse("nothing is left of the run's memory limit");
+                board_.held[id].looks = share;
+            }
+            looking_.insert(id);
+        }
+        if (share > 0)
+            if (const auto shared = board_.share_out(id); !shared) {
+                looked(id);
+                return refuse(shared.error());
+            }
+        return share;
+    }
+    return refuse("whoever asked for it, or the run, has ended");
+}
+
+void Manager::looked(RunId id) {
+    bool had = false;
+    {
+        const std::scoped_lock held{board_.lock};
+        looking_.erase(id);
+        if (const auto it = board_.held.find(id); it != board_.held.end()) had = std::exchange(it->second.looks, 0) > 0;
+    }
+    if (had) static_cast<void>(board_.share_out(id));
 }
 
 // A connection to a host for a run whose environment names it, made by the program that has the network.

@@ -41,6 +41,7 @@ struct Held {
     Proxies                    proxies;      // the person's, for a run whose environment names hosts
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it was connected to, each written down once
+    std::uint64_t              looks { 0 };  // the bytes of its memory limit that a look at its files has
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
     Taking                     taking;
 };
@@ -64,7 +65,10 @@ public:
     // program to end is the guard's alone: it started the program.
     std::expected<void, std::string> act(RunId id, std::string_view what);
     Json                             use_of(RunId id);
-    // Holds a run to what its own limit leaves beside those of the runs it asked for.
+    // Under the lock. What of a run's memory limit is others' for the time being: of the runs it asked for, and of a look
+    // at its files.
+    std::uint64_t given(RunId id) const;
+    // Holds a run to what its own limit leaves beside that.
     std::expected<void, std::string> share_out(RunId id);
     Answer ask_service(std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr) const {
         return run::ask_service(*node, home, service, verb, with, std::move(handles), brought);
@@ -139,6 +143,14 @@ Json Board::use_of(RunId id) {
     return use_json(*unit);
 }
 
+std::uint64_t Board::given(RunId id) const {
+    const auto    it  = held.find(id);
+    std::uint64_t all = it == held.end() ? 0 : it->second.looks;
+    for (const auto& other : table.all() | std::views::values)
+        if (other.active() && other.parent == id) all += other.environment.limits.memory_bytes.value_or(0);
+    return all;
+}
+
 std::expected<void, std::string> Board::share_out(RunId id) {
     std::uint64_t own = 0;
     std::optional<subos::Unit> unit;
@@ -147,8 +159,7 @@ std::expected<void, std::string> Board::share_out(RunId id) {
         const auto* r = table.find(id);
         if (!r || !r->active() || !r->environment.limits.memory_bytes) return {};
         own = *r->environment.limits.memory_bytes;
-        for (const auto& other : table.all() | std::views::values)
-            if (other.active() && other.parent == id) own -= std::min(own, other.environment.limits.memory_bytes.value_or(0));
+        own -= std::min(own, given(id));
         if (const auto it = held.find(id); it != held.end()) unit = it->second.unit;
     }
     // One that uses more than it would be left with is not ended for that.

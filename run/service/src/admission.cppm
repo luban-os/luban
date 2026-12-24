@@ -64,10 +64,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
     // What a definition states is asked for as what is typed is; an environment that is another run's states nothing.
     const bool defined = !choice.defined.empty();
     if (const auto all = parent.environment.limits.memory_bytes) {
-        std::uint64_t given = 0;
-        for (const auto& r : board.table.all() | std::views::values)
-            if (r.active() && r.parent == parent.id) given += r.environment.limits.memory_bytes.value_or(0);
-        const auto left = *all - std::min(*all, given);
+        const auto left = *all - std::min(*all, board.given(parent.id));
         const bool said = !choice.derived_memory && limits.memory_bytes && (choice.from.memory || defined);
         if (!said) limits.memory_bytes = left / 2, choice.derived_memory = true;
         if (*limits.memory_bytes == 0 || *limits.memory_bytes >= left)

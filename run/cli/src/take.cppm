@@ -45,6 +45,7 @@ import luban.run.telling;
 import luban.run.variables;
 import luban.subos.core;
 import luban.subos.core.path;
+import luban.xbus.node;
 import openkal.types;
 import openkal.fs;
 import mcpplibs.os.dirs;
@@ -533,13 +534,18 @@ int git_of_a_run(const std::vector<std::string>& words) {
     RunId run = 0;
     if (words.size() < 4 || std::from_chars(words[0].data(), words[0].data() + words[0].size(), run).ec != std::errc{}) return 2;
     const auto when = words[1] == "began" ? When::began : When::now;
-    if (auto outside = Outside::of_this_run()) {
-        // From in a run, whoever is outside starts it.
-        if (!*outside) return kFailed;
+    // A look is started by the manager of runs, which knows what else looks and what the run may use: it is asked for one,
+    // from in a run or by a person, with their streams, and says to the one it starts what it has (kLook).
+    const auto turn = os::env::get(kLook);
+    if (auto marked = Outside::of_this_run(); marked || !turn) {
+        const bool in_a_run = marked.has_value();
+        auto       outside  = in_a_run ? std::move(*marked) : Outside::here();
+        if (!outside) return say("git was not started", outside.error()), kFailed;
         std::vector<std::string> rest {words.begin() + 1, words.end()};
         Json ask {{"run", run}, {"words", rest}};
+        if (!in_a_run) ask["variables"] = os::env::variables();
         if (const auto protocol = os::env::get("GIT_PROTOCOL")) ask["protocol"] = *protocol;
-        const auto said = (*outside)->ask("git", ask, own_streams(), nullptr, kLong);
+        const auto said = outside->ask("git", ask, own_streams(), nullptr, kLong);
         if (!said) return say("git was not started", said.error()), kFailed;
         return said->value("status", kFailed);
     }
@@ -566,6 +572,9 @@ int git_of_a_run(const std::vector<std::string>& words) {
 
     Problems notes;
     auto environment = to_read(of->record);
+    std::uint64_t share = 0;
+    std::from_chars(turn->data(), turn->data() + turn->size(), share);
+    if (share > 0 && environment.limits.memory_bytes) environment.limits.memory_bytes = share;
     as_it_is_now(environment, *places);
     auto opened = open_in(environment, *places, notes);
     if (!opened) return say("git was not started", opened.error()), kFailed;
@@ -576,6 +585,7 @@ int git_of_a_run(const std::vector<std::string>& words) {
     // Whoever asked for the other side names the repository last; it is the one this starts in.
     if (words[3] == "upload-pack") arguments.back() = ".";
     auto variables = os::env::variables();
+    std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::format("{}=", kLook)); });
     if (environment.isolation != subos::Isolation::agreed) variables = told(of->record, std::move(variables), notes);
     variables.push_back("GIT_OPTIONAL_LOCKS=0");
     if (asked.stop_requested()) return kFailed;
@@ -583,6 +593,15 @@ int git_of_a_run(const std::vector<std::string>& words) {
     if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), kNotStarted;
     // Asked to end, it ends the unit git runs in, with all that git started there.
     const std::stop_callback end {asked, [&] { static_cast<void>(unit->stop()); }};
+    // By this name the manager holds it still with its run.
+    static_cast<void>(outside->node()->offer(std::format("look/{}", run), {}, [held = *unit](xbus::Call call) mutable {
+        answer_call(call, answered(call.body(), [&](const Json& with) -> Answer {
+            static_cast<void>(with.value("do", std::string{}) == "pause" ? held.pause() : held.resume());
+            return nothing();
+        }));
+    }));
+    // One that was paused before it could be told.
+    if (const auto now = subject(*outside, run); now && now->record.state == State::paused) static_cast<void>(unit->pause());
     const auto ended = unit->wait();
     static_cast<void>(unit->stop());    // whatever it left
     return ended && ended->how == subos::Exit::How::returned ? ended->status : kFailed;
