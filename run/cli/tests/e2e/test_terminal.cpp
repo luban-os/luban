@@ -64,3 +64,32 @@ UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{
     expect(ne(said.status, 0) && said.err.contains("no terminal to join")) << said.err;
     expect(eq(me({"stop", std::to_string(here)}).status, 0));
 }};
+
+// What git says of a run's files is said by one that luban's service starts for the person, with the streams of their terminal.
+UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAtWhatARunChangedAndTakesIt", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    write(me.where / "beside", "original\n");
+    git(me.where, {"init", "-q"});
+    git(me.where, {"add", "."});
+    git(me.where, {"commit", "-q", "-m", "first"});
+    auto words = agent("does", {"write", "file", "changed\n", ";", "git", "add", "file", ";", "git", "commit", "-q", "-m", "of the run", ";", "write", "beside", "and this\n"});
+    words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+    auto how = me.how(words);
+    how.cwd  = me.where;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "it was not started");
+    const auto id = std::to_string(me.runs(true).rbegin()->first);
+    {
+        auto screen = me.at({100, 40}, {"diff", id});
+        expect(screen.shows("of the run") && screen.shows("+and this")) << screen.shown();
+        expect(eq(screen.ends(), 0)) << screen.shown();
+    }
+    auto screen = me.at({100, 40}, {"take", id});
+    expect(fatal(screen.shows("[y/N]"))) << screen.shown();
+    screen.types("y\r");
+    expect(eq(screen.ends(), 0)) << screen.shown();
+    expect(eq(read(me.where / "file"), "changed\n") && eq(read(me.where / "beside"), "and this\n"));
+    expect(eq(git(me.where, {"log", "--format=%s", "-1"}), "of the run"));
+}};
