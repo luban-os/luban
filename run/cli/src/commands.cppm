@@ -167,18 +167,20 @@ int guard_of(RunId id) {
     return guard(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
 }
 
-// A run asked for inside another, or one that goes on by itself: the manager starts its guard, or says that it is started
-// here, at a terminal that is of use nowhere else.
+// A run asked for inside another, or one that goes on by itself: the manager starts its guard. At a terminal that is for the
+// programs at it alone, that of one inside is this program.
 int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     auto with = to_json(w.request);
     with["variables"] = variables();
     if (const auto size = w.detached ? os::terminal::size() : std::nullopt) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
+    const bool here = !w.detached && !w.request.beside && at_one_of_its_own();
+    if (here) with["own_guard"] = true;
     std::optional<Lent> streams;
-    if (!w.detached) streams.emplace();
-    const auto started = streams ? streams->ask(outside, "start", with) : outside.ask("start", with);
+    if (!w.detached && !here) streams.emplace();
+    const auto started = outside.ask("start", with, streams ? streams->handles() : Handles{});
     if (!started) return not_started(started.error(), w, json);
     const auto id = started->at("run").get<RunId>();
-    if (started->value("yours", false)) return guard_of(id);
+    if (here) return guard_of(id);
     if (w.detached) {
         if (json) std::println("{}", started->dump());
         else std::println("{}", id);

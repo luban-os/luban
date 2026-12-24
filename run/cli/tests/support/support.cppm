@@ -16,6 +16,8 @@ import mcpplibs.os.ipc;
 import mcpplibs.os.net;
 import mcpplibs.os.terminal;
 import luban.subos.core;
+import openkal.process;
+import openkal.terminal;
 import openkal.types;
 
 export namespace testing {
@@ -372,6 +374,10 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     auto command = luban_command();
     spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.args.append_range(a | std::views::drop(2));
+    static_cast<void>(os::interrupt::requested());    // what is typed to interrupt is not for this one
+    // Their terminal obeys sequences where it is asked to, on a system that has to ask.
+    if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
+        static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
     how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{run::kPrograms}, programs()}};
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
@@ -379,8 +385,13 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     const auto ended = started->wait();
     return ended ? ended->shell_code() : 98;
 }};
-// Says each line it is told, and how large its terminal is then; `red` in that colour as well, and `end` ends it.
+// Says each line it is told, and how large its terminal is then; `red` in that colour as well, and `end` ends it. Each time it
+// is interrupted it says how often it was, and goes on.
 const child kTalks{"talks", [](std::vector<std::string>) {
+    std::thread([asked = static_cast<const volatile unsigned*>(kal_process_stop_requested()), known = 0u]() mutable {
+        for (;; std::this_thread::sleep_for(20ms))
+            if (const auto now = *asked; std::exchange(known, now) != now) std::println("interrupted {} times", now), std::fflush(nullptr);
+    }).detach();
     std::println("at a terminal: {}", os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out));
     for (std::string line; std::getline(std::cin, line);) {
         if (line.ends_with('\r')) line.pop_back();

@@ -41,6 +41,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
 module :private;
 
 import luban.run.first;
+import luban.run.lent;
 import luban.run.machine;
 import luban.run.places;
 import luban.run.programs;
@@ -317,6 +318,7 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     constexpr std::size_t kSaid = 8;
     std::ranges::for_each(places->notes | std::views::take(kSaid), note);
     if (const auto all = places->notes.size(); all > kSaid) note({std::format("{} more", all - kSaid), std::format("are listed by luban show {}", record.id), {}});
+    const bool hears = record.environment.kernel == subos::Kernel::outer && at_one_of_its_own();
     if (asked.stop_requested()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     Problems notes = record.notes;
     std::map<std::string, std::string> elsewhere;
@@ -389,13 +391,15 @@ int guard(const Home& home, Post& post, const Record& record, std::vector<std::s
     post.on_another(hold);
     if (machine) machine->run();
 
-    // A request to end this program is one to end the run: asked, and ended when it takes too long.
+    // A request to end this program is one to end the run: asked, and ended when it takes too long. What is typed at a terminal
+    // that is for the programs at it alone the run's program hears as well, and does what it does then.
     std::mutex              lock;
     std::condition_variable changed;
     bool                    ended = false;
     std::thread             ending;
     const auto exit = [&] {
         const std::stop_callback ask {asked, [&] {
+            if (hears) return;
             ending = std::thread([&, ask_to_end]() mutable {
                 static_cast<void>(ask_to_end());
                 std::unique_lock held{lock};

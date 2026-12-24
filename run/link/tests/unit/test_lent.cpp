@@ -1,10 +1,8 @@
-// The streams of one program with another: what comes is what was said of it, and what was written is shown.
+// The streams of one program with another: what was written is shown.
 import std;
-import luban.run.lent;
 import luban.run.wire;
 import mcpplibs.mtest;
 import mcpplibs.os.channel;
-import openkal.stream;
 import openkal.types;
 
 using namespace mcpplibs::mtest;
@@ -12,15 +10,6 @@ using namespace luban::run;
 using namespace std::chrono_literals;
 
 namespace channel = mcpplibs::os::channel;
-
-UTest Lent__AStreamSaidToBeATerminalsIsOne{"Lent.AStreamSaidToBeATerminalsIsOne", tag{"run"}, clause{"RUN-TERMINAL"}, [] {
-    const auto pipe = channel::stream::pipe();
-    expect(fatal(pipe.has_value()));
-    Handles streams;
-    streams.push_back(Handle::lent(static_cast<std::intptr_t>(pipe->first.handle()), kal::kind::stream));
-    expect(of_use(Json::object(), streams) && of_use({{"terminals", Json::array()}}, streams));
-    expect(!of_use({{"terminals", Json::array({0})}}, streams) && !of_use({{"terminals", Json::array({1})}}, streams));
-}};
 
 UTest Lent__WhatWasWrittenIsShownAndNoMoreIsWaitedFor{"Lent.WhatWasWrittenIsShownAndNoMoreIsWaitedFor", tag{"run"}, clause{"RUN-TERMINAL"}, [] {
     auto theirs = channel::stream::pipe(), shown = channel::stream::pipe();

@@ -178,7 +178,8 @@ RUN-LEARNING
 RUN-SESSIONS
 
 # a run that goes on by itself has a terminal from its start to its end; a person comes to it and leaves it, sees what was
-# written, and what they type reaches its program
+# written, and what they type reaches its program; one that is waited for is at the terminal of whoever started it, also
+# where that is a program of another run
 RUN-TERMINAL
 
 # where the system lets luban do it, a program that knows nothing of images starts one in an environment as it starts any

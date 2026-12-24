@@ -59,9 +59,16 @@ unset LUBAN_HOME LUBAN_NATIVE LUBAN_OUTSIDE
 # person's own terminal themselves, with the package's openhal-terminal.
 export PATH="$top/bin:$PATH"
 
+# What a runner starts there has Ctrl-C ignored, and so has all that is started from it: nobody would hear one typed.
+command=("$runner" "$cases")
+if [[ -n "$windows" ]]; then
+    runner=$(cygpath -m "$runner"); [[ "$runner" == *.exe ]] || runner=$runner.exe
+    command=(python -I -c 'import ctypes, subprocess, sys; ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False); sys.exit(subprocess.call(sys.argv[1:]))' "$runner" "$(cygpath -m "$cases")")
+fi
+
 log "the cases of runs against $name"
 status=0
-"$runner" "$cases" 2>&1 | tee "$root/cases.log" || status=$?
+"${command[@]}" 2>&1 | tee "$root/cases.log" || status=$?
 if grep -qE 'skip[^A-Za-z]*Terminal\.' "$root/cases.log"; then fail "a case of a terminal was skipped"; fi
 grep -qF 'Terminal.' "$root/cases.log" || fail "no case of a terminal was run"
 # Linux holds a program to what it is given, so every case of that runs there; only the one that needs

@@ -369,7 +369,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     if (outside.in_a_run()) {
         // What is not in this one's own hands on both sides luban takes itself, outside.
         const Json  ask {{"run", run}, {"json", how.json}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
-        const auto  said = Lent{}.ask(outside, "bring", ask, kLong);
+        const auto  said = outside.ask("bring", ask, Lent{}.handles(), nullptr, kLong);
         if (!said) return refuse(kNothing, said.error(), how.json);
         if (!said->value("yourself", false)) return said->value("status", kNo);
     }
@@ -555,7 +555,7 @@ int git_of_a_run(const std::vector<std::string>& words) {
         Json ask {{"run", run}, {"words", rest}};
         if (!in_a_run) ask["variables"] = os::env::variables();
         if (const auto protocol = os::env::get("GIT_PROTOCOL")) ask["protocol"] = *protocol;
-        const auto said = Lent{}.ask(*outside, "git", ask, kLong);
+        const auto said = outside->ask("git", ask, Lent{}.handles(), nullptr, kLong);
         if (!said) return say("git was not started", said.error()), kFailed;
         return said->value("status", kFailed);
     }

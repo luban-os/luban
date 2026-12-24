@@ -67,7 +67,7 @@ UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{
 
 // The guard of a run that is asked for in another is the service's to start, and the terminal is whoever asks': where that is of
 // use to the programs at it alone, the guard is started there.
-UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-CHILDREN"}, [] {
+UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-PARENT"}, [] {
     const AtATerminal me;
     auto words = luban_command();
     words.insert_range(words.begin(), Words{"run", "--"});
@@ -81,6 +81,28 @@ UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", 
     expect(eq(screen.ends(), 7)) << screen.shown();
     expect(fatal(eq(me.runs(true).size(), 2uz)));
     expect(eq(me.of(2).parent, std::optional<RunId>{1}) && eq(me.of(2).ending->how, How::returned) && eq(me.of(2).ending->status, 7));
+}};
+
+// An interrupt that is typed is the program's: what it does then is done, and its run goes on.
+UTest Terminal__WhatIsTypedToInterruptIsTheProgramsOwn{"Terminal.WhatIsTypedToInterruptIsTheProgramsOwn", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-STOP"}, [] {
+    const AtATerminal me;
+    const auto hears = [](Screen& screen) {
+        expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+        screen.types("\x03");
+        expect(fatal(screen.shows("interrupted 1 times"))) << screen.shown();
+        std::this_thread::sleep_for(1s);
+        screen.types("on\r");
+        expect(screen.shows("<on>") && !screen.shown().contains("interrupted 2 times")) << screen.shown();
+        screen.types("end\r");
+        expect(eq(screen.ends(), 7)) << screen.shown();
+    };
+    auto words = agent("talks", {});
+    words.insert_range(words.begin(), Words{"run", "--"});
+    auto screen = me.at({70, 20}, words);
+    hears(screen);
+    // At one of its own as well, where it is typed by whoever comes to it.
+    auto other = me.at({70, 20}, {"attach", std::to_string(me.leaves(agent("talks", {})))});
+    hears(other);
 }};
 
 // What the service does for a run is shown at the terminal of whoever asked there.

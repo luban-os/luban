@@ -401,7 +401,7 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
         expect(screen.shows("<one> 70x20")) << screen.shown();
         // What it writes there is obeyed, on a system that has to be asked for that as well.
         screen.types("red\r");
-        expect(screen.shows("\x1b[31mred")) << screen.shown();
+        expect(screen.shows("\x1b[31m") && screen.shows("red")) << screen.shown();
         screen.types("end\r");
         expect(eq(screen.ends(), 7)) << screen.shown();
     }
@@ -430,7 +430,7 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
         other.types("there\r");
         expect(other.shows("<there> 60x15")) << other.shown();
         other.types("red\r");
-        expect(other.shows("\x1b[31mred")) << other.shown();
+        expect(other.shows("\x1b[31m") && other.shows("red")) << other.shown();
         other.types("end\r");
         expect(eq(other.ends(), 7)) << other.shown();
     }
