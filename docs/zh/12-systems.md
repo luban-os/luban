@@ -1,12 +1,12 @@
-# 快速开始
+# 12 —— 系统
 
-[English](../01-quick-start.md) | **简体中文**
+[English](../12-systems.md) | **简体中文**
 
-`luban` 是一个独立的包：`xlings install luban`（窗口：`xlings install luban-os`）。它的版本随 xlings 的发布，
-`xlings update luban` 更新它。在宿主上、在每个 Luban 环境里、在每台 Luban 机器上都是同一个程序。本页是一条
-完整的路线：安装、一个环境、在里面工作、回退一步、agent 的工作区、升级、把环境当作机器运行、桌面、离线使用、清理。每一步都写明你应该看到什么。
+系统是一个一直留着的环境，有自己的包和用户。本页是一条完整的路线：创建、在里面工作、回退一步、agent 的工作区、升级、
+把环境当作机器运行、桌面、离线使用、清理。每一步都写明你应该看到什么。在宿主上、在每个系统里、在每台 Luban 机器上，
+`luban` 都是同一个程序。
 
-## 0. 安装
+## 0. 开始之前
 
 ```bash
 xlings install luban luban-os    # the luban command and the Luban OS window

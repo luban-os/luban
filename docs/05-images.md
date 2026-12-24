@@ -1,4 +1,4 @@
-# Images
+# 05 — Images
 
 **English** | [简体中文](zh/05-images.md)
 

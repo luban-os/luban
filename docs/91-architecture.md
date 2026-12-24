@@ -1,24 +1,46 @@
-# Architecture
+# 91 — Architecture
 
 **English** | [简体中文](zh/91-architecture.md)
 
-For developers: how Luban is put together. It is four programs over eleven modules, and joins subsystems that do not
-know each other.
+For developers: how Luban is put together. It is four programs over eleven modules, and the one place where subsystems that
+do not know each other are joined. The idea it is built on: whatever is started is a **run**, a program in an environment
+for somebody, and there is one place that knows all runs and decides who may what.
 
-## Where the code is
+## The problem
 
-| Directory | What |
+- A kernel knows processes. It does not know that forty of them are one piece of work, what that work was to reach, or that
+  its changes are wanted only once somebody has looked.
+- An agent is a program that decides by itself what to start next. What it may do has to be held by something it does not
+  control, and what it says of itself proves nothing.
+- Linux, macOS and Windows differ in what they can hold. One model has to say on each what is held and what is not.
+
+## The model
+
+| Word | Is |
 |---|---|
-| `apps/` | the programs, each by its name: `luban`, `luban-init`, `luban-service`, `luban-agent` |
-| `modules/` | what they share: a package each, with its unit tests |
-| `tests/` | the checks of the package that is installed (`e2e/`), and the requirements every case answers for (`ledgers/`) |
-| `docs/`, `tools/` | these pages; the lint, and what CI and a release are made with |
-| `native/` | what was before runs, a workspace of its own, until it is removed ([native/README.md](../native/README.md)) |
+| run | a program, the environment it is in and whoever asked; with a number, a state and an end. A run asked for in a run is beneath it |
+| environment | data: what is there, how strong the boundary is, what becomes of changes ([opensubos](https://github.com/openlifa/opensubos)) |
+| branch | the project's files as the run has them; what changed waits until it is taken or dropped |
+| actor | who asks: a person, an agent, a program, and for whom ([openas](https://github.com/openlifa/openas)) |
+| owner, admin | who has the last word; who looks after the system from day to day |
+| service | a program of luban's own that answers on the bus, started when it is asked for |
 
-A module is `luban.<directory>.<file>`; the one that gives a directory its name is `luban.<directory>`. The cases that
-run luban for real lie with the program they start, `apps/luban/tests/e2e`.
+## Parts
 
-Each module depends only on those above it:
+```
+ apps/        luban             luban-init          luban-service <name>        luban-agent
+              command, and      first program;      bus, runs, versions,        the service agents
+              supervisor        starts services     network
+ ─────────────────────────────────────────────────────────────────────────────────────────────
+ modules/     changes  supervisor  machine  provision  secrets  ipc                do something
+              environment  authority  run  runner  home                            data and rules
+ ─────────────────────────────────────────────────────────────────────────────────────────────
+ joined       subos        xfs         mvm with ohal's devices       agentsys
+ ─────────────────────────────────────────────────────────────────────────────────────────────
+ below        openkal: what a program asks of a kernel          Linux, macOS, Windows
+```
+
+Every program is an ok image: the same bytes on every system. Each module depends only on those named before it here:
 
 | Module | What it is about |
 |---|---|
@@ -34,8 +56,8 @@ Each module depends only on those above it:
 | `supervisor` | holds one run from its start to its end |
 | `changes` | what a run changed: looked at, taken, dropped |
 
-The first five are data and rules: they start nothing and connect to nothing. What another subsystem does is joined in
-one place, which `tools/allowed.txt` names and the lint holds to:
+A module is `luban.<directory>.<file>`; the one that gives a directory its name is `luban.<directory>`. A subsystem is joined
+in one place, which `tools/allowed.txt` names and the lint holds to:
 
 | Subsystem | Is | Joined in |
 |---|---|---|
@@ -43,21 +65,15 @@ one place, which `tools/allowed.txt` names and the lint holds to:
 | [xfs](https://github.com/luban-os/xfs) | the versions of a directory | `provision`, and the service `versions` |
 | [mvm](https://github.com/luban-os/mvm), with [ohal](https://github.com/luban-os/ohal)'s devices | a machine for a kernel | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | the agents of a system | `luban-agent` |
-| [openkal](https://github.com/openkal-org/openkal) | what a program asks of a kernel | below all of it |
 
-## A run
+`docs/` is for who uses luban, `tests/` holds the checks of the installed package and the requirements every case answers for,
+`tools/` the lint and what CI makes a release with. The cases that run luban for real lie with the program they start,
+`apps/luban/tests/e2e`. [native/](../native/README.md) is what was before runs, a workspace of its own, until it is removed.
 
-What is of runs is four programs, each an ok image, the same bytes on every system:
+### The services
 
-| Program | Is | Knows nothing of |
-|---|---|---|
-| `luban` | what a person or an agent types, and the supervisor of the run it waits for | how a service does its work |
-| `luban-init` | the system's side: the first program in a confined environment and in a machine; for a person, what starts the services, starts again what fails, and ends them | what a service does |
-| `luban-service <name>` | one of the services of the system, each a process of its own | who started it, and what an agent is but a name |
-| `luban-agent agents` | the service of the agents: `luban-os/agentsys` over this system | how a run is held, and who may do what |
-
-The services are a table (`luban.home.services`): a name, the path it answers at on the bus, and when it is started. A
-command needs the first two alone; the rest is started when it is asked for.
+A table (`luban.home.services`): a name, the path it answers at on the bus, and when it is started. A command needs the first
+two alone.
 
 | Service | Answers at | Holds | There |
 |---|---|---|---|
@@ -67,34 +83,67 @@ command needs the first two alone; the rest is started when it is asked for.
 | `network` | `network/` | connections to the hosts an environment names | while they are used |
 | `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
-Any of them may end at any point: each question may be asked again, what is to be known afterwards is on the disk, and
-each supervisor tells the next manager what it holds. A service ends when its input is closed, which `luban-init` holds,
-so none outlasts it. What a service writes is in `log/<name>.log`; what it does it tells whoever asks on the bus
+`luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it.
+Any of them may end at any point. Each question may be asked again, what is to be known afterwards is on the disk, and each
+supervisor tells the next manager what it holds. What a service does it tells whoever asks on the bus
 (`openbus.telemetry@0.1`). Files and connections of programs do not pass over the bus.
 
-**A program of any system.** A format is what a file is written for (`linux-x86_64`, `windows-x86_64`, `ok`). A runner
-starts formats and is itself of one, so the way from a file to the kernel is the shortest chain of runners that ends in
-a format the system starts (`luban.runner`); a kernel in a machine is one of them. The run remains the program's: the
-way is part of its description, and `luban run --explain` and `luban show` name it.
+## How it goes
 
-**Who may do what** is settled in one place. Every question that comes to the manager is a verb
-(`luban.authority.verbs`, which the help and the bus have as well) on a place, and `rule()` (`luban.authority.may`) is a
-function of the person's file, the grants, the chain of whoever asks and the time: done, asked, refused, or not there.
-`luban.service.runs.authority` keeps the questions and the answers, which are grants as openas writes them.
+### `luban run --branch -- make test`, and `luban take`
 
-**The agents** are `luban-os/agentsys`'s. It knows its system by one interface, which `luban.agent.system` implements by
-asking the manager of runs like any other program; to the rest of luban an agent is a name, and a directory. What is
-asked about agents comes to the manager as well, which knows who asks, and hands it on; what an agent that has a name
-was let do is told on the bus. An agent that is always there has no loop of luban's: its program is started at a
-terminal, and what happened is typed there. Without `luban-agent` runs are started, stopped and taken as before.
+1. `luban` reads the words (`luban.cli.command_tree`) and asks the service `runs` to begin one.
+2. The manager puts together what is asked: the command line, a file, the person's word for the program, what luban knows of it,
+   the defaults; the first that says a thing decides it (`luban.environment.request`, `.catalog`, `.contents`). It asks
+   whether whoever asks may (`luban.authority.may`), and writes the record before anything is started.
+3. The `luban` that was typed is the run's supervisor. From this moment it answers at `supervisor/<n>`.
+4. `luban.provision.places` has the branch made by the service `versions`, and opens every directory the run is given.
+5. subos says how the environment is held here, or all that is missing; the program starts as a unit
+   (`luban.supervisor`). The manager is given a copy of the unit, so that a run outlives its supervisor.
+6. The program ends. The supervisor asks what changed, writes the end down, and returns the program's status.
+7. `luban take` compares project, branch and the version both come from (`luban.changes.take`), says what does not join before
+   it writes, lets git merge commits, and forgets the branch.
 
-A run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by that name is that run, whatever is said.
-Luban's own programs work outside of every run, in directories that runs write in: a name there is opened from directory
-to directory and never through a link (`luban.xfs.names`), and what a run wrote is no word on what a run is given. git,
-which starts what a repository names, is started with words by which it does not (`kGit`, `luban.environment.project`).
-What an environment is, and what holds it, is subos's (`luban.subos-core`); `luban.environment.contents` says what a
-confined one is given, `luban.environment.catalog` what is known of systems, programs and runners, as TOML. For `kernel
-= "linux"` the supervisor starts `mvm` in a confined environment that holds the shared directories, and the loader with
-`luban-init` inside as the machine's first program (`luban.machine`, `luban.init.machine`). Where the system is no
-Linux, that loader is a package's own for the machine, and the runner of programs for Linux is this kernel
-(`luban.machine.kit`).
+### Who may
+
+Each run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by that name is that run, whatever is said.
+Every question is a verb (`luban.authority.verbs`, which the help and the bus have as well) on a place, and `rule()`
+(`luban.authority.may`) is a function of the person's file, the grants, the chain of whoever asks and the time: done, asked,
+refused, or not there. `luban.service.runs.authority` keeps the questions and the answers, which are grants as openas writes
+them. A question about agents comes to the manager as well, which knows who asks, and hands it on.
+
+### A program of any system
+
+A format is what a file is written for (`linux-x86_64`, `windows-x86_64`, `ok`). A runner starts formats and is itself of one,
+so the way from a file to the kernel is the shortest chain of runners that ends in a format the system starts
+(`luban.runner`); a kernel in a machine is one of them. For `kernel = "linux"` the supervisor starts `mvm` in a confined
+environment that holds the shared directories, with `luban-init` as the machine's first program (`luban.machine`,
+`luban.init.machine`). The run remains the program's, and `luban run --explain` names the way.
+
+## Decisions
+
+| Decision | Because | Instead of |
+|---|---|---|
+| the supervisor of a run is the `luban` that was typed | the program has the person's terminal and streams, and its status comes back, with nothing in between | a service that starts everything |
+| services come when they are asked for and may end at any point | a system at rest runs nothing of luban's, and a service that fails loses nothing | one program that is always there |
+| changes are compared before and after | every program works on the branch as on any directory, with no library and no hook | catching each write |
+| an agent is a name in the runs, and a subsystem beside them | runs work without agents, and an agent program needs no knowledge of luban | a loop of luban's own for agents |
+| who asks is told by the way it asks | what a program says of itself cannot be checked | a name in the question |
+| what is asked for in a run is never wider than the run | otherwise a run is a way around its own environment | a rule for each kind of question |
+| a run writes nothing that decides what a run is given | luban works outside of every run, in directories runs write in: names there are opened from directory to directory and never through a link (`luban.xfs.names`), and git starts nothing a repository names (`kGit`, `luban.environment.project`) | trust in the project's files |
+
+## What holds it
+
+- `tools/lint.py`: which module may use which, one place for each subsystem, no question about which system this is.
+- `tests/ledgers/requirements.txt`: the requirements by name; each has cases that say `clause{"RUN-…"}`, and a name without a case
+  fails the check.
+- `apps/luban/tests/e2e`: luban run for real, on Linux, macOS and Windows; `tests/e2e`: the package as it is installed.
+
+## Limits
+
+- Who a program is, is held only where the environment is (`confined`, a machine). In `direct` and `branch` it has all the
+  person has.
+- What a run did outside of its branch is not seen: a file elsewhere, a message to a host.
+- On macOS and Windows nothing is confined yet, and a branch is found at another path
+  ([this system](10-runs.md#this-system)).
+- A large project is looked through as a whole at the start and at the end of a run on a branch.

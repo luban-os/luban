@@ -1,4 +1,4 @@
-# Host Support
+# 07 — Host Support
 
 **English** | [简体中文](zh/07-host-support.md)
 

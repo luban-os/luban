@@ -1,4 +1,4 @@
-# 桌面与 Luban OS 窗口
+# 08 —— 桌面与 Luban OS 窗口
 
 [English](../08-desktop.md) | **简体中文**
 

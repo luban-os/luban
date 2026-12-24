@@ -1,4 +1,4 @@
-# The Agent Workspace
+# 04 — The Agent Workspace
 
 **English** | [简体中文](zh/04-agent-workspace.md)
 

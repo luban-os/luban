@@ -1,4 +1,4 @@
-# Editions and distributions
+# 02 — Editions and distributions
 
 **English** | [简体中文](zh/02-editions.md)
 

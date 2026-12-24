@@ -1,4 +1,4 @@
-# The Machine
+# 06 — The Machine
 
 **English** | [简体中文](zh/06-machine.md)
 

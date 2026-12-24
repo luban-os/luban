@@ -1,4 +1,4 @@
-# Edition 与发行版
+# 02 —— Edition 与发行版
 
 [English](../02-editions.md) | **简体中文**
 

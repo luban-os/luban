@@ -1,42 +1,72 @@
-# What Luban Is
+# 00 — What Luban Is
 
 **English** | [简体中文](zh/00-what-luban-is.md)
 
-## The smallest system that holds together
+Luban OS is an operating system for people and agents. It uses the kernel that is there, Linux, macOS or Windows, and adds
+what that kernel does not know: which program belongs to which piece of work, what that work may reach, what it changed,
+and who has the last word.
 
-A Luban system is a kernel, xlings, and luban. xlings installs packages into a
-root whose `/usr` is a generation of links into payloads; luban is the system
-side — what boots, which environment is the machine's, what an image is.
-Everything else is a package, so a system is a list of packages, and a list of
-packages is a template that anyone can publish.
+## A run
 
-## Three ways to run the same environment
+Everything luban does begins with a **run**: a program, the environment it is in, and whoever asked for it.
 
-| As | How | Isolation |
-|---|---|---|
-| a sandbox on your machine | `luban new box`, `luban run box -- …` | the SubOS sandbox (bwrap on Linux) |
-| an image | `luban export box box.iso` (or `.img`, `.qcow2`, `.tar.zst`) | its own kernel when booted |
-| a machine | `luban write box /dev/sdX`, or boot an image | the hardware |
+```
+ who asks                what runs             in which environment         what is left
+ ────────                ─────────             ────────────────────         ───────────
+ a person       ──▶      a command      ──▶    direct, branch,       ──▶    a status,
+ an agent                an agent              confined, one of             changes that wait
+ another run             an image (.oke)       your own, a machine          for a word
+```
 
-The environment is the same in all three: the packages, its `/etc`, its policy.
+A run has a number. Every program it starts belongs to it, so it is listed, paused, limited and ended as one thing.
 
-## What it is for
+## An environment
 
-- **Development environments** that do not touch the host: a toolchain per
-  project, its own shell and editors (`core`).
-- **Agents**: a workspace that is private from the moment it exists — its only
-  network a proxy, an identity of its own, nothing of your home
-  ([04](04-agent-workspace.md)).
-- **Images and appliances**: a live ISO or a drive from what you made, booting
-  on BIOS and UEFI ([05](05-images.md)).
-- **Your own distribution**: a template of your own in your own index
-  ([02](02-editions.md)).
+An environment is data, a short file or one of the presets, and says three things:
+
+| It says | For example |
+|---|---|
+| what is there | this project, these tools, these hosts, no other directory |
+| how strong the boundary is | agreed; held by the kernel; a kernel of its own |
+| what becomes of changes | made at once; kept on a branch until somebody takes them; gone with the run |
+
+What is asked for inside an environment is never wider than the environment. Where the system cannot hold what is asked,
+luban says so before anything starts.
+
+## People and agents
+
+An agent is a name with a history. The program that does its work and the model behind it can be exchanged, and it stays the
+same agent. People and agents use the same commands; what each may do differs. The **owner** has the last word. The
+**admin**, an agent that is always there once a program is chosen for it, looks after the system and asks the owner about
+the few things that cannot be undone or that leave its environment.
+
+## Where it stands
+
+```
+ programs and agents     your tools, agent programs, images, programs written for another system
+ ───────────────────────────────────────────────────────────────────────────────────────────────
+ luban                   runs, environments, who may do what, agents, systems
+ ───────────────────────────────────────────────────────────────────────────────────────────────
+ openkal, openhal        what a program asks of a kernel, and of devices: the same on every system
+ ───────────────────────────────────────────────────────────────────────────────────────────────
+ Linux, macOS, Windows   the kernel that is there, or a Linux in a machine of the run's own
+```
+
+[xlings](https://github.com/openxlings/xlings) stands beside it: it installs what runs. How luban is built, and which
+repositories it is made of: [Architecture](91-architecture.md).
+
+## Systems
+
+A whole system, with its own packages and users, is an environment that stays: `luban new box` makes one. It runs in a
+sandbox here, becomes an image, or boots a machine ([Systems](12-systems.md)).
 
 ## What it is not
 
-- Not a second package manager: packages are xlings'.
-- Not a container runtime: an image for docker or WSL is `luban export box box.tar.zst`;
-  luban does not run containers.
-- Not a hiding place on a shared kernel: what a shared kernel cannot hide (its
-  version, the CPU, the host paths bound in) is listed by `luban status`; a kernel
-  of its own is `luban enter --mode machine`.
+- Not a kernel, and not a distribution one has to install: it runs on the system that is there.
+- Not a package manager: packages are xlings'.
+- Not a container runtime: it runs programs of this system on the files of this system, and shows what changed. Where a
+  system is to go to docker or WSL, `luban export` writes it.
+- Not a hiding place on a shared kernel: what a shared kernel cannot hide, its version and the processor among it, a
+  program sees. A kernel of its own is `kernel = "linux"` in an environment ([Runs](10-runs.md#another-kernel)).
+- Not the same strength everywhere: on macOS and Windows no program is confined yet. There a person's `confined` is
+  refused and an agent works on a branch, and both are said ([Runs](10-runs.md#this-system)).

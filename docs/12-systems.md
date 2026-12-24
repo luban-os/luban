@@ -1,16 +1,14 @@
-# Quick Start
+# 12 — Systems
 
-**English** | [简体中文](zh/01-quick-start.md)
+**English** | [简体中文](zh/12-systems.md)
 
-`luban` is a package of its own: `xlings install luban` (the window:
-`xlings install luban-os`). Its version follows xlings' releases; `xlings update
-luban` updates it. On the host, in every Luban environment and on every Luban
-machine it is the same program. This page is one path through it: installing,
-an environment, work in it, go back a step, an agent's workspace, an upgrade,
-the environment as a machine, a desktop, using it offline, and cleaning up.
-Each step says what you should see.
+A system is an environment that stays, with packages and users of its own. This
+page is one path through it: making one, work in it, go back a step, an agent's
+workspace, an upgrade, the environment as a machine, a desktop, using it
+offline, and cleaning up. Each step says what you should see. On the host, in
+every system and on every Luban machine `luban` is the same program.
 
-## 0. Install
+## 0. Before
 
 ```bash
 xlings install luban luban-os    # the luban command and the Luban OS window

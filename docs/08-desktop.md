@@ -1,4 +1,4 @@
-# The Desktop and the Luban OS Window
+# 08 — The Desktop and the Luban OS Window
 
 **English** | [简体中文](zh/08-desktop.md)
 
