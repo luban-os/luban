@@ -198,13 +198,11 @@ std::vector<std::string> with_tools(std::vector<std::string> variables, const st
     if (!tools.empty()) all.emplace_back(tools);
     if (const auto loader = os::env::loader(); only_named && loader && os::env::find_executable("luban", loader->parent_path().string())) last.push_back(loader->parent_path());
     if (all.empty() && last.empty()) return variables;
-    const auto path = std::ranges::find_if(variables, [](const std::string& v) {
-        return v.size() > 4 && v[4] == '=' && std::ranges::equal(std::string_view{v}.substr(0, 4), std::string_view{"PATH"}, {}, [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
-    });
-    if (path != variables.end()) all.append_range(os::env::split_list(path->substr(5)));
+    const auto path = path_among(variables);
+    if (path) all.append_range(os::env::split_list(variables[*path].substr(5)));
     all.append_range(last);
     const auto value = os::env::join_list(all);
-    if (path != variables.end()) *path = path->substr(0, 5) + value;
+    if (path) variables[*path].replace(5, std::string::npos, value);
     else variables.push_back("PATH=" + value);
     return variables;
 }

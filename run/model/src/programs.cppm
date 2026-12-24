@@ -24,6 +24,9 @@ std::vector<std::string> command_of(Part part, std::vector<std::string> words = 
 inline constexpr std::string_view kLoadersCache = "OKRUN_CACHE";
 std::string loaders_cache(const std::string& person);
 
+// Which of a program's variables is the list of directories it finds others in by their names: `PATH`, or on Windows `Path`.
+std::optional<std::size_t> path_among(std::span<const std::string> variables);
+
 }  // namespace luban::run
 
 module :private;
@@ -32,6 +35,18 @@ import luban.run.home;
 import mcpplibs.os.env;
 
 namespace luban::run {
+
+std::optional<std::size_t> path_among(std::span<const std::string> variables) {
+    const auto is = [](std::string_view variable, auto&& as) {
+        return variable.size() > 4 && variable[4] == '=' && std::ranges::equal(variable.substr(0, 4), std::string_view{"PATH"}, {}, as);
+    };
+    const auto large = [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - ('a' - 'A')) : c; };
+    std::optional<std::size_t> found;
+    for (std::size_t i = 0; i < variables.size(); ++i)
+        if (is(variables[i], std::identity{})) return i;
+        else if (!found && is(variables[i], large)) found = i;
+    return found;
+}
 
 namespace {
 

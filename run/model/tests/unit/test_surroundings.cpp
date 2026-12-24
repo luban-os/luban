@@ -1,11 +1,13 @@
 // What a run finds in an environment that gives nothing but what it names, as a function: which directories there
 // are, what a name leads to and what whoever asks has is said here.
 import std;
+import luban.run.choice;
 import luban.run.known;
 import luban.run.surroundings;
 import luban.subos.core;
 import luban.subos.core.preset;
 import mcpplibs.mtest;
+import mcpplibs.os.env;
 
 using namespace mcpplibs::mtest;
 using namespace luban::run;
@@ -93,6 +95,13 @@ UTest Surroundings__OfADirectoryOnlyWhatIsMeantIsShown{"Surroundings.OfADirector
     // What a person names there they mean.
     const auto named = completed(defined("[has]\nfiles = [{ at = \"~/.xlings/subos/box/home\" }]\n"), [&] { auto a = here.around(); a.there = [](const std::string&) { return true; }; return a; }());
     expect(eq(from(named, "/home/me/.xlings/subos/box/home"), "host:/home/me/.xlings/subos/box/home"));
+}};
+
+UTest Surroundings__TheDirectoriesOfThePathAreTheVariables{"Surroundings.TheDirectoriesOfThePathAreTheVariables", tag{"run"}, clause{"RUN-CONFINED"}, [] {
+    const auto list = [](std::initializer_list<std::filesystem::path> all) { return mcpplibs::os::env::join_list(std::vector<std::filesystem::path>{all}); };
+    expect(eq(finds_in({"HOME=/home/me", "path=" + list({"/other"}), "PATH=" + list({"/a/bin", "here", "/b", "/a/bin"})}), Words{"/a/bin", "/b"}));
+    expect(eq(finds_in({"Path=" + list({"/a"})}), Words{"/a"}));
+    expect(finds_in({}).empty() && finds_in({"PATH", "PATHS=/a", "PATH="}).empty());
 }};
 
 // Of the environments of xlings those are there that programs are found in: by the directories of the path, by where a

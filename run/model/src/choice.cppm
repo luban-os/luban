@@ -570,13 +570,10 @@ private:
 }  // namespace
 
 std::vector<std::string> finds_in(const std::vector<std::string>& variables) {
-    constexpr std::string_view kPath = "PATH=";    // in any letters: Windows' own is `Path`
-    const auto path = std::ranges::find_if(variables, [&](std::string_view v) {
-        return v.size() > kPath.size() && std::ranges::equal(v.substr(0, kPath.size()), kPath, [](char a, char b) { return (a >= 'a' && a <= 'z' ? a - ('a' - 'A') : a) == b; });
-    });
     std::vector<std::string> out;
-    if (path == variables.end()) return out;
-    for (const auto& directory : mcpplibs::os::env::split_list(std::string_view{*path}.substr(kPath.size())))
+    const auto path = path_among(variables);
+    if (!path) return out;
+    for (const auto& directory : mcpplibs::os::env::split_list(std::string_view{variables[*path]}.substr(5)))
         if (const auto text = plain(directory.string()); subos::absolute_path(text) && is_text(text) && !std::ranges::contains(out, text) && out.size() < kMostListed) out.push_back(text);
     return out;
 }
