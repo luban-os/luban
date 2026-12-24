@@ -53,6 +53,10 @@ UTest Agent__ItStaysItselfWithAnotherProgram{"Agent.ItStaysItselfWithAnotherProg
     Words made {"agent", "new", "dev", "--purpose", "to write the tests", "--in", "direct", "--"};
     made.append_range(agent("mark", {first}));
     expect(eq(luban(made).status, 0) && luban({"show", "agent/dev"}).out.contains("to write the tests"));
+    // Where it runs is what was said of it; and where nothing was, what is known of its program decides.
+    const auto known = luban({"agent", "new", "other", "--", "omp"}).out;
+    expect(luban({"show", "agent/dev"}).out.contains("direct") && known.contains("luban run --explain --as other") && !known.contains("branch")) << known;
+    expect(!luban({"agent"}).out.contains("branch"));
     // Without a program it is the one that is its body.
     const auto runs = luban({"run", "--as", "dev"});
     expect(eq(runs.status, 0) && eq(size_of(first), 1u)) << runs.err << luban({"show", "agent/dev"}).out;

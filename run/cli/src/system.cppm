@@ -208,7 +208,9 @@ int me(const Typed& t) {
 // ── the agents ───────────────────────────────────────────────────────
 
 int show_agent(const Json& a) {
-    Rows rows {{"agent", word(a, "name")}, {"for", word(a, "purpose")}, {"program", joined_words(words_of(a, "program"))}, {"in", a.value("in", std::string{"branch"})}};
+    // Where its definition does not say in what it runs, that is found out each time it starts.
+    const auto in = a.contains("in") || words_of(a, "program").empty() ? word(a, "in") : std::format("as is known of its program: luban run --explain --as {}", word(a, "name"));
+    Rows rows {{"agent", word(a, "name")}, {"for", word(a, "purpose")}, {"program", joined_words(words_of(a, "program"))}, {"in", in}};
     rows.push_back({"runs", a.value("always", false) ? "whenever luban does" : "when it is asked for"});
     if (a.contains("tick")) rows.push_back({"looks around", std::format("after {} without an event", since(0, a["tick"].get<std::int64_t>() * 1000))});
     if (a.contains("run")) rows.push_back({"now", std::format("in run {}", a["run"].get<RunId>())});
@@ -294,7 +296,7 @@ int agent(const Typed& t) {
             Rows rows {{"AGENT", "NOW", "STARTED BY", "PROGRAM", "IN", "FOR"}};
             for (const auto& a : all)
                 rows.push_back({word(a, "name"), a.contains("run") ? std::format("{} in run {}", word(a, "state"), a["run"].get<RunId>()) : a.value("why", a.value("always", false) ? std::string{"not there"} : std::string{"not asked for"}),
-                                a.contains("by") ? who_of(word(a, "by")) : "", in_short(joined_words(words_of(a, "program")), 40), a.value("in", std::string{"branch"}), in_short(word(a, "purpose"), 60)});
+                                a.contains("by") ? who_of(word(a, "by")) : "", in_short(joined_words(words_of(a, "program")), 40), word(a, "in"), in_short(word(a, "purpose"), 60)});
             table(rows);
             return 0;
         });
