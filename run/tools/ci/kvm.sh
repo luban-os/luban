@@ -17,11 +17,7 @@ git -C "$work/ohal" checkout -q "$(sed -n 's/^openhal\.host *=.*rev *= *"\([0-9a
 xlings install -y "linux-kernel-virt@$kernel"
 
 # The program itself, not the entry on PATH that starts it.
-if [ -n "${UNRELEASED:-}" ]; then
-  okrun="$PWD/.cache/okrun"
-else
-  okrun="$HOME/.xlings/data/xpkgs/xim-x-okrun/$(sed -n 's/^ *"okrun": *"\([^"]*\)".*/\1/p' .xlings.json)"
-fi
+okrun="$HOME/.xlings/data/xpkgs/xim-x-okrun/$(sed -n 's/^ *"okrun": *"\([^"]*\)".*/\1/p' .xlings.json)"
 
 found() {   # what, directory, find's expression
   local file

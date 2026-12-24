@@ -1,17 +1,18 @@
-# Runs: a program and how it runs, started, listed, held and ended, and what it changed taken (docs/10-runs.md). Two
-# programs, each an ok image, the same bytes on every system, over five libraries. Each depends only on what is above it:
+# Runs: a program and how it runs, started, listed, held and ended, and what it changed taken (docs/10-runs.md). Four
+# programs, each an ok image, the same bytes on every system, over four libraries. Each depends only on libraries above it:
 #
 #   exec      what a file is, and what starts it here: formats and runners; nothing else is known to it
 #   model     runs, environments and what a program needs, as data, and the rules between them
 #   link      how the programs speak: the questions, the handles beside them, streams and terminals
 #   guard     holds one run: its directories, its start, its machine
-#   service   the manager, the versions of files, the network
+#   service   luban-service, the services of the system: the bus, runs and who may do what, the versions of files, the network
+#   agent     luban-agent, the service of the agents: who they are, their bodies, which there are, what they are told and know
 #   init      luban-init, the system's side: the first program in an environment and in a machine, and the services
 #   cli       luban, what a person or an agent types, and the guard of the run it waits for
 #
 # A workspace of its own, so that the native build of the repository does not take it in.
 [workspace]
-members = ["exec", "model", "link", "guard", "service", "init", "cli", "cli/tests/support"]
+members = ["exec", "model", "link", "guard", "service", "agent", "init", "cli", "cli/tests/support"]
 
 [workspace.package]
 mcpp = ">=2026.12.13.1"
@@ -28,14 +29,16 @@ marzer.tomlplusplus = "3.4.0"
 openlifa.openas     = "0.2.8"
 mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mtest      = "0.11.6"
-# Environments, the versions of files, machines, the bus and the records, by commit until they are indexed.
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "035205d2ac1f58b5a15447f743ea4ca44de840d9" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "1ba3a145603a87967fa097db183f67ab4758881f" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "0ef55dc31bdc7cf8166a7ccf967917e75dff08e9" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "c33a97114a18f2c4c2720a79d1f56330c2cc2b8b" }
+# Environments, the versions of files, machines, the agents, the bus and the records, by commit until they are indexed.
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "9a2252c013de77c6d6bef1a8706d25786a75a6d2" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "1a6ae2ac021eca11ebba4b15fd981b3994862cad" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "5ab006da88ee25c3c6c315e542fa57bcaae36f74" }
+luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "65815fb6f4c0c2e78b15ae7612e034364ebb5666" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "fd4127f8e2c4ecc96ddff45f37d5cd4b61036acd" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "fd4127f8e2c4ecc96ddff45f37d5cd4b61036acd" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "fd4127f8e2c4ecc96ddff45f37d5cd4b61036acd" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "fd4127f8e2c4ecc96ddff45f37d5cd4b61036acd" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "fd4127f8e2c4ecc96ddff45f37d5cd4b61036acd" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.4.
 [workspace.target.'cfg(os = "openkal")']
