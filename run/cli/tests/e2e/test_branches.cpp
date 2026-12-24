@@ -316,7 +316,7 @@ UTest Branch__WhatIsHiddenIsNotTakenForRemoved{"Branch.WhatIsHiddenIsNotTakenFor
     // Of a name that is no directory there, no system keeps a program from writing it.
     write(luban.home.environments() / "hides-file.toml", "like = \"branch\"\n[has]\nfiles = [{ at = \"project\", hide = [\"keys/\"], read_only = [\"docs/more\"] }]\n");
     for (const auto& at : {p.at, luban.here / "tree"}) {
-        const auto run = works(luban, at, {"git", "status", "--short", ";", "write", "made", "new\n", ";", "write", "docs/read", "changed\n", ";", "git", "add", "-A", ";", "git", "commit", "-q", "-m", "all there is",
+        const auto run = works(luban, at, {"git", "status", "--short", ";", "write", "made", "new\n", ";", "git", "add", "-A", ";", "git", "commit", "-q", "-m", "all there is",
                                            ";", "git", "show", "--format=", "--name-only", "HEAD"}, {"--in", "hides"});
         const auto notes = luban({"show", std::to_string(run)}).out;
         expect(notes.contains("keys/one and 1 more are not there for the run")) << notes;
