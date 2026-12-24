@@ -196,13 +196,16 @@ void Manager::finish(RunId id, const Ending& ending) {
     const auto& r = *board_.table.find(id);
     board_.note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
     // What becomes of the branches it worked on is somebody's to say once nobody works on them, but where nothing on
-    // them changed or all of it was to be forgotten. Where its guard did not look, it is found now: whoever waits for
-    // the run need not wait for that.
+    // them changed or all of it was to be forgotten. Its guard looked before it said that it is over: where another run ever
+    // worked there, and may have written since, or where no guard looked, that is found now. Whoever waits for the run
+    // need not wait for it.
     const auto owner = r.shares.value_or(id);
-    const bool last  = std::ranges::none_of(board_.table.all() | std::views::values, [&](const Record& o) { return o.active() && o.shares.value_or(o.id) == owner; });
+    const auto runs  = board_.table.all() | std::views::values;
+    const bool last  = std::ranges::none_of(runs, [&](const Record& o) { return o.active() && o.shares.value_or(o.id) == owner; });
+    const bool alone = std::ranges::none_of(runs, [&](const Record& o) { return o.shares == owner; });
     std::string to_decide;
     if (const auto* whose = board_.table.find(owner); whose && whose->waits()) {
-        const auto nothing = board_.held[id].nothing;
+        const auto nothing = alone ? board_.held[id].nothing : std::nullopt;
         const auto already = nothing.value_or(false) ? std::optional{Outcome::none} : whose->decided_already();
         if (!last) board_.change(owner, [](Record& r) { for (auto& b : r.branches) b.changed.reset(); });    // more of it may
         else if (already) becomes(owner, *already);

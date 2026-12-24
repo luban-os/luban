@@ -65,6 +65,7 @@ Words changed(const Luban& luban, RunId run) {
 }
 
 std::string outcome(const Luban& luban, RunId run) { return std::string{run::name_of(luban.of(run).outcome)}; }
+std::uint64_t changed_of(const Luban& luban, RunId run) { return luban.of(run).branches.front().changed.value_or(0); }
 
 // Whether this system shows a directory at the name of another; elsewhere the branch is at a path of its own.
 bool at_its_name(const Luban& luban, RunId run) {
@@ -322,12 +323,23 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
     expect(eventually([&] { return luban({"events"}).out.contains(std::format("waits for a decision: luban diff {}", one)); })) << luban({"events"}).out;
     expect(eq(outcome(luban, one), "undecided") && eq(changed(luban, one), Words{"added late"}));
     expect(eq(decide(luban, "take", one).status, 0) && eq(p.text("late"), "x\n"));
+    // Also where it writes and ends while the other one's guard still looks through a project that takes its time: what
+    // that one found is not what is there.
+    for (int i = 0; i < 2'000; ++i) write(p.at / std::format("many/{}/{}", i % 20, i), "x");
+    for (int round = 0; round < 3; ++round) {
+        const auto name = std::format("at-once-{}", round);
+        const auto file = luban.home.root / "at-once.toml";
+        write(file, std::format("program = {}\n", Json(agent("does", {"await", (luban.here / name).string(), ";", "write", name, "x"})).dump()));
+        const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", run::plain(file.string()), ";", "say", (luban.here / name).string()}) - 1;
+        expect(ended(luban, run) && ended(luban, run + 1) && eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out;
+        expect(eq(outcome(luban, run), "undecided") && eq(changed(luban, run), Words{"added " + name}));
+    }
     // And where nothing had changed, nothing waits.
     const auto other = left("other", {"read", "late"});
     expect(ended(luban, other));
     goes_on("other");
     expect(eventually([&] { return outcome(luban, other) == "none"; })) << luban({"show", std::to_string(other)}).out;
-    expect(!luban({"ps"}).out.contains("waiting"));
+    expect(!luban({"ps"}).out.contains(std::format("run {},", other)) && !luban({"ps"}).out.contains(std::format("run {};", other)));
 }};
 
 // One that ended before it had any files, or whose guard did not live to look at them, keeps nobody waiting.
