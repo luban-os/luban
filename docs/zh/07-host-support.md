@@ -2,6 +2,18 @@
 
 [English](../07-host-support.md) | **简体中文**
 
+## 什么在哪里运行
+
+| | x86_64 Linux | aarch64 Linux | macOS | Windows |
+|---|---|---|---|---|
+| 环境（nano、tiny、tiny-musl、core、agent-workspace） | 是 | 是 | 在 Luban 宿主机里（Apple 芯片，Virtualization.framework） | 在 Luban 宿主机里（WSL 2） |
+| 私有的 agent 工作区 | 是 | 是 | 在 Luban 宿主机里 | 在 Luban 宿主机里 |
+| 镜像：ISO、驱动器、qcow2、tar | 是 | 是 | — | — |
+| 启动：BIOS 与 UEFI | 是 | UEFI | — | — |
+| `luban enter --mode machine`（本地虚拟机） | 是 | 是（没有 KVM 时纯模拟） | 是（Virtualization.framework） | Windows 11 上（用宿主机的 KVM） |
+| Luban OS 窗口里的桌面 | 是 | 桌面可以运行；窗口尚未打包 | 窗口（macOS 版应用） | 窗口（Windows 版应用） |
+| 启动层 | `generic`（真机）、`virt`（虚拟机） | `virt` | — | — |
+
 ## 在哪些宿主上检查
 
 每次发布都以普通用户（没有 sudo）运行同样的场景——一次性设置、每个策略预设、只走代理的网络、剪贴板、nano、tiny、

@@ -24,22 +24,6 @@ graph TD
 `luban` 是基于 xlings 的一种实现，不是第二套实现。它的每个环境命令就是它所对应的 xlings 命令——`luban <命令> --help`
 会写明是哪一个——装软件仍然是 `xlings install`。luban 增加的是只有当环境是一个系统时才存在的东西：按名字选 edition、镜像、驱动器、机器的启动。
 
-## 什么在哪里运行
-
-| | x86_64 Linux | aarch64 Linux | macOS | Windows |
-|---|---|---|---|---|
-| 环境（nano、tiny、tiny-musl、core、agent-workspace） | 是 | 是 | 在 Luban 宿主机里（Apple 芯片，Virtualization.framework） | 在 Luban 宿主机里（WSL 2） |
-| 私有的 agent 工作区 | 是 | 是 | 在 Luban 宿主机里 | 在 Luban 宿主机里 |
-| 镜像：ISO、驱动器、qcow2、tar | 是 | 是 | — | — |
-| 启动：BIOS 与 UEFI | 是 | UEFI | — | — |
-| `luban enter --mode machine`（本地虚拟机） | 是 | 是（没有 KVM 时纯模拟） | 是（Virtualization.framework） | Windows 11 上（用宿主机的 KVM） |
-| Luban OS 窗口里的桌面 | 是 | 桌面可以运行；窗口尚未打包 | 窗口（macOS 版应用） | 窗口（Windows 版应用） |
-| 启动层 | `generic`（真机）、`virt`（虚拟机） | `virt` | — | — |
-
-宿主上，Linux 除了内核之外什么都不需要，Ubuntu 23.10 及以后另需一次性设置（[07](07-host-support.md)）；
-镜像或虚拟机需要的每个工具都来自索引。Mac 或 PC 上的系统运行在 Luban 宿主机里——每个 home 一台小型 Linux 机器；
-`luban status` 说明这台电脑能运行什么、不能的原因（[07](07-host-support.md)）。
-
 ## 阅读顺序
 
 - [00 —— Luban 是什么](00-what-luban-is.md) —— 模型，以及它用来做什么
@@ -49,7 +33,7 @@ graph TD
 - [04 —— Agent 工作区](04-agent-workspace.md) —— 给 agent 的私有空间
 - [05 —— 镜像](05-images.md) —— ISO、驱动器、qcow2、tar；启动层；启动镜像；写入驱动器
 - [06 —— 机器](06-machine.md) —— Luban 作为一台机器的系统：stage-0、启动项、启动时回滚
-- [07 —— 宿主支持](07-host-support.md) —— 哪些宿主、一次性设置、失败时怎么办
+- [07 —— 宿主支持](07-host-support.md) —— 什么在哪里运行、一次性设置、失败时怎么办
 - [08 —— 桌面与 Luban OS 窗口](08-desktop.md) —— 窗口、桌面、你自己的合成器
 - [09 —— 总线](09-bus.md) —— 系统与谁说话：它的对象、宿主的对象，查看与使用
 - [10 —— 运行](10-runs.md) —— `luban run`：一个程序和它怎样运行，在分支上、在环境里、作为 agent

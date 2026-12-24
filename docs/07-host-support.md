@@ -2,6 +2,18 @@
 
 **English** | [简体中文](zh/07-host-support.md)
 
+## What runs where
+
+| | x86_64 Linux | aarch64 Linux | macOS | Windows |
+|---|---|---|---|---|
+| environments (nano, tiny, tiny-musl, core, agent-workspace) | yes | yes | in the Luban host machine (Apple silicon, Virtualization.framework) | in the Luban host machine (WSL 2) |
+| the private agent workspace | yes | yes | in the Luban host machine | in the Luban host machine |
+| images: ISO, drive, qcow2, tar | yes | yes | — | — |
+| boot: BIOS and UEFI | yes | UEFI | — | — |
+| `luban enter --mode machine` (a local VM) | yes | yes (emulated without KVM) | yes (Virtualization.framework) | on Windows 11 (the host machine's KVM) |
+| a desktop in the Luban OS window | yes | the desktop runs; the window is not packaged yet | the window (the app for macOS) | the window (the app for Windows) |
+| boot profiles | `generic` (machines), `virt` (VMs) | `virt` | — | — |
+
 ## Hosts it is checked on
 
 Every release runs the same scenarios — the one-time setup, every policy preset,
