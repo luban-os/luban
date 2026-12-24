@@ -48,6 +48,7 @@ struct Said {
 struct Description {
     std::vector<std::string>                  program;
     Said<std::string>                         in;
+    bool                                      of_files { false };    // nobody named it: it is the one that goes with the files
     Said<std::string>                         files;    // empty where only the environment says it
     Said<bool>                                agent;
     std::optional<Said<std::string>>          as;
@@ -153,7 +154,7 @@ Description described(std::span<const Source> sources) {
         if (s.asked.files || s.asked.in) break;
     }
     if (const auto in = first(sources, &Asked::in)) out.in = *in;
-    else if (!out.files.by.empty()) out.in = {out.files.value == "branch" ? "branch" : "direct", out.files.by};
+    else if (out.of_files = !out.files.by.empty(); out.of_files) out.in = {out.files.value == "branch" ? "branch" : "direct", out.files.by};
     else out.in = out.agent.value ? Said<std::string>{"branch", std::string{kOfAgents}} : Said<std::string>{"direct", std::string{kDefault}};
     if (out.files.by.empty()) out.files.by = out.in.by;
     return out;

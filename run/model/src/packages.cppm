@@ -26,6 +26,7 @@ class Installed {
 public:
     explicit Installed(std::string directory) : directory_(std::move(directory)) {}
     static Installed of(const std::string& person_home);    // $XLINGS_HOME, else `~/.xlings`
+    const std::string& directory() const { return directory_; }
 
     // `xim:git`, or `xim:git@2.53.0`; without a version, the newest there is. Else what is wrong, and what brings it.
     std::expected<Package, subos::Problem> package(std::string_view name) const;

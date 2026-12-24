@@ -67,6 +67,28 @@ UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnother
     expect(eq(lines(there.out), (Words{"original", "nothing"}))) << there.out << there.err;
 }};
 
+// A person has xlings where they like: its programs are there, and no home of its environments.
+UTest Confined__XlingsIsWhereThePersonHasIt{"Confined.XlingsIsWhereThePersonHasIt", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    Person     me;
+    const auto xlings = me.scratch->at / "elsewhere/xlings", box = xlings / "subos/box";
+    write(xlings / "data/one", "of xlings\n");
+    write(box / "home/notes", "a note\n");
+    write(box / "bin/tool", "a tool\n");
+    me.more.emplace_back("XLINGS_HOME", xlings.string());
+    me.more.emplace_back("PATH", os::env::join_list(std::array{box / "bin", fs::path{"/usr/bin"}, fs::path{"/bin"}}));
+    const Words looks {"read", (xlings / "data/one").string(), ";", "read", (box / "bin/tool").string(), ";", "read", (box / "home/notes").string()};
+    const Words sees {"of xlings", "a tool", "nothing"};
+    const auto  said = me.does({"--in", "confined"}, looks);
+    expect(eq(lines(said.out), sees)) << said.out << said.err;
+    // A run it asks for that is held to what it is given as well, as an agent in an agent is, has as much and no more.
+    for (std::size_t i = 0; i < 3; ++i) {
+        Words asks {"luban", "run", "--in", "confined", "--"};
+        asks.append_range(agent("does", {looks[i * 3], looks[i * 3 + 1]}));
+        const auto passed = me.does({"--in", "confined"}, asks);
+        expect(eq(lines(passed.out), Words{sees[i]})) << passed.out << passed.err;
+    }
+}};
+
 // A start gives so many directories: that there are more is said, before anything has started.
 UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDirectories", tag{"confined"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
@@ -363,9 +385,11 @@ UTest Confined__AProgramOfAnotherSystemHasItsRunnerThere{"Confined.AProgramOfAno
 UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARun", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
     const Person me;
     write(me.itself / "shared/file", "shared\n");
+    write(me.itself / "partly/file", "partly\n");
+    write(me.itself / "partly/kept/file", "kept\n");
     fs::create_directory_symlink(me.itself / ".ssh", me.itself / "shared/way");
     const auto places = [&](std::string_view files, std::string_view more = {}) { return std::format("[has]\nfiles = [{}]\n{}", files, more); };
-    me.defines("outer", places("{ at = \"~/shared\", write = true }, { at = \"~/ask\" }", "connect = [\"example.test\"]\n"));
+    me.defines("outer", places("{ at = \"~/shared\", write = true }, { at = \"~/ask\" }, { at = \"~/partly\" }, { at = \"~/partly/kept\", from = \"own:none\" }", "connect = [\"example.test\"]\n"));
     const auto ask = [&](std::string_view name, std::string_view text) { write(me.itself / "ask" / (std::string{name} + ".toml"), text); };
     ask("same", places("{ at = \"~/shared\" }"));
     ask("notes", places("{ at = \"~/notes\" }"));
@@ -375,6 +399,10 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     ask("copied", "[has]\ncopies = [\"~/.ssh/id\"]\n");
     ask("theirs", places("{ at = \"~/theirs\", from = \"own:agents/dev/home\" }"));
     ask("above", places("{ at = \"~/above\", from = \"own:../../agents\" }"));
+    // What stands over a part of a directory here stands over it there: also where that is said by other letters.
+    ask("partly", places("{ at = \"/x\", from = \"host:~/partly\" }"));
+    ask("cased", places("{ at = \"/x\", from = \"host:~/partly\", hide = [\"KEPT\"] }"));
+    ask("covered", places("{ at = \"/x\", from = \"host:~/partly\" }, { at = \"/x/kept\", from = \"own:mine\" }"));
     expect(eq(me({"agent", "new", "dev"}).status, 0));
     write(me.home.agents() / "dev/home/secret", "dev's\n");
     const auto asks = [&](std::string_view name, Words steps) {
@@ -386,10 +414,12 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     const auto same = asks("same", {"read", (me.itself / "shared/file").string()});
     expect(eq(same.status, 0) && same.out.contains("shared")) << same.out << same.err;
     for (const auto& [name, says] : {std::pair{"notes", "is not in the environment outside"}, {"link", "is not beneath a directory"}, {"hosts", "other.test"}, {"weaker", "weaker"},
-                                     {"copied", "is not in the environment outside"}, {"theirs", "names no directory of the run's own"}, {"above", "names no directory of the run's own"}}) {
+                                     {"copied", "is not in the environment outside"}, {"theirs", "names no directory of the run's own"}, {"above", "names no directory of the run's own"},
+                                     {"partly", "/kept would be shown"}, {"cased", "/kept would be shown"}}) {
         const auto refused = asks(name, {"where"});
         expect(ne(refused.status, 0) && refused.err.contains(says)) << name << refused.out << refused.err;
     }
+    expect(asks("covered", {"read", "/x/file"}).out.contains("partly") && asks("covered", {"read", "/x/kept/file"}).out.contains("nothing"));
     // Another agent's home is had by nobody who calls itself that agent.
     auto as_dev = agent("does", {"read", (me.itself / "secret").string()});
     as_dev.insert_range(as_dev.begin(), Words{"luban", "run", "--as", "dev", "--in", "confined", "--"});
@@ -412,6 +442,24 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     itself.insert_range(itself.begin(), Words{"run", "--in", "outer", "--"});
     const auto held = me(itself);
     expect(eq(held.status, 1) && held.out.contains("its guard is luban's to start")) << held.out << held.err;
+}};
+
+// One that is asked for on a branch and with no word on where is held to what it is given like the one that asks; where a weaker
+// environment is named, that is said once.
+UTest Confined__WhatItAsksForOnABranchIsHeldAsWell{"Confined.WhatItAsksForOnABranchIsHeldAsWell", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-PARENT"}, [] {
+    const Person me;
+    auto asks = agent("does", {"write", "file", "changed\n"});
+    asks.insert_range(asks.begin(), Words{"luban", "run", "--branch", "--"});
+    asks.append_range(Words{";", "read", "file", ";", "luban", "take", "--yes", "2", ";", "read", "file"});
+    const auto done = me.does({"--in", "confined"}, asks);
+    expect(eq(done.status, 0) && eq(lines(done.out), (Words{"original", "taken: 1 file", "changed"}))) << done.out << done.err;
+    expect(eq(me.of(2).environment.name, "confined") && eq(me.of(2).parent, std::optional<RunId>{1}));
+    for (const auto* weaker : {"branch", "direct"}) {
+        auto words = agent("does", {"where"});
+        words.insert_range(words.begin(), Words{"luban", "run", "--in", weaker, "--"});
+        const auto refused = me.does({"--in", "confined"}, words);
+        expect(ne(refused.status, 0) && refused.err.contains("weaker") && !refused.err.contains("places[") && refused.err.contains("--in confined")) << refused.err;
+    }
 }};
 
 UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWithWhatItAsksFor", tag{"confined"}, clause{"RUN-LIMITS"}, [] {

@@ -178,8 +178,28 @@ std::vector<std::string> luban_files() {
     return files;
 }
 
+// An environment as it is held against the one outside: what is made for the run alone gives nothing that was there
+// before, and hides the part of a place it stands over. What stands over the host's own is stated for itself.
+subos::Environment as_judged(subos::Environment environment) {
+    auto made = environment.places | std::views::filter(made_for_the_run) | std::ranges::to<std::vector<subos::Place>>();
+    std::erase_if(environment.places, made_for_the_run);
+    std::vector<subos::Place> covers;
+    for (auto& over : made) {
+        bool of_a_place = false;
+        for (auto& p : environment.places)
+            if (const auto part = subos::below(over.at, p.at); part && !part->empty()) {
+                p.hidden.emplace_back(*part);
+                of_a_place = true;
+            }
+        if (!of_a_place && over.from.starts_with(kEmpty)) covers.push_back(std::move(over));
+    }
+    environment.places.append_range(std::move(covers));
+    return environment;
+}
+
 // Whether a program in `outer` could have this place, or reach this host, already.
 bool had(const subos::Environment& outer, subos::Environment inner) {
+    inner           = as_judged(std::move(inner));
     inner.name      = "one";
     inner.isolation = subos::Isolation::kernel;
     inner.life      = subos::Life::run;
@@ -198,8 +218,8 @@ public:
         auto& from   = out_.from;
         for (const auto& one : programs_)
             for (const auto& source : of_program(called(one.command.front()))) add(from.needs, source.asked.needs);
-        // An agent that is asked for in one that is confined is confined, where nobody says another.
-        if (held_within() && (from.in.by == kOfAgents || from.in.by == kOfThisAgent || from.in.by == kKnown)) from.in.value = "confined";
+        // What is asked for in one that is held to what it is given is held as well, where nobody names an environment.
+        if (held_within() && (from.of_files || from.in.by == kOfAgents || from.in.by == kOfThisAgent || from.in.by == kKnown)) from.in.value = "confined";
         if (const auto* owner = shared()) {
             in_anothers_            = true;
             out_.record.environment = owner->environment;
@@ -229,11 +249,10 @@ public:
         if (!from.hide_secrets_in.empty() && out_.record.branches.empty() && wrong_.empty())
             wrong_.push_back({"hide_secrets_in", "is for a branch, and this run works on the files themselves", "luban run --branch"});
         // One that is in another's environment has that one, and nothing more to be judged.
+        if (held_within() && wrong_.empty() && !in_anothers_ && out_.record.environment.isolation == subos::Isolation::agreed)
+            wrong_.push_back({"in", std::format("is `{}`, said by {}, which is weaker: run {} is held to what it is given", from.in.value, from.in.by, before_.parent->id), "--in confined, or no --in"});
         if (before_.parent && wrong_.empty() && !in_anothers_) {
-            // What is made for the run alone gives nothing that was there before, and no run outside has it.
-            auto inner = out_.record.environment;
-            std::erase_if(inner.places, [](const auto& p) { return made_for_the_run(p) && !p.from.starts_with(kEmpty); });
-            for (auto& p : subos::wider(before_.parent->environment, inner)) wrong_.push_back(std::move(p));
+            for (auto& p : subos::wider(before_.parent->environment, as_judged(out_.record.environment))) wrong_.push_back(std::move(p));
         }
         if (!wrong_.empty()) return std::unexpected(std::move(wrong_));
 
@@ -359,8 +378,10 @@ private:
                 e.places.push_back({.at = d, .from = std::string{branched ? kBranched : kHost} + d, .write = true});
         }
         std::error_code ignored;
+        const auto   installed = Installed::of(home_.person_home);
         const Around around {
             .home    = home_.person_home,
+            .xlings  = installed.directory(),
             .typed   = typed(),
             .program = request_.path,
             .finds   = request_.finds,
@@ -377,11 +398,11 @@ private:
                 return out;
             },
             .real    = [&](const std::string& f) { return plain(std::filesystem::weakly_canonical(f, ignored).string()); },
-            .given   = [&](const subos::Place& p) { return !before_.parent || had(before_.parent->environment, {.places = {p}}); },
+            .given   = [&](const std::vector<subos::Place>& all) { return !before_.parent || had(before_.parent->environment, {.places = all}); },
             .reached = [&](const std::string& h) {
                 return !before_.parent || had(before_.parent->environment, {.network = subos::Network::named, .hosts = {h}});
             },
-            .package = [installed = Installed::of(home_.person_home)](const std::string& name) { return installed.package(name); },
+            .package = [&](const std::string& name) { return installed.package(name); },
             .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string()};
         auto outfit = complete(e, definition, from.needs, around, wrong_);
         path_ = std::move(outfit.program);

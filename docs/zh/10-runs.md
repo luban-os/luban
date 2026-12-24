@@ -45,7 +45,7 @@ luban 保留它的办法时，它随程序一起结束，并会说明。
 | `confined` | 项目的一个分支 | 只有写明的东西 |
 
 没有另外说明时，命令在 `direct` 里运行，agent 在 `branch` 上运行；luban 已知的那些 agent 在系统做得到时在 `confined` 里运行。
-`--branch` 是 `--in branch` 的简写。`luban run --in 3 -- git status`
+`--branch` 是 `--in branch` 的简写；在受限的运行里要求时，是 `confined` 里的一条分支，那里也不给更弱的环境。`luban run --in 3 -- git status`
 在运行 3 的程序旁边运行，用它的文件，并随它一起结束（状态 137）。`luban run --explain` 说明将运行什么、每一项由什么决定，并不运行。
 
 项目是发出要求时所在的 git 工作区的顶层目录；没有 git 工作区时就是那个目录。
@@ -53,7 +53,7 @@ luban 保留它的办法时，它随程序一起结束，并会说明。
 **confined** 的运行能找到下面这些，此外什么都没有：
 
 - 项目，以及它的环境和它的程序写明的目录；
-- 系统程序离不开的目录，以及使用者的工具，都只读；xlings 的环境里只有它的 `PATH` 用到的那些；工具自己的存放处（`~/.cargo/registry`、`~/.npm`
+- 系统程序离不开的目录，以及使用者的工具，都只读；xlings 在 `XLINGS_HOME` 所指的地方，它的环境里只有 `PATH` 用到的那些；工具自己的存放处（`~/.cargo/registry`、`~/.npm`
   等）可读，写入的内容随运行一起消失；
 - 自己的 home、`/tmp` 和 `/var/tmp`；
 - 写明的主机，经过它自己回环地址上的代理（`HTTPS_PROXY` 等变量指明在哪里）；不使用代理的程序什么都连不到；

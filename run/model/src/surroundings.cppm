@@ -25,6 +25,7 @@ std::optional<std::string> source(const subos::Place& place, std::string_view ki
 
 struct Around {
     std::string              home;       // the person's directory; empty where none is known
+    std::string              xlings {};  // where they have xlings; empty: at its usual place there
     std::string              typed;      // the run's program as it was asked for, and the file that is outside; may be empty
     std::string              program;
     std::vector<std::string> finds;      // the directories programs are found in by their names
@@ -36,8 +37,9 @@ struct Around {
     std::function<bool(const std::string&)>        there;    // whether a directory is
     std::function<std::vector<std::string>(const std::string&)> in;    // the names of the directories in one
     std::function<std::string(const std::string&)> real;     // the file a name leads to, through every link
-    // Whether whoever asks has this place, and reaches this host. What nobody stated is given as far as they do.
-    std::function<bool(const subos::Place&)>       given;
+    // Whether whoever asks has these places, what stands over parts of them among them, and reaches this host. What nobody
+    // stated is given as far as they do.
+    std::function<bool(const std::vector<subos::Place>&)> given;
     std::function<bool(const std::string&)>        reached;
     std::function<std::expected<Package, subos::Problem>(const std::string&)> package;
     std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
@@ -113,30 +115,24 @@ public:
             if (of != kOfTheProgram) say(as_written, of, std::format("has no directory to give: {}", *directory));
             return;
         }
-        if (of == kOfTheProgram && !around_.given(p)) return;
+        if (of == kOfTheProgram && !around_.given({p})) return;
         add(std::move(p));
     }
 
     // Where nothing else says what is at a name.
     void known_places(const std::vector<std::string>& names, std::string_view kind, bool write) {
         for (const auto& name : names) {
-            const auto at = at_home(name, around_.home);
-            if (at.starts_with('~') || at.empty() || !around_.there(at)) continue;
-            Place p {.at = at, .from = std::string{kind} + at, .write = write};
-            if (around_.given(p)) add(std::move(p));
+            const auto at = at_its_place(name);
+            if (at.starts_with('~') || at.empty() || !around_.there(at) || std::ranges::contains(e_.places, at, &Place::at)) continue;
+            auto all = as_meant({.at = at, .from = std::string{kind} + at, .write = write});
+            if (!around_.given(all)) continue;
+            for (auto& p : all) add(std::move(p));
         }
     }
-    // Where a directory that was given holds more than was meant, the rest of it is covered by nothing. Of the directories a
-    // `*` stands for those alone are there that hold a program the run starts or finds: one cover for all the others.
-    void only(const std::map<std::string, std::vector<std::string>, std::less<>>& shown) {
-        for (const auto& [name, those] : shown) {
-            const auto star = name.ends_with("/*");
-            const auto top  = at_home(star ? std::string_view{name}.substr(0, name.size() - 2) : std::string_view{name}, around_.home);
-            if (top.starts_with('~') || top.empty() || std::ranges::none_of(e_.places, [&](const Place& p) { return p.from == std::string{kHost} + p.at && subos::below(top, p.at); })) continue;
-            for (const auto& directory : star ? in_use(top) : std::set{top})
-                for (const auto& one : around_.in(directory))
-                    if (const auto at = directory + "/" + one; !std::ranges::contains(those, one)) add({.at = at, .from = std::string{kEmpty} + at});
-        }
+    // The same of what was given by somebody's word: what it holds beside what is meant is covered there as well.
+    void only_as_meant() {
+        for (const auto& p : std::vector{e_.places})
+            for (auto& one : as_meant(p)) add(std::move(one));
     }
     void own_places(const std::vector<std::string>& names) {
         for (const auto& name : names) {
@@ -154,7 +150,7 @@ public:
             if (path.empty() || std::ranges::any_of(e_.places, [&](const Place& p) { return gives(p, path); })) continue;
             const auto directory = directory_of(path);
             Place p {.at = directory, .from = std::string{kHost} + directory};
-            if (subos::is_root(directory) || subos::below(around_.home, directory) || !around_.given(p)) {
+            if (too_wide(directory) || !around_.given({p})) {
                 wrong_.push_back({path, std::format("is {}, and its directory is not one to give: {}", what, directory), "state one that holds it, in the environment's `files`"});
                 continue;
             }
@@ -182,27 +178,57 @@ public:
     static constexpr std::string_view kOfTheProgram = "the program", kOfTheDefinition = "the environment";
 
 private:
-    std::set<std::string> in_use(const std::string& top) {
-        std::set<std::string> out;
-        // Named itself it is given as it is, with all of them.
-        if (const auto named = std::ranges::find(e_.places, top, &Place::at); named != e_.places.end()) {
-            if (named->from == std::string{kHost} + top)
-                for (const auto& one : around_.in(top)) out.insert(std::format("{}/{}", top, one));
-            return out;
+    // A name as luban's data has it: `~/.xlings` is wherever the person has xlings.
+    std::string at_its_place(std::string_view name) const {
+        const auto of_xlings = subos::below(name, "~/.xlings");
+        if (!of_xlings || around_.xlings.empty() || too_wide(around_.xlings)) return at_home(name, around_.home);
+        return of_xlings->empty() ? around_.xlings : std::format("{}/{}", around_.xlings, *of_xlings);
+    }
+    // Whether it holds the person's home, or all there is: none that is given for what lies in it.
+    bool too_wide(const std::string& directory) const { return subos::is_root(directory) || subos::below(around_.home, directory); }
+
+    // A directory of the host's with what stands over the parts of it that are not meant to be shown (luban.run.facts). Of the
+    // directories a `*` stands for those alone are there that hold a program the run starts or finds, and that whoever asks
+    // has: one cover for all the others. Where it is these directories itself that were named, they are all there.
+    std::vector<Place> as_meant(const Place& p) const {
+        std::vector<Place> out {p};
+        if (p.from != std::string{kHost} + p.at) return out;
+        for (const auto& [name, shown] : known().only) {
+            const auto star = name.ends_with("/*");
+            const auto top  = at_its_place(star ? std::string_view{name}.substr(0, name.size() - 2) : std::string_view{name});
+            if (top.starts_with('~') || !subos::below(top, p.at) || !around_.there(top)) continue;
+            if (top != p.at && std::ranges::contains(e_.places, top, &Place::at)) continue;    // that one is not this directory's part
+            if (!star) out.append_range(covers(top, shown));
+            else if (top == p.at)
+                for (const auto& one : around_.in(top)) out.append_range(covers(top + "/" + one, shown));
+            else {
+                out.push_back({.at = top, .from = std::string{kEmpty} + top});
+                for (const auto& one : in_use(top)) {
+                    auto part = covers(one, shown);
+                    part.insert(part.begin(), {.at = one, .from = std::string{kHost} + one});
+                    if (around_.given(part)) out.append_range(std::move(part));
+                }
+            }
         }
+        return out;
+    }
+    std::vector<Place> covers(const std::string& directory, const std::vector<std::string>& shown) const {
+        std::vector<Place> out;
+        for (const auto& one : around_.in(directory))
+            if (const auto at = directory + "/" + one; !std::ranges::contains(shown, one)) out.push_back({.at = at, .from = std::string{kEmpty} + at});
+        return out;
+    }
+    std::set<std::string> in_use(const std::string& top) const {
+        std::set<std::string> out;
         const auto holds = [&](const std::string& path) {
             const auto rest = subos::below(path, top);
             if (!rest || rest->empty()) return;
-            const auto one = std::format("{}/{}", top, rest->substr(0, rest->find('/')));
-            const Place p {.at = one, .from = std::string{kHost} + one};
-            if (around_.there(one) && (std::ranges::contains(e_.places, one, &Place::at) || around_.given(p))) out.insert(one);
+            if (auto one = std::format("{}/{}", top, rest->substr(0, rest->find('/'))); around_.there(one)) out.insert(std::move(one));
         };
         for (const auto& p : e_.places) holds(p.at);    // what was named there already
         for (const auto* files : {&around_.finds, &around_.through, &around_.luban})
             for (const auto& f : *files) holds(f), holds(around_.real(f));
         holds(around_.program), holds(around_.real(around_.program));
-        add({.at = top, .from = std::string{kEmpty} + top});
-        for (const auto& one : out) add({.at = one, .from = std::string{kHost} + one});
         return out;
     }
     // Whether the program finds the file at `path` in this place, where it does not lie in one further in.
@@ -270,7 +296,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
         now.known_places(known().system, kHost, false);
         now.known_places(known().tools, kHost, false);
         now.known_places(known().apart, kApart, true);
-        now.only(known().only);
+        now.only_as_meant();
     } else if (stand_in && !out.tools.empty()) {
         for (const auto& [at, part] : {std::pair{"/usr", ""}, {"/bin", "/bin"}, {"/sbin", "/sbin"}, {"/lib", "/lib"}, {"/lib64", "/lib64"}})
             now.add({.at = at, .from = std::string{kOfTools} + part});

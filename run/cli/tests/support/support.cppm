@@ -593,7 +593,7 @@ public:
 
     // Its commands are given by a person whose home directory is that one.
     void lives_in(const fs::path& itself) {
-        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}};
+        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}, {"XLINGS_HOME", ""}};
         // The loader's cache is found by the home directory where nothing else says where it is.
         if (const auto cache = run::loaders_cache(run::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(run::kLoadersCache, cache);
     }
