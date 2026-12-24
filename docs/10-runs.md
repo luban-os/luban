@@ -155,7 +155,7 @@ it is. When the run is over, its changes wait for a word:
   has changed here meanwhile. Whatever does not join is said before anything is written; `--mine` and `--theirs` settle
   it. Files git ignores stay out unless `--ignored` is given, and are gone with the branch: that is said before, and where
   a run changed nothing else, nothing is taken. `.git` itself is never copied, so hooks and settings of a run do not come
-  over.
+  over: a repository the run made comes by git, with its commits, branches and tags, into one that git makes here.
 - `luban drop <run>` forgets them.
 
 A taking that is ended half-way is completed by taking again.
@@ -171,19 +171,23 @@ luban run --agent --hide-secrets-in .env --hide-secrets-in deploy omp
 
 On the branch each secret of these files is then a mark, such as `<secret:openai:3f9a>`. The program reads the mark and
 cannot use the key; the files of the project are untouched. `hide_secrets_in = [".env"]` says the same in a description.
-In a file that is named, every value under a name such as `password` is taken for a secret, however plain it is, and is
-hidden wherever else it stands in that file.
+In a file that is named, every value of four characters or more under a name such as `password` is taken for a secret,
+however plain it is, and is hidden wherever else it stands in that file: a plain word or a number where it is a word of
+its own.
 
 - What it changed of such a file is taken with the keys where their marks are; what it did not touch is no change.
-- Taking never removes such a file: the run did not see what goes with it. A secret that is in it no more is said.
+- Taking never removes such a file: the run did not see what goes with it. A secret that is in it no more is said. Where
+  the run has a directory of that name, only `--mine` takes the rest.
 - A mark carried to another file is taken as a mark, and `luban take` says so, as it does of a mark in a packed file.
-- Commits with marks in their files or their message are not taken, unless with `--marks`: the project's history would
-  have marks for keys. Each commit counts, also one whose marks the next took out.
-- What it asks for in its turn has marks for the same secrets, whatever was written around them meanwhile.
+- Commits and tags with marks in their files or their message are not taken, unless with `--marks`: the project's history
+  would have marks for keys. Each commit counts, also one whose marks the next took out.
+- What it asks for in its turn has marks for the same secrets, whatever was written around them meanwhile. One that was
+  hidden once stays hidden from all that works on that branch, also when it is in the file no more.
 - The start says which files hold marks, and where no secret was found.
 - Secrets git has are given as they are, and that is said: they are in every clone. What was written since is hidden.
 - `.git` is given as it is. A secret that `git add` or `git stash` was given and no commit has can be read there; the start
-  says so.
+  says so. One that `git add` was given and `git reset` took out again is not looked for: git keeps it until it cleans up
+  (`git gc --prune=now` in the project does so at once).
 - A name that is a link, or leads through one, hides the secrets of the files it leads to; one that leads out of the project
   is said.
 
