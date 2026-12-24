@@ -15,7 +15,6 @@ concurrency:
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
-  UNRELEASED: units-names-apart    # openkal 0.27.4, until it is released (run/tools/ci/tools.sh)
   GITHUB_TOKEN: ${{ github.token }}
 
 defaults:
@@ -108,7 +107,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           mkdir -p .cache/exe && cd .cache/exe
-          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.9.0/okrun-0.9.0-windows-x86_64.zip
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.9.1/okrun-0.9.1-windows-x86_64.zip
           python=python3; [ "$RUNNER_OS" != Windows ] || python=python
           "$python" -I -m zipfile -e okrun.zip .
           exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")
@@ -169,9 +168,7 @@ jobs:
 
       - name: The package
         run: |
-          loader=run/.cache/okrun
-          [ -d "$loader" ] || loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
-          bash tools/ci/luban_package.sh package run/out/${{ matrix.arch }}/programs/luban.oke "$loader"
+          bash tools/ci/luban_package.sh package run/out/${{ matrix.arch }}/programs/luban.oke "$HOME/.xlings/data/xpkgs/xim-x-okrun"
 
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }

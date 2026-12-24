@@ -6,9 +6,9 @@
 #
 #   tools/ci/xlings_candidate.sh <dir> [branch] [run]
 set -euo pipefail
-# The branch where none is given, stated here alone: xlings' main, and while Luban needs what it has
-# not released, the branch that holds it (units-names-apart: openkal 0.27.4's family).
-default_branch=units-names-apart
+# The branch where none is given, stated here alone: xlings' main, or while Luban needs what that does not
+# hold yet, the branch that does.
+default_branch=main
 dir=${1:?usage: xlings_candidate.sh <dir> [branch] [run]}
 branch=${2:-$default_branch}
 run=${3:-}

@@ -8,7 +8,7 @@
 #   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
 #   lib/<arch>/luban.oke  the program `luban` (run/), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
-#                         services, and luban-service.oke, the services
+#                         services, and luban-service.oke and luban-agent.oke, the services
 #   bin/luban-native      Luban OS's own program (tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #
@@ -31,7 +31,7 @@ loader=${3:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 
 fail() { echo "[luban-package] $*" >&2; exit 1; }
 [[ -f "$image" ]] || fail "no image at $image"
-for other in luban-init luban-service; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
+for other in luban-init luban-service luban-agent; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
 mvm=
 if [[ "$(uname -s)" == Linux ]]; then
     mvm="$(dirname "$image")/mvm.oke"
@@ -126,7 +126,7 @@ files = [
     (f"bin/okrun{exe}", 0o755, loader),
     *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
-    *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service")),
+    *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent")),
     (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
     (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
 ]

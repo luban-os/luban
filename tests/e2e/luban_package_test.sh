@@ -56,7 +56,7 @@ if [[ "$(uname -s)" == Linux ]]; then
 fi
 image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
 [[ -n "$image" && -f "$top/lib/$image/luban.oke" ]] || fail "the launch record names no image of the package"
-for file in luban-init.oke luban-service.oke; do
+for file in luban-init.oke luban-service.oke luban-agent.oke; do
     [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
 done
 

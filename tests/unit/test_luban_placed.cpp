@@ -26,12 +26,12 @@ UTest LubanPlaced__AnImageComesWithItsLoaderAndWhatItStarts{"LubanPlaced.AnImage
     fs::create_directories(bin);
     for (const auto& [name, text] : std::map<std::string, std::string>{{"bin/luban-native", "native 1"}, {"bin/okrun", "loader 1"}, {"bin/mvm.oke", "mvm"},
              {"bin/openhal-terminal", "terminal"}, {"bin/luban.okrun", "image ../lib/x86_64/luban.oke\n"}, {"lib/x86_64/luban.oke", "image 1"}, {"lib/x86_64/luban-init.oke", "init 1"},
-             {"lib/x86_64/luban-service.oke", "service 1"}, {"bin/other", "not luban's"}})
+             {"lib/x86_64/luban-service.oke", "service 1"}, {"lib/x86_64/luban-agent.oke", "agent 1"}, {"bin/other", "not luban's"}})
         tk::write_file(package / name, text);
     fs::create_symlink("okrun", package / "bin/luban");
     auto placed = svc::place_luban(package / "bin/luban-native", bin);
     expect(fatal(placed.has_value())) << (placed ? "" : placed.error());
-    const std::set<std::string> all {"luban", "luban-init", "luban-init.oke", "luban-native", "luban-service.oke", "luban.oke", "luban.okrun", "mvm.oke", "okrun", "openhal-terminal"};
+    const std::set<std::string> all {"luban", "luban-agent.oke", "luban-init", "luban-init.oke", "luban-native", "luban-service.oke", "luban.oke", "luban.okrun", "mvm.oke", "okrun", "openhal-terminal"};
     expect(names(bin) == all);
     expect(eq(fs::read_symlink(bin / "luban").string(), "okrun"));
     expect(eq(tk::read_file(bin / "luban-init"), "native 1") && eq(tk::read_file(bin / "luban.oke"), "image 1") && eq(tk::read_file(bin / "luban-init.oke"), "init 1"));

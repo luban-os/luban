@@ -55,7 +55,7 @@ std::expected<void, std::string> put(const fs::path& from, const fs::path& to) {
 }
 
 // Luban's images: what is typed last, for it starts the others.
-constexpr std::string_view kImages[] = {"luban-service.oke", "luban-init.oke", "luban.oke"};
+constexpr std::string_view kImages[] = {"luban-service.oke", "luban-agent.oke", "luban-init.oke", "luban.oke"};
 
 // Where they lie: beside the `bin` of a release, in a directory for each processor's architecture.
 std::optional<fs::path> images_of(const fs::path& bin) {
