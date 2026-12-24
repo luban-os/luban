@@ -122,6 +122,9 @@ struct Record {
     bool happen(Happened what);
 };
 
+// In at most so many bytes, on one line, cut between letters.
+std::string in_short(std::string_view text, std::size_t most);
+
 // The name a person calls a program by: its file's, without what a system or an image adds at the end.
 std::string called(std::string_view path);
 
@@ -229,6 +232,15 @@ Started started_through(std::span<const Through> through, const std::string& pat
     out.arguments.push_back(path);
     out.arguments.append_range(arguments | std::views::drop(1));
     return out;
+}
+
+std::string in_short(std::string_view text, std::size_t most) {
+    std::string out {text.substr(0, text.find_first_of("\r\n"))};
+    const bool  cut = out.size() < text.size() || out.size() > most;
+    if (!cut) return out;
+    auto end = std::min(out.size(), most > 3 ? most - 3 : 0);
+    while (end > 0 && end < out.size() && (static_cast<unsigned char>(out[end]) & 0xc0) == 0x80) --end;
+    return out.substr(0, end) + "...";
 }
 
 std::string called(std::string_view path) {

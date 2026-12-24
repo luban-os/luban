@@ -40,8 +40,6 @@ std::string since(std::int64_t from, std::int64_t to);
 std::string how(const Ending& ending);
 // Who does it, without for whom: `agent dev`.
 std::string who_of(std::string_view actor);
-// In at most so many bytes, on one line.
-std::string in_short(std::string_view text, std::size_t most);
 // What would run, as it was told (luban.run.explained), and by what each part was decided; the status says whether it can.
 int show_explained(const Record& record, const Json& told);
 // One answer from whoever is at the terminal; nothing where nobody is.
@@ -170,15 +168,6 @@ std::string who_of(std::string_view text) {
     if (!actor) return std::string{text};
     const auto kind = std::string{openas::name(actor->kind)};
     return actor->name.empty() || actor->kind == openas::Kind::program ? kind : std::format("{} {}", kind, actor->name);
-}
-
-std::string in_short(std::string_view text, std::size_t most) {
-    std::string out {text.substr(0, text.find_first_of("\r\n"))};
-    const bool  cut = out.size() < text.size() || out.size() > most;
-    if (!cut) return out;
-    auto end = std::min(out.size(), most > 3 ? most - 3 : 0);
-    while (end > 0 && end < out.size() && (static_cast<unsigned char>(out[end]) & 0xc0) == 0x80) --end;
-    return out.substr(0, end) + "...";
 }
 
 int show_explained(const Record& record, const Json& told) {

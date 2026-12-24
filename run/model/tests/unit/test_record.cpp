@@ -108,3 +108,14 @@ UTest Record__ALostRunIsWhatItWasOnceFound{"Record.ALostRunIsWhatItWasOnceFound"
     expect(eq(r.state, State::stopping));
     expect(r.happen(Happened::ended) && !r.happen(Happened::found) && !r.active());
 }};
+
+// What is cut to be shown in a line is still text: a letter is there whole or not at all.
+UTest Record__WhatIsCutIsCutBetweenLetters{"Record.WhatIsCutIsCutBetweenLetters", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    const std::string text {"aä€𝄞ä€𝄞ä€𝄞"};
+    for (std::size_t most = 3; most <= text.size() + 1; ++most) {
+        const auto out = in_short(text, most);
+        expect(out.size() <= most) << most;
+        expect(!Json(out).dump(-1, ' ', false, Json::error_handler_t::replace).contains("\xef\xbf\xbd")) << most << ' ' << out;
+    }
+    expect(eq(in_short(text, text.size()), text) && eq(in_short("one\ntwo", 20), std::string{"one..."}));
+}};

@@ -471,6 +471,71 @@ UTest Authority__AnAnswerLetsWhatWasRead{"Authority.AnAnswerLetsWhatWasRead", ta
     expect(eq(starts({}, agent("exit", {"0"})).status, 0));
 }};
 
+// What is written down can always be written, whatever a program was told, and what was not written did not happen.
+UTest Authority__WhatWasNotWrittenDidNotHappen{"Authority.WhatWasNotWrittenDidNotHappen", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app";
+    write(app / "file", "original\n");
+    // Longer than a line shows of it, and cut there between the two bytes of a letter where bytes are counted.
+    std::string odd {"a"};
+    for (int i = 0; i < 100; ++i) odd += "ä";
+    const auto of = changed_in(luban, app, {"write", "file", odd});
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    write(luban.home.root / "may.toml", "grants = [\"agent:dev=read#runs\"]\n");
+    Words as_dev {"run", "--as", "dev", "--"};
+    as_dev.append_range(agent("count", {(luban.here.parent_path() / "dev").string()}));
+    auto how = luban.how(as_dev);
+    how.in = how.out = how.err = stdio::null;
+    auto works = process::spawn(how);
+    RunId asker = 0;
+    expect(fatal(works.has_value() && eventually([&] {
+        for (const auto& [id, r] : luban.runs(false))
+            if (r.actor.contains("agent:dev")) asker = id;
+        return asker != 0;
+    })));
+    const auto bring = [&](Json with = Json::object()) {
+        auto manager = run::Outside::manager(luban.home);
+        expect(fatal(manager.has_value()));
+        return in_place_of(*manager, asker)("bring", of, std::move(with));
+    };
+    const auto asked = bring();
+    expect(fatal(!asked.has_value() && run::question_in(asked.error()))) << said(asked);
+    luban.end("runs");
+    expect(fatal(eq(questions(luban).size(), 1uz))) << "the question is there for the manager that comes after";
+
+    const auto file = luban.home.root / "authority.json", aside = luban.home.root / "authority.aside";
+    const auto block = [&] {
+        fs::rename(file, aside);
+        fs::create_directory(file);
+    };
+    const auto unblock = [&] {
+        fs::remove(file);
+        fs::rename(aside, file);
+    };
+    const auto cannot = [](const auto& answer) {
+        return !answer.has_value() && !run::question_in(answer.error()) && run::text_of(answer.error()).contains("cannot be written, and nothing is done");
+    };
+    block();
+    for (const auto* word : {"allow", "deny"}) {
+        const auto refused = luban({word, "1"});
+        expect(ne(refused.status, 0) && refused.err.contains("cannot be written, and nothing is done")) << word << refused.out << refused.err;
+    }
+    const auto other = bring({{"theirs", true}});
+    expect(cannot(other)) << said(other);
+    expect(eq(questions(luban).size(), 1uz) && eq(questions(luban)[0].value("state", std::string{}), std::string{"waits"}));
+    unblock();
+    expect(eq(luban({"allow", "1"}).status, 0));
+    // A yes for one time is not used up by a time that cannot be counted.
+    block();
+    const auto uncounted = bring();
+    expect(cannot(uncounted) && eq(read(app / "file"), std::string{"original\n"})) << said(uncounted);
+    unblock();
+    const auto brought = bring();
+    expect(brought.has_value() && eq(read(app / "file"), odd)) << said(brought);
+    write(luban.here.parent_path() / "dev.enough", "");
+    static_cast<void>(works->wait());
+}};
+
 // A definition whoever asks has written is not taken for one the owner knows, by its name or by the question about it.
 UTest Authority__TheQuestionSaysWhatABroughtDefinitionGives{"Authority.TheQuestionSaysWhatABroughtDefinitionGives", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-BESIDE"}, [] {
     const Luban luban;

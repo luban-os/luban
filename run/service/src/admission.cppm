@@ -187,9 +187,8 @@ std::expected<Meant, Problems> meant(const Board& board, const Json& with, From 
 
 std::string line_of(const Record& r) {
     std::string out = called(r.arguments.empty() ? r.path : r.arguments.front());
-    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + (a.contains('\n') || a.size() > 80 ? a.substr(0, std::min<std::size_t>(a.find('\n'), 60)) + "..." : a);
-    if (out.size() > 160) out = out.substr(0, 157) + "...";
-    return out;
+    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + (a.contains('\n') || a.size() > 80 ? in_short(a, 63) : a);
+    return in_short(out, 160);
 }
 
 std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from) {

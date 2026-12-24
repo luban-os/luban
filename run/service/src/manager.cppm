@@ -725,7 +725,7 @@ std::expected<void, Problems> Manager::judge(std::string_view name, const std::s
     }
     // A host its environment names is part of that: to reach it is no act of its own.
     if (const auto agent = name_of_agent(who); !agent.empty() && verb(name).effect != openas::Effect::read && name != "connect")
-        board_.node->publish(std::string{kActs}, Json{{"agent", agent}, {"verb", name}, {"place", place}, {"own", own}}.dump());
+        board_.node->publish(std::string{kActs}, Json{{"agent", agent}, {"verb", name}, {"place", place}, {"own", own}}.dump(-1, ' ', false, Json::error_handler_t::replace));
     return may;
 }
 

@@ -77,7 +77,7 @@ std::expected<void, std::string> write_ending(const Home& home, RunId id, const 
     Json text = to_json(as)["ending"];
     text["over"] = ended.over;
     text["left"] = ended.left;
-    return write_file(home.ending(id), text.dump());
+    return write_file(home.ending(id), text.dump(-1, ' ', false, Json::error_handler_t::replace));
 }
 
 std::optional<Ended> read_ending(const Home& home, RunId id) {
@@ -117,7 +117,7 @@ std::expected<RunId, std::string> Table::add(Record record) {
     std::error_code ec;
     fs::create_directories(home_.door(record.id), ec);
     if (ec) return std::unexpected(std::format("{} cannot be made: {}", home_.door(record.id).string(), ec.message()));
-    if (const auto w = write_file(home_.record(record.id), to_json(record).dump(1)); !w) return std::unexpected(w.error());
+    if (const auto w = write_file(home_.record(record.id), to_json(record).dump(1, ' ', false, Json::error_handler_t::replace)); !w) return std::unexpected(w.error());
     runs_.emplace(record.id, std::move(record));
     return last_;
 }
@@ -126,7 +126,7 @@ std::expected<void, std::string> Table::change(RunId id, const std::function<voi
     const auto it = runs_.find(id);
     if (it == runs_.end()) return std::unexpected(std::format("there is no run {}", id));
     change(it->second);
-    return write_file(home_.record(id), to_json(it->second).dump(1), !it->second.active());
+    return write_file(home_.record(id), to_json(it->second).dump(1, ' ', false, Json::error_handler_t::replace), !it->second.active());
 }
 
 void Table::forget(RunId id) {

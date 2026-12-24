@@ -486,7 +486,7 @@ int take(Outside& outside, RunId run, const Taking& how) {
     for (const auto& j : joinings) notes.append_range(j.notes);
     if (how.json) {
         std::println("{}", Json{{"run", run}, {"files", files}, {"commits", commits}, {"before", written.value("before", std::string{})}, {"notes", notes},
-                                {"ignored", behind.size()}, {"left", met->value("left", Json::array())}}.dump());
+                                {"ignored", behind.size()}, {"left", met->value("left", Json::array())}}.dump(-1, ' ', false, Json::error_handler_t::replace));
         return 0;
     }
     std::println("{}", anything ? std::format("taken: {}", told) : "it is all there already");
