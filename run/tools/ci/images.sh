@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds every package's test programs as ok images for both processors, and the programs as they are released:
 # tools/ci/images.sh <out> gives <out>/<processor>/<package>-<test>.oke and in <out>/<processor>/programs/ luban.oke,
-# luban-init.oke, luban-service.oke, luban-agent.oke, the mvm.oke a package of luban has with them (tools/ci/mvm.sh) and
-# what a machine starts with (tools/ci/machine.sh).
+# luban-init.oke, luban-service.oke, luban-agent.oke, the mvm.oke a package of luban has with them (tools/ci/mvm.sh),
+# what a machine starts with (tools/ci/machine.sh) and the loader of the package for Windows (tools/ci/loader.sh).
 set -euo pipefail
 out="${1:?usage: images.sh <out>}"
 newest() { find "target/$1-openkal" -path '*/bin/*' -name "$2" -exec ls -t {} + | head -1; }
@@ -19,3 +19,4 @@ for arch in x86_64 aarch64; do
 done
 bash "$(dirname "$0")/mvm.sh" "$out" x86_64 aarch64
 bash "$(dirname "$0")/machine.sh" "$out" x86_64 aarch64
+bash "$(dirname "$0")/loader.sh" "$out"

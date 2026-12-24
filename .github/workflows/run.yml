@@ -170,7 +170,10 @@ jobs:
 
       - name: The package
         run: |
-          bash tools/ci/luban_package.sh package run/out/${{ matrix.arch }}/programs/luban.oke "$HOME/.xlings/data/xpkgs/xim-x-okrun"
+          # The released loader; for Windows the one built with the images, until a release has what it corrects.
+          loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
+          if [ "$RUNNER_OS" = Windows ]; then loader="run/out/${{ matrix.arch }}/programs/okrun.exe"; fi
+          bash tools/ci/luban_package.sh package run/out/${{ matrix.arch }}/programs/luban.oke "$loader"
 
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
