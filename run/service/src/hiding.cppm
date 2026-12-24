@@ -109,9 +109,11 @@ xfs::Patterns places_of(const std::vector<std::string>& names) { return xfs::Pat
 std::optional<std::string> git_says(std::string_view directory, std::vector<std::string> words, std::string_view input = {}) {
     const auto git = os::env::find_executable("git");
     if (!git) return std::nullopt;
-    words.insert_range(words.begin(), std::array<std::string, 4>{"-c", "core.fsmonitor=false", "-C", std::string{directory}});
+    words.insert_range(words.begin(), std::array<std::string, 2>{"-C", std::string{directory}});
+    words.insert_range(words.begin(), kGit);
     os::process::spawn_options how {.program = git->string(), .args = std::move(words)};
     for (const auto* elsewhere : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}) how.env.emplace_back(elsewhere, std::nullopt);
+    how.env.append_range(kGitAsked);
     auto done = os::process::run(how, os::process::bounds{.hard = 30s}, input);
     if (!done || done->status.shell_code() != 0) return std::nullopt;
     return std::move(done->out);

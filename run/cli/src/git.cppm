@@ -23,9 +23,12 @@ public:
     };
     // The one on the person's path; nothing where there is none.
     static std::optional<Git> found();
+    // It works in the person's repository, as that says it is to; and it is asked something, for which it starts nothing that the
+    // repository names (luban.run.project).
     Ran operator()(const std::string& at, std::vector<std::string> words, std::string_view input = {}) const;
+    Ran asked(const std::string& at, std::vector<std::string> words, std::string_view input = {}) const;
     // Another program that answers as git does.
-    static Ran run(const std::string& at, const std::vector<std::string>& command, std::string_view input = {});
+    static Ran run(const std::string& at, const std::vector<std::string>& command, std::string_view input = {}, std::span<const std::pair<std::string, std::string>> variables = {});
 
 private:
     std::string program_;
@@ -96,6 +99,7 @@ std::string for_a_shell(const std::vector<std::string>& words);
 
 module :private;
 
+import luban.run.project;
 import mcpplibs.os.env;
 import mcpplibs.os.process;
 
@@ -194,19 +198,27 @@ std::optional<Git> Git::found() {
     return out;
 }
 
-Git::Ran Git::run(const std::string& at, const std::vector<std::string>& command, std::string_view input) {
+Git::Ran Git::run(const std::string& at, const std::vector<std::string>& command, std::string_view input, std::span<const std::pair<std::string, std::string>> variables) {
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.cwd = at;
     for (const auto name : kElsewhere) how.env.emplace_back(name, std::nullopt);
     how.env.emplace_back("GIT_TERMINAL_PROMPT", "0");
+    how.env.append_range(variables);
     auto done = os::process::run(how, os::process::bounds{.hard = 1h}, input);
     if (!done) return {-1, {}, done.error().message()};
     return {done->status.shell_code(), std::move(done->out), std::move(done->err)};
 }
 
 Git::Ran Git::operator()(const std::string& at, std::vector<std::string> words, std::string_view input) const {
+    words.insert_range(words.begin(), kGit);
     words.insert(words.begin(), program_);
     return run(at, words, input);
+}
+
+Git::Ran Git::asked(const std::string& at, std::vector<std::string> words, std::string_view input) const {
+    words.insert_range(words.begin(), kGit);
+    words.insert(words.begin(), program_);
+    return run(at, words, input, kGitAsked);
 }
 
 std::string for_a_shell(const std::vector<std::string>& words) {
@@ -240,7 +252,7 @@ std::string started_in(const Repository& r) {
 std::expected<Refs, std::string> refs_of(const Git& git, const Repository& r, std::vector<std::string> how = {}) {
     how.insert(how.begin(), {"ls-remote", "--symref"});
     how.push_back(r.here);
-    return refs_in(git(started_in(r), std::move(how)));
+    return refs_in(git.asked(started_in(r), std::move(how)));
 }
 
 // What the run's side began with; of a repository it made nothing.
@@ -263,7 +275,7 @@ std::expected<Joining, Problems> joined_anew(const Git& git, const Repository& r
     fetch.append_range(through(theirs, When::now, r));
     fetch.append_range(std::vector<std::string>{r.here, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"});
     if (now.branch.empty()) fetch.push_back("+HEAD:refs/luban/HEAD");
-    if (const auto done = git(room, std::move(fetch)); !done.ok()) return refuse(done);
+    if (const auto done = git.asked(room, std::move(fetch)); !done.ok()) return refuse(done);
     const auto said = git(room, {"rev-list", "--count", "--all"}).out;
     std::from_chars(said.data(), said.data() + said.size(), out.commits);
     out.notes.push_back(std::format("{} is a repository the run made: its commits came, and not its settings and hooks", r.here));
@@ -308,7 +320,7 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
     fetch.append_range(through(theirs, When::now, r));
     fetch.append_range(std::vector<std::string>{r.here, std::format("+refs/heads/*:{}heads/*", prefix), std::format("+refs/tags/*:{}tags/*", prefix)});
     if (now->branch.empty() && !now->head.empty()) fetch.push_back(std::format("+HEAD:{}HEAD", prefix));
-    if (const auto done = git(r.here, std::move(fetch)); !done.ok()) return refuse(std::format("the run's commits did not come: {}", done.why()));
+    if (const auto done = git.asked(r.here, std::move(fetch)); !done.ok()) return refuse(std::format("the run's commits did not come: {}", done.why()));
     const auto mine = refs_of(git, r);
     if (!mine) return refuse(mine.error());
     out.from   = mine->head;
@@ -342,7 +354,7 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
             const auto made = git(r.here, {"worktree", "add", "-q", "--detach", room, mine->head});
             if (!made.ok()) return refuse(std::format("there is no room to join the commits: {}", made.why()));
             out.room = room;
-            const auto merged = git(room, {"-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-edit", "-m", word, now->head});
+            const auto merged = git(room, {"merge", "-q", "--no-edit", "-m", word, now->head});
             if (!merged.ok()) {
                 Problems both;
                 for (const auto& file : parts(git(room, {"diff", "--name-only", "--diff-filter=U", "-z"}).out, '\0'))
@@ -531,7 +543,7 @@ std::set<std::string> ignored_by(const Git& git, const Repository& r, const Thei
     if (paths.empty()) return out;
     std::string asked;
     for (const auto& p : paths) asked += p + '\0';
-    if (!r.anew) out.insert_range(parts(git(r.here, kIgnored, asked).out, '\0'));
+    if (!r.anew) out.insert_range(parts(git.asked(r.here, kIgnored, asked).out, '\0'));
     out.insert_range(parts(Git::run(started_in(r), theirs(When::now, r.at, kIgnored), asked).out, '\0'));
     return out;
 }

@@ -26,6 +26,13 @@ std::optional<std::string> named_in(std::string_view git_file, std::string_view 
 // Whether a path is a repository's own: a `.git`, or what is in one.
 bool of_a_repository(std::string_view path);
 
+// A project may have come with its repository, whose hooks and settings name programs for git to start. Luban starts git with these
+// words before its own, by which it runs no hook, and asks no program what has changed or who signed.
+inline const std::vector<std::string> kGit {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"};
+// ... and, where it is only asked something, with these variables: it speaks to no other repository but by files, and what is not
+// there is not there.
+inline const std::vector<std::pair<std::string, std::string>> kGitAsked {{"GIT_ALLOW_PROTOCOL", "file"}, {"GIT_NO_LAZY_FETCH", "1"}, {"GIT_OPTIONAL_LOCKS", "0"}};
+
 }  // namespace luban::run
 
 module :private;

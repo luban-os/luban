@@ -95,7 +95,8 @@ happened is typed there. Without `luban-agent` runs are started, stopped and tak
 
 A run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by that name is that run, whatever is said.
 Luban's own programs work outside of every run, in directories that runs write in: a name there is opened from directory to
-directory and never through a link (`luban.xfs.names`), and what a run wrote is no word on what a run is given.
+directory and never through a link (`luban.xfs.names`), and what a run wrote is no word on what a run is given. git, which
+starts what a repository names, is started with words by which it does not (`kGit`, `model/src/project.cppm`).
 What an environment is, and what holds it, is subos's (`luban.subos-core`); `model/src/surroundings.cppm` says what a
 confined one is given, `facts.cppm` what is known of systems, programs and runners, as TOML. For `kernel = "linux"` the
 guard starts `mvm` in a confined environment that holds the shared directories, and the loader with `luban-init` inside

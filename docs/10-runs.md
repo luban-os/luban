@@ -188,6 +188,10 @@ it is. When the run is over, its changes wait for a word:
 
 A taking that is ended half-way is completed by taking again.
 
+A project may have come with its repository, whose settings and hooks name programs for git to start. Luban starts none of
+them where it starts a run or shows what one changed. In taking, git does its work in the project as the project's settings
+say: a filter, a merge driver, a signature. No hook is run then either.
+
 ### Secrets
 
 A run is given the files of the project as they are, `.env` with its keys as well: a program often needs the real thing,

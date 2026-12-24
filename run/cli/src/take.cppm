@@ -606,14 +606,15 @@ int git_of_a_run(const std::vector<std::string>& words) {
     if (!opened) return say("git was not started", opened.error()), kFailed;
     const auto program = os::env::find_executable("git");
     if (!program) return kNotFound;
-    std::vector<std::string> arguments {"git", "-c", "core.fsmonitor=false"};
+    std::vector<std::string> arguments {"git"};
+    arguments.append_range(kGit);
     arguments.append_range(words | std::views::drop(3));
     // Whoever asked for the other side names the repository last; it is the one this starts in.
     if (words[3] == "upload-pack") arguments.back() = ".";
     auto variables = os::env::variables();
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::format("{}=", kLook)); });
     if (environment.isolation != subos::Isolation::agreed) variables = told(of->record, std::move(variables), notes);
-    variables.push_back("GIT_OPTIONAL_LOCKS=0");
+    for (const auto& [name, value] : kGitAsked) variables.push_back(std::format("{}={}", name, value));
     if (asked.stop_requested()) return kFailed;
     auto unit = opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = std::move(variables), .work = words[2]});
     if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), kNotStarted;

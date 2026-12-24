@@ -86,7 +86,8 @@ xlings 前端（stage-0 路径上的东西不能读 Config）。`tools/lint_laye
 没有 `luban-agent`，运行照样启动、停止和取回。
 
 运行得到一个目录，里面有一个名字（`LUBAN_OUTSIDE`）：从这个名字来的就是这次运行，不论它自称是谁。luban 自己的程序在一切运行之外工作，
-而运行能写它们所用的目录：那里的名字从目录到目录逐段打开，从不经过链接（`luban.xfs.names`）；运行写下的东西，也不能决定给运行什么。环境是什么、由什么隔离，属于 subos
+而运行能写它们所用的目录：那里的名字从目录到目录逐段打开，从不经过链接（`luban.xfs.names`）；运行写下的东西，也不能决定给运行什么。git 会启动仓库指定的程序，luban
+启动它时写明不这样做（`kGit`，`model/src/project.cppm`）。环境是什么、由什么隔离，属于 subos
 （`luban.subos-core`）；受限的环境给出什么写在 `model/src/surroundings.cppm`，对系统、程序和运行器已知的事写在 `facts.cppm`，以 TOML
 表示。`kernel = "linux"` 时，守护者在持有共享目录的受限环境里启动 `mvm`，并以加载器带着 `luban-init` 作为机器的第一个程序
 （`guard/src/machine.cppm`、`init/src/within.cppm`）。

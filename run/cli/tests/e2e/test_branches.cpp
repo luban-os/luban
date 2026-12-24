@@ -5,6 +5,7 @@ import luban.run.test;
 import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
+import mcpplibs.os.fs;
 import openkal.fs;
 
 using namespace mcpplibs::mtest;
@@ -270,6 +271,67 @@ UTest Branch__ARepositoryTheRunMadeComesByGit{"Branch.ARepositoryTheRunMadeComes
                                         "git", "-C", "target/dep", "commit", "-q", "-m", "a dependency", ";", "write", "kept", "k\n"});
     const auto rest = decide(luban, "take", fetched);
     expect(eq(rest.status, 0) && eq(read(p.at / "kept"), "k\n") && !fs::exists(p.at / "target")) << rest.out << rest.err;
+}};
+
+// A project may have come with its repository, whose settings and hooks name programs. luban asks git there where a run starts, is
+// looked at and is taken: none of them is started.
+UTest Branch__WhatARepositoryNamesIsNotStarted{"Branch.WhatARepositoryNamesIsNotStarted", tag{"branch"}, clause{"RUN-PROJECT"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const auto  started = luban.here / "started";
+    const auto  nothing_was = [&](std::string_view when) { expect(!fs::exists(started)) << when << ": " << read(started); };
+    const auto  names = [&](const Project& p, const std::string& file, int status) {
+        const auto at = p.at / ".git" / file;
+        write(at, std::format("#!/bin/sh\necho {} $* >> {}\nexit {}\n", file, run::plain(started.string()), status));
+        static_cast<void>(os::fs::set_executable(at, true));
+        return run::plain(at.string());
+    };
+    const auto states = [](const Project& p, const std::vector<std::pair<std::string, std::string>>& settings) {
+        for (const auto& [name, value] : settings) p.said({"config", name, value});
+    };
+
+    // Where a file's secrets are to be hidden git is asked what it has of it: here a stash that is signed, and a commit of a file
+    // that was left where the repository came from.
+    const Project hidden{luban.here / "hidden"};
+    write(hidden.at / "db.env", "DB_PASSWORD=before2horse9\n");
+    hidden.said({"add", "."});
+    hidden.said({"stash", "push", "-q"});
+    auto text = hidden.said({"cat-file", "commit", "refs/stash"}) + "\n";
+    text.insert(text.find("\n\n") + 1, "gpgsig -----BEGIN PGP SIGNATURE-----\n \n aaaa\n -----END PGP SIGNATURE-----\n");
+    write(luban.here / "signed", text);
+    const auto stashed = hidden.said({"hash-object", "-t", "commit", "-w", run::plain((luban.here / "signed").string())});
+    hidden.said({"update-ref", "-d", "refs/stash"});
+    hidden.said({"update-ref", "--create-reflog", "-m", "signed", "refs/stash", stashed});
+    hidden.said({"update-index", "--add", "--cacheinfo", std::format("100644,{},db.env", std::string(40, '1'))});
+    hidden.said({"update-ref", "HEAD", hidden.said({"commit-tree", "-p", "HEAD", "-m", "with a password", hidden.said({"write-tree", "--missing-ok"})})});
+    write(hidden.at / "db.env", "DB_PASSWORD=hunter2horse9\n");
+    states(hidden, {{"core.repositoryformatversion", "1"}, {"extensions.partialClone", "origin"}, {"remote.origin.promisor", "true"},
+                    {"remote.origin.url", "ssh://nowhere.example.org/x"}, {"core.sshCommand", names(hidden, "ssh", 1)},
+                    {"log.showSignature", "true"}, {"gpg.program", names(hidden, "gpg", 1)}});
+    const auto reads = works(luban, hidden.at, {"read", "db.env"}, {"--branch", "--hide-secrets-in", "db.env"});
+    nothing_was("the start of a run");
+    expect(luban({"show", std::to_string(reads)}).out.contains("db.env has marks"));
+
+    // Both sides have committed.
+    const Project p{luban.here / "app"};
+    const auto run = works(luban, p.at, {"write", "made", "new\n", ";", "git", "add", "made", ";", "git", "commit", "-q", "-m", "of the run"});
+    write(p.at / "own", "o\n");
+    p.said({"add", "own"});
+    p.said({"commit", "-q", "-m", "of the person"});
+    const auto at_a_url = std::format("url.ext::{} .insteadOf", names(p, "ext", 1));
+    states(p, {{"core.fsmonitor", names(p, "fsmonitor", 1)}, {"protocol.ext.allow", "always"}, {at_a_url, run::plain(p.at.string()).substr(0, 1)}});
+    for (const auto* hook : {"post-checkout", "reference-transaction", "post-index-change", "post-merge"}) names(p, std::format("hooks/{}", hook), 0);
+    expect(changed(luban, run).size() == 1);
+    nothing_was("a look at a run");
+    expect(eq(decide(luban, "take", run).status, 1));
+    nothing_was("a taking that is led elsewhere");
+    p.said({"config", "--unset", at_a_url});
+    const auto taken = decide(luban, "take", run);
+    nothing_was("a taking");
+    expect(eq(taken.status, 0) && taken.out.contains("1 commit")) << taken.out << taken.err;
+    p.said({"config", "core.hooksPath", "none"});
+    p.said({"config", "--unset", "core.fsmonitor"});
+    expect(eq(p.said({"log", "--format=%s", "--no-merges"}), "of the person\nof the run\nfirst") || eq(p.said({"log", "--format=%s", "--no-merges"}), "of the run\nof the person\nfirst"));
+    expect(eq(p.open(), "?? notes") && p.whole()) << p.open();
 }};
 
 // Where the project is in no repository, and the run makes it one: what it committed is looked through as every commit is.
