@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The xlings under test as a program that runs in a home of its own. An installed xlings is not one:
-# its bin/xlings is the door, and the image it runs is in that home's store, so in another home it
-# finds none. For such an install this lays out <dir> as a release does -- bin/xlings with
-# lib/<arch>/xlings.oke (and libexec/) beside it -- and names <dir>/bin/xlings. An xlings that runs
-# where nothing is installed (a static build, an unpacked release) is named as it is.
+# its bin/xlings is the door, and the image it runs is in that home's store, which a copy of the door
+# does not find. For such an install this lays out <dir> as a release does -- bin/xlings with
+# lib/<arch>/xlings.oke (and libexec/) beside it -- and names <dir>/bin/xlings. An xlings a copy of
+# which runs where nothing is installed (a static build), or that lies in an unpacked release, is
+# named as it is.
 #
 #   XLINGS_BIN="$(tools/ci/xlings_root.sh <dir> [xlings])"    # default ~/.xlings/bin/xlings
 set -euo pipefail
@@ -17,13 +18,17 @@ x="$(cd "$(dirname "$x")" && pwd)/$(basename "$x")"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-# Does $1 run where nothing is installed?
+# Does $1 run where nothing is installed? A copy says it for a program that is one file: the door of an
+# install, where it lies, finds the image of its own home.
+copied() {
+    mkdir -p "$tmp/copy" && cp -f "$1" "$tmp/copy/xlings$suffix" && alone "$tmp/copy/xlings$suffix"
+}
 alone() {
     local empty="$tmp"
     ! command -v cygpath >/dev/null 2>&1 || empty="$(cygpath -m "$tmp")"
     (cd "$tmp" && env HOME="$empty" USERPROFILE="$empty" XLINGS_HOME="$empty/.xlings" "$1" --version) >/dev/null 2>&1
 }
-if alone "$x"; then echo "$x"; exit 0; fi
+if copied "$x" || { [[ -f "$(dirname "$(dirname "$x")")/mcpp-package.json" ]] && alone "$x"; }; then echo "$x"; exit 0; fi
 
 home="$(dirname "$(dirname "$x")")"
 [[ -d "$home/data/xpkgs/xim-x-xlings" ]] || home="${XLINGS_HOME:-$HOME/.xlings}"

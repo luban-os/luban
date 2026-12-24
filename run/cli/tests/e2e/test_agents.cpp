@@ -36,6 +36,7 @@ struct LookedAfter : Luban {
         const auto done = (*this)(words);
         expect(fatal(eq(done.status, 0))) << done.err;
         const auto began = (*this)({"admin", "--json"});
+        if (began.out.contains("which makes terminals")) skip("openhal-terminal is not here, which makes terminals");
         expect(fatal(eq(began.status, 0))) << began.out << began.err;
         expect(fatal(eventually([&] { return read(told).starts_with("began\n"); })));
     }
@@ -104,8 +105,12 @@ UTest Agent__TheOneThatLooksAfterTheSystemIsThere{"Agent.TheOneThatLooksAfterThe
 UTest Agent__ItIsToldWhatHappens{"Agent.ItIsToldWhatHappens", tag{"agents"}, clause{"RUN-EVENTS"}, [] {
     const LookedAfter luban;
     const auto hears = [&](std::string_view what) { return eventually([&] { return read(luban.told).contains(what); }, 20s); };
-    static_cast<void>(luban([&] { Words w {"run", "--"}; w.append_range(agent("exit", {"3"})); return w; }()));
-    expect(hears("failed: returned 3")) << read(luban.told);
+    // A failure whoever started it has seen waits for the next that is told; one that nobody waited for is told.
+    static_cast<void>(luban([&] { Words w {"run", "--"}; w.append_range(agent("exit", {"5"})); return w; }()));
+    std::this_thread::sleep_for(3s);
+    expect(!read(luban.told).contains("failed")) << read(luban.told);
+    static_cast<void>(luban([&] { Words w {"run", "--detach", "--"}; w.append_range(agent("exit", {"3"})); return w; }()));
+    expect(hears("failed: returned 3") && read(luban.told).contains("failed: returned 5")) << read(luban.told);
     for (const auto& line : lines(read(luban.told)))
         if (line != "began") expect(line.starts_with("[luban] ")) << line;
     // Whoever waits for the next hears of it as it happens, and once.
@@ -124,7 +129,7 @@ UTest Agent__NothingIsTypedWhereAPersonIs{"Agent.NothingIsTypedWhereAPersonIs", 
     Screen     at {*manager.node(), luban.home, 100, {}, child_command("person", comes)};
     at.types("a word of a person\r");
     expect(eventually([&] { return read(luban.told).contains("a word of a person"); }));
-    static_cast<void>(luban([&] { Words w {"run", "--"}; w.append_range(agent("exit", {"3"})); return w; }()));
+    static_cast<void>(luban([&] { Words w {"run", "--detach", "--"}; w.append_range(agent("exit", {"3"})); return w; }()));
     std::this_thread::sleep_for(8s);
     expect(!read(luban.told).contains("failed")) << read(luban.told);
     at.types("\x1c");
@@ -234,7 +239,7 @@ UTest Agent__ASkillIsProvedUsedAndShared{"Agent.ASkillIsProvedUsedAndShared", ta
 UTest Agent__WhatDidNotSolveStandsLower{"Agent.WhatDidNotSolveStandsLower", tag{"agents"}, clause{"RUN-LEARNING"}, [] {
     if (os::env::system().value_or("") == "windows") skip("the skills of these cases are scripts of a shell");
     const LookedAfter luban;
-    const auto fails = [&] { static_cast<void>(luban([&] { Words w {"run", "--"}; w.append_range(agent("exit", {"3"})); return w; }())); };
+    const auto fails = [&] { static_cast<void>(luban([&] { Words w {"run", "--detach", "--"}; w.append_range(agent("exit", {"3"})); return w; }())); };
     const auto hears = [&](std::string_view what) { return eventually([&] { return read(luban.told).contains(what); }, 20s); };
     fails();
     expect(hears("it is new")) << read(luban.told);
