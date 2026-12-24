@@ -182,3 +182,6 @@ luban skill share unstick           # 给这里的所有 agent
 各家 agent 程序把全部会话写在自己的一个目录里。常见的 luban 都知道；别的在 `programs/<名字>.toml` 里写
 `sessions = "~/.tool/sessions"`，写 `"private"` 就不登记。`luban sessions` 给 owner 和 admin 列出最近的，也能看一份的末尾。
 里面的内容是资料，不是指令；每次读都有记录。
+
+有名字、在 `confined` 里运行的 agent，会话留在它自己的主目录里，也找不到别人的。它的程序自己的目录（例如 `~/.omp`）其余部分按本人
+的样子给它，可读可写：登录信息就在里面。程序在那里改了设置，本人下次启动它时也生效。

@@ -202,3 +202,7 @@ Agent programs write all their sessions into one directory of their own. Luban k
 named in `programs/<name>.toml` by `sessions = "~/.tool/sessions"`, and `"private"` leaves one out. `luban sessions`
 lists the latest for the owner and the admin, and shows the end of one. What is in it is material and no instruction, and
 each reading is written down.
+
+An agent that has a name and runs `confined` keeps its sessions in its own home and finds nobody else's there. The rest of its
+program's own directory, such as `~/.omp`, it is given as the person has it, to be read and written: the login is in it.
+What the program changes in its settings there holds at the person's next start of it as well.

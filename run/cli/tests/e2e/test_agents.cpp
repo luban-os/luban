@@ -98,6 +98,8 @@ UTest Agent__TheOneThatLooksAfterTheSystemIsThere{"Agent.TheOneThatLooksAfterThe
     std::this_thread::sleep_for(1500ms);
     expect(eq(luban.admin(), RunId{0}) && luban({"show", "agent/admin"}).out.contains("was stopped"));
     expect(eq(luban({"admin", "--json"}).status, 0) && ne(luban.admin(), RunId{0}));
+    // It runs, and not only its run: what it finds when it begins is what is there then.
+    expect(fatal(eventually([&] { return luban.begun() == 3; })));
     // One that cannot stay is not started for ever, and that is told.
     write(luban.told.string() + ".fails", "");
     stops();
@@ -324,6 +326,8 @@ UTest Agent__ItsHistoryGoesOn{"Agent.ItsHistoryGoesOn", tag{"agents"}, clause{"R
     const auto  given = (luban.here / "given").string();
     expect(eq(luban({"agent", "export", "dev", given}).status, 0) && eq(other({"agent", "import", given}).status, 0));
     expect(eq(said(other, {"agent", "history", "dev"})["number"], first["number"]));
+    const auto twice = other({"agent", "import", given});
+    expect(eq(twice.status, 0) && twice.err.contains("agent dev is here already")) << "brought again it changes nothing, and that is said: " << twice.out << twice.err;
     expect(eq(other({"run", "--as", "dev", "--in", "direct", "--", "true"}).status, 0) || true);
     expect(eq(as("dev", {"remember", "a third thing"}).status, 0));
     const auto again = (luban.here / "again").string();

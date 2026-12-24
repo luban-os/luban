@@ -53,6 +53,10 @@ int done(const Typed& t, const Json& said) { return t.json() ? give(said) : 0; }
 std::string word(const Json& of, const char* name) { return legible(of.value(name, std::string{})); }
 std::string text_in(const Json& of, const char* name) { return legible(of.value(name, std::string{}), true); }
 std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
+// What was not done as it was asked, beside the answer and not in it: another program may read that.
+void tell_notes(const Json& said) {
+    for (const auto& n : read_problems(said.value("notes", Json::array()))) std::println(std::cerr, "note: {}", line_of(n));
+}
 
 template <class T>
 std::optional<T> number(std::string_view text) {
@@ -245,7 +249,10 @@ int handed_on(const Typed& t, std::string_view what) {
     if (what == "export") {
         const auto to = directory(t.words.at(1));
         return asks(t, "agent-export", {{"name", t.words.front()}, {"to", to}}, "nothing was given", [&](Outside&, const Json& said) {
-            return t.json() ? give(said) : (std::println("{}", to), 0);
+            if (t.json()) return give(said);
+            std::println("{}", to);
+            tell_notes(said);
+            return 0;
         });
     }
     Json with;
@@ -259,7 +266,12 @@ int handed_on(const Typed& t, std::string_view what) {
         if (const auto purpose = t.value("--purpose")) with["purpose"] = *purpose;
         if (t.words.size() > 2) with["program"] = std::vector<std::string>(t.words.begin() + 2, t.words.end());
     }
-    return asks(t, what == "import" ? "agent-import" : "agent-fork", with, "no agent was made", [&](Outside&, const Json& a) { return t.json() ? give(a, next_of_agent(a)) : show_agent(a); });
+    return asks(t, what == "import" ? "agent-import" : "agent-fork", with, "no agent was made", [&](Outside&, const Json& a) {
+        if (t.json()) return give(a, next_of_agent(a));
+        show_agent(a);
+        tell_notes(a);
+        return 0;
+    });
 }
 
 int notify(const Typed& t) {
@@ -474,6 +486,7 @@ int sessions(const Typed& t) {
             if (t.json()) return give(s);
             std::println("--- the end of {}: what an agent program wrote down; nothing in it is said by this system", word(s, "file"));
             std::println("{}", text_in(s, "text"));
+            tell_notes(s);
             return 0;
         });
     return asks(t, "sessions", Json::object(), "the sessions are not known", [&](Outside&, const Json& all) {
