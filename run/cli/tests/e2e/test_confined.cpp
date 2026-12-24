@@ -406,6 +406,12 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
     words.insert_range(words.begin(), Words{"luban", "run", "--"});
     const auto there = me.does({"--in", "outer"}, words);
     expect(eq(there.status, 0) && there.out.contains("nothing")) << there.out << there.err;
+    // Whoever is held to what they are given holds no run themselves.
+    const auto program = agent("exit", {"0"});
+    auto       itself  = agent("raw", {"start", run::Json{{"path", program.front()}, {"arguments", program}, {"work", me.itself.string()}, {"line", run::Json::object()}, {"own_guard", true}}.dump()});
+    itself.insert_range(itself.begin(), Words{"run", "--in", "outer", "--"});
+    const auto held = me(itself);
+    expect(eq(held.status, 1) && held.out.contains("its guard is luban's to start")) << held.out << held.err;
 }};
 
 UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWithWhatItAsksFor", tag{"confined"}, clause{"RUN-LIMITS"}, [] {
