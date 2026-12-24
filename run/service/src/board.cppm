@@ -61,6 +61,9 @@ public:
     void change(RunId id, const std::function<void(Record&)>& what);
     void note(luban::journal::Kind kind, std::string_view what, const Record& record, Json more = Json::object()) const;
 
+    // Once there is a way to a run's programs: its guard, which may not have come back to a manager that has just started
+    // and is waited for as long as it is given; or, where that will do, this program's own hand on the unit, returned.
+    std::optional<subos::Unit> reached(RunId id, bool by_a_hand);
     // By this program's hand on the unit where it has one, which needs no guard; else by the guard's. Asking a
     // program to end is the guard's alone: it started the program.
     std::expected<void, std::string> act(RunId id, std::string_view what);
@@ -68,7 +71,8 @@ public:
     // Under the lock. What of a run's memory limit is others' for the time being: of the runs it asked for, and of a look
     // at its files.
     std::uint64_t given(RunId id) const;
-    // Holds a run to what its own limit leaves beside that.
+    // Holds a run to what its own limit leaves beside that. The guard sets it, which set the first one: a system may
+    // let no other program set a limit of the unit afterwards (Windows).
     std::expected<void, std::string> share_out(RunId id);
     Answer ask_service(std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr) const {
         return run::ask_service(*node, home, service, verb, with, std::move(handles), brought);
@@ -105,16 +109,19 @@ void Board::note(luban::journal::Kind kind, std::string_view what, const Record&
     luban::journal::append(home.journal(), {.kind = kind, .ts = {}, .fields = std::move(fields)});
 }
 
-std::expected<void, std::string> Board::act(RunId id, std::string_view what) {
+std::optional<subos::Unit> Board::reached(RunId id, bool by_a_hand) {
     std::optional<subos::Unit> unit;
-    // A guard that has not come back to this manager yet is waited for, for as long as it is given.
     for (bool there = false; !there; std::this_thread::sleep_for(there ? 0ms : 10ms)) {
         const std::scoped_lock one{lock};
         const auto it = held.find(id);
-        if (it != held.end()) unit = it->second.unit;
+        if (it != held.end() && by_a_hand) unit = it->second.unit;
         there = it == held.end() || unit || it->second.guarded || Clock::now() >= it->second.patience;
     }
-    if (unit && what != "ask") {
+    return unit;
+}
+
+std::expected<void, std::string> Board::act(RunId id, std::string_view what) {
+    if (auto unit = reached(id, what != "ask")) {
         const auto done = what == "pause" ? unit->pause() : what == "resume" ? unit->resume() : unit->stop();
         if (!done) return std::unexpected(done.error().what);
         return {};
@@ -153,22 +160,17 @@ std::uint64_t Board::given(RunId id) const {
 
 std::expected<void, std::string> Board::share_out(RunId id) {
     std::uint64_t own = 0;
-    std::optional<subos::Unit> unit;
     {
         const std::scoped_lock one{lock};
         const auto* r = table.find(id);
         if (!r || !r->active() || !r->environment.limits.memory_bytes) return {};
         own = *r->environment.limits.memory_bytes;
         own -= std::min(own, given(id));
-        if (const auto it = held.find(id); it != held.end()) unit = it->second.unit;
     }
     // One that uses more than it would be left with is not ended for that.
     if (const auto use = use_of(id); use.is_object() && use.value("memory", std::uint64_t{0}) >= own)
         return std::unexpected(std::format("run {} uses {} bytes now, and would be left with {}", id, use.value("memory", std::uint64_t{0}), own));
-    if (unit) {
-        if (const auto done = unit->limit_memory(own); !done) return std::unexpected(done.error().what);
-        return {};
-    }
+    static_cast<void>(reached(id, false));
     const auto said = node->call(guard_of(id), Json{{"do", "limit"}, {"memory", own}}.dump(), 10s);
     if (!said) return std::unexpected("its guard does not answer");
     if (const auto done = answer_of(*said | std::views::join | std::ranges::to<std::string>()); !done) return std::unexpected(text_of(done.error()));

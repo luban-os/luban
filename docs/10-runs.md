@@ -202,7 +202,8 @@ beyond that is refused, with what would let it.
 What luban starts to look at a run's files, as git to compare what was committed, is that run's: it has the run's limits
 together with the run and not beside them, stands still while the run is paused, and ends when the run or whoever asked
 ends. So of one run one such look is at work at a time and the others wait their turn, each with half of what is left of
-the run's memory limit. A run that is over has no programs, and a look at it has the run's limits alone. Agents that have a name, the one that looks after the system, and who may
+the run's memory limit. A run that is over has no programs, and a look at it has the run's limits alone. A machine has
+all the memory of its run while it runs: one with a memory limit is looked at once it has ended. Agents that have a name, the one that looks after the system, and who may
 do what are in [Agents](11-agents.md).
 
 ## This system

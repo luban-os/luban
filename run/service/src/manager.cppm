@@ -754,6 +754,7 @@ std::expected<std::uint64_t, Problems> Manager::turn_to_look(RunId id, const std
                 return refuse(r.state == State::paused ? "the run is paused, and its looks with it" : "another look at it is at work still");
             }
             if (const auto all = r.environment.limits.memory_bytes; all && r.active()) {
+                if (r.environment.kernel != subos::Kernel::outer) return refuse("is in a machine, which has all its memory while it runs: look once it has ended");
                 share = (*all - std::min(*all, board_.given(id))) / 2;
                 if (share == 0) return refuse("nothing is left of the run's memory limit");
                 board_.held[id].looks = share;
