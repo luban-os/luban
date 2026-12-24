@@ -14,14 +14,14 @@ kind = "lib"
 [dependencies]
 nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
 luban-compat = { path = "../compat" }
-luban.i18n     = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }
-luban.sha = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }
-luban.platform = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }
-luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }
-luban.journal = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }
-luban.subos = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }   # the SubOS model (D68)
-luban.archive = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }   # an image written in process
-luban.okelf    = { git = "https://github.com/luban-os/base.git", rev = "d2280367811cbc5999d827f6d8f5953248e19b8d" }
+luban.i18n     = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.sha = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.journal = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # the SubOS model (D68)
+luban.archive = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # an image written in process
+luban.okelf    = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
 openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6d2028789f0764d66e1e74a5f6ea358bd94aacc5" }   # 0.6.0, until it is indexed (D70)
 openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }
-openhal.host = { git = "https://github.com/luban-os/ohal.git", rev = "df57ce1b8a55208d4ff9ac5306e197478541e5dc" }
+openhal.host = { git = "https://github.com/luban-os/ohal.git", rev = "459da52dead69db1cecbca812fb122e82d7c9503" }
