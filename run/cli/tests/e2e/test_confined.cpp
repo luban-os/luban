@@ -351,3 +351,32 @@ UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsFo
     expect(eventually([&] { return me.of(id).outcome == run::Outcome::dropped; }));
     expect(eq(read(me.project / "file"), "original\n"));
 }};
+
+// A filter of the run's own repository is started by luban's git as well: what it finds there is what the run finds.
+UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheRunFinds", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    Person me;
+    write(me.itself / ".xlings/private-dir/key", "KEY-ONE\n");
+    write(me.itself / ".xlings/subos/default/private/key", "KEY-TWO\n");
+    write(me.project / "a.txt", "as it was\n");
+    git(me.project, {"init", "-q"});
+    git(me.project, {"add", "."});
+    git(me.project, {"commit", "-q", "-m", "first"});
+    me.defines("looks", "[has]\nfiles = [{ at = \"project\", hide = [\"keys\"] }]\n");
+    const auto one = (me.itself / ".xlings/private-dir/key").string(), two = (me.itself / ".xlings/subos/default/private/key").string();
+    const auto filter = std::format("cat '{}' '{}' >&2\necho \"the filter ran with ${{MY_API_TOKEN:-no token}}\" >&2\ncat\n", one, two);
+    // The run makes what was hidden from it, and finds that.
+    const auto said = me.does({"--in", "looks"}, {"write", "filter.sh", filter, ";", "git", "config", "filter.x.clean", "sh filter.sh", ";", "write", ".gitattributes", "*.txt filter=x\n", ";",
+                                                  "write", "a.txt", "changed\n", ";", "write", "keys/made", "by the run\n", ";", "read", one});
+    expect(fatal(eq(said.status, 0))) << said.err;
+    expect(eq(lines(said.out), Words{"nothing"})) << said.out;
+    const auto id = me.last();
+    auto how = me.how({"__git", std::to_string(id), "now", me.of(id).branches.front().at, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"});
+    how.cwd = me.project;
+    how.env.emplace_back("MY_API_TOKEN", "a-token");
+    how.env.emplace_back("PATH", "/usr/bin:/bin");    // a git the run has as well
+    const auto looked = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(looked.has_value()));
+    expect(eq(looked->status.shell_code(), 0) && looked->out.contains("a.txt")) << looked->err;
+    expect(looked->err.contains("the filter ran with no token") && !looked->err.contains("KEY-")) << looked->err;
+    expect(!fs::exists(me.home.own(id))) << "looking leaves nothing of the run's own";
+}};

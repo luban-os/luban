@@ -42,12 +42,14 @@ import luban.run.home;
 import luban.run.places;
 import luban.run.record;
 import luban.run.telling;
+import luban.run.variables;
 import luban.subos.core;
 import luban.subos.core.path;
 import openkal.types;
 import openkal.fs;
 import mcpplibs.os.dirs;
 import mcpplibs.os.env;
+import mcpplibs.os.interrupt;
 import mcpplibs.os.terminal;
 
 namespace luban::run {
@@ -352,6 +354,7 @@ public:
     }
     Room(const Room&)            = delete;
     Room& operator=(const Room&) = delete;
+    const std::string& at() const { return at_; }
     std::string joined() const { return at_ + "/joined"; }
     Handles handle() const {
         Handles out;
@@ -530,13 +533,16 @@ int git_of_a_run(const std::vector<std::string>& words) {
     }
     // Any program in a run may ask for this, with whatever words.
     if (!is_asked_there(when, std::span{words}.subspan(3))) return say("git was not started", {{"these words", "are none that are asked where a run worked", {}}}), kFailed;
+    // Whoever asked for this may ask it to end, and does when they end (luban.run.manager).
+    const auto asked = os::interrupt::token();
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
     auto outside = Outside::manager(*home);
     if (!outside) return say("git was not started", outside.error()), kFailed;
     const auto of = subject(*outside, run);
     if (!of) return say("git was not started", of.error()), kFailed;
-    const auto places = places_to_read(*home, *outside, of->record, when == When::began);
+    const Room room(home->taking(run));
+    const auto places = places_to_read(*home, *outside, of->record, when == When::began, room.at());
     if (!places) return say("git was not started", places.error()), kFailed;
     // In a directory of the run's own branches, itself and through no link: a link would lead to whatever its name says here.
     const auto is_its_own = std::ranges::any_of(of->record.branches, [&](const Branch& b) {
@@ -547,7 +553,9 @@ int git_of_a_run(const std::vector<std::string>& words) {
     if (!is_its_own) return say("git was not started", {{words[2], std::format("is no directory on a branch of run {}", run), {}}}), kFailed;
 
     Problems notes;
-    auto opened = open_in(to_read(of->record), *places, notes);
+    auto environment = to_read(of->record);
+    as_it_is_now(environment, *places);
+    auto opened = open_in(environment, *places, notes);
     if (!opened) return say("git was not started", opened.error()), kFailed;
     const auto program = os::env::find_executable("git");
     if (!program) return kNotFound;
@@ -556,9 +564,13 @@ int git_of_a_run(const std::vector<std::string>& words) {
     // Whoever asked for the other side names the repository last; it is the one this starts in.
     if (words[3] == "upload-pack") arguments.back() = ".";
     auto variables = os::env::variables();
+    if (environment.isolation != subos::Isolation::agreed) variables = told(of->record, std::move(variables), notes);
     variables.push_back("GIT_OPTIONAL_LOCKS=0");
+    if (asked.stop_requested()) return kFailed;
     auto unit = opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = std::move(variables), .work = words[2]});
     if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), kNotStarted;
+    // Asked to end, it ends the unit git runs in, with all that git started there.
+    const std::stop_callback end {asked, [&] { static_cast<void>(unit->stop()); }};
     const auto ended = unit->wait();
     static_cast<void>(unit->stop());    // whatever it left
     return ended && ended->how == subos::Exit::How::returned ? ended->status : kFailed;

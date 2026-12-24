@@ -414,3 +414,37 @@ UTest Branch__WhatIsLeftOfARunIsSaid{"Branch.WhatIsLeftOfARunIsSaid", tag{"branc
     expect(shape(p.at) == before) << differs(before, shape(p.at));
     expect(eq(decide(luban, "take", only, {"--yes", "--ignored"}).status, 0) && eq(p.text("built/out"), "made\n"));
 }};
+
+// git that luban starts for a run ends with that run, with all that git started: here a filter of the repository's.
+UTest Branch__GitForARunEndsWithIt{"Branch.GitForARunEndsWithIt", tag{"branch"}, clause{"RUN-STOP"}, [] {
+    const Luban   luban;
+    const Project project{luban.here / "app"};
+    const auto    at = run::plain(fs::canonical(project.at).string());
+    Words asks {"run", "--branch", "--"};
+    asks.append_range(agent("does", {"write", "filter.sh", "echo the filter runs >&2\nsleep 90\ncat\n", ";", "git", "config", "filter.x.clean", "sh filter.sh", ";",
+                                     "write", ".gitattributes", "src/lines filter=x\n", ";", "write", "src/lines", "changed\n", ";",
+                                     "luban", "__git", "1", "now", at, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"}));
+    auto how = luban.how(asks);
+    how.cwd  = project.at;
+    how.in = how.out = stdio::null;
+    how.err = stdio::pipe;
+    auto works = process::spawn(how);
+    expect(fatal(works.has_value()));
+    // What is written there, until it says `until`, or comes to its end: all that held the stream are gone then.
+    std::string said;
+    const auto reads = [&](std::string_view until) {
+        for (const auto end = std::chrono::steady_clock::now() + 30s; std::chrono::steady_clock::now() < end;) {
+            const auto piece = works->read_error_for(200ms);
+            if (!piece) return false;
+            if (!*piece) continue;
+            if ((*piece)->empty()) return until.empty();
+            said += **piece;
+            if (!until.empty() && said.contains(until)) return true;
+        }
+        return false;
+    };
+    expect(fatal(reads("the filter runs"))) << said;
+    expect(eq(luban({"stop", "--now", "1"}).status, 0));
+    expect(reads("")) << "something of the git still runs: " << said;
+    static_cast<void>(works->wait());
+}};

@@ -112,9 +112,11 @@ private:
     std::string wrote_last(RunId id) const;
     Answer pause(RunId id, bool pause);
     Answer stop(RunId id, std::chrono::milliseconds grace);
-    // This program again, for whoever asked, with their streams, to its end.
-    Answer for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables = {});
-    Answer git(RunId id, const Json& with, Handles streams);
+    // This program again, for whoever asked, with their streams, to its end. `gone`: that nobody is there to have it
+    // any more, where it is to end with them: it is asked to, which ends what it started, and is ended if it does not.
+    Answer for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables = {},
+                             const std::function<bool()>& gone = {});
+    Answer git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams);
     Answer bring(RunId id, const Json& with, From from, Handles streams);
     Answer connect(RunId id, const Json& with, Handles& out);
 
@@ -649,10 +651,19 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
     return nothing();
 }
 
-Answer Manager::for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables) {
+Answer Manager::for_whoever_asked(std::vector<std::string> words, const Handles& streams, std::vector<std::pair<std::string, std::optional<std::string>>> variables,
+                                  const std::function<bool()>& gone) {
     const auto what    = words.front();
     auto       started = own_program(std::move(words), streams, std::move(variables));
     if (!started) return refused(what, std::format("cannot be started: {}", started.error()));
+    std::optional<Clock::time_point> asked;
+    while (gone) {
+        const auto ended = started->wait_for(50ms);
+        if (!ended) return Json{{"status", kFailed}};
+        if (*ended) return Json{{"status", (*ended)->shell_code()}};
+        if (!asked && gone()) started->terminate(), asked = Clock::now();
+        else if (asked && Clock::now() - *asked > kGrace) started->kill();
+    }
     const auto ended = started->wait();
     return Json{{"status", ended ? ended->shell_code() : kFailed}};
 }
@@ -670,14 +681,20 @@ Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
 }
 
 // git, where a run's directories are, for one that may not open them itself. Which words of git's these are is seen to
-// where it is started (luban.run.take).
-Answer Manager::git(RunId id, const Json& with, Handles streams) {
+// where it is started (luban.run.take). Started for a run, it ends with that run, and with whoever waits for it.
+Answer Manager::git(RunId id, const Json& with, From from, const xbus::Call& call, Handles streams) {
     std::vector<std::string> words {"__git", std::to_string(id)};
     words.append_range(with.value("words", std::vector<std::string>{}));
     // What the two sides of a fetch speak, which git says by this variable.
     std::vector<std::pair<std::string, std::optional<std::string>>> variables;
     if (const auto protocol = with.value("protocol", std::string{}); !protocol.empty()) variables.emplace_back("GIT_PROTOCOL", protocol);
-    return for_whoever_asked(std::move(words), streams, std::move(variables));
+    return for_whoever_asked(std::move(words), streams, std::move(variables), [this, from, &call] {
+        if (call.cancelled()) return true;
+        if (!from) return false;
+        const std::scoped_lock held{board_.lock};
+        const auto* asker = board_.table.find(*from);
+        return !asker || !asker->active();
+    });
 }
 
 // A connection to a host for a run whose environment names it, made by the program that has the network.
@@ -983,7 +1000,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         }
     }
     if (asked == "bring") return bring(id, with, from, call.take_handles());
-    if (asked == "git") return git(id, with, call.take_handles());
+    if (asked == "git") return git(id, with, from, call, call.take_handles());
     if (asked == "changes" || asked == "texts" || asked == "meet" || asked == "merge" || asked == "write") return files_.about(asked, id, with, from, call.take_handles());
     if (asked == "decide") return files_.decide(id, with);
     if (asked == "show") {
