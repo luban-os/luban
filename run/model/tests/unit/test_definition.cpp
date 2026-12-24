@@ -135,3 +135,20 @@ changes = "keep"
     expect(eq(said("[has]\nconnect = \"all\""), std::string{"connects to: all; "}));
     expect(eq(said("like = \"branch\"\n[has]\nconnect = \"all\""), std::string{}));
 }};
+
+// What would take long to look through is not looked through.
+UTest Definition__WhatIsTooLongIsRefused{"Definition.WhatIsTooLongIsRefused", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    const auto listing = [](std::size_t n) {
+        std::string out {"[has]\ncopies = ["};
+        for (std::size_t i = 0; i < n; ++i) out += std::format("\"~/{}\",", i);
+        return out + "]\n";
+    };
+    expect(read_definition(listing(1000), "x").has_value());
+    const auto many = read_definition(listing(1001), "x");
+    expect(fatal(!many.has_value()));
+    expect(eq(many.error().size(), 1uz) && many.error()[0].where.starts_with("has.copies") && many.error()[0].what.contains("at most 1000")) << many.error()[0].what;
+    const auto long_one = read_definition("# " + std::string(70'000, 'x'), "x");
+    expect(fatal(!long_one.has_value()));
+    expect(long_one.error()[0].what.contains("65536")) << long_one.error()[0].what;
+}};
+

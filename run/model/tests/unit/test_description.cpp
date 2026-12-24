@@ -1,5 +1,6 @@
 // What a run is asked for: read from a file, and decided by the first source that says it.
 import std;
+import luban.run.choice;
 import luban.run.description;
 import mcpplibs.mtest;
 
@@ -83,3 +84,22 @@ UTest Description__ANameIsAnAgents{"Description.ANameIsAnAgents", tag{"run"}, cl
     const auto fresh = described(std::vector<Source>{{"a", {.agent = true}}, {"b", {.as = "dev"}}});
     expect(fresh.agent.value && !fresh.as);
 }};
+
+UTest Description__ARequestThatIsTooLongIsRefused{"Description.ARequestThatIsTooLongIsRefused", tag{"run"}, clause{"RUN-DESCRIPTION"}, [] {
+    const auto refused = [](const Request& r) {
+        const auto read = read_request(to_json(r));
+        return read ? std::string{} : read.error();
+    };
+    Request r;
+    r.arguments.assign(kMostListed, "a");
+    expect(eq(refused(r), std::string{}));
+    r.arguments.emplace_back("a");
+    expect(refused(r).contains("`arguments` lists 1001 entries")) << refused(r);
+    r.arguments.clear();
+    r.through = {{.name = "one", .command = std::vector<std::string>(1001, "a")}};
+    expect(refused(r).contains("`through.command`")) << refused(r);
+    r.through.clear();
+    r.environment = Text{"wide.toml", std::string(kLongestText + 1, 'x')};
+    expect(refused(r).contains("`wide.toml` is 65537 bytes")) << refused(r);
+}};
+

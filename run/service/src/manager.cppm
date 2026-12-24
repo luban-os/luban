@@ -345,8 +345,10 @@ Answer Manager::explain(const Json& with, From from) {
     const auto request = read_request(with);
     if (!request) return refused("the question", request.error());
     return chosen(board_, *request, from).transform([&](Choice choice) {
-        const std::scoped_lock held{board_.lock};
-        choice.record.id = board_.table.next();    // the number it would have now
+        {
+            const std::scoped_lock held{board_.lock};
+            choice.record.id = board_.table.next();    // the number it would have now
+        }
         return explained(*request, choice, board_.home);
     });
 }

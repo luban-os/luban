@@ -92,7 +92,8 @@ time   = "2h"
 ```
 
 `luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
-at once, each with its line.
+at once, each with its line. A definition or a description of more than 64 KB, and a list of more than 1000 entries,
+the words of a program among them, is not taken.
 
 A file given to `--in` does not take the name of another environment: it is refused where it is called as a preset is, or
 as a file of `~/.luban/environments/` that says something else. A question about a run in it says that whoever asks has

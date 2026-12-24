@@ -99,7 +99,8 @@ Wants read_wants(Written& table) {
 
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name) {
     using namespace subos;
-    Written    file {toml};
+    if (toml.size() > kLongestText) return std::unexpected(Problems{{"size", std::format("is {} bytes: a definition of at most {} is read", toml.size(), kLongestText), {}}});
+    Written    file {toml, kMostListed};
     Definition out;
 
     out.like = file.word("like").value_or("confined");

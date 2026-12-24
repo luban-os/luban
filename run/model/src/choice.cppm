@@ -121,6 +121,21 @@ std::optional<Text> read_text(const Json& json, const char* name) {
     return Text{it->at("name").get<std::string>(), it->at("text").get<std::string>()};
 }
 
+// What of a request is longer than is looked through.
+std::optional<std::string> too_much(const Request& r) {
+    std::vector<std::pair<std::string_view, std::size_t>> lists {
+        {"arguments", r.arguments.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
+    for (const auto& one : r.through) lists.emplace_back("through.command", one.command.size());
+    for (const auto& [name, entries] : lists)
+        if (entries > kMostListed) return std::format("`{}` lists {} entries: at most {} are taken", name, entries, kMostListed);
+    std::vector<std::pair<std::string_view, std::size_t>> texts {{"otherwise", r.otherwise.size()}};
+    for (const auto* one : {&r.file, &r.environment, &r.definition})
+        if (*one) texts.emplace_back((*one)->name, (*one)->text.size());
+    for (const auto& [name, size] : texts)
+        if (size > kLongestText) return std::format("`{}` is {} bytes: at most {} are read", name, size, kLongestText);
+    return std::nullopt;
+}
+
 void name_the_file(Problems& wrong, std::string_view file, Problems found) {
     for (auto& p : found) wrong.push_back({std::format("{}: {}", file, p.where), std::move(p.what), std::move(p.help)});
 }
@@ -523,11 +538,13 @@ Json to_json(const Request& r) {
 
 std::expected<Request, std::string> read_request(const Json& json) {
     try {
-        return Request{.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
+        Request out {.path = json.at("path").get<std::string>(), .arguments = json.at("arguments").get<std::vector<std::string>>(),
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
                        .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
+        if (auto more = too_much(out)) return std::unexpected(std::move(*more));
+        return out;
     } catch (const Json::exception& e) {
         return std::unexpected(std::format("what was asked does not read: {}", e.what()));
     }

@@ -194,15 +194,30 @@ std::string line_of(const Record& r) {
 std::expected<Choice, Problems> chosen(const Board& board, const Request& request, From from) {
     // Beside the one that asks, or for a person: in no other's environment.
     const bool beside = !from || request.beside;
-    const std::scoped_lock held{board.lock};
-    const Record* asks = from ? board.table.find(*from) : nullptr;
+    // Choosing reads files, and what whoever asks has written: it holds nothing that others wait for. It is of the runs
+    // as each was when it was first looked at.
+    std::optional<Record>   asks;
+    std::vector<RunId>      mine;
+    std::map<RunId, Record> seen;
+    RunId                   id = 0;
+    {
+        const std::scoped_lock held{board.lock};
+        if (const auto* r = from ? board.table.find(*from) : nullptr) asks = *r;
+        if (from) mine = board.table.family(*from);
+        id = board.table.next();
+    }
     if (!beside && !asks) return refused(std::format("run {}", *from), "is ending, and starts nothing new");
-    const auto    mine = from ? board.table.family(*from) : std::vector<RunId>{};
-    auto choice = choose(board.home, request, {.id = board.table.next(), .parent = beside ? nullptr : asks, .asker = beside ? asks : nullptr, .run = [&](RunId id) {
-        return !from || std::ranges::contains(mine, id) ? board.table.find(id) : nullptr;
+    const Record* asked_in = asks ? &*asks : nullptr;
+    auto choice = choose(board.home, request, {.id = id, .parent = beside ? nullptr : asked_in, .asker = beside ? asked_in : nullptr, .run = [&](RunId other) -> const Record* {
+        if (from && !std::ranges::contains(mine, other)) return nullptr;
+        const std::scoped_lock held{board.lock};
+        const auto* r = board.table.find(other);
+        return r ? &seen.try_emplace(other, *r).first->second : nullptr;
     }});
-    if (choice && !beside)
+    if (choice && !beside) {
+        const std::scoped_lock held{board.lock};
         if (auto more = within_its_parents(board, *asks, *choice); !more.empty()) return std::unexpected(std::move(more));
+    }
     return choice;
 }
 
