@@ -208,7 +208,7 @@ std::expected<Versions::Working, Problems> Versions::working(RunId run, const st
         }
         const auto names = answer_of(body);
         for (std::size_t i = 0; names && i < names->size() && i < brought.size(); ++i)
-            if ((*names)[i] == at) work = scope->working(branch_of(run), taken(std::move(brought[i])));
+            if ((*names)[i].value("at", std::string{}) == at) work = scope->working(branch_of(run), taken(std::move(brought[i])));
     }
     if (!work) return wrong(at, work.error());
     const auto kept = hiding_.given(*scope, at, *work);

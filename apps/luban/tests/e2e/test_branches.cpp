@@ -515,6 +515,29 @@ UTest Branch__AProjectTooLargeToCopyIsKeptApart{"Branch.AProjectTooLargeToCopyIs
     expect(eq(p.text("many/3/800"), "mine\n") && eq(p.text("many/70/18000"), "18000\n"));
 }};
 
+// The service of versions ends when nobody asks it. A run that outlasts it holds such a branch still when its end comes, and
+// the next one is given the directory by whoever holds the run: what changed is known at once, and where nothing did nobody
+// is asked for a word.
+UTest Branch__ALargeOneThatOutlastsTheServiceIsKnown{"Branch.ALargeOneThatOutlastsTheServiceIsKnown", tag{"branch"}, clause{"RUN-BRANCH"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    if (!keeps_apart(luban.home.root)) skip("nothing keeps what is written to a directory apart from it here: every branch is a copy");
+    const Project p{luban.here / "app"};
+    for (int i = 0; i < 20'001; ++i) write(p.at / std::format("many/{}/{}", i / 256, i), std::format("{}\n", i));
+    for (const bool writes : {true, false}) {
+        const auto ready = luban.here / std::format("ready-{}", writes), enough = luban.here / std::format("enough-{}", writes);
+        Words steps {"say", luban::plain(ready.string()), ";", "await", luban::plain(enough.string())};
+        if (writes) steps.append_range(Words{";", "write", "many/0/7", "changed\n"});
+        RunId run = 0;
+        auto works = luban.start({"--branch"}, agent("does", steps), run, p.at);
+        expect(fatal(eventually([&] { return fs::exists(ready); }))) << read(luban.home.journal());
+        luban.end("versions");
+        write(enough, "");
+        expect(fatal(ended(luban, run)));
+        expect(eventually([&] { return outcome(luban, run) == (writes ? "undecided" : "none"); })) << outcome(luban, run);
+        if (writes) expect(eq(luban.of(run).branches.front().changed, std::optional{1ull}) && eq(changed(luban, run), Words{"changed many/0/7"}));
+    }
+}};
+
 // An agent another one asks for begins with what that one has now, and gives it back to it.
 UTest Branch__AnAgentsAgentBranchesFromIt{"Branch.AnAgentsAgentBranchesFromIt", tag{"branch"}, clause{"RUN-SUB-AGENT"}, [] {
     const Luban luban;
