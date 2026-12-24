@@ -40,3 +40,15 @@ UTest Places__WhatLooksAtARunFindsWhatItFinds{"Places.WhatLooksAtARunFindsWhatIt
     e.limits.time = std::chrono::seconds{5};
     expect(eq(to_read(r).limits.time->count(), 5));
 }};
+
+// What this program was given is at its own name, with nothing beneath it named: `/`, or where the system has none, what
+// its loader gives for one (`/etc` on Windows).
+UTest Places__ADirectoryIsOpenedByItsName{"Places.ADirectoryIsOpenedByItsName", tag{"run"}, clause{"RUN-CONFINED"}, [] {
+    int there = 0;
+    for (const std::string name : {"/", "/etc", "/usr"}) {
+        if (!std::filesystem::is_directory(name)) continue;
+        ++there;
+        expect(open_directory(name).valid()) << name;
+    }
+    expect(there > 0 && !open_directory("/there/is/none").valid() && !open_directory("").valid());
+}};

@@ -97,13 +97,6 @@ Handle only_read(const Handle& directory) {
     return Handle(static_cast<std::intptr_t>(out.h), kal::kind::dir);
 }
 
-Handle opened(const std::string& path) {
-    const auto name = kal::fs::locate(path.data(), path.size());
-    kal_dir directory {};
-    if (name.base.h == 0 || kal_fs_open_dir(name.base, path.data() + name.rest, path.size() - name.rest, &directory) != kal_ok) return {};
-    return Handle(static_cast<std::intptr_t>(directory.h), kal::kind::dir);
-}
-
 // The places of the environment, each a share, and the parts of them that are only read, each a share over its place;
 // in the order they are mounted in. The door is not among them: the machine has a luban of its own.
 std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, const Places& places) {
@@ -612,12 +605,12 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
             const auto& s = (*shared)[i];
             add(std::format("{}/{}", kShared, i), s.at, s.write, beneath(s.directory, "."));
         }
-        add(std::format("{}/first", kShared), first.string(), false, only_read(opened(first.string())));
+        add(std::format("{}/first", kShared), first.string(), false, only_read(open_directory(first.string())));
         std::vector<std::string> own {program_directory, fs::path{of.loader}.parent_path().string()};
         if (!cache.empty()) own.push_back(cache);
         // One that is no image needs what programs of this system need.
         if (!of.mvm_is_an_image) own.append_range(std::vector<std::string>{"/usr", "/lib", "/lib64", "/bin", "/etc"});
-        for (const auto& at : own) add(at, at, false, only_read(opened(at)));
+        for (const auto& at : own) add(at, at, false, only_read(open_directory(at)));
     }
     auto plan = subos::plan(outer, subos::abilities());
     if (!plan) return std::unexpected(std::move(plan.error()));
@@ -672,6 +665,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
         mine.h, [s = state.get()](std::string_view bytes) { static_cast<void>(write_all(s->logged(), bytes)); },
         [s = state.get()](std::string_view bytes) { s->door->hear(bytes); },
         [s = state.get()] {
+            s->door->close();
             const std::scoped_lock held{s->lock};
             s->over = true;
             s->changed.notify_all();
@@ -682,7 +676,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
 
     Machinery made_of {.kernel = kal_handle{kal::kind::file, kernel->handle()}, .files = kal_handle{kal::kind::file, initrd->handle()},
                        .processors = kal_handle{kal::kind::conn, providers.h}};
-    const auto root = only_read(opened(first.string()));
+    const auto root = only_read(open_directory(first.string()));
     made_of.shares.push_back({"first", false, kal_handle{kal::kind::dir, static_cast<std::uintptr_t>(root.value())}});
     for (const auto& s : *shared) made_of.shares.push_back({s.tag, s.write, kal_handle{kal::kind::dir, static_cast<std::uintptr_t>(s.directory.value())}});
     const auto memory = record.environment.limits.memory_bytes.value_or(kMemory);

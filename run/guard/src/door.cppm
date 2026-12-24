@@ -16,6 +16,8 @@ public:
     Door& operator=(const Door&) = delete;
     // What the control port said; it is not waited on.
     void hear(std::string_view bytes);
+    // Nothing more is said there: the machine is gone, and so is the luban in it for whoever waits for its answer.
+    void close();
 
 private:
     struct State;
@@ -27,9 +29,9 @@ private:
 module :private;
 
 import luban.run.home;
+import luban.run.places;
 import luban.run.wire;
 import openkal.conn;
-import openkal.fs;
 import openkal.types;
 
 namespace luban::run {
@@ -39,15 +41,11 @@ namespace {
 namespace fs = std::filesystem;
 
 std::optional<kal_conn> reach(const fs::path& directory) {
-    const auto text = directory.string();
-    const auto name = kal::fs::locate(text.data(), text.size());
-    kal_dir in {};
-    if (name.base.h == 0 || kal_fs_open_dir(name.base, text.data() + name.rest, text.size() - name.rest, &in) != kal_ok) return std::nullopt;
-    const kal_place at {sizeof(kal_place), in, kName.data(), kName.size(), nullptr};
+    const auto in = open_directory(directory.string());
+    if (!in.valid()) return std::nullopt;
+    const kal_place at {sizeof(kal_place), kal_dir{static_cast<std::uintptr_t>(in.value())}, kName.data(), kName.size(), nullptr};
     kal_conn out {};
-    const int e = kal_conn_open(kal::conn::messages_with_handles.bits, &at, &out);
-    kal::fs::close(in);
-    return e == kal_ok ? std::optional{out} : std::nullopt;
+    return kal_conn_open(kal::conn::messages_with_handles.bits, &at, &out) == kal_ok ? std::optional{out} : std::nullopt;
 }
 
 }  // namespace
@@ -60,7 +58,7 @@ struct Door::State {
             {
                 std::unique_lock held{lock};
                 changed.wait(held, [&] { return over || !heard.empty(); });
-                if (over) return;
+                if (over) return drop();
                 bytes = std::exchange(heard, {});
             }
             frames.feed(bytes);
@@ -127,13 +125,16 @@ Door::Door(fs::path directory, std::function<void(std::string)> tell) : state_(s
 }
 
 Door::~Door() {
+    close();
+    state_->passing.join();
+}
+
+void Door::close() {
     {
         const std::scoped_lock held{state_->lock};
         state_->over = true;
     }
     state_->changed.notify_all();
-    state_->passing.join();
-    state_->drop();
 }
 
 void Door::hear(std::string_view bytes) {

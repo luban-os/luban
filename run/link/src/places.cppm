@@ -46,6 +46,9 @@ void as_it_is_now(subos::Environment& environment, const Places& places);
 // What a run had of its own, removed.
 void forget_own(const Home& home, RunId run);
 
+// The directory of that name in the system; an invalid one where there is none that can be opened.
+Handle open_directory(const std::string& name);
+
 // The directory `path` beneath one, `.` for that itself, by names that are directories: no link is followed, also
 // when somebody changes the names meanwhile. `make`: those that are missing are made.
 Handle beneath(const Handle& directory, std::string_view path, bool make = false);
@@ -93,13 +96,6 @@ namespace luban::run {
 namespace {
 
 namespace fs = std::filesystem;
-
-Handle opened(const std::string& path) {
-    const auto name = kal::fs::locate(path.data(), path.size());
-    kal_dir directory {};
-    if (name.base.h == 0 || kal_fs_open_dir(name.base, path.data() + name.rest, path.size() - name.rest, &directory) != kal_ok) return {};
-    return Handle(static_cast<std::intptr_t>(directory.h), kal::kind::dir);
-}
 
 kal_dir directory_of(const Handle& handle) { return kal_dir{static_cast<std::uintptr_t>(handle.value())}; }
 
@@ -163,7 +159,7 @@ Handle apart(const Home& home, const Record& record, const std::string& director
     if (kal_fs_dir_apart == nullptr) return {};
     std::string name = directory;
     std::ranges::replace_if(name, [](char c) { return c == '/' || c == ':'; }, '-');
-    const auto base = opened(directory), kept = opened(made(home.own(record.shares.value_or(record.id)) / "apart" / name));
+    const auto base = open_directory(directory), kept = open_directory(made(home.own(record.shares.value_or(record.id)) / "apart" / name));
     kal_dir out {};
     if (!base.valid() || !kept.valid() || kal_fs_dir_apart(directory_of(base), directory_of(kept), &out) != kal_ok) return {};
     return Handle(static_cast<std::intptr_t>(out.h), kal::kind::dir);
@@ -220,16 +216,16 @@ fs::path empty_place(const Home& home, const Covers& covers, const subos::Place&
 Handle open_here(const Home& home, const Record& record, const Covers& covers, const subos::Place& place, Problems& notes) {
     if (source(place, kEmpty)) {
         static_cast<void>(made(home.versions()));
-        return opened(made(empty_place(home, covers, place)));
+        return open_directory(made(empty_place(home, covers, place)));
     }
-    if (source(place, kLubans)) return opened(made(home.door(record.id)));
-    if (const auto word = source(place, kOwn)) return opened(made(own_place(home, record, *word)));
-    if (const auto directory = source(place, kHost)) return opened(place.write ? made(*directory) : *directory);
+    if (source(place, kLubans)) return open_directory(made(home.door(record.id)));
+    if (const auto word = source(place, kOwn)) return open_directory(made(own_place(home, record, *word)));
+    if (const auto directory = source(place, kHost)) return open_directory(place.write ? made(*directory) : *directory);
     if (const auto directory = source(place, kApart)) {
         if (auto kept = apart(home, record, *directory); kept.valid()) return kept;
         notes.push_back({place.at, "cannot have what is written there kept apart, and can only be read", {}});
         kal_dir_rights only_read {.self_size = sizeof(kal_dir_rights), .flags = kal::fs::dir_read_only.bits};
-        const auto base = opened(*directory);
+        const auto base = open_directory(*directory);
         kal_dir    held {};
         if (base.valid() && kal_fs_dir_attenuate(directory_of(base), &only_read, &held) == kal_ok) return Handle(static_cast<std::intptr_t>(held.h), kal::kind::dir);
     }
@@ -279,7 +275,7 @@ Problems make_room(const Home& home, const Record& record) {
         const auto  word  = above ? source(*above, kOwn) : std::nullopt;
         const auto  room  = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, covers_of(home, record), *above)
                           : above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
-        if (!room.empty() && !beneath(opened(made(room)), *subos::below(p.at, above->at), true).valid())
+        if (!room.empty() && !beneath(open_directory(made(room)), *subos::below(p.at, above->at), true).valid())
             wrong.push_back({p.at, "has no place in the directory the run has of its own there: something else stands in the way", {}});
     }
     return wrong;
@@ -382,7 +378,7 @@ std::expected<Places, Problems> places_to_read(const Home& home, Outside& manage
     // A place within a cover is at a directory of that one.
     for (const auto& p : reading.places)
         if (const auto* above = around(reading.places, p); above && source(*above, kEmpty))
-            static_cast<void>(beneath(opened(made(empty_place(home, covers, *above))), *subos::below(p.at, above->at), true));
+            static_cast<void>(beneath(open_directory(made(empty_place(home, covers, *above))), *subos::below(p.at, above->at), true));
     return places;
 }
 
@@ -404,6 +400,15 @@ void as_it_is_now(subos::Environment& environment, const Places& places) {
         std::error_code ignored;
         return host && !fs::is_directory(std::format("{}/{}", *host, *subos::below(p.at, above->at)), ignored);
     });
+}
+
+Handle open_directory(const std::string& name) {
+    const auto at = kal::fs::locate(name.data(), name.size());
+    // One that this program was given is there itself, with nothing beneath it named.
+    const auto path = at.rest < name.size() ? std::string_view{name}.substr(at.rest) : std::string_view{"."};
+    kal_dir directory {};
+    if (name.empty() || at.base.h == 0 || kal_fs_open_dir(at.base, path.data(), path.size(), &directory) != kal_ok) return {};
+    return Handle(static_cast<std::intptr_t>(directory.h), kal::kind::dir);
 }
 
 Handle beneath(const Handle& directory, std::string_view path, bool make) {
@@ -433,7 +438,7 @@ Handle beneath(const Handle& directory, std::string_view path, bool make) {
 std::optional<std::string> end_of(const std::string& directory, std::string_view path, std::size_t most) {
     const auto slash = path.rfind('/');
     const auto name  = slash == path.npos ? path : path.substr(slash + 1);
-    const auto in    = beneath(opened(directory), slash == path.npos ? "." : path.substr(0, slash));
+    const auto in    = beneath(open_directory(directory), slash == path.npos ? "." : path.substr(0, slash));
     if (!in.valid()) return std::nullopt;
     const auto is_that = [&](const std::optional<kal_node_info>& node, const std::optional<kal_node_info>& other) {
         return node && other && node->kind == kal_node_file && std::ranges::equal(node->identity, other->identity);
@@ -458,7 +463,7 @@ std::optional<std::string> end_of(const std::string& directory, std::string_view
 
 void forget_own(const Home& home, RunId run) {
     const auto at = home.run(run).string();
-    if (const auto above = opened(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
+    if (const auto above = open_directory(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
 }
 
 Problems notes_of(const subos::Plan& plan) {

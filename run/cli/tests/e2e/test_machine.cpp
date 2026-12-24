@@ -292,7 +292,28 @@ UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"mac
         const auto done = me({verb, number});
         expect(eq(done.status, 0) && eq(me.of(counting).state, state)) << verb << done.err;
     }
-    expect(eq(me({"stop", number}).status, 0) && ended(me, counting));
+    const auto stopped = me({"stop", number});
+    expect(eq(stopped.status, 0) && ended(me, counting)) << stopped.out << stopped.err << me({"show", number}).out;
+    static_cast<void>(works.wait());
+}};
+
+// A machine that is ended from outside, with no word to the programs in it, is over at once: nobody waits for what they
+// would have said.
+UTest Machine__OneThatIsEndedOutrightIsOver{"Machine.OneThatIsEndedOutrightIsOver", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
+    const Anywhere me;
+    auto  there = me;
+    there.here  = me.project;
+    RunId counting = 0;
+    auto  works  = there.start({"--in", "box"}, agent("count", {"tally"}), counting);
+    const auto number = std::to_string(counting);
+    // Once its program has started its guard waits for how that ends.
+    expect(fatal(eventually([&] { return read(me.home.run(counting) / "machine/log").contains("first program after"); })));
+    std::this_thread::sleep_for(1s);
+    const auto began  = std::chrono::steady_clock::now();
+    const auto said   = me({"stop", "--now", number});
+    const auto took   = std::chrono::steady_clock::now() - began;
+    expect(eq(said.status, 0) && eq(me.of(counting).state, State::ended)) << said.out << said.err;
+    expect(took < 4s) << std::chrono::duration_cast<std::chrono::milliseconds>(took).count() << " ms";
     static_cast<void>(works.wait());
 }};
 

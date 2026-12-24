@@ -153,6 +153,12 @@ std::mutex& Versions::one_at_a_time(const std::string& at) {
     return looking_[at];
 }
 
+// The directory of that name in the system.
+xfs::Result<xfs::Directory> named_directory(std::string_view name) {
+    const auto at = kal::fs::locate(name.data(), name.size());
+    return xfs::open_directory(at.base, name.substr(at.rest));
+}
+
 // The name a directory has in the system; none where the handle is all there is of it.
 std::optional<std::string> own_name(kal_dir directory) {
     std::string name(32 * 1024, '\0');
@@ -218,13 +224,10 @@ std::expected<xfs::Version, Problems> Versions::began_with(xfs::Scope& scope, Ru
 
 // The directory a person has, as a version.
 std::expected<xfs::Version, Problems> Versions::recorded(xfs::Scope& scope, const std::string& at, std::string label, Json* notes) {
-    const auto name = kal::fs::locate(at.data(), at.size());
-    kal_dir directory {};
-    if (name.base.h == 0 || kal_fs_open_dir(name.base, at.data() + name.rest, at.size() - name.rest, &directory) != kal_ok)
-        return refused(at, "cannot be opened");
-    const xfs::Directory from {directory};
+    const auto from = named_directory(at);
+    if (!from) return wrong(at, from.error());
     const std::scoped_lock one{one_at_a_time(at)};
-    auto now = scope.record(from.get(), std::move(label));
+    auto now = scope.record(from->get(), std::move(label));
     if (!now) return wrong(at, now.error());
     if (notes) *notes = to_json(now->notes);
     return std::move(now->version);
@@ -351,8 +354,7 @@ Answer Versions::derive(const Question& q, Handles&, Handles& out) {
         scope = scope_of(p.at, q.run, as_it_is);
         if (!scope) return wrong(p.at, scope.error());
         if (!work) {
-            const auto where = kal::fs::locate(p.at.data(), p.at.size());
-            auto       from  = owner ? xfs::open_directory(owner->directory(), "") : xfs::open_directory(where.base, std::string_view{p.at}.substr(where.rest));
+            const auto from = owner ? xfs::open_directory(owner->directory(), "") : named_directory(p.at);
             if (!from) return wrong(p.at, from.error());
             if (auto kept = scope->keep(name, begin->version); !kept) return wrong(p.at, kept.error());
             auto made = scope->derive(begin->version, name, {.unseen = p.hidden, .read_only = p.read_only, .only = {}}, from->get());
@@ -711,8 +713,7 @@ Answer Versions::write(const Question& q, Handles&, Handles&) {
         own = std::move(*work);
         hiding_.hand_on(q.run, *q.of, at, [&](const std::string& path) { return xfs::read_text(own->directory(), path).value_or(""); });
     } else {
-        const auto name = kal::fs::locate(at.data(), at.size());
-        auto       to   = xfs::open_directory(name.base, std::string_view{at}.substr(name.rest));
+        auto to = named_directory(at);
         if (!to) return wrong(at, to.error());
         theirs = std::move(*to);
     }
@@ -834,8 +835,7 @@ std::expected<void, std::string> keep_versions(const Home& home, Over& over) {
     const auto at = home.versions().string();
     std::error_code ec;
     std::filesystem::create_directories(home.versions(), ec);
-    const auto name = kal::fs::locate(at.data(), at.size());
-    auto directory  = xfs::open_directory(name.base, std::string_view{at}.substr(name.rest));
+    const auto directory = named_directory(at);
     if (!directory) return std::unexpected(directory.error().what);
     auto store = xfs::Store::open(directory->get());
     if (!store) return std::unexpected(std::format("the versions cannot be opened: {}", store.error().what));

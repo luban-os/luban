@@ -48,7 +48,6 @@ import luban.subos.core;
 import luban.subos.core.path;
 import luban.xbus.node;
 import openkal.types;
-import openkal.fs;
 import mcpplibs.os.dirs;
 import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
@@ -361,11 +360,7 @@ public:
     std::string joined() const { return at_ + "/joined"; }
     Handles handle() const {
         Handles out;
-        const auto path = joined();
-        const auto name = kal::fs::locate(path.data(), path.size());
-        kal_dir d {};
-        if (name.base.h != 0 && kal_fs_open_dir(name.base, path.data() + name.rest, path.size() - name.rest, &d) == kal_ok)
-            out.emplace_back(static_cast<std::intptr_t>(d.h), kal::kind::dir);
+        if (auto directory = open_directory(joined()); directory.valid()) out.push_back(std::move(directory));
         return out;
     }
 
