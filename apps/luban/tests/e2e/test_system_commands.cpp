@@ -512,6 +512,11 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(eq(read(me.home.root / "precious"), "precious"));
     expect(eq(other({"run", "box", "--", "one", "--mtest-child", "exit", "5"}).status, 5) && eq(other.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@2"));
     for (const auto& left : fs::directory_iterator{other.home.systems()}) expect(!left.path().filename().string().starts_with("carried-")) << left.path().string();
+    // So it has no index of its own, and what is carried on from it says what that means. Where one is, nothing is said.
+    const auto without = other({"export", "box", (temp_dir() / "without.luban").string()});
+    const auto with    = me({"export", "box", (temp_dir() / "with.luban").string()});
+    expect(eq(without.status, 0) && without.err.contains("only where there is a network")) << without.err;
+    expect(eq(with.status, 0) && !with.err.contains("only where there is a network")) << with.err;
 
     // Where an import fails, what it brought goes with it.
     const Owner third;

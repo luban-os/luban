@@ -36,7 +36,9 @@ a package or an index under a name that no package or index of a store has.
 
 The packages it brings go into the store all your systems share, and a system made later is built from them where it
 wants the same ones. The question says how many of them are not here yet. An index that was not here before is removed
-once the system is made. Where the import fails, everything it brought is removed.
+once the system is made. Where the import fails, everything it brought is removed. A system that was imported with no
+network has no index until there is one: it runs, and a `.luban` file exported from it meanwhile makes a system only
+where there is a network.
 
 ## For others
 

@@ -225,7 +225,11 @@ std::expected<Portable, Problems> write_portable(const Systems& systems, const s
         if (const auto wrong = not_carried("payloads/" + p.name, true)) return no(p.name, "is no name a store has for a package and its version", std::format("luban status {} --check", name));
         if (auto done = add(p.here, "payloads/" + p.name); !done) return no(p.name, done.error());
     }
-    for (const auto& [index, at] : indexes_of(domain))
+    const auto indexes = indexes_of(domain);
+    // One that was imported with no network has none of luban's until there is one, and the file is made into a system only there.
+    if (tell && std::ranges::none_of(indexes, [](const auto& one) { return one.first == "xim-pkgindex"; }))
+        tell({.kind = Progress::Kind::note, .text = "there is no package index here to carry: this file makes a system only where there is a network"});
+    for (const auto& [index, at] : indexes)
         if (auto done = add(at, "index/" + index, {.without = {}, .never = ".git"}); !done) return no(std::format("the index {}", index), done.error());
     if (auto done = read_modes(all, over); !done) return no(std::format("the system {}", name), done.error());
 
