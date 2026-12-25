@@ -3,12 +3,26 @@
 import std;
 import luban.test;
 import mcpplibs.mtest;
+import mcpplibs.os.channel;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
 using namespace testing;
+
+// As `luban help --json | head -c 1` has it: whoever reads has gone before all of it was written.
+UTest Run__OutputThatNobodyReadsIsNoError{"Run.OutputThatNobodyReadsIsNoError", tag{"run"}, clause{"RUN-HELP"}, [] {
+    const Luban luban;
+    auto pipe = os::channel::stream::pipe();
+    expect(fatal(pipe.has_value()));
+    pipe->first.close();
+    auto how = luban.how({"help", "--json"});
+    how.out_stream = &pipe->second;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value()));
+    expect(eq(done->status.shell_code(), 1) && done->err.empty()) << done->err;
+}};
 
 UTest Run__AProgramIsRunAsItIsTyped{"Run.AProgramIsRunAsItIsTyped", tag{"run"}, clause{"RUN-START"}, [] {
     const Luban luban;
