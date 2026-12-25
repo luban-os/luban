@@ -79,8 +79,15 @@ struct Answering {
     std::string place(const fs::path& given) const {
         if (!fs::exists(domain / ".xlings-domain.json")) return "domain ownership must be a readable regular file";
         const bool had = fs::exists(domain / "data/xpkgs/xim-x-shell");
-        for (const auto& [from, to] : {std::pair{"payloads", "data/xpkgs"}, std::pair{"index", "data"}})
-            for (const auto& one : fs::directory_iterator{given / from}) fs::copy(one.path(), domain / to / one.path().filename(), fs::copy_options::recursive | fs::copy_options::copy_symlinks | fs::copy_options::skip_existing);
+        // What is there stays: a package by its version, an index by its name.
+        const auto put = [](const fs::path& from, const fs::path& to) {
+            if (fs::exists(to)) return;
+            fs::create_directories(to.parent_path());
+            fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks);
+        };
+        for (const auto& package : fs::directory_iterator{given / "payloads"})
+            for (const auto& version : fs::directory_iterator{package.path()}) put(version.path(), domain / "data/xpkgs" / package.path().filename() / version.path().filename());
+        for (const auto& index : fs::directory_iterator{given / "index"}) put(index.path(), domain / "data" / index.path().filename());
         return !had && read(domain / "data/xpkgs/xim-x-shell/1/.xpkg-install.json").contains("registered") ? "download failed" : "";
     }
 
@@ -213,7 +220,7 @@ struct Owner : Person {
     }
     // Whether nothing at all is left of one of that name.
     bool nothing_of(const std::string& name) const {
-        for (const auto& there : {domain / "subos" / name, domain / "subos" / std::format(".unfinished-{}-7", name), xlings / "config/subos" / name, domain / "config/subos" / name, home.systems() / (name + ".json"), home.systems() / (name + ".lock")})
+        for (const auto& there : {domain / "subos" / name, domain / "subos" / std::format(".unfinished-{}-7", name), xlings / "config/subos" / name, domain / "config/subos" / name, home.systems() / (name + ".json"), home.systems() / (name + ".lock"), home.systems() / (name + ".making")})
             if (fs::exists(there)) return false;
         return true;
     }
@@ -472,6 +479,8 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(fatal(eq(me({"new", "box", "--edition", "tiny", "--user", "ann", "--no-password", "--xpkg", "xim:one"}).status, 0)));
     lives_in(me.root("box"), "box");
     const auto were = state(me.root("box"), "box");
+    write(me.home.root / "precious", "precious");
+    fs::create_symlink(me.home.root / "precious", me.domain / "data/xpkgs/xim-x-shell/1/.xpkg-install.json.new");
     const auto told = me.told({"export", "box", file.string()});
     expect(fatal(fs::exists(file))) << told.dump();
     expect(told["next"].dump().contains("import") && eq(me({"export", "box", file.string()}).status, 1) && !fs::exists(file.string() + ".partial"));
@@ -481,19 +490,32 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     write(other.xlings / "without-network", "");
     const auto asks = other({"import", file.string()});
     expect(eq(asks.status, 1) && asks.out.contains("xim:one@1") && asks.err.contains("nobody at this terminal") && !fs::exists(other.root("box"))) << asks.out << asks.err;
+    // What it brings that is not here yet is used by the systems made later: that is said before anything is agreed to.
+    expect(asks.out.contains("1 of them is not here yet") && other({"import", file.string(), "--json"}).out.contains("1 package of it is not here yet")) << asks.out;
     const auto made = other({"import", file.string(), "--yes"});
     expect(fatal(eq(made.status, 0))) << made.out << made.err;
     const auto are = state(other.root("box"), "box");
     for (const auto& [at, is] : were) expect(are.contains(at) && are.at(at) == is) << at << is << (are.contains(at) ? are.at(at) : " is not there");
     expect(eq(are.size(), were.size())) << (are | std::views::keys | std::views::join_with('\n') | std::ranges::to<std::string>());
-    expect(read(other.root("box") / "etc/machine-id") != "of this one\n" && !fs::exists(other.domain / "data/xim-pkgindex/.git") && fs::exists(other.domain / "data/xim-pkgindex/pkgs/shell"));
+    // The index that came with it was not here, and is none that later systems are made from; the packages stay.
+    expect(read(other.root("box") / "etc/machine-id") != "of this one\n" && !fs::exists(other.domain / "data/xim-pkgindex") && fs::exists(other.domain / "data/xpkgs/xim-x-shell/1/bin/tool"));
+    // What a package says of itself is taken in that package alone.
+    expect(eq(read(me.home.root / "precious"), "precious"));
     expect(eq(other({"run", "box", "--", "one", "--mtest-child", "exit", "5"}).status, 5) && eq(other.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@2"));
     for (const auto& left : fs::directory_iterator{other.home.systems()}) expect(!left.path().filename().string().starts_with("carried-")) << left.path().string();
 
-    // Beside the one it was, by another name: what in it names itself names the new one.
+    // Where an import fails, what it brought goes with it.
+    const Owner third;
+    write(third.xlings / "fetches-nothing", "");
+    const auto failed = third({"import", file.string(), "--yes"});
+    expect(eq(failed.status, 1) && third.nothing_of("box") && !fs::exists(third.domain / "data/xpkgs/xim-x-shell") && !fs::exists(third.domain / "data/xim-pkgindex")) << failed.err;
+
+    // Beside the one it was, by another name: what in it names itself names the new one. Nothing of it is new here.
+    expect(!me({"import", file.string(), "--name", "twin"}).out.contains("not here yet"));
     const auto twin = me({"import", file.string(), "--yes", "--name", "twin"});
     expect(eq(me({"import", file.string(), "--yes"}).status, 1) && eq(twin.status, 0)) << twin.err;
     expect(state(me.root("twin"), "twin") == were && eq(fs::read_symlink(me.root("twin") / "etc/own").string(), "/xlings/subos/twin/root/usr/bin/tool"));
+    expect(fs::exists(me.domain / "data/xim-pkgindex/pkgs/shell"));
 
     // One that somebody made to do harm leaves nothing.
     std::ofstream out{temp_dir() / "bad.luban", std::ios::binary | std::ios::trunc};
@@ -612,6 +634,42 @@ UTest SystemCommands__AnExportTouchesOnlyWhatItMakes{"SystemCommands.AnExportTou
     }
     expect(eq(me({"stop", "box", "--now"}).status, 0) && ended(me, in));
     expect(eq(me({"export", "box", (temp_dir() / "free.luban").string()}).status, 0) && !fs::exists(temp_dir() / "free.luban.partial"));
+}};
+
+UTest SystemCommands__OneThatWasNotFinishedSaysSo{"SystemCommands.OneThatWasNotFinishedSaysSo", tag{"system"}, clause{"SYSTEM-MAKE"}, clause{"SYSTEM-REMOVE"}, [] {
+    const Owner me;
+    me.makes("box");
+    // As `new` leaves it when it is ended: whole to look at, and said to be in the making.
+    write(me.home.systems() / "box.making", "{}");
+    for (const auto& words : {Words{"ls"}, {"status", "box"}}) expect(me(words).out.contains("was not finished") || me(words).err.contains("was not finished")) << words.front() << me(words).out << me(words).err;
+    for (const auto& words : {Words{"status", "box"}, {"new", "box", "--edition", "tiny"}, {"upgrade", "box"}, {"rollback", "box"}, {"export", "box", (temp_dir() / "box.tar").string()}, {"run", "box", "--", "tool", "--mtest-child", "exit", "0"}, {"enter", "box"}}) {
+        const auto said = me(words);
+        expect(said.status != 0 && said.err.contains("was not finished") && said.err.contains("luban rm box")) << words.front() << said.status << said.out << said.err;
+    }
+    expect(!fs::exists(temp_dir() / "box.tar"));
+    const auto gone = me({"rm", "box"});
+    expect(eq(gone.status, 0) && me.nothing_of("box")) << gone.err;
+
+    // While one is made it says so beside its lock, and is not said to be unfinished.
+    write(me.xlings / "waits", "");
+    Said made;
+    std::jthread makes {[&] { made = me({"new", "two", "--edition", "tiny"}); }};
+    expect(eventually([&] { return fs::exists(me.home.systems() / "two.making"); }));
+    expect(!me({"ls"}).out.contains("was not finished"));
+    makes.join();
+    expect(eq(made.status, 0) && !fs::exists(me.home.systems() / "two.making")) << made.err;
+
+    // One that was ended before there was anything of it, an import: what it brought is taken back before anything else is made.
+    const auto data = me.domain / "data";
+    write(data / "xpkgs/xim-x-left/1/file", "x"), write(data / "left-index/pkgs/x", "x");
+    write(me.home.systems() / "gone.making", R"({"brought": ["xpkgs/xim-x-left/1", "left-index"]})");
+    expect(me({"ls"}).out.contains("gone"));
+    me.makes("three");
+    expect(!fs::exists(data / "xpkgs/xim-x-left") && !fs::exists(data / "left-index") && fs::exists(data / "xpkgs/xim-x-shell/1"));
+    // And by `rm`, where that comes first.
+    write(data / "xpkgs/xim-x-left/1/file", "x");
+    write(me.home.systems() / "gone.making", R"({"brought": ["xpkgs/xim-x-left/1"]})");
+    expect(eq(me({"rm", "gone"}).status, 0) && !fs::exists(data / "xpkgs/xim-x-left") && me.nothing_of("gone"));
 }};
 
 UTest SystemCommands__ADriveIsWrittenOverWhenItIsMeant{"SystemCommands.ADriveIsWrittenOverWhenItIsMeant", tag{"system"}, clause{"SYSTEM-WRITE"}, clause{"SYSTEM-ASK"}, [] {

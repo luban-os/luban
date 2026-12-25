@@ -56,7 +56,7 @@ private:
         if (!medium) return no("nothing was written", medium.error());
         if (fs::exists(fs::symlink_status(to, none))) return refused(at, "is there, and stays as it is");
         if (!fs::is_directory(to.parent_path(), none)) return refused(plain(to.parent_path().string()), "is no directory");
-        if (const auto still = nothing_runs_in(name); !still) return no("nothing was written", still.error());
+        if (const auto still = ready_to_be_read(name); !still) return no("nothing was written", still.error());
         const auto written = *form == Form::portable ? carried_whole(name, to) : made_plain(name, *medium);
         if (!written) return no("nothing was written", written.error());
 
@@ -89,8 +89,10 @@ private:
         return out;
     }
 
-    // A system's files are read one after another: what runs there could put another thing at a name between looking at it and reading it.
-    std::expected<void, Problems> nothing_runs_in(const std::string& name) const {
+    // One that was not finished is not whole. And a system's files are read one after another: what runs there could put another thing at
+    // a name between looking at it and reading it.
+    std::expected<void, Problems> ready_to_be_read(const std::string& name) const {
+        if (not_finished(home_.systems(), name)) return std::unexpected(Problems{unfinished(name)});
         const auto runs = runs_in(name);
         if (!runs) return std::unexpected(runs.error());
         if (runs->empty()) return {};
@@ -134,12 +136,18 @@ private:
         if (!what) return no("nothing was made", what.error());
         const auto name = t_.value("--name").value_or(what->name);
         if (const auto can = Systems::can_be_called(name); !can) return no("nothing was made", {can.error()});
+        if (not_finished(home_.systems(), name)) return no("nothing was made", {unfinished(name)});
         if (System::there(systems_.xlings().directory(), name)) return no("nothing was made", {{std::format("the system {}", name), "is there already", "--name <another>"}});
-        // Its programs are whatever the file says: nothing else vouches for them.
+        // Its programs are whatever the file says: nothing else vouches for them. Those that are not here yet go where all systems have
+        // theirs, and are then used by the systems made later.
         if (!t_.has("--yes")) {
-            if (t_.json()) return no("nothing was made", {{plain(file.string()), "carries programs from elsewhere, and is to be agreed to", "--yes"}});
-            table({{"system", name}, {"made from", std::format("{} ({})", what->lineage.title(), what->lineage.layers.front().ref)}, {"holds", std::format("{}, {}", count(what->files, "file"), bytes(fs::file_size(file, none)))},
-                   {"packages", std::format("{}: {}", what->packages.size(), what->packages | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>())}});
+            const auto fresh = systems_.not_here(what->payloads).size();
+            const auto more  = fresh == 0 ? std::string{} : std::format(": {} of it {} not here yet, and {} then used by the systems you make later", count(fresh, "package"), fresh == 1 ? "is" : "are", fresh == 1 ? "is" : "are");
+            if (t_.json()) return no("nothing was made", {{plain(file.string()), "carries programs from elsewhere" + more + "; it is to be agreed to", "--yes"}});
+            std::vector<std::vector<std::string>> rows {{"system", name}, {"made from", std::format("{} ({})", what->lineage.title(), what->lineage.layers.front().ref)}, {"holds", std::format("{}, {}", count(what->files, "file"), bytes(fs::file_size(file, none)))},
+                                                        {"packages", std::format("{}: {}", what->packages.size(), what->packages | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>())}};
+            if (fresh != 0) rows.push_back({"new here", std::format("{} with what they need, {} of them {} not here yet: later systems use {}", count(what->payloads.size(), "package"), fresh, fresh == 1 ? "is" : "are", fresh == 1 ? "it" : "them")});
+            table(rows);
             const auto yes = agreed_here("Its programs are as this file has them. Take it, where you trust whoever gave it to you?");
             if (!yes) return no("nothing was made", {{plain(file.string()), "carries programs from elsewhere, and there is nobody at this terminal to agree to them", "--yes"}});
             if (!*yes) return kNo;
@@ -189,7 +197,7 @@ private:
         if (form != Form::disk && form != Form::disc) return refused({{plain(file.string()), "is not written to a drive as it is", "luban export <system> <name>.img"}});
         if (!image && !System::there(systems_.xlings().directory(), source)) return refused({{source, "is no file and none of your systems", "luban ls"}});
         if (!image)
-            if (const auto still = nothing_runs_in(source); !still) return refused(still.error());
+            if (const auto still = ready_to_be_read(source); !still) return refused(still.error());
         for (const auto* of_a_system : {"--kernel", "--size"})
             if (image && t_.has(of_a_system)) return refused({{of_a_system, std::format("is for a system, and {} is an image already", source), {}}});
         const auto larger = [&](std::uint64_t size) { return Problems{{drive->device, std::format("has {}, and {} is {}", bytes(drive->bytes), source, bytes(size)), {}}}; };

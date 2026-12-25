@@ -493,6 +493,7 @@ private:
             wrong_.push_back({std::move(where), std::move(what), std::move(help)});
             return std::nullopt;
         };
+        if (not_finished(home_.systems(), *name)) return wrong_.push_back(unfinished(*name)), std::nullopt;
         auto system = System::named(installed.directory(), *name);
         if (!system) return wrong_.push_back(system.error()), std::nullopt;
         if (e.isolation == subos::Isolation::agreed)

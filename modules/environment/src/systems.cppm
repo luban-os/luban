@@ -61,6 +61,12 @@ private:
     std::vector<Part> parts_;                 // its root first, then what lies over a part of one before it
 };
 
+// While a system is made this lies beside its lock, in `kept`, luban's own directory for systems. Where it is there and nobody holds the
+// lock, the making was not finished: nothing runs in such a system, and `luban rm` removes it.
+std::filesystem::path making_of(const std::filesystem::path& kept, std::string_view name);
+bool                  not_finished(const std::filesystem::path& kept, std::string_view name);
+subos::Problem        unfinished(std::string_view name);    // what is said of it then
+
 // Directories a run has of its own there, empty at its start: what is of the moment.
 inline constexpr std::array<std::string_view, 3> kOwnInSystem {"/run", "/tmp", "/var/tmp"};
 // And those a machine makes, in its memory.
@@ -74,6 +80,7 @@ module :private;
 
 import luban.home;
 import luban.subos.core.path;
+import mcpplibs.os.fs;
 
 namespace luban {
 
@@ -118,6 +125,17 @@ std::vector<std::string> split(std::string_view text, char at) {
 }
 
 }  // namespace
+
+fs::path making_of(const fs::path& kept, std::string_view name) { return kept / (std::string{name} + ".making"); }
+
+bool not_finished(const fs::path& kept, std::string_view name) {
+    std::error_code none;
+    if (!a_name(std::string{name}) || !fs::exists(making_of(kept, name), none)) return false;
+    // Whoever makes it holds the lock from before this is written until after it is gone.
+    return mcpplibs::os::fs::lock::acquire(kept / (std::string{name} + ".lock"), mcpplibs::os::fs::lock::kind::shared, false).has_value();
+}
+
+subos::Problem unfinished(std::string_view name) { return {std::format("the system {}", name), "was not finished when it was made: nothing runs in it", std::format("luban rm {}", name)}; }
 
 bool System::there(const std::string& xlings, const std::string& name) {
     std::error_code none;

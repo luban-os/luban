@@ -22,6 +22,7 @@ struct Portable {
     std::string              name;
     Lineage                  lineage;
     std::vector<std::string> packages;    // all that are in it, by their whole names
+    std::vector<std::string> payloads;    // those it carries the files of, `xim-x-glibc/2.44.3`
     std::size_t              files { 0 };
     // One that was written before there were environments a person writes: what was settled of it.
     Json                     settings = Json::object(), policy = Json::object();
@@ -253,12 +254,15 @@ std::expected<Portable, Problems> read_portable(const fs::path& file, std::stop_
     if (!reader) return no(where, reader.error());
     std::optional<Portable> out;
     std::size_t             files = 0;
+    std::set<std::string>   payloads;
     for (;;) {
         if (over.stop_requested()) return no(where, std::string{kNoMore});
         const auto e = reader->next();
         if (!e) return no(where, e.error());
         if (!*e) break;
         if (const auto why = not_carried((*e)->at, (*e)->kind == Entry::Kind::directory)) return no(where, *why, std::string{kNotExported});
+        if (const std::string_view at {(*e)->at}; at.starts_with("payloads/"))
+            if (const auto one = at.find('/', std::string_view{"payloads/"}.size()); one != at.npos) payloads.emplace(at.substr(9, std::min(at.find('/', one + 1), at.size()) - 9));
         if ((*e)->at != "manifest.json") {
             ++files;
             continue;
@@ -273,6 +277,7 @@ std::expected<Portable, Problems> read_portable(const fs::path& file, std::stop_
     if (!out) return no(where, "does not say what it is, and is no system that was exported");
     if (out->lineage.layers.empty() || !out->lineage.base()) return no(where, "is made from none of luban's editions");
     out->files = files;
+    out->payloads.assign(payloads.begin(), payloads.end());
     return std::move(*out);
 }
 

@@ -93,6 +93,8 @@ public:
     // To that generation, or to the one before; which it was and which it is.
     std::expected<std::pair<int, int>, Problems> go_back(const std::string& name, std::optional<int> to) const;
     std::expected<void, Problems> remove(const std::string& name) const;
+    // Of these packages, `xim-x-glibc/2.44.3`, those that are not yet where all systems of this person have theirs.
+    std::vector<std::string> not_here(std::span<const std::string> packages) const;
     // What of it cannot be had again: the files of whoever worked in it, and their bytes.
     std::pair<std::size_t, std::uintmax_t> holds(const std::string& name) const;
 
@@ -113,6 +115,13 @@ private:
     std::string                     successor_of(const System& system) const;
     std::set<std::filesystem::path> left_over(const std::string& name) const;
     std::vector<std::filesystem::path> homes() const;
+    // Where all systems of this person have their packages and the indexes that name them.
+    std::filesystem::path           data() const;
+    // By their names beneath that, `xpkgs/xim-x-glibc/2.44.3` or `xim-pkgindex`: what a directory of carried things has that is not there.
+    std::vector<std::string>        brought_by(const std::filesystem::path& carried) const;
+    void                            take_back(std::span<const std::string> brought) const;
+    void                            sweep() const;    // of makings that were not finished
+    bool                            gone(const std::string& name, const std::set<std::filesystem::path>& were) const;
     void                            clear(const std::string& name, const std::set<std::filesystem::path>& were) const;
 
     Home   home_;
@@ -330,6 +339,7 @@ Json Systems::owners_file(const System& system) {
 }
 
 std::expected<System, Problems> Systems::named(const std::string& name) const {
+    if (not_finished(home_.systems(), name)) return std::unexpected(Problems{unfinished(name)});
     return System::named(xlings_.directory(), name).transform_error([](const subos::Problem& p) { return Problems{p}; });
 }
 
@@ -341,11 +351,18 @@ std::vector<std::string> Systems::names() const {
     for (const auto& home : homes)
         for (fs::directory_iterator it {home / "subos", none}, end; !none && it != end; it.increment(none))
             if (const auto name = it->path().filename().string(); System::there(xlings_.directory(), name)) out.insert(name);
+    // One that was not finished is there as far as that says so, whatever there is of it.
+    for (fs::directory_iterator it {home_.systems(), none}, end; !none && it != end; it.increment(none))
+        if (const auto name = it->path().stem().string(); it->path().extension() == ".making" && not_finished(home_.systems(), name)) out.insert(name);
     return {out.begin(), out.end()};
 }
 
 std::expected<Standing, subos::Problem> Systems::standing(const std::string& name) const {
     Standing out {.name = name};
+    if (not_finished(home_.systems(), name)) {
+        out.wrong = unfinished(name);
+        return out;
+    }
     const auto system = System::named(xlings_.directory(), name);
     if (!system) {
         if (!System::there(xlings_.directory(), name)) return std::unexpected(system.error());
@@ -396,6 +413,7 @@ std::expected<Plan, Problems> Systems::plan(const Wanted_system& wanted) const {
     if (const auto can = can_be_made(); !can) return std::unexpected(Problems{can.error()});
     if (const auto can = can_be_called(wanted.name); !can) return std::unexpected(Problems{can.error()});
     std::error_code none;
+    if (not_finished(home_.systems(), wanted.name)) return std::unexpected(Problems{unfinished(wanted.name)});
     if (System::there(xlings_.directory(), wanted.name) || fs::exists(fs::path{xlings_.directory()} / "subos" / wanted.name, none))
         return no(std::format("the system {}", wanted.name), "is there already", std::format("luban rm {}", wanted.name));
 
@@ -484,23 +502,94 @@ void Systems::clear(const std::string& name, const std::set<fs::path>& were) con
     for (const auto* kept : {".json", ".lock"}) fs::remove(home_.systems() / (name + kept), none);
 }
 
+bool Systems::gone(const std::string& name, const std::set<fs::path>& were) const {
+    std::error_code none;
+    const fs::path  xlings {xlings_.directory()};
+    if (System::there(xlings_.directory(), name) || fs::exists(xlings / "subos" / name, none)) return false;
+    for (const auto& home : homes())
+        if (fs::exists(home / "config/subos" / name, none)) return false;
+    return std::ranges::all_of(left_over(name), [&](const auto& one) { return were.contains(one); });
+}
+
+// ── what is brought ──────────────────────────────────────────────────
+
+fs::path Systems::data() const { return fs::path{xlings_.directory()} / "domains/xlings/private/data"; }
+
+std::vector<std::string> Systems::not_here(std::span<const std::string> packages) const {
+    std::error_code none;
+    return packages | std::views::filter([&](const std::string& p) { return !fs::exists(data() / "xpkgs" / p, none); }) | std::ranges::to<std::vector<std::string>>();
+}
+
+std::vector<std::string> Systems::brought_by(const fs::path& carried) const {
+    std::vector<std::string> packages, indexes;
+    std::error_code          none;
+    for (fs::directory_iterator name {carried / "payloads", none}, end; !none && name != end; name.increment(none))
+        for (fs::directory_iterator version {name->path(), none}; !none && version != end; version.increment(none))
+            packages.push_back(std::format("{}/{}", name->path().filename().string(), version->path().filename().string()));
+    std::vector<std::string> out;
+    for (const auto& p : not_here(packages)) out.push_back("xpkgs/" + p);
+    none.clear();
+    for (fs::directory_iterator index {carried / "index", none}, end; !none && index != end; index.increment(none))
+        if (const auto name = index->path().filename().string(); !fs::exists(data() / name, none)) out.push_back(name);
+    return out;
+}
+
+void Systems::take_back(std::span<const std::string> brought) const {
+    for (const auto& one : brought) {
+        static_cast<void>(os::fs::remove_tree(data() / one));
+        std::error_code none;
+        if (one.starts_with("xpkgs/")) fs::remove((data() / one).parent_path(), none);    // the package's, where no version is left in it
+    }
+}
+
+void Systems::sweep() const {
+    std::error_code          none;
+    std::vector<std::string> names;
+    for (fs::directory_iterator it {home_.systems(), none}, end; !none && it != end; it.increment(none))
+        if (it->path().extension() == ".making") names.push_back(it->path().stem().string());
+    for (const auto& name : names) {
+        const auto marker = making_of(home_.systems(), name);
+        const auto brought = words(json_in(marker), "brought");
+        if (brought.empty() || !not_finished(home_.systems(), name)) continue;
+        take_back(brought);
+        static_cast<void>(write_file(marker, "{}", true));
+    }
+}
+
 std::expected<Standing, Problems> Systems::make(const Plan& plan, const std::optional<Account>& account, const Tried& tried, const std::string& carried,
                                                 const std::function<std::expected<void, Problems>(const System&)>& then) const {
     if (plan.waits()) return no(plan.lineage.title(), "is not luban's own, and nobody has agreed to it yet", std::format("luban new {} --dry-run shows it", plan.name));
     const auto one_at_a_time = held(home_, plan.name);
     if (!one_at_a_time) return std::unexpected(one_at_a_time.error());
+    // Whoever was making one of this name has ended, or this luban would not hold its lock.
+    const auto      marker = making_of(home_.systems(), plan.name);
+    std::error_code none;
+    if (fs::exists(marker, none)) return std::unexpected(Problems{unfinished(plan.name)});
     if (System::there(xlings_.directory(), plan.name)) return no(std::format("the system {}", plan.name), "is there already", std::format("luban rm {}", plan.name));
+    // What an import that was not finished brought is taken back before anything is made, which would find it there.
+    sweep();
     const auto were = left_over(plan.name);
+    if (const auto said = write_file(marker, "{}", true); !said) return no(marker.string(), said.error());
     tell(Progress::Kind::step, std::format("making {} ({})", plan.name, plan.lineage.title()));
     std::vector<std::string> words {"new", plan.name, "--from", plan.from, "--rootfs", "--owner", std::string{kOwner}, "--domain", std::string{kDomain}};
     if (!carried.empty()) words.append_range(std::vector<std::string>{"--offline-from", carried});
-    auto done = carried.empty() ? std::expected<void, Problems>{} : begin_the_domain();
+    auto                     done = carried.empty() ? std::expected<void, Problems>{} : begin_the_domain();
+    std::vector<std::string> brought;
+    if (done && !carried.empty()) {
+        brought = brought_by(carried);
+        if (const auto said = write_file(marker, Json{{"brought", brought}}.dump(), true); !said) done = no(marker.string(), said.error());
+    }
     if (done) done = xlings_.subos(words, false, tell_).transform([](const Heard&) {});
     if (done) done = complete(plan, account, tried, then);
     if (!done) {
         clear(plan.name, were);
+        take_back(brought);
+        if (gone(plan.name, were)) fs::remove(marker, none);
         return std::unexpected(done.error());
     }
+    // An index that came with it is not one that later systems are made from: the next command fetches the official one.
+    take_back(brought | std::views::filter([](const std::string& one) { return !one.starts_with("xpkgs/"); }) | std::ranges::to<std::vector<std::string>>());
+    if (!fs::remove(marker, none) && none) return no(marker.string(), none.message(), std::format("remove it: {} is made", plan.name));
     return standing(plan.name).transform_error([](const subos::Problem& p) { return Problems{p}; });
 }
 
@@ -689,10 +778,20 @@ std::pair<std::size_t, std::uintmax_t> Systems::holds(const std::string& name) c
 std::expected<void, Problems> Systems::remove(const std::string& name) const {
     std::error_code none;
     const bool begun = fs::exists(fs::path{xlings_.directory()} / "config/subos" / name, none);
-    if (!can_be_called(name) || (!System::there(xlings_.directory(), name) && !begun && left_over(name).empty())) return no(std::format("the system {}", name), "is none of yours", "luban ls");
+    const auto marker = making_of(home_.systems(), name);
+    if (!can_be_called(name) || (!System::there(xlings_.directory(), name) && !begun && left_over(name).empty() && !not_finished(home_.systems(), name))) return no(std::format("the system {}", name), "is none of yours", "luban ls");
     const auto one_at_a_time = held(home_, name);
     if (!one_at_a_time) return std::unexpected(one_at_a_time.error());
     tell(Progress::Kind::step, std::format("removing {}", name));
+    // Of one that was not finished xlings may know anything or nothing: what it knows is asked for, and what came with it goes.
+    if (fs::exists(marker, none)) {
+        const auto brought = words(json_in(marker), "brought");
+        clear(name, {});
+        take_back(brought);
+        if (!gone(name, {})) return no(std::format("the system {}", name), "could not be removed whole", std::format("luban rm {} once more", name));
+        fs::remove(marker, none);
+        return {};
+    }
     if (System::there(xlings_.directory(), name) || begun)
         if (const auto done = xlings_.subos({"remove", name}, true, tell_); !done) return std::unexpected(done.error());
     clear(name, {});

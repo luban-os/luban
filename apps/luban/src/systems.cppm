@@ -347,8 +347,8 @@ private:
         const auto runs  = runs_in(name());
         if (!runs) return no("nothing was removed", runs.error());
         if (!runs->empty()) return no("nothing was removed", {{std::format("run {}", joined(*runs)), std::format("is at work in {}", name()), std::format("luban stop {}", name())}});
-        // The owner let an agent do it, by a question that said what it is.
-        if (there && !t_.has("--yes") && for_ != For::let) {
+        // The owner let an agent do it, by a question that said what it is. In one that was not finished nobody has worked.
+        if (there && !not_finished(home_.systems(), name()) && !t_.has("--yes") && for_ != For::let) {
             const auto [files, size] = systems_.holds(name());
             if (t_.json()) return no("nothing was removed", {{std::format("the system {}", name()), std::format("holds {} ({}) nobody can have again", count(files, "file"), bytes(size)), "--yes"}});
             const auto yes = agreed_here(std::format("{} and all in it is removed, with {} ({}) of whoever worked there. Remove it?", name(), count(files, "file"), bytes(size)));
