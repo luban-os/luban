@@ -120,6 +120,7 @@ private:
     Answer meet(const Question& q, Handles&, Handles&);
     Answer merge(const Question& q, Handles& brought, Handles&);
     Answer write(const Question& q, Handles&, Handles&);
+    Answer keep(const Question& q, Handles&, Handles&);
     Answer rest(const Question& q, Handles&, Handles&);
     Answer restore(const Question& q, Handles&, Handles&);
     Answer drop(const Question& q, Handles&, Handles&);
@@ -869,44 +870,50 @@ xfs::Result<void> Versions::keep_what_undoes(xfs::Scope& scope, RunId run, const
     return scope.keep(after_taking(run), merged);
 }
 
-// The run's branches go, and what they hold is kept as versions, which take the room of what the run changed.
+// What the run's branches hold is kept as versions, which take the room of what the run changed: the branches may go then.
+Answer Versions::keep(const Question& q, Handles&, Handles&) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
+    for (const auto& p : q.places) {
+        auto scope = scope_of(p.at, q.run);
+        if (!scope) return wrong(p.at, scope.error());
+        const auto work = working(q.run, p.at);
+        if (!work) return std::unexpected(work.error());
+        const auto has = (*work)->commit(std::format("run {}", q.run));
+        if (!has) return wrong(p.at, has.error());
+        if (const auto kept = scope->keep(left_by(q.run), has->version); !kept) return wrong(p.at, kept.error());
+        over_with(*scope, q.run);
+    }
+    return Json::object();
+}
+
+// They go, and the versions stay.
 Answer Versions::rest(const Question& q, Handles&, Handles&) {
     const Turns::Turn turn{turns_, std::to_string(q.run)};
     for (const auto& p : q.places) {
         auto scope = scope_of(p.at, q.run);
         if (!scope) return wrong(p.at, scope.error());
-        const auto there = scope->branches();
-        if (!there) return wrong(p.at, there.error());
-        if (!std::ranges::contains(*there, branch_of(q.run))) continue;    // asked again
-        auto work = working(q.run, p.at);
-        if (!work) return std::unexpected(work.error());
-        const auto has = (*work)->commit(std::format("run {}", q.run));
-        if (!has) return wrong(p.at, has.error());
-        if (const auto kept = scope->keep(left_by(q.run), has->version); !kept) return wrong(p.at, kept.error());
-        work->reset();
         close(q.run, p.at);
         if (auto gone = scope->drop(branch_of(q.run)); !gone) return wrong(p.at, gone.error());
-        over_with(*scope, q.run);
     }
     hiding_.forget(q.run);
     dropped_ = true;
     return Json::object();
 }
 
-// They are there again, as the run left them.
+// They are there again, as the run left them: laid out of the versions, whatever is there of them. Whoever let them go may have
+// ended on its way, and what is missing in such a one was not removed by the run.
 Answer Versions::restore(const Question& q, Handles&, Handles&) {
     const Turns::Turn turn{turns_, std::to_string(q.run)};
     for (const auto& p : q.places) {
         auto scope = scope_of(p.at, q.run);
         if (!scope) return wrong(p.at, scope.error());
-        const auto there = scope->branches();
-        if (!there) return wrong(p.at, there.error());
-        if (std::ranges::contains(*there, branch_of(q.run))) continue;    // asked again
         const auto left = scope->kept(left_by(q.run));
         if (!left) return wrong(p.at, left.error());
         if (!*left) return refused(std::format("run {}", q.run), "was taken, and what it changed is not kept any more");
         const auto from = named_directory(p.at);
         if (!from) return wrong(p.at, from.error());
+        close(q.run, p.at);
+        if (auto gone = scope->drop(branch_of(q.run)); !gone) return wrong(p.at, gone.error());
         auto made = scope->derive(**left, branch_of(q.run), {.unseen = p.hidden, .read_only = p.read_only, .only = {}}, from->get());
         if (!made) return wrong(p.at, made.error());
         const auto marks = hiding_.given(*scope, p.at, *made);
@@ -983,7 +990,7 @@ void Versions::run(Over& over) {
     constexpr std::pair<std::string_view, Verb> verbs[] = {
         {"look", &Versions::look}, {"derive", &Versions::derive}, {"files", &Versions::files}, {"began", &Versions::began},
         {"commit", &Versions::commit}, {"changes", &Versions::changes}, {"texts", &Versions::texts}, {"meet", &Versions::meet},
-        {"merge", &Versions::merge}, {"write", &Versions::write}, {"rest", &Versions::rest}, {"restore", &Versions::restore}, {"drop", &Versions::drop}};
+        {"merge", &Versions::merge}, {"write", &Versions::write}, {"keep", &Versions::keep}, {"rest", &Versions::rest}, {"restore", &Versions::restore}, {"drop", &Versions::drop}};
     for (const auto& [name, verb] : verbs)
         static_cast<void>(node_->offer(std::format("versions/{}", name), {}, [this, verb](xbus::Call c) { attend(std::move(c), verb); }));
     // Last: who hears this may ask for the rest.

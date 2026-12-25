@@ -766,7 +766,7 @@ UTest Run__WhatIsKeptIsForItsPersonAlone{"Run.WhatIsKeptIsForItsPersonAlone", ta
     expect(listed.contains("person ") && !listed.contains("program")) << listed;
     const auto shown = luban({"show", "1"}).out;
     expect(shown.contains(", for person ") && !shown.contains("via=")) << shown;
-    if (!os::env::find_executable("stat") || !os::env::find_executable("chmod")) skip("no program here says who may read a directory");
+    if (std::string_view{os::env::system().value_or("")} == "windows") return;    // a directory there is whose the one above it is
     const auto mode = program("ls", luban.home.root.parent_path(), {"-ld", luban.home.root.string()});
     expect(mode.out.starts_with("drwx------")) << mode.out;
 }};

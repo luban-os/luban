@@ -1278,7 +1278,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
             if (const auto already = record.decided_already()) becomes(id, *already);    // another manager did not come to it
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
-            if (!record.active() && !record.undecided() && !record.undo) ended.push_back(id);
+            if (!record.active() && !record.undecided() && !record.undo && !record.going) ended.push_back(id);
         for (std::size_t i = 0; i + kEnded < ended.size(); ++i) board_.table.forget(ended[i]);
     }
     offer("runs/", std::nullopt);
@@ -1291,7 +1291,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
         watch_the_room();
         if (const auto now = Clock::now(); now >= swept) {
             swept = now + 1min;
-            later([this] { files_.no_longer_undone(); });
+            later([this] { files_.tidy(); });
         }
     } while (!over.within(kTick) && !idle());
     // What is asked from now on is asked of the next one. What was asked before the names went is answered, but for what
