@@ -13,6 +13,11 @@ What a person who has luban finds changed, the newest first. A release has the s
   help, `--json` for each of them, and from inside a run by the same rules as everything else: an agent waits for your word. A system
   that cannot be made, or in which nothing runs, leaves nothing; an upgrade that does not work is undone, and one that is gone back
   from can be made again.
+- **`luban export`, `import` and `write` are luban's own commands now** ([docs/05-images.md](docs/05-images.md)). A `.luban` file carries
+  the packages of a system and makes the same system without a network; before it is made you are asked whether you trust it, and
+  `--yes` answers. A computer starts from an image with the system's own `/sbin/init`: a system without one is not written as such, and
+  the kernel is the one in the system, or `--kernel`. A `.iso` and a `.img` hold the system as it is in effect, and no generations.
+  `--boot` and boot profiles are gone, and so is the choice of a system at boot. None of the three is done for a run.
 - How runs are in a system is an environment you write, `~/.luban/environments/<system>.toml`. `luban config <system>` shows it, and
   begins it with `--write`; what was settled before is taken over there. `luban config` has no other options: the login shell, the
   time zone and the users are changed in the system by its own programs.

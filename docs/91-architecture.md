@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh/91-architecture.md)
 
-For developers: how Luban is put together. It is four programs over eleven modules, and the one place where subsystems that
+For developers: how Luban is put together. It is four programs over thirteen modules, and the one place where subsystems that
 do not know each other are joined. The idea it is built on: whatever is started is a **run**, a program in an environment
 for somebody, and there is one place that knows all runs and decides who may what.
 
@@ -32,8 +32,8 @@ for somebody, and there is one place that knows all runs and decides who may wha
               command, and      first program;      bus, runs, versions,        the service agents
               supervisor        starts services     network
  ─────────────────────────────────────────────────────────────────────────────────────────────
- modules/     changes  supervisor  machine  provision  secrets  ipc                do something
-              environment  authority  run  runner  home                            data and rules
+ modules/     image  systems  changes  supervisor  machine  provision  secrets  ipc  do something
+              environment  authority  run  runner  home                              data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
  joined       subos        xfs         mvm with ohal's devices       agentsys
  ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -55,6 +55,8 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | `machine` | a run in a machine of its own |
 | `supervisor` | holds one run from its start to its end |
 | `changes` | what a run changed: looked at, taken, dropped |
+| `systems` | the systems of a person: which there are, making one, upgrading it, going back, removing it |
+| `image` | a system carried elsewhere: one file, a tree for others, media a computer starts from |
 
 A module is `luban.<directory>.<file>`; the one that gives a directory its name is `luban.<directory>`. A subsystem is joined
 in one place, which `tools/allowed.txt` names and the lint holds to:

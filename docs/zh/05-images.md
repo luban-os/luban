@@ -1,63 +1,74 @@
-# 05 —— 镜像
+# 05 —— 把系统带到别处
 
 [English](../05-images.md) | **简体中文**
 
-环境用 `luban export` 变成镜像；格式由文件名决定。
-
-## 格式
+`luban export` 把一个系统写成一个文件，文件名决定是哪一种。写出的是系统此刻的样子；正在里面的运行继续。
 
 ```bash
-luban export box box.iso              # a live ISO: the root runs in memory
-luban export box box.img              # a drive: GPT, an EFI system partition, an ext4 root, persistent
-luban export box box.qcow2            # the same drive as qcow2
-luban export box box.tar.zst          # a root filesystem (docker import, wsl --import)
-luban export box ./box-root/          # a directory
+luban export box box.luban            # for another luban, which makes the same system from it
+luban export box box.tar.gz           # for a container or for WSL; also .tar, .tar.xz, .tar.zst
+luban export box box-root/            # one directory
+luban export box box.img              # a disk a computer starts from; .qcow2: the same for a virtual machine
+luban export box box.iso              # a disc a computer starts from, with all of it in memory
 ```
 
-| | 在哪里启动 | 由谁写出 |
+文件要么完整写出，要么不写；已经存在的保持原样。写出的文件只有你能读，除非你另作安排：系统的账户和用户的文件都在里面。
+
+## 给另一个 luban
+
+```bash
+luban import box.luban                # what is in it is shown, and you are asked
+luban import box.luban --name other   # called otherwise here
+```
+
+`box.luban` 里有：系统由什么做成，`/etc`、`/root`、`/home`、`/var`、`/opt` 和 `/srv`，它所依赖的包，以及给出这些包的 index。
+系统由此重新建出，不需要网络，是一个新系统的第一代；之前的各代不带过去。运行在里面是什么样（`~/.luban/environments/box.toml`）是你的，
+不是系统的，留在你这里。
+
+它的程序只来自这个文件，所以会问你是否信任给你文件的人。归档里若写了系统之外的文件，什么都不会建出。
+
+## 给别的程序
+
+在其他形式里，系统是一棵文件树。生效的那一代就是 `/usr`，它所依赖的包在 `/xlings/data/xpkgs`，xlings 的其他东西都不在里面：
+没有别的系统，也没有可以退回的各代。要在上面装东西的人，装进自己的 home。
+
+```bash
+docker import box.tar.gz box && docker run -it box /bin/sh
+wsl --import box C:\wsl\box box.tar.gz
+```
+
+文件属于 root，home 里的属于它的用户。写成目录（`box-root/`）时全部属于你，因为只有 root 能把文件交给别人。
+
+## 用来启动计算机
+
+| | 在哪里启动 | |
 |---|---|---|
-| `.iso` | x86_64 上 BIOS 和 UEFI，aarch64 上 UEFI；从光盘启动，也能从写入了它的驱动器启动（混合分区表） | 进程内：ISO 9660、El Torito、GPT |
-| `.img` | x86_64 上 BIOS 和 UEFI，aarch64 上 UEFI | 进程内：GPT、FAT；根分区用 `mkfs.ext4`（xim:e2fsprogs） |
-| `.qcow2` | 同上 | 进程内 |
-| `.tar.*` | ——（由容器或 WSL 导入） | 进程内 |
+| `.img` | x86_64 上 BIOS 和 UEFI，aarch64 上 UEFI | 磁盘：写进去的会保留。`--size 8G` 是它的文件系统的大小 |
+| `.qcow2` | 同上 | 给虚拟机的同一个磁盘，不含空的部分 |
+| `.iso` | 同上，从光盘或写入了它的驱动器启动 | 全部在内存里，什么都不保留 |
+| `.ext4` | —— | 只有系统的文件，给自带内核的机器 |
 
-制作镜像的机器不需要分区、ISO、FAT 或 qemu-img 工具；`limine`（xim:limine）是引导器，在 x86_64 上还让镜像能从驱动器以 BIOS 启动。
+固件启动 limine，limine 启动内核，内核启动系统自己的 `/sbin/init`。所以系统需要：
 
-## 启动层
+- **第一个程序**：`tiny` 有 busybox 的，更大的有 systemd；
+- **内核**：`luban run box -- xlings install linux-kernel`，虚拟机用 `linux-kernel-virt`。也可以用 `--kernel <file>` 另给一个。
 
-镜像怎样启动——内核、引导器和内核命令行——是一个**启动层**（boot profile），一个只在制作镜像时才装进环境的包：
-
-| `--boot` | 用于 | 内核 |
-|---|---|---|
-| `generic` | 真机（x86_64） | `linux-kernel`，带真机需要的驱动 |
-| `virt` | 虚拟机（x86_64、aarch64） | `linux-kernel-virt`（6.12 LTS）：virtio、ext4 与控制台内建 |
-| `ns:name` | 你自己的启动层 | 它所写的 |
+写镜像的计算机上需要 limine（`xlings install limine`），除 `.iso` 之外还需要 e2fsprogs 的程序。缺什么会说明，并给出安装它的命令。
 
 ```bash
-luban export box box.iso --boot virt
+qemu-system-x86_64 -m 1024 -drive file=box.qcow2,if=virtio
 ```
-
-不写 `--boot` 时用 edition 的启动层。没有任何启动层时，用环境里已有的内核（`xlings install linux-kernel --subos box`），
-或者用 `--kernel <vmlinuz>`。
-
-## 试运行镜像
-
-```bash
-luban enter box.iso                     # an image boots as it is; its console in this terminal
-luban enter box --mode machine --temp   # the environment itself in a local VM; nothing stays
-```
-
-镜像按原样启动，什么都不保留。`luban enter <name> --mode machine` 启动的是环境本身而不是它的镜像：它的文件树与机器共享，
-由 `virt` 启动层的内核启动；有代理时它唯一的网络就是代理。两者在这个用户能用 KVM 时用 KVM，否则纯模拟；aarch64 上是 qemu
-`virt` 机器上的 UEFI 固件。它们需要的东西来自索引——`qemu-system`，一个包含两个模拟器、用户态网络、9p
-和 UEFI 固件的包；这个 home 第一次启动机器或镜像时自动安装，只有安装失败时 luban 才说明要装什么。
 
 ## 写入驱动器
 
 ```bash
-luban write box.iso /dev/sdb        # a boot stick from an image
-luban write box /dev/sdb            # an environment straight onto a drive
+luban write box.iso /dev/sdb          # an image as it is
+luban write box /dev/sdb              # a system: the disk is made, and written
 ```
 
-`luban write` 只写整个驱动器，拒绝分区、已挂载或正在使用的驱动器（包括系统所在的盘）。它会要求你输入驱动器名确认；
-agent 模式下需要同时给出 `-y` 和 `--serial <序列号>`。
+驱动器上原有的一切都会丢失。只写整个驱动器，而且没有东西在用它：分区、有分区已挂载或用作交换的驱动器、你的计算机正在运行的那一个，都会拒绝。
+会要求你输入它的名字；程序则给出 `--yes --serial <序列号>`。写完会读回核对。
+
+导出、导入和写入都会指名你的计算机上的文件和驱动器，所以运行里的任何东西都不能替你做。
+
+[系统](12-systems.md) · [Edition](02-editions.md)

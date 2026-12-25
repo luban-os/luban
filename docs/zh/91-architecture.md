@@ -2,7 +2,7 @@
 
 [English](../91-architecture.md) | **简体中文**
 
-给开发者：Luban 是怎样组成的。它是四个程序加十一个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
+给开发者：Luban 是怎样组成的。它是四个程序加十三个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
 一次**运行**，即某个程序在某个环境里为某人工作；有一处知道所有的运行，并决定谁可以做什么。
 
 ## 问题
@@ -29,8 +29,8 @@
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
               运行的守护者       启动各个服务         network
  ─────────────────────────────────────────────────────────────────────────────────────────────
- modules/     changes  supervisor  machine  provision  secrets  ipc             做事
-              environment  authority  run  runner  home                         数据和规则
+ modules/     image  systems  changes  supervisor  machine  provision  secrets  ipc  做事
+              environment  authority  run  runner  home                              数据和规则
  ─────────────────────────────────────────────────────────────────────────────────────────────
  接入         subos        xfs         mvm 加 ohal 的设备            agentsys
  ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -52,6 +52,8 @@
 | `machine` | 在自己的机器里的运行 |
 | `supervisor` | 从开始到结束守护一次运行 |
 | `changes` | 一次运行改了什么：查看、取回、丢弃 |
+| `systems` | 一个人的各个系统：列出、建出、升级、退回、删除 |
+| `image` | 带到别处的系统：一个文件、给别人的文件树、计算机从中启动的镜像 |
 
 模块名是 `luban.<目录>.<文件>`；与目录同名的那个是 `luban.<目录>`。每个子系统只在一处接入，写在 `tools/allowed.txt` 里，由 lint 检查：
 

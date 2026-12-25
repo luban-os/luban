@@ -180,13 +180,20 @@ without the network. An exported system carries what it runs on:
 ```bash
 luban export box box.luban      # the system, its packages and its index
 luban import box.luban          # elsewhere: made again with no network
+luban export box box.tar.gz     # for docker or WSL: one tree of files
 ```
 
 ## 8. A boot drive (optional)
 
+A computer starts from a system that has a kernel, with the system's own `/sbin/init`:
+
 ```bash
-luban write box.iso /dev/sdb  # every byte of the drive is replaced; it asks first
+luban run box -- xlings install linux-kernel
+luban write box /dev/sdb      # all that is on the drive is lost; it asks first
+luban export box box.iso      # or a disc, with all of it in memory
 ```
+
+[A system elsewhere](05-images.md) has the rest.
 
 ## 9. Clean up
 
