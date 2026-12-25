@@ -191,7 +191,8 @@ its own loopback.
 
 With `base = "box"` beside it the system `box` is the root of that machine: its programs, its users and its files, on a kernel of
 their own. What lies in memory is gone with the machine, `/tmp` and `/run` among it; the packages of the system are changed from
-a run of it on this kernel.
+a run of it on this kernel. `user = "root"` beneath `[has]` makes its programs root there, for what asks for that; the files stay the
+person's, and what is only read stays so.
 
 On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
 runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no

@@ -223,6 +223,7 @@ public:
             if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door_beside(owner->environment));
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
+            out_.record.root   = owner->root;
             out_.record.tools  = owner->tools;
             out_.record.copies = owner->copies;
             if (const auto name = system_in(owner->environment); !name.empty() && !typed().contains('/')) {
@@ -469,6 +470,7 @@ private:
                               "name one that holds several of them"});
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;
+        out_.record.root  = definition.root;
     }
 
     // The system a definition names, where a run can be in it.

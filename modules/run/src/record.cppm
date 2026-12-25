@@ -95,6 +95,7 @@ struct Record {
     std::vector<std::string> copies;       // files its own home begins with
     std::vector<std::string> keys;         // variables that hold a key and are passed all the same
     std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
+    bool                     root { false };    // its programs are root in the machine it has, where its files stay the person's
     std::string              tools;        // where its environment's tools are started by their names; empty where it names none
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
     std::map<std::string, std::string> elsewhere;
@@ -436,6 +437,7 @@ Json to_json(const Record& r) {
     if (!r.copies.empty()) out["copies"] = r.copies;
     if (!r.keys.empty()) out["keys"] = r.keys;
     if (!r.proxy.empty()) out["proxy"] = r.proxy;
+    if (r.root) out["root"] = true;
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
@@ -489,6 +491,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("copies", out.copies);
     r.take("keys", out.keys);
     r.take("proxy", out.proxy);
+    r.take("root", out.root);
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);

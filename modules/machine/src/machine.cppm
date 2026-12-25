@@ -601,7 +601,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     std::error_code why;
     fs::create_directories(first, why);
     if (why) return refused(first.string(), "cannot be made");
-    const auto text = first_of(record, home, *shared, owner, cache_there);
+    const auto text = first_of(record, home, *shared, record.root ? "0:0" : owner, cache_there);
     if (!text) return std::unexpected(text.error());
     if (const auto written = write_file(first / "first", *text); !written) return refused(first.string(), written.error());
     if (!put(of.image, first / kInit, false)) return refused(of.image, "cannot be given to the machine");

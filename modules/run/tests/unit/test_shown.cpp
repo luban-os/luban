@@ -15,7 +15,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     r.path = "/at/the-program", r.work = "/the-start", r.files = "the-files", r.agent = true;
     r.through = {{.name = "the-runner", .command = {"/at/the-runner"}}};
     r.may = {"the-grant"}, r.beside = 5, r.shares = 4;
-    r.hide_secrets_in = {"the-marked"}, r.copies = {"~/the-copy"}, r.keys = {"THE_KEY"}, r.proxy = "the-proxy", r.tools = "/the-tools";
+    r.hide_secrets_in = {"the-marked"}, r.copies = {"~/the-copy"}, r.keys = {"THE_KEY"}, r.proxy = "the-proxy", r.root = true, r.tools = "/the-tools";
     r.environment = {.name = "the-name", .kernel = subos::Kernel::own_linux,
                      .places = {{.at = "/the-place", .from = "host:/the-source", .write = true, .hidden = {"the-hidden"}, .read_only = {"the-read-only"}}},
                      .tools = {"the-tool"}, .devices = {"the-device"}, .network = subos::Network::named, .hosts = {"the.host"},
@@ -28,7 +28,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [at, from, write, hidden, read_only] = r.environment.places.front();
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
-                                  environment, notes, branches, shares, copies, keys, proxy, tools_at, elsewhere, still, outcome, state, before, tried, reference, belonging,
+                                  environment, notes, branches, shares, copies, keys, proxy, root, tools_at, elsewhere, still, outcome, state, before, tried, reference, belonging,
                                   asked, started, over, ending] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
@@ -36,7 +36,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     for (const auto& row : shown_rows(r, told))
         for (const auto& cell : row) shown += cell + "\n";
     for (const std::string_view one : {"/at/the-program", "/at/the-runner", "/the-start", "the-files", "a new one", "the-grant", "run 5", "run 4", "the-marked", "~/the-copy",
-                                       "THE_KEY", "/the-tools", "the-name", "defined by whoever asks", "a Linux of its own", "/the-place  read and written", "/the-source",
+                                       "THE_KEY", "/the-tools", "the-name", "defined by whoever asks", "a Linux of its own, whose root it is", "/the-place  read and written", "/the-source",
                                        "without the-hidden", "only read: the-read-only", "the-tool", "the-device", "the.host, through the-proxy alone", "2.0K", "45 s", "take effect at once",
                                        "as long as its agent", "nothing else"})
         expect(shown.contains(one)) << one << " is not shown in:\n" << shown;

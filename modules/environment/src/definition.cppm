@@ -35,6 +35,7 @@ struct Definition {
     Wants              wants;
     std::string        base { kBaseHost };
     std::string        like;                  // the preset it begins with
+    bool               root { false };        // its programs are root, on the kernel of their own
 
     // The system it is laid over, where it is one.
     std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
@@ -129,6 +130,9 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         out.wants = read_wants(has);
         static constexpr std::string_view kernels[] = {"outer", "linux"};
         if (const auto k = has.one_of("kernel", kernels)) e.kernel = *k == 0 ? Kernel::outer : Kernel::own_linux;
+        static constexpr std::string_view users[] = {"person", "root"};
+        out.root = has.one_of("user", users) == 1u;
+        if (out.root && e.kernel == Kernel::outer) has.say("user", "is `root`, which a run is on no kernel but its own", "kernel = \"linux\"");
         if (auto base = has.word("base")) {
             if (base->empty() || !plain_path(*base) || base->contains('/')) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
             else out.base = std::move(*base);
@@ -178,6 +182,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     say("passes", w.variables);
     say("has the tools", w.tools);
     say("has the devices", w.devices);
+    if (d.root) say("is", {"root in its machine"});
     return out;
 }
 

@@ -238,6 +238,14 @@ UTest Systems__OneInAMachineIsItsRoot{"Systems.OneInAMachineIsItsRoot", tag{"sys
     // For a while only, nothing of it stays.
     const auto gone = me.there({"run", "--in", "a-while"}, {"write", "/etc/os-release", "NAME=other\n", ";", "read", "/etc/os-release"});
     expect(eq(gone.status, 0) && eq(gone.out, "NAME=other\n") && eq(read(me.root / "etc/os-release"), "NAME=box\n")) << gone.out << gone.err;
+    // Who needs to be root is so there, and here whoever they are: what root writes is the person's.
+    me.defines("rooted", std::format("{}[keeps]\nchanges = \"keep\"\n", "[has]\nbase = \"box\"\nkernel = \"linux\"\nuser = \"root\"\n"));
+    const auto root = me.there({"run", "--in", "rooted"}, {"variable", "USER", ";", "variable", "HOME", ";", "write", "/etc/by-root", "x\n", ";", "write", "/usr/bin/by-root", "x", ";", "read", "/usr/bin/by-root"});
+    expect(std::ranges::equal(lines(root.out) | std::views::take(3), Words{"root", "/root", "nothing"}) && eq(read(me.root / "etc/by-root"), "x\n")) << root.out << root.err;
+    fs::remove(me.root / "etc/by-root");    // which only the owner of a directory may
+    expect(!fs::exists(me.root / "etc/by-root") && !fs::exists(me.domain / "subos/box/root/usr/bin/by-root"));
+    me.defines("rooted-here", "[has]\nbase = \"box\"\nuser = \"root\"\n");
+    expect(me.there({"run", "--in", "rooted-here"}, {"where"}).err.contains("kernel = \"linux\""));
     // Its packages are changed from outside of it, and that is said.
     const auto asked = me.there({"run", "--in", "booted"}, {"xlings", "install", "one"});
     expect(asked.out.contains("outside of a machine")) << asked.out << asked.err;
