@@ -37,7 +37,8 @@ private:
 };
 
 // The entries beneath `prefix` of an archive, unpacked into a directory. What is there is replaced; nothing is written through a link, whoever
-// made that. `every`: asked of each before it is written, whether it is wanted, and may change it. How many there were.
+// made that, and an archive that writes a name twice is refused. `every`: asked of each before it is written, whether it is wanted, and may
+// change it. How many there were.
 std::expected<std::size_t, std::string> unpack(const std::filesystem::path& archive, std::string_view prefix, const std::filesystem::path& into,
                                                const std::function<bool(Entry&)>& every = {}, std::stop_token over = {});
 
@@ -285,14 +286,17 @@ std::expected<std::size_t, std::string> unpack(const fs::path& archive, std::str
     auto reader = TarReader::open(archive);
     if (!reader) return std::unexpected(reader.error());
     const auto lead = std::string{prefix} + "/";
-    // Directories that were seen to be ones, by their names.
-    std::set<std::string>           directories;
+    // By their names, what the archive made a directory of or wrote beneath, and what it wrote that is none. No name is in both, and none of the
+    // second twice: what was written stays what it is until it has its permissions.
+    std::set<std::string>           directories, written;
+    const auto twice = [&](std::string_view name) { return std::unexpected(std::format("holds `{}{}` twice", lead, name)); };
     std::map<unsigned, std::vector<fs::path>> modes;
     std::vector<std::pair<fs::path, unsigned>> closed;    // directories, which get theirs last
     const auto make = [&](std::string_view name) -> std::expected<void, std::string> {
         for (std::size_t end = 0; end != name.npos;) {
             end = name.find('/', end + 1);
             const std::string part {name.substr(0, end)};
+            if (written.contains(part)) return twice(part);
             if (part.empty() || !directories.insert(part).second) continue;
             const auto      at = into / part;
             std::error_code why;
@@ -328,7 +332,7 @@ std::expected<std::size_t, std::string> unpack(const fs::path& archive, std::str
             closed.emplace_back(at, one.mode);
             continue;
         } else {
-            directories.erase(one.at);
+            if (directories.contains(one.at) || !written.insert(one.at).second) return twice(one.at);
             if (fs::exists(fs::symlink_status(at, why)))
                 if (const auto gone = os::fs::remove_tree(at); !gone) return std::unexpected(std::format("cannot be unpacked: {}: {}", at.string(), gone.error().message()));
             if (one.kind == Entry::Kind::link) {
@@ -339,8 +343,16 @@ std::expected<std::size_t, std::string> unpack(const fs::path& archive, std::str
         }
         modes[one.mode].push_back(at);
     }
-    for (const auto& [mode, files] : modes)
+    // Permissions are given to what was written: never through a link, to what that leads to.
+    const auto replaced = [](const fs::path& at, fs::file_type written_as) {
+        std::error_code none;
+        return fs::symlink_status(at, none).type() != written_as;
+    };
+    for (auto& [mode, files] : modes) {
+        std::erase_if(files, [&](const fs::path& at) { return replaced(at, fs::file_type::regular); });
         if (auto done = permit(files, std::format("{:o}", mode)); !done) return std::unexpected(done.error());
+    }
+    std::erase_if(closed, [&](const auto& d) { return replaced(d.first, fs::file_type::directory); });
     // One that lets nobody in would keep out whoever changes what is beneath it: the innermost first, as many at once as are alike.
     std::ranges::stable_sort(closed, std::ranges::greater{}, [](const auto& d) { return std::ranges::count(d.first.native(), '/'); });
     for (auto from = closed.begin(); from != closed.end();) {

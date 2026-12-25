@@ -101,10 +101,28 @@ UTest Archives__NothingIsWrittenThroughALink{"Archives.NothingIsWrittenThroughAL
     write(outside / "kept", "kept");
     fs::create_directories(into);
     if (!os::fs::create_link(outside.string(), into / "there", true)) skip("no link can be made here");
-    // One that was there, and one that the archive brings itself; each to a directory, and to a file.
-    expect(eq(why_not(archive({{.at = "in/there/kept", .text = "mine"}, {.kind = Kind::link, .at = "in/its", .text = outside.string()}, {.at = "in/its/kept", .text = "mine"}, {.kind = Kind::link, .at = "in/file", .text = (outside / "kept").string()},
-                               {.at = "in/file", .text = "mine"}}), into), ""));
-    expect(eq(read(outside / "kept"), "kept") && eq(read(into / "there/kept"), "mine") && eq(read(into / "its/kept"), "mine") && eq(read(into / "file"), "mine") && !fs::is_symlink(into / "there"));
+    // One that was there: it is replaced, and what it led to is as it was.
+    expect(eq(why_not(archive({{.at = "in/there/kept", .text = "mine"}}), into), ""));
+    expect(eq(read(outside / "kept"), "kept") && eq(read(into / "there/kept"), "mine") && !fs::is_symlink(into / "there"));
+    // One that the archive brings itself is not replaced: the archive says two things of that name.
+    expect(why_not(archive({{.kind = Kind::link, .at = "in/its", .text = outside.string()}, {.at = "in/its/kept", .text = "mine"}}), temp_dir() / "a").contains("`in/its` twice"));
+    expect(eq(read(outside / "kept"), "kept"));
+}};
+
+UTest Archives__NoNameIsWrittenTwice{"Archives.NoNameIsWrittenTwice", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
+    const auto outside = temp_dir() / "outside";
+    write(outside / "kept", "kept");
+    int        n = 0;
+    const auto said = [&](const Listing& of) { return why_not(archive(of), temp_dir() / std::format("into{}", ++n)); };
+    const Entry file {.at = "in/x", .text = "one", .mode = 04777}, link {.kind = Kind::link, .at = "in/x", .text = (outside / "kept").string()}, directory {.kind = Kind::directory, .at = "in/x", .mode = 0755};
+    // What a file's permissions are said to be would be those of where the link leads.
+    const auto before = fs::status(outside / "kept").permissions();
+    expect(said({file, link}).contains("`in/x` twice") && fs::status(outside / "kept").permissions() == before);
+    for (const auto& [first, then] : {std::pair{file, file}, {link, file}, {link, link}, {directory, file}, {directory, link}, {file, directory}, {link, directory}})
+        expect(said({first, then}).contains("twice")) << n;
+    expect(said({{.at = "in/x/y"}, file}).contains("twice") && said({file, {.at = "in/x/y"}}).contains("twice"));
+    // A directory may be said twice.
+    expect(eq(said({directory, {.at = "in/x/y"}, directory}), "") && eq(read(outside / "kept"), "kept"));
 }};
 
 UTest Archives__WhatIsNoSystemIsSaid{"Archives.WhatIsNoSystemIsSaid", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
