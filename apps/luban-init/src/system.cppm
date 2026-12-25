@@ -11,9 +11,9 @@ export namespace luban {
 struct User {
     std::string name, home, shell;
 };
-// This program's user, as the system has it. One it does not know is written into it, with a home there: `ssh` and `git` ask it who
-// they work for.
-User user_here(std::string_view called);
+// This program's user, as the system has it. One it does not know is written into it as `user`, with a home there, for `ssh` and `git`
+// ask it who they work for: what a person is called outside is nothing for a system that may be given away.
+User user_here();
 
 // A program's variables with what they say of its user, and of where it starts.
 std::vector<std::string> as_user(const User& user, const std::string& work, std::vector<std::string> variables);
@@ -67,19 +67,9 @@ std::pair<std::string, std::string> numbers() {
     return out;
 }
 
-// What a user can be called there: small letters, digits, `-` and `_`, a letter first.
-std::string as_name(std::string_view called) {
-    std::string out;
-    for (const char c : called) {
-        const char small = c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-        if ((small >= 'a' && small <= 'z') || (!out.empty() && ((small >= '0' && small <= '9') || small == '-' || small == '_'))) out += small;
-    }
-    return out.empty() ? "user" : out;
-}
-
 }  // namespace
 
-User user_here(std::string_view called) {
+User user_here() {
     const auto [user, group] = numbers();
     const auto text = text_of(kUsers);
     std::vector<std::vector<std::string>> all;
@@ -89,7 +79,7 @@ User user_here(std::string_view called) {
         if (e[2] == user) return {e[0], e[5], e[6].empty() ? "/bin/sh" : e[6]};
 
     const auto root  = std::ranges::find(all, std::string{"0"}, [](const auto& e) { return e[2]; });
-    User       out {.name = as_name(called), .home = {}, .shell = root == all.end() || (*root)[6].empty() ? "/bin/sh" : (*root)[6]};
+    User       out {.name = "user", .home = {}, .shell = root == all.end() || (*root)[6].empty() ? "/bin/sh" : (*root)[6]};
     while (std::ranges::contains(all, out.name, [](const auto& e) { return e[0]; })) out.name += '-';
     out.home = "/home/" + out.name;
     if (user.empty()) return out;

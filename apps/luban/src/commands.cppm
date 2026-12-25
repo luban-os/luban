@@ -324,6 +324,15 @@ int run_skill(const Typed& t) {
     return run(program);
 }
 
+// Whoever comes into a system is told where they are, and how they leave it.
+void greet(const Home& home, const Record& record) {
+    const auto system = System::named(Installed::of(home.person_home).directory(), system_in(record.environment));
+    if (!system) return;
+    const auto title = system->title();
+    std::println(std::cerr, "luban: in the system {}{}{}: `exit` leaves it", system->name(), title.empty() ? "" : std::format(" ({})", title),
+                 record.environment.changes == subos::Changes::keep ? "" : ", for this time only");
+}
+
 int run(const Typed& t) {
     const auto w = wanted(t);
     if (!w) return w.error();
@@ -342,6 +351,7 @@ int run(const Typed& t) {
     if (!begun) return not_started(begun.error(), *w, t.json());
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
+    if (w->request.arguments.empty() && os::terminal::interactive(os::terminal::stream::err)) greet(*home, *record);
     return supervise(*home, *post, *record, variables());
 }
 

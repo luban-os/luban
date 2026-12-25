@@ -61,6 +61,9 @@ UTest Systems__ANameLeadsWhereItsProgramsFollowIt{"Systems.ANameLeadsWhereItsPro
     for (const auto* nowhere : {"/usr/bin/about", "/usr/bin/none", "etc/passwd", "/home/me", ""}) expect(!s.leads_to(nowhere).has_value()) << nowhere;
     expect(s.program("sh") == std::optional<std::string>{"/usr/bin/sh"} && s.program("/bin/ash") == std::optional<std::string>{"/bin/ash"});
     for (const auto* none : {"none", "about", "/etc", "bin/sh", ""}) expect(!s.program(none).has_value()) << none;
+    expect(eq(s.title(), ""));
+    write(made.box + "/rootfs/etc/os-release", "NAME=Box\nPRETTY_NAME=\"Box 1.2\"\n");
+    expect(eq(s.title(), "Box 1.2"));
     // Who is in it is root where nothing else is said, and one whose shell has gone has that every system has.
     expect(eq(s.shell(), "/usr/bin/sh"));
     write(made.box + "/rootfs/etc/luban/login", "me\n");

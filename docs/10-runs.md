@@ -41,7 +41,7 @@ and whoever may `attach` to it, since seeing that a run is there is not reading 
 run writes is shown as it is, except what would move or size the window of whoever looks.
 
 A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
-box` ends it ([Environments](03-environments.md)). Where a program has the name of a system, `luban run -- <name>` means
+box` ends what runs there ([A system](#a-system)). Where a program has the name of a system, `luban run -- <name>` means
 the program.
 
 ## Where it runs
@@ -91,7 +91,8 @@ tools     = ["xim:git", "xim:gcc@16.1.0"]      # packages xlings has installed, 
 devices   = ["gpu"]                            # the graphics cards
 variables = ["DEPLOY_TOKEN"]                   # passed although it looks like a key
 copies    = ["~/.npmrc"]                       # files the run's own home begins with
-base      = "host"                             # `none`: without the directories of the system, only `tools`
+base      = "host"                             # `none`: without the directories of the host, only `tools`; or a system, by its name
+proxy     = "http://127.0.0.1:8080"            # the only way to those hosts
 
 [bounds]
 memory = "8G"
@@ -116,6 +117,55 @@ the words of a program among them, is not taken; a run has room for 60 directori
 A file given to `--in` does not take the name of another environment: it is refused where it is called as a preset is, or
 as a file of `~/.luban/environments/` that says something else. A question about a run in it says that whoever asks has
 written it, and what it gives beyond the preset it is like.
+
+### A system
+
+A system that `luban new` made ([Systems](12-systems.md)) is an environment by its name:
+
+```bash
+luban enter box                    # its shell
+luban run box -- make              # a command there; the same is luban run --in box -- make
+luban run box --temp -- ./try-it   # what it writes goes with it
+luban stop box                     # ends every run that is in it
+```
+
+The run finds what the system's own programs find: its `/`, its users, and the packages of the generation in effect. Of the
+host it has the project it is asked for in, at the project's own path, and the network. Nothing else of the host is there, and
+no other system.
+
+- **What is written there stays**: the system is as it is left. The project is the one here (`--branch`: a branch of it).
+  With `--temp` both go with the run.
+- **Whoever comes is somebody there**: the system's user of the same number. Where it has none, one is written into its
+  `/etc/passwd` as `user`, with a home; what a person is called here is not told. To be root there: `luban enter box --user root`.
+- **Where the system has something of its own at the project's path**, or there is no project, the run begins in that home,
+  and the first is said.
+- **`/tmp`, `/var/tmp`, `/run` and the processes are the run's own.** What is to be found by another is started beside it:
+  `luban run --in 12 -- …`.
+- **Packages are installed from inside**: `xlings install jq`. The store is only read there; the xlings of the host does
+  it, for that system alone, and the program is found at once. A version that is changed is the next run's. An agent asks
+  its owner first (`system.change`).
+
+An environment of one's own is laid over a system by `base`:
+
+```toml
+# ~/.luban/environments/try.toml
+like = "confined"
+[has]
+base    = "box"
+connect = ["packages"]
+```
+
+`box` is then what each such run begins with: what is written to it goes with the run, unless `[keeps]` says `changes =
+"keep"`. The tools are those the system has; `tools` and `copies` have no meaning there, and are refused.
+
+A system for which a policy, `mode = machine` or `persist` is settled (`luban config`), and one whose desktop is shown first,
+is entered as before.
+
+### One way out
+
+`proxy = "socks5h://127.0.0.1:1080"` beneath `[has]` names the only way a run reaches hosts: every connection goes through
+that proxy, by the run's own loopback as with `connect`, and there is no other network. `connect` beside it says which hosts;
+without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other.
 
 ### A graphics card
 

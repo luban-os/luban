@@ -69,16 +69,16 @@ UTest Systems__ARunInOneFindsWhatItsProgramsFind{"Systems.ARunInOneFindsWhatItsP
 
 UTest Systems__WhoeverIsInOneIsSomebodyThere{"Systems.WhoeverIsInOneIsSomebodyThere", tag{"system"}, clause{"RUN-SYSTEM"}, [] {
     Owner me;
-    me.more.emplace_back("USER", "M e");
+    me.more.emplace_back("USER", "ann");
     me.more.emplace_back("DEPLOY_TOKEN", "a key");
-    const Words asks {"variable", "USER", ";", "variable", "HOME", ";", "variable", "LUBAN_KIND", ";", "variable", "DEPLOY_TOKEN", ";", "write", "/home/me/mine", "x"};
-    expect(eq(lines(me.there({"run", "box"}, asks).out), (Words{"me", "/home/me", "sandbox", "unset"})));
+    const Words asks {"variable", "USER", ";", "variable", "HOME", ";", "variable", "LUBAN_KIND", ";", "variable", "DEPLOY_TOKEN", ";", "write", "/home/user/mine", "x"};
+    expect(eq(lines(me.there({"run", "box"}, asks).out), (Words{"user", "/home/user", "sandbox", "unset"})));
     const auto users = read(me.root / "etc/passwd");
-    expect(users.starts_with("root:x:0:0:") && users.contains("\nme:x:") && users.ends_with(":/home/me:/usr/bin/tool\n")) << users;
-    expect(fs::exists(me.root / "home/me/mine") && read(me.root / "etc/group").contains("\nme:x:"));
+    expect(users.starts_with("root:x:0:0:") && users.contains("\nuser:x:") && users.ends_with(":/home/user:/usr/bin/tool\n") && !users.contains("ann")) << users;
+    expect(fs::exists(me.root / "home/user/mine") && read(me.root / "etc/group").contains("\nuser:x:"));
     // They are the same the next time, whatever they are called outside.
     me.more.emplace_back("USER", "other");
-    expect(eq(lines(me.there({"run", "box"}, {"variable", "USER"}).out), Words{"me"}) && eq(read(me.root / "etc/passwd"), users));
+    expect(eq(lines(me.there({"run", "box"}, {"variable", "USER"}).out), Words{"user"}) && eq(read(me.root / "etc/passwd"), users));
 }};
 
 UTest Systems__WhereTheSystemHasItsOwnItIsNotTheHosts{"Systems.WhereTheSystemHasItsOwnItIsNotTheHosts", tag{"system"}, clause{"RUN-SYSTEM"}, [] {

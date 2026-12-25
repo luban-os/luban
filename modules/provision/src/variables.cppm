@@ -35,7 +35,7 @@ bool holds_a_key(std::string_view variable) {
 // A system has names and words of its own: of the person's variables those are passed that say what terminal they are at, how the
 // network is reached, and what is named.
 std::vector<std::string> as_in(const std::string& system, const Record& record, std::vector<std::string> variables) {
-    static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", "USER", kOutside, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
+    static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", kOutside, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('='));
         return !std::ranges::contains(passed, name) && !std::ranges::contains(record.keys, name);

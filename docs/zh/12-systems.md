@@ -34,50 +34,40 @@ luban search                            # what the index offers: distributions, 
 ## 2. 在里面工作
 
 ```bash
-luban enter box               # a shell in it; the prompt says where: [luban] root@box:~#
+luban enter box               # a shell in it; the prompt says where: [luban] user@host:~$
 luban run box -- uname -a     # one command in it, from outside
 luban run box -- xlings install -y cmake
 ```
 
-控制台先说明它是什么——系统和它的 edition、怎样运行（与本机共用内核，还是有自己内核的机器）、保留什么、
-以谁登录、xlings 在这里管理什么、时间——以及怎样离开（你的语言是中文时用中文），然后才是提示符：
+两者都是一次运行（见[运行](10-runs.md#系统)）：`luban ps` 列出它，`luban stop` 结束它，运行的选项都能用。命令从发出要求时所在的项目开始，那就是项目本身；
+不在项目里时，从那里的 home 开始。有一行说明你在哪里、怎样离开：
 
 ```
- Luban OS 2026.10.15.1 · [luban] box
- ──────────────────────────────────────────────────────────
- system    tiny 2026.10.11.1 · generation 4 · 4 packages
- runs as   sandbox: shares this host's kernel (Linux 6.8.0)
- keeps     everything
- user      root · /root
- xlings    manages this system only (R)
- time      2026-10-15 09:00 UTC
- ──────────────────────────────────────────────────────────
- exit to leave · luban status box
+luban: in the system box (Luban Core 2026.10.24.1): `exit` leaves it
 ```
 
 提示符的标记说明你在哪里：`[luban]` 是与本机共用内核的系统，`<luban>` 是有自己内核的系统（`--mode machine`），
-保留的不是全部时加 `:temp` 或 `:home`（`[luban:temp] root@box:~#`）。主机名就是系统的名字。用 `xlings subos`
-建的本机视图则标为 `(名字)`。
+保留的不是全部时加 `:temp` 或 `:home`（`[luban:temp] user@host:~$`）。机器的主机名就是系统的名字；运行里是本机的
+主机名。用 `xlings subos` 建的本机视图则标为 `(名字)`。
 
 Luban 系统是独立的用户态 OS：它里面的 xlings 只管理它自己（里面是 `/xlings`），它不与本机的 SubOS 共享任何包文件，
 里面也不出现你的用户名。它的用户是它自己的（见下）。
 
 ### 以谁登录
 
-`luban enter` 默认以 root 登录，除非系统指定了别的用户。desktop 一定有一个普通用户：
+`luban enter` 进去后是系统里编号与你相同的用户，没有时建立一个 `user`。desktop 一定有一个普通用户：
 `luban new d --edition desktop` 会询问用户名（默认 `lubanoser`）和密码（隐藏输入；留空表示不设密码、直接登录）；
 `-y` 取默认值。任何 edition 都可以有：
 
 ```bash
 luban new box --edition core --user alice --no-password
 luban enter box --user root   # root this once
-luban config box --login root # and from now on
 ```
 
 密码只以哈希形式保存在系统自己的 `/etc/shadow` 里。要在里面以 root 操作，就以 root 进入：这个系统本来就归本机上的你所有。
 
 普通用户安装软件无需 root。在机器里，他们的 `xlings` 使用自己的 `~/.xlings`，系统的包（`/xlings`）是其下一层：
-系统已有的直接使用，自己安装的只属于自己。在沙箱里，安装经系统的 broker 装进系统本身。
+系统已有的直接使用，自己安装的只属于自己。在一次运行里，由本机的 xlings 装进系统本身。
 
 装软件仍然是 xlings：`xlings install <package>`——在环境里就装进那个环境。`exit` 离开。
 

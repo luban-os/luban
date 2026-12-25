@@ -2,6 +2,16 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **A system is an environment**: `luban enter box`, `luban run box -- make` and `luban run --in box` are runs, with all that a
+  run has (`luban ps`, `luban stop`, limits, `--detach`, `--branch`), and start in the project they are asked for in. They start in
+  about 0.2 s. `--temp` lets what is written go. One's own environment is laid over a system by `base = "box"`.
+- In a system one is its user of the same number, made as `user` where there is none, and no longer root; `luban enter box --user
+  root` is. `/tmp`, `/run` and the processes are each run's own; a run has this host's name.
+- `proxy = "..."` in an environment names the only way out.
+- A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
+
 ## 2026.12.25.1
 
 The first preview of luban as it is now: every program is started as a run, with an environment that gives it what is named.

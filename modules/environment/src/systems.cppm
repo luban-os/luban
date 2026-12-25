@@ -35,6 +35,8 @@ public:
     std::optional<std::string> program(std::string_view called) const;
     // The shell of whoever is in it.
     std::string shell() const;
+    // What it says it is, `Luban Core 2026.10.24.1`; empty where it does not.
+    std::string title() const;
     // What a person has settled of it that a run does not hold to; empty where nothing is.
     std::string settled() const;
     // Whether whoever goes into it finds a desktop there first.
@@ -216,6 +218,17 @@ std::string System::shell() const {
     for (const auto& line : split(text_of(etc + "/passwd"), '\n'))
         if (const auto entry = split(line, ':'); entry.size() == 7 && entry.front() == who && program(entry.back()) && entry.back().starts_with('/')) return entry.back();
     return "/bin/sh";
+}
+
+std::string System::title() const {
+    constexpr std::string_view kSays = "PRETTY_NAME=";
+    for (const auto& line : split(text_of(leads_to("/etc/os-release").value_or("")), '\n'))
+        if (line.starts_with(kSays)) {
+            auto title = line.substr(kSays.size());
+            std::erase(title, '"');
+            return title;
+        }
+    return {};
 }
 
 // One of its settings: what a person said, else what its edition does, else what it was made with.

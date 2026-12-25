@@ -208,7 +208,7 @@ int inside(std::vector<std::string> words) {
             if (!heard) std::println(std::cerr, "luban: packages cannot be changed from here: {}", heard.error());
         }
         // Of the directory it starts in this program is told by the variable; at the root nothing is meant, and it is at home there.
-        const auto user = user_here(os::env::get("USER").value_or(""));
+        const auto user = user_here();
         const auto told = os::env::get("PWD").value_or("/");
         how.cwd   = told == "/" ? user.home : told;
         variables = as_user(user, how.cwd.string(), std::move(variables));
