@@ -280,8 +280,9 @@ UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsLis
         words.insert(words.begin(), {"run", "--in", std::to_string(id), "--"});
         const auto told = me(words, "in\n");
         expect(eq(told.status, 5) && eq(lines(told.out), (Words{std::format("[{}]", in), "given in a run", "<in>"}))) << told.out << told.err;
-        const auto said = me.does(beside, {"read", "made", ";", "asks", lines(last.out).front(), ";", "say", "enough"});
+        const auto said = me.does(beside, {"read", "made", ";", "asks", lines(last.out).front()});
         expect(eq(said.status, 0) && eq(lines(said.out), (Words{"by it", "served"}))) << said.out << said.err;
+        static_cast<void>(me.does(beside, {"say", "enough"}));    // it ends the run by that, and may be ended with it
         expect(eq(first.wait()->shell_code(), 0));
 
         RunId counting = 0;
