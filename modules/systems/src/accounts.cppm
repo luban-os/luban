@@ -123,8 +123,9 @@ std::expected<void, std::string> permit(const std::vector<fs::path>& files, cons
     // So many at once as a command line surely holds.
     constexpr std::size_t kAtOnce = 60'000;
     for (auto next = files.begin(); next != files.end();) {
-        os::process::spawn_options how {.program = "chmod", .args = {mode, "--"}};
-        for (std::size_t size = 0; next != files.end() && size < kAtOnce; ++next) size += next->native().size() + 1, how.args.push_back(next->string());
+        // To BSD's `chmod` a `--` after the mode is a file. So none is given, and each name begins so that it is no option.
+        os::process::spawn_options how {.program = "chmod", .args = {mode}};
+        for (std::size_t size = 0; next != files.end() && size < kAtOnce; ++next) size += next->native().size() + 3, how.args.push_back(next->is_absolute() ? next->string() : "./" + next->string());
         how.in = os::process::stdio::null;
         const auto done = os::process::run(how, os::process::bounds{});
         if (!done) return std::unexpected(std::format("chmod: {}", done.error().message()));

@@ -4,6 +4,7 @@ import luban.image;
 import luban.image.carried;
 import luban.image.disk;
 import mcpplibs.mtest;
+import mcpplibs.os.env;
 import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
@@ -236,6 +237,8 @@ UTest Media__OnlyAWholeDriveNothingUsesIsWrittenOver{"Media.OnlyAWholeDriveNothi
 }};
 
 UTest Media__WhatIsPutOntoOneIsReadBack{"Media.WhatIsPutOntoOneIsReadBack", tag{"image"}, clause{"SYSTEM-WRITE"}, [] {
+    // Drives are found and written on Linux alone, with its `dd` and `cmp`: those of BSD answer otherwise.
+    if (std::string_view{os::env::system().value_or("")} != "linux") skip("a drive is written on Linux alone");
     if (!fs::exists("/usr/bin/cmp") || !(fs::exists("/usr/bin/dd") || fs::exists("/bin/dd"))) skip("nothing here copies a drive");
     const auto image = temp_dir() / "image", drive = temp_dir() / "drive";
     write(image, std::string(5'000'000, 'i')), write(drive, std::string(6'000'000, 'd'));
