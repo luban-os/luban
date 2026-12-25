@@ -1,0 +1,160 @@
+# How Luban OS's tests are run, selected and judged (mcpplibs.mtest): the C++ programs `mcpp test`
+# builds (tests/unit, tests/e2e), the scripts that need a system to boot or an xlings release archive
+# (tests/e2e/*.sh), and the requirement ledger their cases' clauses meet. Luban drives an xlings
+# program, never links it: the e2e cases find it as luban.testkit does ($XLINGS_BIN).
+
+[project]
+store = ".mtest"
+jobs  = 0
+
+[host]
+kind = "mcpp"
+
+# The requirements. Judged by a group that runs every case (mtest's `full`): the integration
+# workflow, where systems boot and an xlings release archive is at hand.
+[ledger.luban]
+file     = "tests/ledgers/luban.txt"
+evidence = "clauses"
+hosts    = ["linux"]
+
+# Requirements designed and not met yet: what each waits for.
+[[ledger.luban.waiver]]
+item   = "LUBAN-DESKTOP-KDE-ADAPTER"
+reason = "planned: designed; its checkpoint has not landed"
+
+[[ledger.luban.waiver]]
+item   = "LUBAN-DESKTOP-CLASSIC"
+reason = "planned: designed; its checkpoint has not landed"
+
+[[ledger.luban.waiver]]
+item   = "LUBAN-PACKAGE-FORM"
+reason = "planned: designed; its checkpoint has not landed"
+
+[[ledger.luban.waiver]]
+item   = "LUBAN-CORE-TOOLS"
+reason = "planned: designed; its checkpoint has not landed"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-KERNEL-CONTENT"
+reason = "planned: lands at checkpoint K1b"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-ISOLATION"
+reason = "planned: lands at checkpoint K1d"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-RUN-EXIT"
+reason = "planned: lands at checkpoint K1d"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-FAILURE-CODES"
+reason = "planned: lands at checkpoint K1d"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-SINGLE-START"
+reason = "planned: lands at checkpoint K1d"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-CHANNEL-OWNER"
+reason = "planned: lands at checkpoint K1d"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-PATH-CONFINED"
+reason = "planned: lands at checkpoint K1c"
+
+[[ledger.luban.waiver]]
+item   = "EXEC-CONTEXT-CAPS"
+reason = "planned: lands at checkpoint K1a"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-PROFILE-BOOT"
+reason = "planned: lands at checkpoint K1b"
+
+[[ledger.luban.waiver]]
+item   = "VIEW-KERNEL-EQ"
+reason = "deferred: its evidence is a root's view on a carrier's guest kernel (WSL 2) beside the same declaration on Linux; the integration workflow's runners have no guest kernel (moved from xlings with the carriers' orchestration, convergence D82)"
+
+[[ledger.luban.waiver]]
+item   = "MACHINE-PROFILE-DEVICES"
+reason = "planned: lands at checkpoint K1d"
+
+
+# What every push runs: the C++ programs.
+[sets.ci]
+programs = ["unit", "e2e"]
+
+# What the integration workflow runs with an xlings candidate and the release's luban
+# (LUBAN_TARBALL); the systems it boots are its `systems` job (--tag suite:distro).
+[sets.integration]
+programs = ["unit", "e2e", "tests/e2e/luban_init_test.sh"]
+
+[programs."lint/os_icon"]
+command = ["bash", "-c", "python3 tools/luban_os_icon.py --check"]
+tags = ["suite:lint"]
+
+[programs."distro/luban_image_test"]
+command = ["bash", "-c", "bash tests/e2e/luban_image_test.sh"]
+timeout = "30m"   # roots built and booted: minutes, not the default five
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
+[programs."distro/luban_root_test"]
+command = ["bash", "-c", "bash tests/e2e/luban_root_test.sh"]
+timeout = "30m"   # roots built and entered: minutes, not the default five
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
+[programs."distro/luban_docker_test"]
+command = ["bash", "-c", "bash tests/e2e/luban_docker_test.sh"]
+timeout = "30m"
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
+# The tarball luban_docker_test exported, imported on WSL 2 (the wsl-import job of native-integration.yml).
+[programs."wsl/luban_wsl_import"]
+command = ["pwsh", "-NoProfile", "-File", "tests/e2e/luban_wsl_import_test.ps1"]
+tags = ["suite:wsl", "luban"]
+# platforms: windows (WSL 2)
+
+[programs."distro/rootfs_boot_test"]
+command = ["bash", "-c", "bash tests/e2e/rootfs_boot_test.sh"]
+timeout = "30m"   # roots built and booted: minutes, not the default five
+tags = ["suite:distro", "luban"]
+# platforms: linux
+
+[programs."tests/e2e/luban_init_test.sh"]
+command = ["bash", "-c", "bash tests/e2e/luban_init_test.sh \"$(realpath \"${LUBAN_TARBALL:?a luban release archive (tools/luban_release.sh)}\")\""]
+kind = "e2e"
+timeout = "20m"
+tags = ["shell", "luban"]
+# platforms: linux
+
+# The carrier's machine runs a root (a sandbox): acceptance runs it, not the shell suite's lane.
+
+[programs."tests/e2e/luban_carrier_test.sh"]
+command = ["bash", "-c", "bash tests/e2e/luban_carrier_test.sh \"$(realpath \"${XLINGS_TARBALL:-build/release.tar.gz}\")\""]
+kind = "e2e"
+timeout = "20m"
+tags = ["luban", "suite:carrier"]
+# platforms: linux
+
+[cases."tests/e2e/luban_carrier_test.sh"]
+clauses = ["CARRIER-WSL2-LUBAN"]
+
+[cases."distro/luban_image_test"]
+clauses = ["LUBAN-ISO", "LUBAN-DRIVE", "LUBAN-TRY", "LUBAN-BOOT-PROFILE", "LUBAN-ISO-UEFI", "LUBAN-ISO-HYBRID", "LUBAN-QCOW2", "LUBAN-MACHINE-DESKTOP", "LAYER-BOUNDARY-IN-SYSTEM", "LUBAN-MACHINE-NETWORK", "LUBAN-RUN-MACHINE", "LUBAN-MACHINE-POWEROFF", "LUBAN-MACHINE-SUDO"]
+
+[cases."distro/luban_root_test"]
+clauses = ["ROOT-PROJECT", "INST-ROOTFS", "ISO-ROOTFS", "ROOT-ROLLBACK", "ROOT-ETC-FACTORY", "LUBAN-TINY", "LUBAN-CORE", "ECO-HOST-INDEPENDENT", "SHIM-NO-SHELL", "LUBAN-DESKTOP-RENDER"]
+
+[cases."distro/luban_docker_test"]
+clauses = ["EXPORT-OCI", "ROOT-SURVIVES-GLIBC", "ROOT-SELF-UPDATE"]
+
+[cases."wsl/luban_wsl_import"]
+clauses = ["EXPORT-WSL"]
+
+[cases."distro/rootfs_boot_test"]
+clauses = ["BOOT-STAGE0", "BOOT-NOW", "EXPORT-DISK", "ROOT-SAME-TREE", "PERF-STAGE0"]
+
+[cases."tests/e2e/luban_init_test.sh"]
+clauses = ["LUBAN-INIT", "LUBAN-TOOL-SHIPPED"]

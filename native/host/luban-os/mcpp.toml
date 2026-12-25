@@ -1,0 +1,46 @@
+# Luban OS, the app (Luban OS architecture design §14): a window that is a
+# display -- a list of systems, then the system itself, its console or its
+# desktop -- and a management panel for everything else. It reaches
+# environments and machines through luban.service and luban.vm only, so it can
+# do nothing the luban command cannot; what it adds is showing them.
+#
+# Dynamically linked (it opens a window); shipped as the index package
+# `luban-os`, which also installs its desktop entry.
+[package]
+namespace = "luban"
+name      = "luban-os"
+version   = "0.1.0"
+
+[targets.luban-os]
+kind = "bin"
+main = "src/main.cpp"
+
+[dependencies]
+nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
+luban.i18n               = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban-compat = { path = "../../os/compat" }
+luban.sha = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.platform           = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.runtime            = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.journal      = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # the SubOS model (D68)
+luban-service      = { path = "../../os/service" }
+luban-vm           = { path = "../../os/vm" }
+opensal.opensal            = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6459665b616d2f55ad907c8d35cb93a812034aff" }   # 0.6.0, until it is indexed (D70)
+luban.term = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban-desktop-host = { path = "../../os/window" }
+imkit              = { path = "../../libs/imkit" }
+tray               = { path = "../../libs/tray" }
+opensal-wlr        = { path = "../../adapters/opensal-wlr" }
+luban.xbus               = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+openbus.openbus            = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+compat.imgui = "1.92.8-docking"
+
+# A library the program does not call stays out of NEEDED, as xdesk's does: a
+# header-only compat package that the index builds as a shared anchor
+# (compat.xorgproto, 2025.1 revision 1) is linked through X11's dependencies
+# and would otherwise be a runtime dependency of the release binary, which
+# luban_os_release.sh refuses.
+[target.'cfg(os = "linux")'.build]
+ldflags = ["-Wl,--as-needed"]

@@ -1,0 +1,55 @@
+apart native
+
+# What the programs of luban and the modules they share may import and depend on (tools/lint.py, the rule of luban-os/subos,
+# xfs and mvm): the standards and general libraries, base's services, and what an environment is (subos). Never openhal, ohal
+# or a system.
+import std
+import std.*
+import nlohmann.*
+import tomlplusplus
+import mcpplibs.*
+import openkal
+import openkal.*
+import openbus
+import openbus.*
+import openas
+import luban.subos*
+import luban.xbus*
+import luban.climodel
+import luban.journal
+import luban.sha*
+depend nlohmann.json
+depend marzer.tomlplusplus
+depend mcpplibs.*
+depend openkal
+depend openkal-*
+depend openbus.openbus
+depend openlifa.openas
+depend luban.subos-core
+depend luban.xbus
+depend luban.climodel
+depend luban.journal
+depend luban.sha
+
+# Where each of the other subsystems is joined, and nowhere else. Their commits are named in the manifest at the root.
+in modules/machine
+import luban.mvm*
+depend luban.mvm
+in apps/luban-agent
+import luban.agentsys*
+depend luban.agentsys
+in modules/provision
+import luban.xfs*
+depend luban.xfs
+in apps/luban-service
+import luban.xfs*
+depend luban.xfs
+in mcpp.toml
+depend luban.mvm
+depend luban.agentsys
+depend luban.xfs
+# The cases read what the agents' service answers.
+in apps/luban/tests
+import luban.agentsys*
+in apps/luban/mcpp.toml
+depend luban.agentsys

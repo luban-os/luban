@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# A system made by the installed package, as a person with an xlings makes one: `luban new`, then in it
+# `luban --version`, a run started by it and `luban-native`, and the same asked from outside. A system in
+# its own userland is given Luban's whole set of programs in the `bin` of its home
+# (native/os/service/src/placed.cppm), so that `luban` in it starts.
+#
+#   tests/e2e/luban_package_system.sh <luban-<version>-linux-<arch>.tar.gz>
+#
+# Linux's alone, on a host where a user namespace can be made. XLINGS_BIN or XLINGS_TARBALL is the xlings
+# that makes the system (native/tests/e2e/lib/project_test_lib.sh); the index is the published one, or
+# XLINGS_TEST_INDEX, and XLINGS_TEST_MIRROR as in native/tests/e2e/lib/rootfs_lib.sh.
+set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$ROOT_DIR/native/tests/e2e/lib/project_test_lib.sh"
+
+archive=${1:?usage: luban_package_system.sh <archive>}
+[[ -f "$archive" ]] || fail "no archive at $archive"
+[[ "$(uname -s)" == Linux ]] || fail "a Luban system is made on Linux"
+name=$(basename "$archive" .tar.gz)
+version=$(cut -d- -f2 <<<"$name")
+
+# A short path: sockets are beneath the home, and a socket's name has a small limit.
+root=$(mktemp -d /tmp/lps.XXXXXX)
+cleanup() {
+    pkill -f "$root" 2>/dev/null || true
+    chmod -R u+w "$root" 2>/dev/null || true
+    rm -rf "$root" 2>/dev/null || true
+}
+trap cleanup EXIT
+mkdir -p "$root/install" "$root/home" "$root/runtime" "$root/work"
+chmod 700 "$root/runtime"
+tar -xzf "$archive" -C "$root/install"
+top="$root/install/$name"
+xh="$root/home/.xlings"
+
+bin="$(E2E_RUNTIME_ROOT="$root/under-test" find_xlings_bin)"
+place_xlings "$xh" "$bin"
+index="${XLINGS_TEST_INDEX:-}"
+if [[ -n "$index" ]]; then
+    printf '{"mirror":"%s","index_repos":[{"name":"xim","url":"%s"}]}\n' "${XLINGS_TEST_MIRROR:-GLOBAL}" "$index" > "$xh/.xlings.json"
+else
+    printf '{"mirror":"%s"}\n' "${XLINGS_TEST_MIRROR:-GLOBAL}" > "$xh/.xlings.json"
+fi
+
+# The person: a home of their own, the package on the path, and nothing inherited.
+as_person() {
+    (cd "$root/work" && env -i PATH="$top/bin:/usr/bin:/bin" HOME="$root/home" XLINGS_HOME="$xh" \
+        XDG_RUNTIME_DIR="$root/runtime" TERM=xterm LANG=C.UTF-8 "$@")
+}
+# step <what> <command...>: it must succeed; its output, shown, is in $out.
+step() {
+    local what="$1" status=0; shift
+    log "$what"
+    out=$(as_person "$@" 2>&1) || status=$?
+    out=$(tr -d '\r' <<<"$out")
+    printf '%s\n' "$out" | sed 's/^/      /'
+    ((status == 0)) || fail "$what (exit $status)"
+}
+# line <what> <regex>: a line of $out is that.
+line() { grep -qxE -- "$2" <<<"$out" || fail "$1: no line '$2' in the output above"; }
+
+step "xlings self init" "$xh/bin/xlings" self init
+# The index, fetched here so that a fetch that fails says so: a network's bad minute is not the code's.
+for attempt in 1 2 3; do
+    if as_person "$xh/bin/xlings" update; then break; fi
+    [[ "$attempt" != 3 ]] || fail "the package index could not be fetched"
+    sleep 30
+done
+step "luban new box --edition tiny" timeout 1500 luban new box --edition tiny -y
+
+step "in the system: luban --version" timeout 300 luban run box -- luban --version
+line "luban in the system" "luban $version"
+step "in the system: a run started by luban" timeout 300 luban run box -- /bin/sh -c "luban run -- /bin/sh -c 'echo in'"
+line "the run in the system" "in"
+step "in the system: /usr/bin/luban-native --version" timeout 300 luban run box -- /usr/bin/luban-native --version
+line "luban-native in the system" "luban $version"
+step "from outside: a command of the system" timeout 300 luban run box -- /bin/sh -c 'echo outside-asked'
+line "the command asked from outside" "outside-asked"
+log "PASS: a system made by $name has a luban that starts"

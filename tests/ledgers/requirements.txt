@@ -1,0 +1,201 @@
+# The requirements of runs ([ledger.requirements] of mtest.toml): a case meets one by stating its clause and passing.
+
+# a program is run as it is typed: its words, its directory, its variables, its input and output, and the number it
+# ends with
+RUN-START
+
+# a command that is not of runs is luban-native's as it was typed, with its status; a system named in `run` and `stop`
+# is one of those, before a program of the same name
+RUN-NATIVE
+
+# what a program runs is told from its first bytes, for any bytes, and what this host cannot start is refused with
+# what would start it
+RUN-KIND
+RUN-REFUSED
+
+# a program of another format is started by the runners that lead from it to this system's kernel, the fewest there are,
+# and is the run's program all the same; where none leads here, what would start it is said
+RUN-RUNNER
+
+# how a program runs is described by the command line, a file, the project, the person and what is known of an agent, in
+# this order; a word that is not known is refused, and which source decided is said
+RUN-DESCRIPTION
+
+# a run has a record of its own, written before its program starts, which any later program reads; a number is given
+# once; an end of the writer at any point leaves records that read
+RUN-RECORD
+RUN-STATES
+
+# who runs, since when and with what is listed: every run, a run's own beneath it, and what waits for a word
+RUN-LIST
+
+# all that a run started stands still while it is paused, ends when it is stopped, and nothing else does; a request to
+# end is made first, and what does not hear it is ended after the time stated
+RUN-PAUSE
+RUN-STOP
+
+# a run whose first program ended goes on while what it started does, and ends with the last
+RUN-LEFT
+
+# a run goes on without the terminal it was asked for in
+RUN-DETACHED
+
+# any of luban's services may end at any time: the runs go on, and it is there again for the next question; none is left
+# where nothing runs. One that cannot serve is not started for ever, and whoever needs it is told why. Without the program
+# that holds a run, it is still found, paused and stopped; where both are gone nothing is claimed
+RUN-SERVICES
+RUN-SUPERVISOR
+RUN-LOST
+
+# how a run ended is told by the one that saw it, and asked of nobody else
+RUN-ENDING
+
+# a run that is asked for in a run is beneath it: stopping and pausing the one reach the other, and it is given nothing
+# the one does not have
+RUN-PARENT
+
+# who a program is, is told by the way it came in by; what it says of itself changes nothing. An agent that has a name
+# does one thing at a time
+RUN-IDENTITY
+
+# a project is what its git repository is, at the top of a working tree, in a worktree and in a submodule; a directory
+# without git is one; what cannot be branched is refused
+RUN-PROJECT
+
+# a run on a branch has a directory of its own at the project's name, the project stays as it is, and what git ignores
+# is there as well
+RUN-BRANCH
+
+# the histories of others, the store and the records are not in the reach of a run
+RUN-HISTORIES
+
+# what a run changed is taken into the project with what was changed there meanwhile, files and commits; a repository's
+# settings and hooks and a person's secrets are never taken, whoever made the repository
+RUN-TAKE
+
+# what does not join is said, all of it, and nothing is written until it is decided
+RUN-CONFLICT
+
+# what a run changed waits for a word and is dropped by one; what changed nothing leaves nothing
+RUN-DROP
+
+# an agent's agent begins with the files as the first one has them, and what it changed is taken into those
+RUN-SUB-AGENT
+
+# the program that keeps the versions may end at any time, and a taking that was ended is taken up
+RUN-VERSIONS
+
+# what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
+RUN-KNOWN
+
+# a confined run has what its environment names and nothing else of the person's: no other file, no key, no program, no
+# way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
+RUN-CONFINED
+
+# an environment is written by a person as a file; every word is understood or refused, and all that is wrong is said at
+# once with its line
+RUN-DEFINITION
+
+# a run reaches the hosts its environment names, by name and through the person's own proxies, and no other address
+RUN-NETWORK
+
+# a program is started in the environment of a run that goes on, beside its programs
+RUN-JOIN
+
+# what a run asks for is held against what it has: files, hosts, strength and limits, by whatever name and through no link
+RUN-NEVER-MORE
+
+# a run is held to the memory and the time stated for it, and what it asks for shares them
+RUN-LIMITS
+
+# what a run does to its own is its own; of what is another's nothing is told where no grant names it; an effect above the
+# cap is refused; nobody starts one that may do more than they may
+RUN-MAY
+
+# the agent `admin` may without a word nearly all its owner may; what starts beside its environment, what removes an
+# agent and what drops a run's changes it asks for first; `[admin]` of may.toml says the highest effect it has unasked,
+# what it asks for and what it is never let, and a word there that cannot be meant is said with where it stands
+RUN-ADMIN-MAY
+
+# one the owner let answer for them, the admin without a further word, answers a question that waits, for that once, as far
+# as it may itself: never its own, never of whom it started or was started by, never what it would have to ask for
+RUN-ANSWERS
+
+# whoever sees what runs may stop it, whatever is written of what else they may: no word is asked, and the cap keeps nobody
+# from it
+RUN-MAY-STOP
+
+# what no rule lets waits for the owner under a number, once, and nobody else waits; the owner's answer lets that one do
+# that, once, for a time or always, is there after any service ended, and is given by nobody for themselves
+RUN-QUESTIONS
+
+# the owner is the person or an agent; an agent that is one stays beneath the cap and is not held to `[admin]`; everybody
+# may stop everything
+RUN-OWNER
+
+# whoever asks is told who they are, for whom, what they may do, what waits for them and what comes next
+RUN-ME
+
+# every command is described once: its words, its effect, its help; what does not read is said with what would
+RUN-HELP
+
+# a run asked for beside the one that asks is a thing of its own to let, `run.beside`: that program with those words, and
+# no other; so is saying, from within a run, which program an agent is, where it runs or that it is always there
+RUN-BESIDE
+
+# any program in a run may ask luban, with whatever words: what is done outside for it is what luban does itself for one who
+# may ask that, and none of its words is a program there, a directory of its choosing or what is written
+RUN-NOT-ITS-HANDS
+
+# an agent that has a name stays who it is with another program; its definition is read as a person's file is
+RUN-AGENTS
+
+# the self of an agent, its number, history and knowledge, goes on with another body and on another system, and is forked with
+# what is passed on; what went its own way is not taken for it
+RUN-SELF
+
+# an agent tells its owner what they should know without waiting; it is there until they have seen it, and for nobody else
+RUN-NOTICES
+
+# an agent looks after the system once a person chose its program: it is there while luban is, again when it ended, not when
+# somebody stopped it, and not for ever
+RUN-ADMIN
+
+# what happens is told by its weight, once, in a line, to one that has nothing in hand and nobody at its terminal; without an
+# event it looks around by itself, less often while nothing changes
+RUN-EVENTS
+
+# what was learnt is kept for each agent and for all, told by how well it fits, and forgotten when that is asked; it lets
+# nobody do anything
+RUN-MEMORY
+
+# what was done about a problem is known when it comes again; whether it was solved is for the system to see, and moves the
+# skill that was used
+RUN-LEARNING
+
+# where agent programs keep their sessions is known by program; they are listed and read by whoever sees all agents, nothing
+# else is read, and each reading is written down
+RUN-SESSIONS
+
+# a run that goes on by itself has a terminal from its start to its end; a person comes to it and leaves it, sees what was
+# written, and what they type reaches its program; one that is waited for is at the terminal of whoever started it, also
+# where that is a program of another run
+RUN-TERMINAL
+
+# where the system lets luban do it, a program that knows nothing of images starts one in an environment as it starts any
+# other
+RUN-IMAGES
+
+# an environment has packages a person has installed: each with all it was put together with, found first, and in place
+# of the system's directories where it has none
+RUN-TOOLS
+
+# a skill says what it is for; it stands by what it has done, and runs by itself only where the owner or the admin let it,
+# which no other agent says even of its own; the one that fits best is told of first; it is made, shared and removed whole
+# or not at all, through no link
+RUN-SKILLS
+
+# keys and passwords are taken out of text and a mark stands in their place, the same for the same secret; who had the text
+# puts them back; ordinary code, digests and identifiers stay as they are. A file is given as it is unless whoever starts
+# the run names it: then a branch has marks in it, what is taken has the secrets again, and what is asked for has no more
+RUN-SECRETS

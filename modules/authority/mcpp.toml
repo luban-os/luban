@@ -1,0 +1,23 @@
+[package]
+namespace   = "luban"
+name        = "authority"
+version     = "0.1.0"
+description = "What can be asked of luban, and who may ask it"
+license     = "Apache-2.0"
+
+[targets.authority]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                = { path = "../home" }
+openlifa.openas.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

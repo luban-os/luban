@@ -1,0 +1,211 @@
+// A run that goes on by itself has a terminal, which a person comes to and leaves as often as they like. The person's
+// own terminal is made here the same way, on the same bus.
+import std;
+import luban.test.terminal;
+import mcpplibs.mtest;
+
+using namespace mcpplibs::mtest;
+using namespace std::chrono_literals;
+using namespace testing;
+
+namespace {
+
+using Words = std::vector<std::string>;
+
+}  // namespace
+
+UTest Terminal__APersonComesToARunAndLeavesIt{"Terminal.APersonComesToARunAndLeavesIt", tag{"terminal"}, clause{"RUN-TERMINAL"}, [] {
+    const AtATerminal me;
+    const auto id = me.leaves(agent("talks", {}));
+    if (!me.of(id).terminal) skip(me.of(id).notes.front().what);
+    const Words attach {"attach", std::to_string(id)};
+    {
+        auto screen = me.at({70, 20}, attach);
+        expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+        screen.types("one\r");
+        expect(screen.shows("<one> 70x20")) << screen.shown();
+        // Its own key leaves; the run goes on.
+        screen.types("\x1c");
+        expect(eq(screen.ends(), 0));
+    }
+    expect(eq(me.of(id).state, State::running));
+    {
+        // What was written before is there for whoever comes, at another size, and with another terminal's way to tell keys.
+        auto screen = me.at({81, 25}, attach);
+        expect(screen.shows("<one> 70x20")) << screen.shown();
+        screen.types("two\r");
+        expect(screen.shows("<two> 81x25")) << screen.shown();
+        // Whoever manages the runs is not on the way; the bus is, and the way is taken again.
+        me.end("runs");
+        screen.types("between\r");
+        expect(screen.shows("<between> 81x25") && !screen.is_cut()) << screen.shown();
+        me.end("bus");
+        expect(screen.is_cut());
+        screen.types("three\r");
+        expect(screen.shows("<three> 81x25")) << screen.shown();
+        screen.types("end\r");
+        expect(eq(screen.ends(), 7)) << screen.shown();
+    }
+    expect(fatal(ended(me, id)));
+    expect(eq(me.of(id).ending->status, 7));
+    const auto late = me({"attach", std::to_string(id)});
+    expect(ne(late.status, 0) && late.err.contains("has ended")) << late.err;
+}};
+
+UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{"terminal"}, clause{"RUN-TERMINAL"}, [] {
+    const AtATerminal me;
+    const auto id = me.leaves(agent("exit", {"3"}));
+    expect(fatal(ended(me, id)));
+    expect(eq(me.of(id).ending->how, How::returned) && eq(me.of(id).ending->status, 3));
+    // One that was started at a terminal has that one.
+    RunId here = 0;
+    auto works = me.start({}, agent("count", {(me.here / "counter").string()}), here);
+    const auto said = me({"attach", std::to_string(here)});
+    expect(ne(said.status, 0) && said.err.contains("no terminal to join")) << said.err;
+    expect(eq(me({"stop", std::to_string(here)}).status, 0));
+}};
+
+// Interrupted once more when its program has ended, a run is over: what it changed is found out later.
+UTest Terminal__WhoInterruptsDoesNotWaitForALook{"Terminal.WhoInterruptsDoesNotWaitForALook", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-STOP"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    Words words {"run", "--branch", "--"};
+    words.append_range(agent("talks", {}));
+    auto screen = me.at({80, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+    static_cast<void>(me({"diff", "1"}));    // whoever keeps the versions is there
+    {
+        const Still keeper{me.service("versions")};
+        screen.types("one\r");
+        expect(screen.shows("<one>")) << screen.shown();
+        screen.types("end\r");
+        expect(screen.shows("<end>")) << screen.shown();
+        // Typed until it is heard: before the end of its program was seen it is the program that is interrupted.
+        bool heard = false;
+        for (int i = 0; i < 10 && !heard; ++i) {
+            std::this_thread::sleep_for(500ms);
+            screen.types("\x03");
+            heard = screen.shows("what run 1 changed was not waited for", 2s);
+        }
+        expect(heard) << screen.shown();
+        expect(eq(screen.ends(), 7));
+    }
+    expect(eventually([&] { return me.of(1).outcome == luban::Outcome::none; })) << "it is found out later";
+}};
+
+// The supervisor of a run that is asked for in another is the service's to start, and the terminal is whoever asks':
+// where that is of use to the programs at it alone, the supervisor is started there.
+UTest Terminal__ARunInARunIsAtItsTerminal{"Terminal.ARunInARunIsAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-PARENT"}, [] {
+    const AtATerminal me;
+    auto words = luban_command();
+    words.insert_range(words.begin(), Words{"run", "--"});
+    words.append_range(Words{"run", "--"});
+    words.append_range(agent("talks", {}));
+    auto screen = me.at({70, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+    screen.types("one\r");
+    expect(screen.shows("<one> 70x20")) << screen.shown();
+    screen.types("end\r");
+    expect(eq(screen.ends(), 7)) << screen.shown();
+    expect(fatal(eq(me.runs(true).size(), 2uz)));
+    expect(eq(me.of(2).parent, std::optional<RunId>{1}) && eq(me.of(2).ending->how, How::returned) && eq(me.of(2).ending->status, 7));
+}};
+
+// It is a run of the luban outside, whatever the variables say by then of where a luban is at home.
+UTest Terminal__ARunInARunIsOfTheSameLuban{"Terminal.ARunInARunIsOfTheSameLuban", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-PARENT"}, [] {
+    const AtATerminal me;
+    auto words = agent("does", {"home", (me.here / "elsewhere").string(), ";", "answered", "run", "--"});
+    words.insert_range(words.begin(), Words{"run", "--"});
+    words.append_range(agent("talks", {}));
+    auto screen = me.at({70, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+    screen.types("end\r");
+    expect(eq(screen.ends(), 2)) << screen.shown();    // the second step ended as the program did, with another status than 0
+    expect(fatal(eq(me.runs(true).size(), 2uz)));
+    expect(eq(me.of(2).ending->status, 7) && !fs::exists(me.here / "elsewhere"));
+}};
+
+// An interrupt that is typed is the program's: what it does then is done, and its run goes on.
+UTest Terminal__WhatIsTypedToInterruptIsTheProgramsOwn{"Terminal.WhatIsTypedToInterruptIsTheProgramsOwn", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-STOP"}, [] {
+    const AtATerminal me;
+    const auto hears = [](Screen& screen) {
+        expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
+        screen.types("\x03");
+        expect(fatal(screen.shows("interrupted 1 times"))) << screen.shown();
+        std::this_thread::sleep_for(1s);
+        screen.types("on\r");
+        expect(screen.shows("<on>") && !screen.shown().contains("interrupted 2 times")) << screen.shown();
+        screen.types("end\r");
+        expect(eq(screen.ends(), 7)) << screen.shown();
+    };
+    auto words = agent("talks", {});
+    words.insert_range(words.begin(), Words{"run", "--"});
+    auto screen = me.at({70, 20}, words);
+    hears(screen);
+    // At one of its own as well, where it is typed by whoever comes to it.
+    auto other = me.at({70, 20}, {"attach", std::to_string(me.leaves(agent("talks", {})))});
+    hears(other);
+}};
+
+// What the service does for a run is shown at the terminal of whoever asked there.
+UTest Terminal__WhatIsDoneForARunIsShownAtItsTerminal{"Terminal.WhatIsDoneForARunIsShownAtItsTerminal", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    auto within = agent("does", {"write", "file", "changed\n"});
+    within.insert_range(within.begin(), Words{"luban", "run", "--branch", "--"});
+    within.append_range(Words{";", "luban", "take", "--yes", "2", ";", "read", "file"});
+    auto words = agent("does", within);
+    words.insert_range(words.begin(), Words{"run", "--"});
+    auto screen = me.at({100, 40}, words);
+    expect(screen.shows("run 2 changed 1 file") && screen.shows("taken: 1 file") && screen.shows("changed")) << screen.shown();
+    expect(eq(screen.ends(), 0) && eq(read(me.where / "file"), "changed\n")) << screen.shown();
+}};
+
+// A question is answered by what is typed first: nobody else reads it, also where luban was asked to do it all before.
+UTest Terminal__AQuestionInARunIsAnsweredOnce{"Terminal.AQuestionInARunIsAnsweredOnce", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    auto within = agent("does", {"write", "file", "changed\n"});
+    within.insert_range(within.begin(), Words{"luban", "run", "--branch", "--"});
+    within.append_range(Words{";", "answered", "take", "2"});
+    auto words = agent("does", within);
+    words.insert_range(words.begin(), Words{"run", "--"});
+    auto screen = me.at({100, 40}, words);
+    expect(fatal(screen.shows("[y/N]"))) << screen.shown();
+    screen.types("y\r");
+    expect(screen.shows("taken: 1 file")) << screen.shown();
+    expect(eq(screen.ends(), 0) && eq(read(me.where / "file"), "changed\n")) << screen.shown();
+}};
+
+// What git says of a run's files is said by one that luban's service starts for the person, with the streams of their terminal.
+UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAtWhatARunChangedAndTakesIt", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    write(me.where / "beside", "original\n");
+    git(me.where, {"init", "-q"});
+    git(me.where, {"add", "."});
+    git(me.where, {"commit", "-q", "-m", "first"});
+    auto words = agent("does", {"write", "file", "changed\n", ";", "git", "add", "file", ";", "git", "commit", "-q", "-m", "of the run", ";", "write", "beside", "and this\n", ";", "write", "turned\u202eround", "x\n"});
+    words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+    auto how = me.how(words);
+    how.cwd  = me.where;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "it was not started");
+    const auto id = std::to_string(me.runs(true).rbegin()->first);
+    {
+        auto screen = me.at({100, 40}, {"diff", id});
+        expect(screen.shows("of the run") && screen.shows("+and this")) << screen.shown();
+        expect(eq(screen.ends(), 0)) << screen.shown();
+    }
+    auto screen = me.at({100, 40}, {"take", id});
+    // The run chose the names of its files: none turns around what a person reads before they agree.
+    expect(fatal(screen.shows("turned\\u202eround") && screen.shows("[y/N]"))) << screen.shown();
+    screen.types("y\r");
+    expect(eq(screen.ends(), 0)) << screen.shown();
+    expect(eq(read(me.where / "file"), "changed\n") && eq(read(me.where / "beside"), "and this\n"));
+    expect(eq(git(me.where, {"log", "--format=%s", "-1"}), "of the run"));
+}};

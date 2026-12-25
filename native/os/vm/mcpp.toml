@@ -1,0 +1,40 @@
+# A machine run by Luban (Luban OS architecture design §8): the environment
+# itself booted with its own kernel in a local virtual machine -- the vm
+# carrier, the supervisor that owns it, and the relay between a terminal (or
+# the Luban OS window) and the machine's console.
+[package]
+namespace = "luban"
+name      = "luban-vm"
+version   = "0.1.0"
+
+[targets.luban-vm]
+kind = "lib"
+
+[dependencies]
+nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.journal = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # the SubOS model (D68)
+luban-service = { path = "../service" }
+opensal-wlr = { path = "../../adapters/opensal-wlr" }
+opensal.opensal   = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6459665b616d2f55ad907c8d35cb93a812034aff" }   # 0.6.0, until it is indexed (D70)
+openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "33946c743b576b933ace5eb8bb7c23aea2df05a5" }
+luban.xbus      = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.telemetry = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+
+# A Mac's machines and its Luban host machine run on Virtualization.framework
+# (luban.vm.native.vz), called through the Objective-C runtime.
+# The binding of Virtualization.framework on macOS, its refusal elsewhere (src/native/): chosen
+# here, never by the preprocessor (design 2026-12-11, principle 20, D26).
+[build]
+sources = ["src/*.cppm", "src/*.cpp", "src/native/vz.cppm"]
+
+[target.'cfg(not(macos))'.build]
+sources = ["src/native/vz_none.cpp"]
+
+[target.macos.build]
+sources = ["src/native/vz.cpp"]
+cxxflags = ["-fblocks"]
+ldflags = ["-framework", "Virtualization", "-framework", "Foundation", "-framework", "CoreFoundation", "-lobjc"]

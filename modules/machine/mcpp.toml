@@ -1,0 +1,25 @@
+[package]
+namespace   = "luban"
+name        = "machine"
+version     = "0.1.0"
+description = "A run in a machine of its own, over luban-os/mvm"
+license     = "Apache-2.0"
+
+[targets.machine]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.runner               = { path = "../runner" }
+luban.run                  = { path = "../run" }
+luban.ipc                  = { path = "../ipc" }
+luban.provision            = { path = "../provision" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+openbus.openbus.workspace  = true
+luban.xbus.workspace       = true
+luban.subos-core.workspace = true
+luban.mvm.workspace        = true

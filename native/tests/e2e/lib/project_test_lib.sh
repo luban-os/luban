@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# What Luban's shell scenarios share (from xlings' tests/e2e/project_test_lib.sh, kept here: luban
+# depends on no xlings code, D72). The xlings under test is a program: XLINGS_BIN, or the bin/xlings
+# of XLINGS_TARBALL (an xlings release archive), made to run in a home of its own
+# (tools/ci/xlings_root.sh). The luban under test is this repository's build:
+# LUBAN_BIN, or the newest target/*/bin/luban-tool/luban-native.
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+BUILD_DIR="$ROOT_DIR/build"
+
+# Ensure git identity is configured (CI runners may not have one)
+git config user.name >/dev/null 2>&1 || git config --global user.name "luban-ci"
+git config user.email >/dev/null 2>&1 || git config --global user.email "ci@luban.test"
+
+log()  { echo "[luban-e2e] $*"; }
+fail() { echo "[luban-e2e] FAIL: $*" >&2; exit 1; }
+
+find_xlings_bin() {
+  local candidate="${XLINGS_BIN:-}"
+  if [[ -z "$candidate" || ! -f "$candidate" || ! -x "$candidate" ]]; then
+    [[ -n "${XLINGS_TARBALL:-}" && -f "$XLINGS_TARBALL" ]] || fail "no xlings under test: set XLINGS_BIN or XLINGS_TARBALL"
+    local dir="$E2E_RUNTIME_ROOT/xlings-under-test"
+    if [[ ! -x "$dir/bin/xlings" ]]; then
+      rm -rf "$dir"; mkdir -p "$dir"
+      tar -xzf "$XLINGS_TARBALL" -C "$dir" --strip-components=1 || fail "cannot unpack $XLINGS_TARBALL"
+    fi
+    candidate="$dir/bin/xlings"
+  fi
+  "$ROOT_DIR/tools/ci/xlings_root.sh" "$E2E_RUNTIME_ROOT/xlings-root" "$candidate" || fail "no runnable xlings at $candidate"
+}
+
+# <xlings> (find_xlings_bin's) as <home>'s bin/xlings, with what a release holds beside it: the
+# images (lib/<arch>/xlings.oke) and the doors (libexec/), where there are any.
+place_xlings() {
+  local home_dir="$1" bin="$2" root image arch
+  root="$(dirname "$(dirname "$bin")")"
+  mkdir -p "$home_dir/bin"
+  cp "$bin" "$home_dir/bin/xlings"
+  for image in "$root"/lib/*/xlings.oke; do
+    [[ -f "$image" ]] || continue
+    arch="$(basename "$(dirname "$image")")"
+    mkdir -p "$home_dir/lib/$arch"
+    cp "$image" "$home_dir/lib/$arch/"
+  done
+  if [[ -d "$root/libexec/xlings" ]]; then
+    mkdir -p "$home_dir/libexec"
+    cp -R "$root/libexec/xlings" "$home_dir/libexec/"
+  fi
+}
+
+find_luban_bin() {
+  local candidate="${LUBAN_BIN:-}"
+  if [[ -n "$candidate" && -x "$candidate" ]]; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  # Newest, not first: target/ holds a directory per build configuration.
+  candidate="$(find "$ROOT_DIR/target" -path '*/bin/luban-tool/luban-native' -type f -exec ls -t {} + 2>/dev/null | head -1)"
+  [[ -n "$candidate" && -x "$candidate" ]] || fail "no luban built here (mcpp build -p luban-tool, or LUBAN_BIN)"
+  printf '%s\n' "$candidate"
+}
+
+# Drop the derived versions-DB copy (<home>/data/versions.json).
+#
+# The versions database lives in TWO files during the dual-write window:
+# the DB file readers prefer, and the home config's `versions` field every
+# writer keeps for older clients. Tests that simulate a broken or
+# hand-edited database edit the CONFIG field; without dropping the derived
+# copy first the tamper is invisible -- readers answer from the intact DB
+# file (measured on CI, 2026-10-04: xvm_group_switch S5 "use succeeded
+# despite a missing member", self_doctor S10b, version_key_namespace S5,
+# xvm_metadata_reset, doctor_cross_subos I9). Call it right after every
+# hand-edit of `<home>/.xlings.json`'s versions state; the next
+# install/use re-creates the copy from the edited field, which is the
+# migration working as designed.
+drop_versions_db_copy() {
+  rm -f "$1/data/versions.json"
+}
+
+# Where a test's isolated XLINGS_HOME lives.
+#
+# NOT under $ROOT_DIR by default. Four home-related defects in the 2026-08-06
+# review were asymptomatic under `~/.xlings`, and the repo checkout is usually
+# under $HOME too -- so a test home there shares a long prefix with the real
+# one, and every "did we use the right home?" bug stays invisible in exactly
+# the same way.
+#
+# The 2026-08-06 measurements happened to use a path under /tmp, which put the
+# home BELOW a directory the sandbox privatises before binding it. That was an
+# accident, and it was the hardest ordering in the bind list. Making it
+# deliberate is the point of E1.
+#
+# E2E_RUNTIME_ROOT overrides it -- CI runners with a small /tmp need that --
+# but the default has to be the awkward path, not the comfortable one.
+E2E_RUNTIME_ROOT="${E2E_RUNTIME_ROOT:-${TMPDIR:-/tmp}/xlings-e2e-$(id -u)}"
+
+runtime_home_dir() {
+  local name="$1"
+  printf '%s\n' "$E2E_RUNTIME_ROOT/$name"
+}
+
+# Assert the isolation the test relies on, rather than assume it. A home that
+# shares a prefix with $HOME cannot distinguish "we used the home under test"
+# from "we used the developer's" -- which is the entire class E1 exists for.
+assert_home_is_isolated() {
+  local home_dir="$1"
+  local real="${HOME%/}/.xlings"
+  case "$home_dir" in
+    "$real"|"$real"/*) fail "the test home IS the real home: $home_dir" ;;
+  esac
+  [[ "$home_dir" == "${HOME%/}"/* ]] \
+    && log "  note: test home shares a prefix with \$HOME ($home_dir)"
+  return 0
+}
+
+prepare_scenario() {
+  local scenario_dir="$1"
+  local home_dir="$2"
+  local backup_file
+  backup_file="$(mktemp)"
+  cp "$scenario_dir/.xlings.json" "$backup_file"
+  # A scenario's project is the .xlings.json a person wrote; the xlings.toml its first writing
+  # command writes from it (docs/specs/xlings-toml.md XT-27) is the run's, not the checkout's.
+  rm -rf "$home_dir" "$scenario_dir/.xlings" "$scenario_dir/xlings.toml"
+  printf '%s\n' "$backup_file"
+}
+
+restore_scenario() {
+  local scenario_dir="$1"
+  local home_dir="$2"
+  local backup_file="$3"
+  rm -rf "$home_dir" "$scenario_dir/.xlings" "$scenario_dir/xlings.toml"
+  if [[ -f "$backup_file" ]]; then
+    cp "$backup_file" "$scenario_dir/.xlings.json"
+    rm -f "$backup_file"
+  fi
+}
+
+run_xlings() {
+  local home_dir="$1"
+  local workdir="$2"
+  shift 2
+  # Default: run from a neutral cwd outside the repo so an ancestor-
+  # search for `.xlings.json` (the repo now ships its own at /.xlings.json
+  # for CI self-host purposes) doesn't accidentally activate project mode
+  # for tests that don't want it. Project-context tests wrap call sites
+  # with `(cd "$SCENARIO_DIR" && run_xlings ...)`; we respect such
+  # explicit chdirs by skipping our own when cwd is already inside a
+  # scenario / fixture tree.
+  #
+  # We also `unset` XLINGS_PROJECT_DIR which xlings auto-exports whenever
+  # it loads a project config — it leaks into the test environment from
+  # any prior xlings invocation in the user's shell and would override
+  # our cwd-based isolation.
+  local cwd
+  cwd="$PWD"
+  if [[ "$cwd" == "$ROOT_DIR" ]]; then
+    # Caller didn't cd — they don't want project context. Use a neutral
+    # cwd so the spawned xlings doesn't pick up the repo's CI-self-host
+    # `.xlings.json`.
+    ( cd /tmp && env -u XLINGS_PROJECT_DIR XLINGS_HOME="$home_dir" \
+        "$(find_xlings_bin)" --verbose "$@" )
+  else
+    # Caller explicitly cd'd somewhere — respect it (project-context
+    # tests rely on the project search starting from cwd).
+    env -u XLINGS_PROJECT_DIR XLINGS_HOME="$home_dir" \
+      "$(find_xlings_bin)" --verbose "$@"
+  fi
+}
+
+platform_name() {
+  case "$(uname -s)" in
+    Darwin) printf 'macosx\n' ;;
+    Linux) printf 'linux\n' ;;
+    *) fail "unsupported OS: $(uname -s)" ;;
+  esac
+}
+
+node_archive_name() {
+  case "$(platform_name)" in
+    macosx) printf 'node-v%s-darwin-arm64.tar.gz\n' "$1" ;;
+    linux) printf 'node-v%s-linux-x64.tar.xz\n' "$1" ;;
+    *) fail "unsupported platform for node archive" ;;
+  esac
+}
+
+ninja_archive_name() {
+  case "$(platform_name)" in
+    macosx) printf 'ninja-%s-macosx-arm64.tar.gz\n' "$1" ;;
+    linux) printf 'ninja-%s-linux-x86_64.tar.gz\n' "$1" ;;
+    *) fail "unsupported platform for ninja archive" ;;
+  esac
+}
+
+strip_ansi() {
+  perl -pe 's/\e\[[0-9;]*[a-zA-Z]//g; s/\e\[\?[0-9]*[a-zA-Z]//g'
+}
+
+assert_contains() {
+  local haystack="$1"
+  local needle="$2"
+  local message="$3"
+  echo "$haystack" | strip_ansi | grep -F "$needle" >/dev/null || fail "$message"
+}
+
+# A bwrap on this host that can make a sandbox: root-owned, then the system's
+# (what entry tries before an index payload, design §20). With one, no
+# backend has to be fetched and a "no backend" scenario does not arise.
+host_has_usable_bwrap() {
+  local b
+  for b in /usr/lib/xlings/bwrap /usr/bin/bwrap /usr/local/bin/bwrap; do
+    [[ -x "$b" ]] && "$b" --ro-bind / / -- /bin/true >/dev/null 2>&1 && return 0
+  done
+  return 1
+}

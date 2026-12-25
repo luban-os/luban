@@ -1,0 +1,27 @@
+# Luban's service layer (Luban OS architecture design §5): environments and
+# machines as operations with structured results and events, reached by the
+# luban command and the Luban OS app alike. It drives xlings through one port
+# (the NDJSON interface and xlings's --json output; a terminal command where a
+# person is the point) and never parses text meant for a person.
+[package]
+namespace = "luban"
+name      = "luban-service"
+version   = "0.1.0"
+
+[targets.luban-service]
+kind = "lib"
+
+[dependencies]
+nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
+luban-compat = { path = "../compat" }
+luban.i18n     = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.sha = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.journal = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # the SubOS model (D68)
+luban.archive = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # an image written in process
+luban.okelf    = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6459665b616d2f55ad907c8d35cb93a812034aff" }   # 0.6.0, until it is indexed (D70)
+openlifa.opencaps = { git = "https://github.com/openlifa/opencaps.git", rev = "a2792010b09e4c82aa9f3866f3add26b433ac118" }
+openhal.host = { git = "https://github.com/luban-os/ohal.git", rev = "33946c743b576b933ace5eb8bb7c23aea2df05a5" }

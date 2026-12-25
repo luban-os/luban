@@ -1,0 +1,37 @@
+# The agents of this system (luban.agentsys), as a service: what they need of luban, asked of the manager of runs like any
+# other program asks it (docs/11-agents.md). No other package here depends on it.
+[package]
+namespace   = "luban"
+name        = "agent"
+version     = "0.1.0"
+description = "luban-agent: the agents of this system, as one of its services"
+license     = "Apache-2.0"
+
+[targets.luban-agent]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../../modules/home" }
+luban.run                  = { path = "../../modules/run" }
+luban.authority            = { path = "../../modules/authority" }
+luban.environment          = { path = "../../modules/environment" }
+luban.ipc                  = { path = "../../modules/ipc" }
+luban.secrets              = { path = "../../modules/secrets" }
+luban.provision            = { path = "../../modules/provision" }
+mcpplibs.os.workspace      = true
+openlifa.openas.workspace  = true
+luban.xbus.workspace       = true
+luban.journal.workspace    = true
+luban.subos-core.workspace = true
+luban.agentsys.workspace   = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

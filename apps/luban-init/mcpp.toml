@@ -1,0 +1,23 @@
+[package]
+namespace   = "luban"
+name        = "init"
+version     = "0.1.0"
+description = "luban-init: the first program in an environment and in a machine, and what starts the services and sees to them"
+license     = "Apache-2.0"
+
+[targets.luban-init]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../../modules/home" }
+luban.runner               = { path = "../../modules/runner" }
+luban.ipc                  = { path = "../../modules/ipc" }
+luban.provision            = { path = "../../modules/provision" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+luban.xbus.workspace       = true
+luban.journal.workspace    = true

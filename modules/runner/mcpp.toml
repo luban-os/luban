@@ -1,0 +1,19 @@
+[package]
+namespace   = "luban"
+name        = "runner"
+version     = "0.1.0"
+description = "What a file is, and what starts it here: formats and runners"
+license     = "Apache-2.0"
+
+[targets.runner]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

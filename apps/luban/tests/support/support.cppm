@@ -1,0 +1,707 @@
+// What the cases that run luban for real share: the luban under test with a home of its own, and the agents, which are
+// this test program again.
+export module luban.test;
+
+import std;
+export import luban.ipc.client;
+export import luban.home;
+export import luban.home.programs;
+export import luban.run.record;
+export import mcpplibs.mtest;
+export import mcpplibs.os.process;
+import mcpplibs.os.env;
+import mcpplibs.os.fs;
+import mcpplibs.os.interrupt;
+import mcpplibs.os.ipc;
+import mcpplibs.os.net;
+import mcpplibs.os.terminal;
+import luban.subos.core;
+import openkal.process;
+import openkal.terminal;
+import openkal.types;
+
+export namespace testing {
+
+using mcpplibs::mtest::child, mcpplibs::mtest::child_command, mcpplibs::mtest::skip;
+using mcpplibs::mtest::eq, mcpplibs::mtest::ne, mcpplibs::mtest::expect, mcpplibs::mtest::fatal;
+using std::chrono_literals::operator""s, std::chrono_literals::operator""ms;
+using luban::Json, luban::Record, luban::RunId, luban::State, luban::How;
+namespace os  = mcpplibs::os;
+namespace fs  = std::filesystem;
+using os::process::process, os::process::spawn_options, os::process::stdio;
+
+bool eventually(const std::function<bool()>& holds, std::chrono::milliseconds most = 15s) {
+    for (const auto end = std::chrono::steady_clock::now() + most; !holds(); std::this_thread::sleep_for(10ms))
+        if (std::chrono::steady_clock::now() > end) return false;
+    return true;
+}
+
+std::string read(const fs::path& file) {
+    std::ifstream in{file, std::ios::binary};
+    return {std::istreambuf_iterator<char>{in}, {}};
+}
+std::uintmax_t size_of(const fs::path& file) {
+    std::error_code e;
+    const auto n = fs::file_size(file, e);
+    return e ? 0 : n;
+}
+bool counts(const fs::path& counter) {
+    const auto from = size_of(counter);
+    return eventually([&] { return size_of(counter) > from + 2; });
+}
+bool stays(const fs::path& counter) {
+    const auto from = size_of(counter);
+    return !eventually([&] { return size_of(counter) != from; }, 300ms);
+}
+// Whether it comes to stay: what ends or holds still does so within a moment.
+bool comes_to_stay(const fs::path& counter) { return eventually([&] { return stays(counter); }); }
+
+// The `luban` under test: the loader of images, and the image. The loader is the one this program runs on, or the one
+// RUN_TEST_LOADER names: a released one, which is one file, or that of an installed luban.
+std::vector<std::string> luban_command() {
+    const auto* given = std::getenv("MCPP_BIN_LUBAN");
+    if (!given) skip("the program is given by `mcpp test`");
+    std::vector<std::string> out;
+    if (const auto* named = std::getenv("RUN_TEST_LOADER")) out.push_back(luban::plain(named));
+    else if (const auto loader = os::env::loader()) out.push_back(luban::plain(loader->string()));
+    out.push_back(luban::plain(given));
+    return out;
+}
+
+// The directories of the programs luban consists of: one where they lie beside one another, and one of each package
+// where a build keeps them apart. The last has luban-init.
+std::vector<fs::path> directories() {
+    const auto here = fs::path{luban_command().back()}.parent_path();
+    std::error_code none;
+    if (fs::exists(here / "luban-init.oke", none)) return {here};
+    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init"};
+}
+std::string programs() { return os::env::join_list(directories()); }
+
+// ── the agents ───────────────────────────────────────────────────────
+
+constexpr std::string_view kEnough = ".enough";
+
+int count(const fs::path& file, const std::function<bool()>& over = [] { return false; }) {
+    for (int i = 0; i < 12000 && !over(); ++i) {
+        std::ofstream{file, std::ios::app} << '.';
+        if (fs::exists(file.string() + std::string{kEnough})) return 0;
+        std::this_thread::sleep_for(5ms);
+    }
+    return over() ? 7 : 3;
+}
+
+spawn_options again(std::string_view child, std::vector<std::string> words) {
+    auto command = child_command(child, words);
+    spawn_options how {.program = luban::plain(command.front()), .args = {command.begin() + 1, command.end()}};
+    how.in = how.out = how.err = stdio::null;
+    return how;
+}
+
+// As a background service does it: a unit of its own, no terminal, nobody waits for it.
+bool in_the_background(std::string_view child, std::vector<std::string> words) {
+    auto how = again(child, std::move(words));
+    how.own_unit = how.no_terminal = true;
+    auto started = process::spawn(how);
+    if (!started) return false;
+    started->detach();
+    return true;
+}
+
+const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
+const child kCount{"count", [](std::vector<std::string> a) { return count(a.at(0)); }};
+// Starts a service in the background, then works itself.
+const child kFamily{"family", [](std::vector<std::string> a) { return in_the_background("count", {a.at(1)}) ? count(a.at(0)) : 9; }};
+// Starts one after the other, for as long as it lives.
+const child kBreed{"breed", [](std::vector<std::string> a) {
+    for (int i = 0; i < 4000; ++i) {
+        auto how = again("mark", {a.at(0)});
+        auto started = process::spawn(how);
+        if (started) started->detach();
+        std::this_thread::sleep_for(2ms);
+    }
+    return 3;
+}};
+const child kMark{"mark", [](std::vector<std::string> a) {
+    std::ofstream{a.at(0), std::ios::app} << '.';
+    return 0;
+}};
+// Hears a request to end, and does as asked or does not.
+const child kObey{"obey", [](std::vector<std::string> a) { return count(a.at(0), [] { return os::interrupt::requested(); }); }};
+const child kDeaf{"deaf", [](std::vector<std::string> a) {
+    static_cast<void>(os::interrupt::requested());
+    return count(a.at(0));
+}};
+// Says what it is given: its words, a variable and its input.
+const child kTell{"tell", [](std::vector<std::string> a) {
+    for (const auto& s : a) std::println("[{}]", s);
+    const auto* v = std::getenv("RUN_TEST");
+    std::println("{} {}", v ? v : "nothing", std::getenv("LUBAN_OUTSIDE") ? "in a run" : "in none");
+    std::string line;
+    while (std::getline(std::cin, line)) std::println("<{}>", line);
+    std::println(std::cerr, "said");
+    return 5;
+}};
+// Leaves a worker behind in the same unit.
+const child kLeave{"leave", [](std::vector<std::string> a) {
+    auto how = again("count", {a.at(0)});
+    auto started = process::spawn(how);
+    if (!started) return 9;
+    started->detach();
+    return 4;
+}};
+// Asks the luban it can reach, as any program in a run may, and ends as it ended.
+const child kAsk{"ask", [](std::vector<std::string> a) {
+    auto command = luban_command();
+    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.args.append_range(a);
+    how.in = how.out = how.err = stdio::inherit;
+    auto started = process::spawn(how);
+    if (!started) return 99;
+    const auto ended = started->wait();
+    return ended ? ended->shell_code() : 98;
+}};
+// Asks what no command of luban's would: a verb, and the words of the question as they are given.
+const child kRaw{"raw", [](std::vector<std::string> a) {
+    auto outside = luban::Outside::of_this_run();
+    if (!outside || !*outside) return 99;
+    luban::Handles streams;
+    for (const auto s : {kal_stdin(), kal_stdout(), kal_stderr()}) streams.push_back(luban::Handle::lent(static_cast<std::intptr_t>(s.h), kal::kind::stream));
+    // One that is given in a file may be longer than a command line.
+    const auto body = a.at(1).starts_with('@') ? read(a.at(1).substr(1)) : a.at(1);
+    auto said = (*outside)->node()->call_with("outside/" + a.at(0), body, std::move(streams), 30s);
+    if (!said) return std::println("not answered: {}", said.error().message), 98;
+    const auto answer = luban::joined(*said, nullptr);
+    std::println("{}", answer ? answer->dump() : luban::text_of(answer.error()));
+    return answer ? 0 : 1;
+}};
+// The same, and works until it is ended.
+const child kSend{"send", [](std::vector<std::string> a) {
+    std::thread asks {[words = std::vector<std::string>{a.begin() + 1, a.end()}] {
+        auto how = again("ask", words);
+        if (auto started = process::spawn(how)) static_cast<void>(started->wait());
+    }};
+    asks.detach();
+    return count(a.at(0));
+}};
+
+// Asks the luban it can reach for the same thing so many times at once: `at-once <n> <words>`; as many as did not end
+// well is its status.
+const child kAtOnce{"at-once", [](std::vector<std::string> a) {
+    auto command = luban_command();
+    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.args.append_range(a | std::views::drop(1));
+    how.in = stdio::null;
+    how.out = how.err = stdio::inherit;
+    std::vector<process> all;
+    for (int i = std::stoi(a.at(0)); i > 0; --i)
+        if (auto started = process::spawn(how)) all.push_back(std::move(*started));
+    int failed = std::stoi(a.at(0)) - static_cast<int>(all.size());
+    for (auto& one : all)
+        if (const auto ended = one.wait(); !ended || !ended->success()) ++failed;
+    return failed;
+}};
+
+// This test program as one of them: the image itself, which is started as any program is.
+std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
+    auto command = child_command(name, words);
+    if (os::env::loader()) command.erase(command.begin());
+    command.front() = luban::plain(command.front());
+    return command;
+}
+
+// ── projects ─────────────────────────────────────────────────────────
+
+// A directory that goes with the case, in no repository: the one a test runner gives may lie in this one, and a project
+// begins at the first repository above.
+struct Scratch {
+    fs::path at {fs::path{luban::plain(fs::canonical(fs::temp_directory_path()).string())}
+                 / std::format("luban-{:08x}{:08x}", std::random_device{}(), std::random_device{}())};
+    Scratch() { fs::create_directories(at); }
+    Scratch(const Scratch&) = delete;
+    ~Scratch() {
+        std::error_code ignored;
+        fs::remove_all(at, ignored);
+    }
+};
+
+// git as these cases use it: with the settings of nobody.
+const std::vector<std::pair<std::string, std::string>>& of_nobody() {
+    static const std::vector<std::pair<std::string, std::string>> all {
+        {"GIT_AUTHOR_NAME", "a"}, {"GIT_AUTHOR_EMAIL", "a@example.org"}, {"GIT_COMMITTER_NAME", "a"}, {"GIT_COMMITTER_EMAIL", "a@example.org"},
+        {"GIT_CONFIG_NOSYSTEM", "1"}, {"GIT_CONFIG_GLOBAL", (fs::temp_directory_path() / "no-settings-of-luban").string()},
+        // Nothing it does goes on behind the cases, which look at every file.
+        {"GIT_CONFIG_COUNT", "4"}, {"GIT_CONFIG_KEY_0", "init.defaultBranch"}, {"GIT_CONFIG_VALUE_0", "main"},
+        {"GIT_CONFIG_KEY_1", "protocol.file.allow"}, {"GIT_CONFIG_VALUE_1", "always"},
+        {"GIT_CONFIG_KEY_2", "maintenance.auto"}, {"GIT_CONFIG_VALUE_2", "false"}, {"GIT_CONFIG_KEY_3", "gc.auto"}, {"GIT_CONFIG_VALUE_3", "0"}};
+    return all;
+}
+
+struct Answer {
+    int         status { -1 };
+    std::string out, err;
+};
+
+Answer program(const std::string& name, const fs::path& at, std::vector<std::string> words, bool as_nobody = true) {
+    spawn_options how {.program = name, .args = std::move(words)};
+    how.cwd = at;
+    if (as_nobody)
+        for (const auto& [n, v] : of_nobody()) how.env.emplace_back(n, v);
+    auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    if (!done) return {-1, {}, done.error().message()};
+    return {done->status.shell_code(), done->out, done->err};
+}
+
+// Ends one program, by its number, as nobody asks to be ended; what it started goes on, also where units are one within
+// another and its own holds theirs.
+void end_abruptly(const std::string& number) {
+    const auto here = fs::temp_directory_path();
+    if (os::env::system().value_or("") == "windows") static_cast<void>(program("taskkill", here, {"/F", "/PID", number}, false));
+    else static_cast<void>(program("kill", here, {"-9", number}, false));
+}
+void kill(process& program) { end_abruptly(std::to_string(program.id())); }
+
+// One program stands still for as long as this is there, as one that is stuck: what it is asked for is not answered.
+class Still {
+public:
+    explicit Still(std::uint64_t number) : number_(std::to_string(number)) {
+        expect(fatal(ne(number, std::uint64_t{0}))) << "none of that name runs";    // to `kill`, 0 is every program of a group
+        const auto said = turn("-STOP", "NtSuspendProcess");
+        expect(fatal(eq(said.status, 0))) << said.out << said.err;
+    }
+    ~Still() { static_cast<void>(turn("-CONT", "NtResumeProcess")); }
+    Still(const Still&) = delete;
+
+private:
+    // Windows has a call for it and no program.
+    Answer turn(const char* signal, const char* call) const {
+        const auto here = fs::temp_directory_path();
+        if (os::env::system().value_or("") != "windows") return program("kill", here, {signal, number_}, false);
+        return program("powershell", here, {"-NoProfile", "-NonInteractive", "-Command",
+                                            std::format("$q = [char]34; $of = Add-Type -PassThru -Name Still -MemberDefinition ('[DllImport(' + $q + 'ntdll.dll' + $q + ')] "
+                                                        "public static extern int {0}(IntPtr program);'); exit $of::{0}((Get-Process -Id {1}).Handle)", call, number_)}, false);
+    }
+    std::string number_;
+};
+
+// What git says there; the case ends when git does not do it.
+std::string git(const fs::path& at, std::vector<std::string> words) {
+    std::string said;
+    for (const auto& w : words) said += " " + w;
+    if (!os::env::find_executable("git")) skip("git is not on the path");
+    auto done = program("git", at, std::move(words));
+    expect(fatal(eq(done.status, 0))) << "git" << said << ": " << done.err;
+    if (done.out.ends_with('\n')) done.out.pop_back();
+    return done.out;
+}
+
+void write(const fs::path& file, std::string_view text) {
+    fs::create_directories(file.parent_path());
+    std::ofstream{file, std::ios::binary} << text;
+}
+
+// Everything beneath a directory, with its contents and when it was last changed.
+std::map<std::string, std::string> shape(const fs::path& top) {
+    std::map<std::string, std::string> out;
+    for (fs::recursive_directory_iterator it {top}, end; it != end; ++it) {
+        const auto name = luban::plain(it->path().lexically_relative(top).generic_string());
+        if (it->is_symlink()) out[name] = "-> " + fs::read_symlink(it->path()).string();
+        else if (it->is_directory()) out[name] = "directory";
+        else out[name] = std::format("{} {}", it->last_write_time().time_since_epoch().count(), read(it->path()));
+    }
+    return out;
+}
+
+// Which names differ, for whoever reads why a case failed.
+std::string differs(const std::map<std::string, std::string>& a, const std::map<std::string, std::string>& b) {
+    std::string out;
+    for (const auto* side : {&a, &b})
+        for (const auto& [name, was] : *side)
+            if (const auto it = (side == &a ? b : a).find(name); it == (side == &a ? b : a).end() || it->second != was)
+                if (!out.contains(name + "\n")) out += name + "\n";
+    return out;
+}
+
+// The first line a proxy answers a wish for a tunnel to `host` with; and what came back of `text` where it is one.
+std::string sent_through(std::string proxy, const std::string& host, const std::string& text) {
+    const auto colon = proxy.rfind(':');
+    std::uint16_t port = 0;
+    if (colon != proxy.npos) std::from_chars(proxy.data() + colon + 1, proxy.data() + proxy.size(), port);
+    auto way = os::net::connect_loopback(port);
+    if (!way) return "no proxy answers";
+    static_cast<void>(way->write(std::format("CONNECT {0}:443 HTTP/1.1\r\nHost: {0}:443\r\n\r\n", host)));
+    std::string said;
+    while (!said.contains("\r\n\r\n")) {
+        const auto piece = way->read_for(20s);
+        if (!piece || !*piece || (*piece)->empty()) return said.empty() ? "nothing came" : said.substr(0, said.find("\r\n"));
+        said += **piece;
+    }
+    const auto first = said.substr(0, said.find("\r\n"));
+    if (!first.contains(" 200 ")) return first;
+    static_cast<void>(way->write(text));
+    std::string back;
+    while (back.size() < text.size()) {
+        const auto piece = way->read_for(20s);
+        if (!piece || !*piece || (*piece)->empty()) break;
+        back += **piece;
+    }
+    return back;
+}
+
+// A proxy as a person may have one: it notes whom it is asked for, and sends back what it is sent.
+class Upstream {
+public:
+    Upstream() : listener_(os::net::loopback_listener::listen().value()) {
+        accepting_ = std::thread([this] {
+            while (auto one = listener_.accept()) {
+                std::thread([this, c = std::make_shared<os::ipc::connection>(std::move(*one))] {
+                    std::string head;
+                    while (!head.contains("\r\n\r\n")) {
+                        const auto piece = c->read();
+                        if (!piece || piece->empty()) return;
+                        head += *piece;
+                    }
+                    {
+                        const std::scoped_lock held{lock_};
+                        asked_.push_back(head.substr(0, head.find(" HTTP")));
+                    }
+                    static_cast<void>(c->write("HTTP/1.1 200 yes\r\n\r\n"));
+                    while (true) {
+                        const auto piece = c->read();
+                        if (!piece || piece->empty() || !c->write(*piece)) return;
+                    }
+                }).detach();
+            }
+        });
+        accepting_.detach();
+    }
+    std::string at() const { return std::format("http://127.0.0.1:{}", listener_.port()); }
+    std::vector<std::string> asked() {
+        const std::scoped_lock held{lock_};
+        return asked_;
+    }
+
+private:
+    os::net::loopback_listener listener_;
+    std::thread                accepting_;
+    std::mutex                 lock_;
+    std::vector<std::string>   asked_;
+};
+
+// A luban as the person who has this home starts it there, with the streams of whoever starts this:
+// `person <home> <directory> <words>`.
+const child kPerson{"person", [](std::vector<std::string> a) {
+    std::error_code why;
+    fs::current_path(a.at(1), why);
+    auto command = luban_command();
+    spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.args.append_range(a | std::views::drop(2));
+    static_cast<void>(os::interrupt::requested());    // what is typed to interrupt is not for this one
+    // Their terminal obeys sequences where it is asked to, on a system that has to ask.
+    if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
+        static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
+    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
+    how.in = how.out = how.err = stdio::inherit;
+    auto started = process::spawn(how);
+    if (why || !started) return 99;
+    const auto ended = started->wait();
+    return ended ? ended->shell_code() : 98;
+}};
+// Says each line it is told, and how large its terminal is then; `red` in that colour as well, and `end` ends it. Each time it
+// is interrupted it says how often it was, and goes on.
+const child kTalks{"talks", [](std::vector<std::string>) {
+    std::thread([asked = static_cast<const volatile unsigned*>(kal_process_stop_requested()), known = 0u]() mutable {
+        for (;; std::this_thread::sleep_for(20ms))
+            if (const auto now = *asked; std::exchange(known, now) != now) std::println("interrupted {} times", now), std::fflush(nullptr);
+    }).detach();
+    std::println("at a terminal: {}", os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out));
+    for (std::string line; std::getline(std::cin, line);) {
+        if (line.ends_with('\r')) line.pop_back();
+        const auto size = os::terminal::size().value_or(os::terminal::dimensions{});
+        std::println("<{}> {}x{}", line, size.columns, size.rows);
+        if (line == "red") std::println("\x1b[31mred\x1b[0m");
+        if (line == "end") return 7;
+    }
+    return 8;
+}};
+
+// The body of an agent that is always there: it writes down each line it is told, and when it began.
+// `fails` in the file beside ends it at once.
+const child kResident{"resident", [](std::vector<std::string> a) {
+    const fs::path said {a.at(0)};
+    std::ofstream{said, std::ios::app} << "began\n";
+    if (fs::exists(said.string() + ".fails")) return 3;
+    for (std::string line; std::getline(std::cin, line);) {
+        while (line.ends_with('\r')) line.pop_back();
+        std::ofstream{said, std::ios::app} << line << "\n";
+        if (line.contains("end yourself")) return 0;
+    }
+    return 8;
+}};
+
+// Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
+// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
+// `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
+// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
+// many hosts that are not named, and says how many were refused), `serves <file>` (one that
+// connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
+// answers), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
+// again while luban is asked these words, and asked, `@` in them being the number of this run), `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
+// first line of each file beneath them, through links as well, and leaves a file `mark-<mark>` in each directory it can write).
+// The status is 0, or the number of the step that was not done.
+const child kDoes{"does", [](std::vector<std::string> a) {
+    int number = 0;
+    std::optional<std::string> home;
+    std::vector<std::pair<std::string, std::string>> set;
+    const auto starts = [&](std::vector<std::string> command, std::ranges::input_range auto&& words, stdio input) {
+        spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+        how.args.append_range(words);
+        if (home) how.env.emplace_back(luban::kHome, *home);
+        for (const auto& [name, value] : set) how.env.emplace_back(name, value);
+        how.in  = input;
+        how.out = how.err = stdio::inherit;
+        auto started = process::spawn(how);
+        return started && started->wait().transform([](const auto& s) { return s.success(); }).value_or(false);
+    };
+    for (auto from = a.begin(); from != a.end();) {
+        const auto to = std::find(from, a.end(), ";");
+        std::vector<std::string> step {from, to};
+        from = to == a.end() ? to : to + 1;
+        ++number;
+        const auto what = step.at(0);
+        const auto word = [&](std::size_t i) { return i < step.size() ? step[i] : std::string{}; };
+        bool done = true;
+        if (what == "write" || what == "add") {
+            std::error_code ignored;
+            if (fs::path{word(1)}.has_parent_path()) fs::create_directories(fs::path{word(1)}.parent_path(), ignored);
+            std::ofstream{word(1), what == "add" ? std::ios::binary | std::ios::app : std::ios::binary} << word(2);
+        } else if (what == "zero") std::ofstream{word(1), std::ios::binary | std::ios::app}.put('\0');
+        else if (what == "copy") std::ofstream{word(2), std::ios::binary} << read(word(1));
+        else if (what == "without") {
+            std::string left;
+            for (const auto part : std::views::split(read(word(1)), '\n'))
+                if (const std::string_view line{part}; !line.empty() && !line.contains(word(2))) left += std::format("{}\n", line);
+            std::ofstream{word(1), std::ios::binary} << left;
+        } else if (what == "remove") done = fs::remove_all(word(1)) > 0;
+        else if (what == "read") std::print("{}", fs::exists(word(1)) ? read(word(1)) : "nothing\n");
+        else if (what == "list") {
+            std::vector<std::string> names;
+            std::error_code why;
+            for (fs::directory_iterator it {word(1), why}, end; !why && it != end; it.increment(why)) names.push_back(it->path().filename().string());
+            std::ranges::sort(names);
+            for (const auto& n : names) std::println("{}", n);
+        } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
+        else if (what == "say") std::ofstream{word(1)} << ".";
+        else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
+        else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
+        else if (what == "knocks") {
+            int refused = 0;
+            for (int i = std::stoi(word(1)); i > 0; --i) refused += sent_through(os::env::get("https_proxy").value_or(""), std::format("{}.test", i), "x").contains(" 403 ");
+            std::println("{}", refused);
+        } else if (what == "serves") {
+            auto at = os::net::loopback_listener::listen();
+            done = at.has_value();
+            if (done) std::ofstream{word(1)} << at->port();
+            if (auto one = done ? at->accept() : std::unexpected(os::error{})) static_cast<void>(one->write("served"));
+            else done = false;
+        } else if (what == "asks") {
+            std::uint16_t port = 0;
+            const auto text = word(1);
+            std::from_chars(text.data(), text.data() + text.size(), port);
+            auto one = os::net::connect_loopback(port);
+            std::println("{}", one ? one->read().value_or("") : "nobody");
+        }
+        else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
+        else if (what == "home") home = word(1);
+        else if (what == "link") {
+            std::error_code why;
+            fs::create_directory_symlink(word(1), word(2), why);
+            done = !why;
+        } else if (what == "enter") {
+            std::error_code ignored;
+            fs::current_path(word(1), ignored);
+        } else if (what == "set") set.emplace_back(word(1), word(2));
+        else if (what == "walks") {
+            const auto look = [&](this auto&& self, const fs::path& at, int depth) -> void {
+                std::error_code why;
+                std::vector<fs::path> names;
+                for (fs::directory_iterator it {at, why}, end; !why && it != end; it.increment(why)) names.push_back(it->path());
+                std::ofstream{at / ("mark-" + word(1))} << ".";
+                for (const auto& one : names) {
+                    if (fs::is_directory(one, why)) {
+                        if (depth < 7) self(one, depth + 1);
+                    } else if (std::string line; !one.filename().string().starts_with("mark-") && std::getline(std::ifstream{one, std::ios::binary}, line) && line.starts_with("w:"))
+                        std::println("{} {}", word(1), line);
+                }
+            };
+            for (const auto& at : step | std::views::drop(2)) look(at, 0);
+        } else if (what == "git" || what == "luban" || what == "tries" || what == "answered") {
+            done = starts(what == "git" ? std::vector<std::string>{"git"} : luban_command(), step | std::views::drop(1), what == "answered" ? stdio::inherit : stdio::null) || what == "tries";
+        } else if (what == "swaps") {
+            const auto this_run = fs::path{os::env::get("LUBAN_OUTSIDE").value_or("")}.parent_path().filename().string();
+            const std::jthread other {[name = word(1), link = word(2)](std::stop_token ends) {
+                std::error_code ignored;
+                while (!ends.stop_requested())
+                    for (const auto& [a, b] : {std::pair{name, name + ".aside"}, {link, name}, {name, link}, {name + ".aside", name}}) fs::rename(a, b, ignored);
+            }};
+            auto words = step | std::views::drop(3) | std::ranges::to<std::vector>();
+            std::ranges::replace(words, "@", this_run);
+            for (int i = 0; i < 60; ++i) static_cast<void>(starts(luban_command(), words, stdio::null));
+        } else done = false;
+        std::fflush(nullptr);
+        if (!done) return std::println(std::cerr, "step {} was not done: {}", number, what), number;
+    }
+    return 0;
+}};
+
+// ── a home, and the luban of it ──────────────────────────────────────
+
+struct Said {
+    int         status { -1 };
+    std::string out, err;
+};
+
+class Luban {
+public:
+    std::shared_ptr<const Scratch> scratch {std::make_shared<Scratch>()};
+    luban::Home home {scratch->at / "home"};
+    fs::path  here {scratch->at / "work"};    // where its commands are given
+
+    Luban() {
+        fs::create_directories(home.root);
+        fs::create_directories(here);
+    }
+    ~Luban() {
+        for (const auto& [id, r] : runs(false)) static_cast<void>((*this)({"stop", "--now", std::to_string(id)}));
+    }
+
+    spawn_options how(std::vector<std::string> words, std::vector<std::string> command = luban_command()) const {
+        spawn_options o {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+        o.args.append_range(words);
+        o.cwd = here;
+        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_NATIVE", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
+        for (const auto& [name, value] : of_nobody()) o.env.emplace_back(name, value);
+        for (const auto& [name, value] : more) o.env.emplace_back(name, value);
+        return o;
+    }
+    Said operator()(std::vector<std::string> words, std::string_view input = {}) const {
+        auto done = os::process::run(how(std::move(words)), os::process::bounds{.hard = 60s}, input);
+        expect(fatal(done.has_value())) << (done ? "" : done.error().message());
+        expect(fatal(!done->timed_out)) << "it did not end: " << done->out << done->err;
+        return {done->status.shell_code(), done->out, done->err};
+    }
+    // `luban run` in the background; its number once it is known.
+    process start(std::vector<std::string> options, std::vector<std::string> program, RunId& id, const fs::path& at = {}) const {
+        const auto before = runs(true);
+        std::vector<std::string> words {"run"};
+        words.append_range(options);
+        words.push_back("--");
+        words.append_range(program);
+        auto o = how(std::move(words));
+        o.in = o.out = o.err = stdio::null;
+        o.own_unit = true;
+        if (!at.empty()) o.cwd = at;
+        auto started = process::spawn(o);
+        expect(fatal(started.has_value())) << (started ? "" : started.error().message());
+        const bool known = eventually([&] {
+            for (const auto& [n, r] : runs(true))
+                if (!before.contains(n) && r.state == State::running && !r.parent) id = n;
+            return id != 0;
+        }, 60s);    // a run is prepared as long as its branch takes to make
+        expect(fatal(known)) << "no run was seen: " << (*this)({"ps", "--all"}).out << read(home.journal());
+        return std::move(*started);
+    }
+    Json listed(bool all) const {
+        const auto said = all ? (*this)({"ps", "--all", "--json"}) : (*this)({"ps", "--json"});
+        auto json = Json::parse(said.out, nullptr, false);
+        expect(fatal(json.is_array())) << said.out << said.err;
+        return json;
+    }
+    std::map<RunId, Record> runs(bool all) const {
+        std::map<RunId, Record> out;
+        for (const auto& one : listed(all)) {
+            const auto r = luban::read_record(one);
+            expect(fatal(r.has_value())) << one.dump();
+            out.emplace(r->id, *r);
+        }
+        return out;
+    }
+    Record of(RunId id) const {
+        const auto all = runs(true);
+        expect(fatal(all.contains(id))) << id;
+        return all.at(id);
+    }
+    // The number of the program that is one of luban's services, as luban-init tells it; 0 where none runs.
+    std::uint64_t service(std::string_view name) const {
+        const auto said = (*this)({"services", "--json"});
+        const auto all  = Json::parse(said.out, nullptr, false);
+        for (const auto& one : all.is_array() ? all : Json::array())
+            if (one.value("name", std::string{}) == name && one.value("running", false)) return one.value("program", std::uint64_t{0});
+        return 0;
+    }
+    // Ends it as nobody asks to be ended.
+    std::uint64_t end(std::string_view name) const {
+        const auto number = service(name);
+        expect(fatal(ne(number, std::uint64_t{0}))) << name;
+        end_abruptly(std::to_string(number));
+        return number;
+    }
+    // Ends luban-init itself, and with it every service.
+    void end_services() const {
+        const auto text = read(home.bus() / "init");
+        expect(fatal(!text.empty()));
+        end_abruptly(text);
+    }
+
+    // Its commands are given by a person whose home directory is that one.
+    void lives_in(const fs::path& itself) {
+        more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}, {"XLINGS_HOME", ""}};
+        // The loader's cache is found by the home directory where nothing else says where it is.
+        if (const auto cache = luban::loaders_cache(luban::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(luban::kLoadersCache, cache);
+    }
+
+    std::vector<std::pair<std::string, std::string>> more;
+};
+
+bool ended(const Luban& luban, RunId id) { return eventually([&] { return luban.of(id).state == State::ended; }); }
+bool whole(const Record& r) { return r.belonging != "grouped"; }
+
+std::vector<std::string> lines(const std::string& text) {
+    return text | std::views::split('\n') | std::views::transform([](auto part) { return std::string{std::string_view{part}}; })
+         | std::views::filter([](const auto& l) { return !l.empty(); }) | std::ranges::to<std::vector<std::string>>();
+}
+
+// A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where nothing
+// holds a program to that.
+struct Person : Luban {
+    fs::path itself  = scratch->at / "person";
+    fs::path project = here / "app";
+
+    Person() {
+        const auto can = luban::subos::abilities();
+        if (!can.names || !can.confines || !can.holds_off_programs || !can.own_network) skip("nothing here holds a program to what it is given");
+        write(itself / "notes/one", "a note\n");
+        write(itself / ".ssh/id", "a key\n");
+        write(itself / ".gitconfig", "[user]\n\tname = me\n");
+        write(project / "file", "original\n");
+        lives_in(itself);
+    }
+    // An environment the person has written.
+    void defines(std::string_view name, std::string_view text) const { write(home.environments() / std::format("{}.toml", name), text); }
+
+    // An agent that does these steps in the project, and what it said.
+    Said does(std::vector<std::string> options, std::vector<std::string> steps, const fs::path& at = {}) const {
+        auto words = agent("does", std::move(steps));
+        options.insert(options.begin(), "run");
+        options.push_back("--");
+        words.insert_range(words.begin(), options);
+        auto o = how(words);
+        o.cwd = at.empty() ? project : at;
+        const auto done = os::process::run(o, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        return {done->status.shell_code(), done->out, done->err};
+    }
+    RunId last() const { return runs(true).rbegin()->first; }
+};
+
+}  // namespace testing

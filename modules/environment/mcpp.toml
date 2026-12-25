@@ -1,0 +1,27 @@
+[package]
+namespace   = "luban"
+name        = "environment"
+version     = "0.1.0"
+description = "What environment a run is to have: from what is asked, defined and known"
+license     = "Apache-2.0"
+
+[targets.environment]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.runner               = { path = "../runner" }
+luban.run                  = { path = "../run" }
+mcpplibs.os.workspace      = true
+openlifa.openas.workspace  = true
+luban.subos-core.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

@@ -1,0 +1,18 @@
+[package]
+namespace   = "luban"
+name        = "home"
+version     = "0.1.0"
+description = "Luban's own: the directory of each person, its programs, its services, the files a person writes"
+license     = "Apache-2.0"
+
+[targets.home]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+nlohmann.json.workspace       = true
+marzer.tomlplusplus.workspace = true
+mcpplibs.os.workspace         = true
+luban.subos-core.workspace    = true
