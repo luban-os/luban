@@ -13,7 +13,7 @@ import openkal.*
 import openbus
 import openbus.*
 import openas
-import luban.subos*
+import luban.subos.core*
 import luban.xbus*
 import luban.climodel
 import luban.journal

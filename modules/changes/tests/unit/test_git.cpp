@@ -17,11 +17,12 @@ UTest Git__OnlyWhatTakingAsksIsAsked{"Git.OnlyWhatTakingAsksIsAsked", tag{"run"}
     using Words = std::vector<std::string>;
     const std::string commit(40, 'a'), other(64, 'b');
     const Words log {"log", "--no-show-signature", "--no-color", "--format=%h %s"};
+    const Words stashes {"log", "-g", "--no-show-signature", "--no-color", "--format=%H %gs", "refs/stash", "--"};
     const auto more = [](Words words, Words rest) { words.append_range(rest); return words; };
     for (const auto& words : {Words{"upload-pack", "/x"}, Words{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"}, Words{"ls-files", "-o", "-z"}, Words{"check-ignore", "-z", "--stdin"},
-                              more(log, {commit, "--"}), more(log, {commit, "^" + other, "--"})})
+                              more(log, {commit, "--"}), more(log, {commit, "^" + other, "--"}), stashes})
         expect(is_asked_there(When::now, words)) << words.front();
-    expect(is_asked_there(When::began, Words{"upload-pack", "/x"}) && !is_asked_there(When::began, more(log, {commit, "--"})));
+    expect(is_asked_there(When::began, Words{"upload-pack", "/x"}) && is_asked_there(When::began, stashes) && !is_asked_there(When::now, more(stashes, {"x"})) && !is_asked_there(When::began, more(log, {commit, "--"})));
     for (const auto& words : {Words{}, Words{"upload-pack"}, Words{"upload-pack", "--x", "/x"}, Words{"-c", "alias.x=!sh", "x"}, Words{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--output=/x"},
                               Words{"check-ignore", "-z", "--stdin", "--no-index"}, Words{"diff", "--ext-diff", "HEAD"}, more(log, {commit}), more(log, {commit, "--", "x"}), more(log, {"--output=/x", "--"}), more(log, {"HEAD", "--"}),
                               more(log, {commit, other, "--"}), Words{"log", "--output=/x", "--no-color", "--format=%h %s", commit, "--"}})

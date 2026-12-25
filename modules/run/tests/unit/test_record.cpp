@@ -20,6 +20,7 @@ Record full() {
               .notes = {{"unit", "may be incomplete", ""}},
               .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .shares = 2, .copies = {".gitconfig"},
               .keys = {"KEY"}, .tools = "/usr/bin", .elsewhere = {{"/work", "/kept/run-7/files"}}, .still = true, .outcome = Outcome::dropped,
+              .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40},
               .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
               .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};
@@ -53,6 +54,20 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
     expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still);
     expect(back->environment == full().environment && back->terminal && back->detached);
     expect(eq(back->copies, full().copies) && eq(back->keys, full().keys) && back->elsewhere == full().elsewhere && eq(back->tools, full().tools));
+}};
+
+// What a second taking moved is added to what the first had: each name goes back to where it was before both.
+UTest Record__WhatWasTakenGoesBackForAWhile{"Record.WhatWasTakenGoesBackForAWhile", tag{"run"}, clause{"RUN-TAKE-UNDONE"}, [] {
+    Undo undo;
+    undo.add({{"/a", "refs/heads/main", "1", "2"}, {"/a", "refs/stash", "", "s"}});
+    undo.add({{"/a", "refs/heads/main", "2", "3"}, {"/a", "refs/stash", "", "t"}, {"/b", "refs/heads/main", "8", "9"}});
+    expect(undo.names == std::vector<Undo::Name>{{"/a", "refs/heads/main", "1", "3"}, {"/a", "refs/stash", "", "s"}, {"/a", "refs/stash", "", "t"}, {"/b", "refs/heads/main", "8", "9"}});
+    auto r = full();
+    expect(!r.can_be_undone(39));
+    r.outcome = Outcome::taken;
+    expect(r.can_be_undone(39) && !r.can_be_undone(40));
+    r.undo->until = 0;    // one that was ended on its way
+    expect(!r.can_be_undone(1));
 }};
 
 UTest Record__ItWaitsForAWordOnItsChanges{"Record.ItWaitsForAWordOnItsChanges", tag{"run"}, clause{"RUN-RECORD"}, [] {

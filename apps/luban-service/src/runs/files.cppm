@@ -31,6 +31,10 @@ public:
     bool in_its_hands(RunId asks, RunId id) const;
     // Whether what it changed waits for a word and changes no more, or why not.
     std::expected<void, Problems> can_be_decided(RunId id) const;
+    // Whether what of it was taken goes back when somebody asks for that, or why not.
+    std::expected<void, Problems> can_be_undone(RunId id) const;
+    // Of what was taken so long ago that nobody can ask for that any more, what was kept for it goes.
+    void no_longer_undone();
     // Whether it is this program that holds the run still for a moment.
     bool holds_still(RunId id) const { return still_ == id; }
 
@@ -40,6 +44,7 @@ private:
     Problems from_what_is_held(const Record& above, const Record& record, Json& told, Handles& out);
     Answer   still(RunId id, const std::function<Answer()>& what);
     std::expected<Record, Problems> with_branches(RunId id, bool to_change) const;
+    std::expected<Record, Problems> taken(RunId id) const;
     std::optional<RunId>            owner_of(const Record& record, const std::string& at) const;
 
     Board&             board_;
@@ -60,6 +65,8 @@ namespace luban {
 using namespace std::chrono_literals;
 
 namespace {
+
+constexpr auto kUndone = std::chrono::days{7};    // as long as somebody needs to find that what they took was not what they meant
 
 Json places_of(const Record& r) {
     Json out = Json::array();
@@ -246,6 +253,32 @@ std::expected<Record, Problems> Files::with_branches(RunId id, bool to_change) c
     return r;
 }
 
+std::expected<Record, Problems> Files::taken(RunId id) const {
+    const auto run = std::format("run {}", id);
+    const std::scoped_lock held{board_.lock};
+    const auto& r = *board_.table.find(id);
+    if (r.can_be_undone(now())) return r;
+    if (r.outcome != Outcome::taken) return refused(run, r.branches.empty() ? "has no branch: what it changed is changed there" : r.outcome == Outcome::undecided ? "has changes nobody has taken" : std::format("had changes, which were {}", name_of(r.outcome)));
+    return refused(run, r.undo ? std::format("was taken more than {} days ago, and what was here before is not kept any more", kUndone.count()) : "was taken, and what was here before is not kept");
+}
+
+std::expected<void, Problems> Files::can_be_undone(RunId id) const { return taken(id).transform([](const auto&) {}); }
+
+void Files::no_longer_undone() {
+    std::vector<Record> over;
+    {
+        const std::scoped_lock held{board_.lock};
+        for (const auto& r : board_.table.all() | std::views::values)
+            if (r.outcome == Outcome::taken && r.undo && !r.can_be_undone(now())) over.push_back(r);
+    }
+    for (const auto& r : over) {
+        const Turns::Turn turn{deciding_, std::to_string(r.id)};
+        if (!versions("drop", {{"run", r.id}, {"places", places_of(r)}})) continue;    // the next look asks again
+        const std::scoped_lock held{board_.lock};
+        board_.change(r.id, [](Record& r) { r.undo.reset(); });
+    }
+}
+
 std::expected<void, Problems> Files::can_be_decided(RunId id) const {
     if (const auto r = with_branches(id, true); !r) return std::unexpected(r.error());
     return {};
@@ -267,10 +300,11 @@ Answer Files::open(RunId id, const Json& with, Handles& out) {
 }
 
 Answer Files::about(std::string_view verb, RunId id, const Json& with, From from, Handles brought) {
-    const auto r = with_branches(id, verb != "changes" && verb != "texts");
+    const bool back = with.value("back", false);    // what was taken goes back
+    const auto r = back ? taken(id) : with_branches(id, verb != "changes" && verb != "texts");
     if (!r) return std::unexpected(r.error());
     Json ask {{"run", id}, {"places", places_of(*r)}};
-    for (const auto* more : {"paths", "ours", "theirs", "settled", "merged", "fresh"})
+    for (const auto* more : {"paths", "ours", "theirs", "settled", "merged", "fresh", "back"})
         if (const auto it = with.find(more); it != with.end()) ask[more] = *it;
     // They come to whoever asks: a person's directory, or the branch of the run that asks. One that is held has no
     // other, and where it has none any more, nothing comes to it: the person's directory is not its.
@@ -286,6 +320,17 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
         else if (asks.environment.isolation != subos::Isolation::agreed && verb != "changes" && verb != "texts")
             return refused(std::format("run {}", *from), "has no branch any more to take into", std::format("luban take {}", id));
     }
+    if (back && into) return refused(std::format("run {}", *from), std::format("works on a branch of its own, and run {} was taken into its person's directory", id));
+    // Before anything is written it is known what of it goes back, and where to.
+    if (verb == "write" && !into && !back) {
+        const std::scoped_lock held{board_.lock};
+        board_.change(id, [names = read_names(with.value("names", Json::array()))](Record& r) {
+            if (!r.undo) r.undo.emplace();
+            r.undo->add(names);
+        });
+    }
+    if (verb == "write" && back)
+        if (auto there = versions("restore", {{"run", id}, {"places", places_of(*r)}}); !there) return there;
     const auto done = [&] { return versions(verb, ask, std::move(brought)); };
     return into && verb == "meet" ? still(*into, done) : done();
 }
@@ -293,22 +338,35 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
 bool Files::is_decided(RunId id, std::string_view outcome) const {
     const std::scoped_lock held{board_.lock};
     const auto* r = board_.table.find(id);
-    return r && !r->branches.empty() && r->outcome != Outcome::undecided && name_of(r->outcome) == outcome;
+    if (!r || r->branches.empty() || name_of(r->outcome) != outcome) return false;
+    return r->outcome != Outcome::undecided || !r->undo;    // with one a taking of it was ended on its way
 }
 
 Answer Files::decide(RunId id, const Json& with) {
     const auto word    = with.value("outcome", std::string{});
-    const auto outcome = word == name_of(Outcome::taken) ? Outcome::taken : word == name_of(Outcome::dropped) ? Outcome::dropped : Outcome::none;
+    const auto outcome = word == name_of(Outcome::taken) ? Outcome::taken : word == name_of(Outcome::dropped) ? Outcome::dropped : word == name_of(Outcome::undecided) ? Outcome::undecided : Outcome::none;
     const Turns::Turn turn{deciding_, std::to_string(id)};
     if (is_decided(id, word)) return nothing();
+    if (outcome == Outcome::undecided) {    // it was taken back, and its branches are there again
+        if (const auto r = taken(id); !r) return std::unexpected(r.error());
+        const std::scoped_lock held{board_.lock};
+        board_.change(id, [](Record& r) { r.outcome = Outcome::undecided, r.undo.reset(); });
+        board_.note(luban::journal::Kind::Lifecycle, "taken back", *board_.table.find(id));
+        return nothing();
+    }
     const auto r = with_branches(id, true);
     if (!r) return std::unexpected(r.error());
-    if (auto gone = versions("drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;
+    const bool undone = outcome == Outcome::taken && r->undo;
+    if (auto gone = versions(undone ? "rest" : "drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;
     // What a taking that was ended has left.
     std::error_code ignored;
     std::filesystem::remove_all(board_.home.taking(id), ignored);
     const std::scoped_lock held{board_.lock};
-    board_.change(id, [&](Record& r) { r.outcome = outcome; });
+    board_.change(id, [&](Record& r) {
+        r.outcome = outcome;
+        if (undone) r.undo->until = now() + std::chrono::milliseconds{kUndone}.count();
+        else r.undo.reset();
+    });
     board_.note(luban::journal::Kind::Lifecycle, name_of(outcome), *board_.table.find(id));
     return nothing();
 }

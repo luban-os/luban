@@ -73,6 +73,10 @@ RUN-HISTORIES
 # settings and hooks and a person's secrets are never taken, whoever made the repository
 RUN-TAKE
 
+# what was taken into a person's directory goes back for as long as it is said, with what was changed there since left as it is;
+# one that was ended on its way goes back whole
+RUN-TAKE-UNDONE
+
 # what does not join is said, all of it, and nothing is written until it is decided
 RUN-CONFLICT
 

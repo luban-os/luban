@@ -189,7 +189,7 @@ UTest Authority__AWordThatIsNoDecisionDropsNothing{"Authority.AWordThatIsNoDecis
     expect(fatal(manager.has_value()));
     for (const auto* word : {"none", "kept", ""}) {
         const auto said_to = manager->ask("decide", {{"run", of}, {"outcome", word}});
-        expect(!said_to.has_value() && luban::text_of(said_to.error()).contains("is neither")) << word << ' ' << said(said_to);
+        expect(!said_to.has_value() && luban::text_of(said_to.error()).contains("is none of them")) << word << ' ' << said(said_to);
     }
     expect(luban.of(of).waits() && luban({"diff", std::to_string(of)}).out.contains("file"));
     const auto dropped = manager->ask("decide", {{"run", of}, {"outcome", "dropped"}});
@@ -325,6 +325,9 @@ UTest Authority__TheAdminTakesChangesAndAsksWhereTheyWouldBeLost{"Authority.TheA
     const Words direct {"--in", "direct"};
     const auto  takes = asks(luban, "admin", {"take", "--yes", std::to_string(first)}, direct);
     expect(eq(takes.status, 0) && eq(read(app / "first"), "of the run\n") && questions(luban).empty()) << takes.out << takes.err;
+    // It takes back what it took as it took it.
+    const auto undone = asks(luban, "admin", {"take", "--undo", "--yes", std::to_string(first)}, direct);
+    expect(eq(undone.status, 0) && !fs::exists(app / "first") && luban.of(first).outcome == luban::Outcome::undecided && questions(luban).empty()) << undone.out << undone.err;
     const Words drops {"drop", "--yes", std::to_string(second)};
     const auto  dropped = asks(luban, "admin", drops, direct);
     expect(eq(dropped.status, kAsked) && luban.of(second).outcome == luban::Outcome::undecided) << dropped.err;

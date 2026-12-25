@@ -597,8 +597,21 @@ public:
     Said operator()(std::vector<std::string> words, std::string_view input = {}) const {
         auto done = os::process::run(how(std::move(words)), os::process::bounds{.hard = 60s}, input);
         expect(fatal(done.has_value())) << (done ? "" : done.error().message());
-        expect(fatal(!done->timed_out)) << "it did not end: " << done->out << done->err;
+        expect(fatal(!done->timed_out)) << "it did not end: " << done->out << done->err << how_it_stands();
         return {done->status.shell_code(), done->out, done->err};
+    }
+    // What is written down of its runs and what its services said last, for a case that waited for it in vain: from the files, for
+    // luban itself may be what does not answer.
+    std::string how_it_stands() const {
+        std::string out;
+        const auto  end_of = [](const std::string& text) { return text.substr(text.size() - std::min(text.size(), 3000uz)); };
+        std::error_code none;
+        for (fs::directory_iterator it {home.runs(), none}, end; !none && it != end; it.increment(none)) {
+            const auto record = Json::parse(read(it->path() / "run.json"), nullptr, false);
+            if (record.is_object()) out += std::format("\nrun {}: {}, ending {}", it->path().filename().string(), record.value("state", ""), read(it->path() / "ending.json"));
+        }
+        for (fs::directory_iterator it {home.root / "log", none}, end; !none && it != end; it.increment(none)) out += std::format("\n--- {}\n{}", it->path().filename().string(), end_of(read(it->path())));
+        return out + "\n--- journal\n" + end_of(read(home.journal()));
     }
     // `luban run` in the background; its number once it is known.
     process start(std::vector<std::string> options, std::vector<std::string> program, RunId& id, const fs::path& at = {}) const {

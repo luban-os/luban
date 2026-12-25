@@ -323,6 +323,15 @@ Answer ask_service(xbus::Node& node, const Home& home, std::string_view name, st
 
 namespace {
 
+// It holds copies of every project a run had a branch of: nobody else on this system is to read those, whatever is let where the
+// projects are. Who may do so is nothing openkal speaks of, and where a program of the system says it, that is asked, once.
+void for_its_person_alone(const Home& home) {
+    const auto chmod = os::env::find_executable("chmod");
+    if (!chmod) return;    // Windows: a directory in the person's own is theirs
+    os::process::spawn_options how {.program = chmod->string(), .args = {"700", home.root.string()}};
+    static_cast<void>(os::process::run(how, os::process::bounds{.hard = 5s}));
+}
+
 // Until the bus of a home is met; luban-init is started for it, and again if it went at that moment.
 std::expected<void, Problems> met(const Home& home) {
     const auto at = name_in(home.bus());
@@ -346,8 +355,10 @@ std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOp
     out.home_   = home;
     out.prefix_ = "runs/";
     std::error_code ec;
+    const bool there = std::filesystem::exists(home.root, ec);
     std::filesystem::create_directories(home.bus(), ec);
     if (ec) return refused("luban's directory", std::format("{} cannot be made: {}", home.bus().string(), ec.message()));
+    if (!there) for_its_person_alone(home);
     options.router    = name_in(home.bus());
     options.telemetry = false;
     options.patient   = true;

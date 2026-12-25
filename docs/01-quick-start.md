@@ -29,8 +29,8 @@ luban ps --all
 ```
 
 ```
-RUN  STATE       WHO     IN      SINCE  PROGRAMS  MEMORY  COMMAND
-1    returned 0  person  direct  0s                       make test
+RUN  STATE       WHO         IN      SINCE  PROGRAMS  MEMORY  COMMAND
+1    returned 0  person ada  direct  0s                       make test
 ```
 
 The output and the status are the command's own. `luban run --detach -- <command>` goes on without the terminal,
@@ -43,6 +43,7 @@ luban run --branch -- sh -c 'echo again >> hello.txt; echo new > notes.txt'
 git status --short        # nothing: the project is as it was
 luban diff 2
 luban take 2              # into the project; `luban drop 2` forgets it instead
+luban take --undo 2       # and out of it again
 ```
 
 ```
@@ -93,9 +94,9 @@ luban agent new dev --purpose "to write the tests" -- omp
 luban run --as dev                              # an agent with a name: it goes on where it stopped
 ```
 
-An agent works on a branch, confined where the system holds that, with its own login and the hosts of its models. It asks
-for runs of its own with the same commands, and none of them has more than it has. `luban diff` and `luban take` are the
-same as for a command.
+An agent works on a branch. Those above, which luban knows, are confined as well where the system holds that, with their own
+login and the hosts of their models; `--in confined` holds any other. It asks for runs of its own with the same commands, and
+none of them has more than it has. `luban diff` and `luban take` are the same as for a command.
 
 ## 6. A question
 

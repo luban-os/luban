@@ -457,7 +457,7 @@ int show(const Typed& t) {
     if (t.json()) return give(*shown, next);
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_of(*r)}, {"file", r->path},
-        {"directory", r->work}, {"who", r->actor}, {"in", r->environment.name}};
+        {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"in", r->environment.name}};
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
@@ -469,7 +469,8 @@ int show(const Typed& t) {
     if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
         rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
-                                              : std::string{name_of(r->decided_already().value_or(r->outcome))}});
+                                              : std::string{name_of(r->decided_already().value_or(r->outcome))}
+                                                    + (r->can_be_undone(now()) ? std::format(": luban take --undo {}, for {} more", r->id, since(now(), r->undo->until)) : "")});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});
     if (!r->terminal) rows.push_back({"output", "goes to where it was started, and is not kept"});
     if (r->started) rows.push_back({"for", since(r->started, r->over ? r->over : now())});
@@ -500,7 +501,8 @@ int changes(const Typed& t) {
     const Told told {.yes = t.has("--yes"), .json = t.json()};
     if (t.command == "diff") return tell_diff(*outside, *id, t.has("--names"), t.json());
     if (t.command == "drop") return do_drop(*outside, *id, told);
-    return do_take(*outside, *id, {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")}, told);
+    if (t.has("--undo") && (t.has("--ignored") || t.has("--marks"))) return misunderstood("with --undo there is a choice of --files, --mine and --theirs", t.command);
+    return (t.has("--undo") ? do_undo : do_take)(*outside, *id, {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")}, told);
 }
 
 int come_to(const Typed& t) {
