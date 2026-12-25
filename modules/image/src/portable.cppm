@@ -77,13 +77,43 @@ std::vector<std::string> words(const Json& of, std::string_view name) {
     return out;
 }
 
+// A name a store has for a package, a version or an index. What xlings places is made beside it as `<name>.offline` first.
+bool a_stores_name(std::string_view name) { return !name.empty() && !name.starts_with('.') && !name.ends_with(".offline"); }
+
+// `<namespace>-x-<name>`.
+bool a_packages_name(std::string_view name) {
+    const auto at = name.find("-x-");
+    return a_stores_name(name) && at != name.npos && at != 0 && at + 3 < name.size();
+}
+
+// One of the usual two, or a plain name that is nothing else beside the packages of a home.
+bool an_indexes_name(std::string_view name) {
+    static constexpr std::string_view usual[] = {"xim-pkgindex", "xim-index-repos"};
+    static constexpr std::string_view others[] = {"archive-index", "bound", "kept-by-the-home", "libs", "local-indexrepo", "logs", "roots", "runtimedir", "stale", "team", "trash", "xim-pkgindex-local", "xpkgs"};
+    const auto plain_one = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.'; };
+    return std::ranges::contains(usual, name)
+        || (a_stores_name(name) && std::ranges::all_of(name, plain_one) && !name.ends_with(".json") && !name.ends_with(".tsv") && !std::ranges::contains(others, name));
+}
+
+// xlings is given what is carried by its names, and follows a link at a package's or an index's: each of those is a real directory with a
+// name a store has, or nothing of the archive is taken. Why not, of one of its entries; nothing where it may be.
+std::optional<std::string> not_carried(std::string_view name, bool directory) {
+    const auto parts = name | std::views::split('/') | std::views::transform([](auto part) { return std::string_view{part}; }) | std::ranges::to<std::vector<std::string_view>>();
+    const bool wrong = parts[0] == "payloads" ? (parts.size() <= 3 && !directory) || (parts.size() > 1 && !a_packages_name(parts[1])) || (parts.size() > 2 && !a_stores_name(parts[2]))
+                       : parts[0] == "index"  ? (parts.size() <= 2 && !directory) || (parts.size() > 1 && !an_indexes_name(parts[1]))
+                                              : false;
+    return wrong ? std::optional{std::format("holds `{}`, where only a directory of a package or an index can be", name)} : std::nullopt;
+}
+
+constexpr std::string_view kNotExported = "it was not exported as a system is: ask whoever gave it for another";
+
 // The indexes beside the packages of a system: the usual ones, and those its home names.
 std::vector<std::pair<std::string, fs::path>> indexes_of(const fs::path& domain) {
     std::set<std::string> names {"xim-pkgindex", "xim-index-repos"};
     const auto repos = json_in(domain / ".xlings.json").value("index_repos", Json::array());
     if (repos.is_array())
         for (const auto& r : repos)
-            if (const auto name = word(r, "name"); !name.empty() && name != "xim" && stays_beneath(name) && !name.contains('/')) names.insert(name);
+            if (const auto name = word(r, "name"); name != "xim" && an_indexes_name(name)) names.insert(name);
     std::vector<std::pair<std::string, fs::path>> out;
     std::error_code none;
     for (const auto& name : names)
@@ -116,10 +146,13 @@ std::expected<void, std::string> forget_registrations(const fs::path& payloads) 
     std::error_code none;
     for (fs::directory_iterator name {payloads, none}, end; !none && name != end; name.increment(none))
         for (fs::directory_iterator version {name->path(), none}; !none && version != end; version.increment(none)) {
-            const auto file = version->path() / ".xpkg-install.json";
-            auto       json = json_in(file);
+            // Only a file of the package's own: a link there is not read, and writing replaces the file by its name, through nothing.
+            const auto      file = version->path() / ".xpkg-install.json";
+            std::error_code gone;
+            if (fs::symlink_status(file, gone).type() != fs::file_type::regular) continue;
+            auto json = json_in(file);
             if (json.erase("registered") == 0) continue;
-            if (auto done = write_file(file, json.dump(2) + "\n"); !done) return done;
+            if (auto done = write_file(file, json.dump(2) + "\n", true); !done) return done;
         }
     return {};
 }
@@ -185,8 +218,11 @@ std::expected<Portable, Problems> write_portable(const Systems& systems, const s
     named.push_back(standing->edition);
     const auto packages = packages_of(*system, leads, named);
     if (!packages) return std::unexpected(Problems{packages.error()});
-    for (const auto& p : *packages)
+    for (const auto& p : *packages) {
+        // What another luban would not take is not written.
+        if (const auto wrong = not_carried("payloads/" + p.name, true)) return no(p.name, "is no name a store has for a package and its version", std::format("luban status {} --check", name));
         if (auto done = add(p.here, "payloads/" + p.name); !done) return no(p.name, done.error());
+    }
     for (const auto& [index, at] : indexes_of(domain))
         if (auto done = add(at, "index/" + index, {.without = {}, .never = ".git"}); !done) return no(std::format("the index {}", index), done.error());
     if (auto done = read_modes(all, over); !done) return no(std::format("the system {}", name), done.error());
@@ -221,6 +257,7 @@ std::expected<Portable, Problems> read_portable(const fs::path& file, std::stop_
         const auto e = reader->next();
         if (!e) return no(where, e.error());
         if (!*e) break;
+        if (const auto why = not_carried((*e)->at, (*e)->kind == Entry::Kind::directory)) return no(where, *why, std::string{kNotExported});
         if ((*e)->at != "manifest.json") {
             ++files;
             continue;
@@ -251,12 +288,17 @@ std::expected<Standing, Problems> make_from(const Systems& systems, const Portab
     if (const auto space = fs::space(beside, none); !none && space.available < 2 * fs::file_size(file, none)) return no(beside.string(), "has too little room for what is in it", std::format("{} MB are free", space.available >> 20));
 
     if (tell) tell({.kind = Progress::Kind::step, .text = std::format("unpacking what {} carries", where)});
-    const auto told = [&](Entry& e) {
-        if (tell) tell({.text = e.at});
-        return true;
-    };
-    for (const auto* part : {"payloads", "index"})
+    // Asked again of what is unpacked, whatever the file has said meanwhile: that is what xlings is given.
+    for (const std::string part : {"payloads", "index"}) {
+        std::optional<std::string> wrong;
+        const auto told = [&](Entry& e) {
+            if (const auto why = not_carried(part + "/" + e.at, e.kind == Entry::Kind::directory)) wrong = why;
+            else if (tell) tell({.text = e.at});
+            return !wrong;
+        };
         if (auto done = unpack(file, part, room.at / part, told, over); !done) return no(where, done.error());
+        if (wrong) return no(where, *wrong, std::string{kNotExported});
+    }
 
     if (auto done = forget_registrations(room.at / "payloads"); !done) return no(where, done.error());
 

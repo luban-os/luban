@@ -142,3 +142,24 @@ UTest Archives__WhatIsNoSystemIsSaid{"Archives.WhatIsNoSystemIsSaid", tag{"image
         "packages":{"make":{"active":"4.3","installed":["4.3"]},"cc":"xim:15"},"providers":{"make":{"4.3":"xim:make@4.3"}},"settings":{"mode":"run"},"policy":{"isolation":{"net":"none"}}})"));
     expect(eq(old.name, "old") && eq(old.lineage.layers.size(), 2uz) && eq(old.lineage.layers[1].ref, "luban:tiny@2") && eq(old.packages, std::vector<std::string>{"xim:cc@15", "xim:make@4.3"}) && !old.policy.empty());
 }};
+
+UTest Archives__OnlyWhatAStoreHasIsCarried{"Archives.OnlyWhatAStoreHasIsCarried", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
+    const Entry manifest{.at = "manifest.json", .text = R"({"format":"luban-environment","version":2,"name":"box","lineage":{"layers":[{"ref":"luban:tiny@2","index":"xim","manifest":{}}]},"packages":[]})"};
+    const auto  says = [&](const Entry& one) {
+        const auto is = read_portable(archive({manifest, one}));
+        return is ? std::string{} : is.error().front().what;
+    };
+    const auto directory = [](std::string at) { return Entry{.kind = Kind::directory, .at = std::move(at), .mode = 0755}; };
+    const auto link      = [](std::string at) { return Entry{.kind = Kind::link, .at = std::move(at), .text = "/elsewhere"}; };
+    const auto file      = [](std::string at) { return Entry{.at = std::move(at), .text = "x"}; };
+    // What xlings would follow to a directory of this computer, and names that are something else in a home.
+    for (const auto& one : {link("payloads"), link("payloads/xim-x-gift"), link("payloads/xim-x-gift/1"), link("index/xim-pkgindex"), link("index/more")}) expect(says(one).contains("only a directory")) << one.at;
+    for (const auto& one : {file("payloads/xim-x-gift"), file("payloads/xim-x-gift/1"), file("index/xim-pkgindex"), file("index/versions.json")}) expect(says(one).contains("only a directory")) << one.at;
+    for (const std::string at : {"payloads/gift", "payloads/-x-gift", "payloads/xim-x-", "payloads/.a-x-b", "payloads/xim-x-a/.1", "payloads/xim-x-a/1.offline", "index/xpkgs", "index/runtimedir", "index/.git", "index/versions.json",
+                                 "index/bound", "index/a b", "index/xim-pkgindex.offline", "payloads/gift/1/bin"})
+        expect(says(directory(at)).contains("only a directory")) << at;
+    // And what an export has.
+    for (const auto& one : {directory("payloads/xim-x-a/1.2"), directory("payloads/compat-x-b.c/1"), link("payloads/xim-x-a/1/lib"), file("payloads/xim-x-a/1/.xpkg-install.json"), directory("index/xim-pkgindex"),
+                            directory("index/xim-index-repos"), directory("index/my_index-2.d"), file("index/xim-index-repos/xim-indexrepos.json"), link("index/xim-pkgindex/pkgs")})
+        expect(eq(says(one), "")) << one.at;
+}};
