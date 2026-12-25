@@ -330,7 +330,7 @@ std::string name_in(const subos::Environment& environment, const std::string& pa
 }
 
 std::string door_of(const subos::Environment& environment) {
-    const auto it = std::ranges::find_if(environment.places, [](const Place& p) { return p.from.starts_with(kLubans); });
+    const auto it = std::ranges::find_if(environment.places, [](const Place& p) { return source(p, kLubans) == "door"; });
     return it == environment.places.end() ? std::string{} : it->at;
 }
 

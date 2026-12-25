@@ -176,6 +176,29 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
     expect(ne(me.does({"--in", "confined"}, {"xlings", "install", "one"}).status, 0));
 }};
 
+// A run that is asked for in one at work has its directories and not its way to packages: what its programs ask for is asked by it.
+UTest Systems__ARunBesideAsksForItsOwnPackages{"Systems.ARunBesideAsksForItsOwnPackages", tag{"system"}, clause{"RUN-MAY"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Owner me;
+    const auto  xlings = me.itself / ".xlings/bin/xlings";
+    write(xlings, "#!/bin/sh\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
+    fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
+    RunId id = 0;
+    auto persons = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "go"}, id, me.project);
+    const Words beside {"run", "--in", std::to_string(id)};
+    // An agent there waits for the owner's word, as it does anywhere else.
+    auto agents = beside;
+    agents.push_back("--agent");
+    const auto said = me.there(agents, {"xlings", "install", "one"});
+    expect((said.out + said.err).contains("waits for the owner's word") && said.out.contains("ended with 75")) << said.out << said.err;
+    expect(eq(asked().size(), 0uz));
+    // The person's own is done at once.
+    const auto own = me.there(beside, {"xlings", "install", "one"});
+    expect(own.out.contains("ended with 4") && eq(asked().size(), 1uz)) << own.out << own.err;
+    write(me.project / "go", "");
+    expect(ended(me, id));
+}};
+
 // Whatever it connects to goes through the proxy that is named, also what it asks for; and no other way leads out.
 UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NETWORK"}, [] {
     const Owner me;

@@ -229,6 +229,9 @@ public:
             std::erase_if(out_.record.environment.places, [](const auto& p) { return p.from.starts_with(kLubans); });
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
             if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door_beside(owner->environment));
+            // In a system, packages are asked for at a socket in `/run`, which the two have alike, and the one who hears
+            // there asks with the other's rights: this one has a place of its own there, where its own first program hears.
+            if (!system_in(owner->environment).empty()) out_.record.environment.places.push_back({.at = "/run/xlings", .from = std::string{kLubans} + "broker", .write = true});
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
             out_.record.root   = owner->root;

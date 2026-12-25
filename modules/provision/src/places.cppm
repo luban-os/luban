@@ -274,7 +274,7 @@ Handle open_here(const Home& home, const Record& record, const Covers& covers, c
         static_cast<void>(made(home.versions()));
         return open_directory(made(empty_place(home, covers, place)));
     }
-    if (source(place, kLubans)) return open_directory(made(home.door(record.id)));
+    if (const auto way = source(place, kLubans)) return open_directory(made(*way == "door" ? home.door(record.id) : home.run(record.id) / *way));
     if (const auto word = source(place, kOwn)) return own_directory(home, record, *word);
     if (const auto directory = source(place, kHost)) return open_directory(place.write ? made(*directory) : *directory);
     if (const auto directory = source(place, kApart)) {
@@ -382,8 +382,11 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
     Handles brought;
     auto places = given_by(manager.ask("files", {{"run", record.id}}, {}, &brought, kLong), brought);
     if (!places) return places;
-    // Of another's, what this run has as well.
-    std::erase_if(places->held, [&](const Places::Held& h) { return !std::ranges::contains(record.environment.places, h.at, &subos::Place::at); });
+    // Of another's, what this run has as well. Its way to luban is never the other's, also where it is at the same name: the
+    // door says who asks.
+    std::erase_if(places->held, [&](const Places::Held& h) {
+        return std::ranges::none_of(record.environment.places, [&](const subos::Place& p) { return p.at == h.at && !p.from.starts_with(kLubans); });
+    });
     Problems wrong;
     for (const auto& p : record.environment.places) {
         if (has(*places, p.at)) continue;

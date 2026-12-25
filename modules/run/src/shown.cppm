@@ -49,7 +49,7 @@ std::vector<std::string> places_of(const subos::Environment& e) {
     const auto system = system_in(e);
     if (!system.empty()) out.push_back(std::format("the system {}, {}", system, e.changes == subos::Changes::keep ? "read and written" : "what is written goes with the run"));
     for (const auto& p : e.places) {
-        if (!system.empty() && (p.from.starts_with(kOfSystem) || p.from.starts_with("empty:") || p.at.starts_with("/run/luban"))) continue;
+        if (!system.empty() && (p.from.starts_with(kOfSystem) || p.from.starts_with("empty:") || p.from.starts_with("luban:") || p.at.starts_with("/run/luban"))) continue;
         const auto from = from_where(p);
         out.push_back(std::format("{}  {}{}", p.at, p.write ? "read and written" : "read", from.empty() ? "" : ": " + from));
         if (!p.hidden.empty()) out.back() += std::format("; without {}", listed(p.hidden));
