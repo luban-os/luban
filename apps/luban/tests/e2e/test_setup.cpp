@@ -18,7 +18,7 @@ UTest Setup__UndoLeavesNothingOfLubans{"Setup.UndoLeavesNothingOfLubans", tag{"r
     write(luban.home.environments() / "mine.toml", "like = \"direct\"\n");
     Words made {"agent", "new", "dev", "--"}, goes_on {"run", "--detach", "--"}, changes {"run", "--branch", "--"};
     made.append_range(agent("exit", {"0"}));
-    goes_on.append_range(agent("sleep", {"600"}));
+    goes_on.append_range(agent("does", {"await", (luban.here / "never").string()}));
     changes.append_range(agent("does", {"write", "file", "changed\n"}));
     auto in_app = luban.how(changes);
     in_app.cwd  = luban.here / "app";
