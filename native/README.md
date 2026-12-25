@@ -1,22 +1,20 @@
 # native
 
-What Luban OS was before it was made of runs: programs built for each system, among them `luban-native`, to which `luban`
-([apps/luban](../apps/luban)) hands every command it does not know itself. It is kept until those commands are runs' too,
-and is then removed as a whole; nothing new is written here.
+What Luban OS was before it was made of runs: programs built for each system, among them `luban-native`. `luban`
+([apps/luban](../apps/luban)) hands nothing to it any more. It is removed as a whole; nothing new is written here.
 
 It is a workspace of its own and no member of the one above: `mcpp build` at the root of the repository builds nothing of
 it, and nothing outside of this directory links it. The package of luban holds one program of it, `luban-native`
 ([tools/ci/luban_package.sh](../tools/ci/luban_package.sh)).
 
-## What is still done here
+## What became of it
 
-| Command | What becomes of it |
+| Command | Now |
 |---|---|
-| `new`, `ls`, `status`, `history`, `config`, `upgrade`, `rollback`, `rm`, `search` | a service of `luban-service` |
-| `export`, `import`, `write` | the same service's, over a library of images |
+| `new`, `ls`, `status`, `history`, `config`, `upgrade`, `rollback`, `rm`, `search` | `luban`, by [modules/systems](../modules/systems) |
+| `export`, `import`, `write` | `luban`, by [modules/image](../modules/image) |
 | `enter`, `run <system>`, `stop <system>` | `luban run`, in an environment that is a system |
-| `boot` | `luban-init` and [mvm](https://github.com/luban-os/mvm) |
-| the app `luban-os`, `display`, `logs` | not kept: the desktop will use luban by its commands and its bus |
+| `boot`, carriers (WSL, ssh), the app `luban-os`, `display`, `logs` | not kept |
 
 Every command and option: [docs/generated/luban-command-reference.md](docs/generated/luban-command-reference.md).
 

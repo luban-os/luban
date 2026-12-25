@@ -224,6 +224,10 @@ UTest Media__OnlyAWholeDriveNothingUsesIsWrittenOver{"Media.OnlyAWholeDriveNothi
     expect(why("sda").contains("is mounted") && why("sda1").contains("part of a drive") && why("sdb").contains("part of something else") && why("sdc").contains("swaps to") && why("sdd").contains("nothing in it") && why("sdf").contains("protected") && why("none").contains("not there"));
     write(at / "elsewhere/sde", "");
     expect(!drive_at((at / "elsewhere/sde").string(), those) && !drive_at((at / "mounts").string(), those));
+    auto elsewhere = those;
+    elsewhere.blocks = at / "no such";
+    const auto unknown = drive_at((at / "dev/sde").string(), elsewhere);
+    expect(!unknown && unknown.error().help.contains("on Linux"));
     const auto good = drive_at((at / "dev/sde").string(), those);
     expect(fatal(good.has_value()));
     expect(eq(good->name, "sde") && eq(good->model, "A Drive") && eq(good->serial, "S1") && eq(good->bytes, 1048576u));

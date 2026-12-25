@@ -49,6 +49,7 @@ std::string line_in(const fs::path& file) {
 std::expected<Drive, subos::Problem> drive_at(const std::string& device, const Drives& drives) {
     const auto      refuse = [&](std::string what, std::string help = {}) { return std::unexpected(subos::Problem{device, std::move(what), std::move(help)}); };
     std::error_code none;
+    if (!fs::is_directory(drives.blocks, none)) return refuse("is written where Linux says what a drive is and what uses it, which is not so here", "on Linux: luban write; elsewhere the .img or .iso, by a program of this system");
     const auto      itself = fs::canonical(device, none);
     if (none) return refuse("is not there", "lsblk shows which there are");
     const Drive     named {.device = plain(itself.string()), .name = itself.filename().string(), .model = {}, .serial = {}, .bytes = 0};

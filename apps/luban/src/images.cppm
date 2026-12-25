@@ -109,6 +109,7 @@ private:
     }
 
     int bring_in() {
+        if (const auto can = Systems::can_be_made(); !can) return no("nothing was made", {can.error()});
         std::error_code none;
         const auto file = fs::absolute(t_.words.front(), none).lexically_normal();
         const auto what = read_portable(file, os::interrupt::token());
