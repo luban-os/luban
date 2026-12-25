@@ -57,7 +57,9 @@ the program.
 A command runs `direct` and an agent on a `branch`, unless something says otherwise; the agents luban knows run
 `confined` where the system can hold them to it. `--branch` is short for `--in branch`; asked for in a run that is
 confined it is a branch in `confined`, and no weaker environment is given there. `luban run --in 3 -- git status` runs
-beside the programs of run 3, on its files, and is ended with it (137). `luban run --explain` says what would run and
+beside the programs of run 3, on its files, and is ended with it (137). To luban it is a run of its own: it asks as who it
+is. What it writes stays as it does for run 3, so `--temp` is refused for a run that has the environment of the one it is
+asked in. `luban run --explain` says what would run and
 what decided each part of it, and runs nothing.
 
 The project is the top of the git working tree the run is asked for in, or that directory where there is none.

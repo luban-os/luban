@@ -11,6 +11,7 @@ The systems of a person: which there are, making one, upgrading it, going back t
 | `accounts.cppm` | `/etc/passwd`, `/etc/group` and `/etc/shadow` of a system |
 
 - Each act ends, and leaves a system whole: one that cannot be made is gone, one whose new generation does not work is on the old one.
+- One whose making was killed has `<name>.making` beside its lock and nobody holding that: nothing runs in it, and it is only removed.
 - What a system is on the disk is read by `luban.environment.systems`; runs in it are told of there and not here.
 - It says nothing to a person and asks nobody: what happens meanwhile goes to a sink, and that something runs in a system is
   tried by whoever is told to (`Tried`).

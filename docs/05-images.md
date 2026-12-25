@@ -2,8 +2,9 @@
 
 **English** | [简体中文](zh/05-images.md)
 
-`luban export` writes a system into a file, and the name of the file says which kind. What it writes is the
-system as it is: a run that is at work in it goes on.
+`luban export` writes a system into a file, and the name of the file says which kind. Nothing may run in the
+system meanwhile, since what runs there could change what is read: `luban stop box` first. What is written is what a run
+of the system finds: a link in it leads nowhere else.
 
 ```bash
 luban export box box.luban            # for another luban, which makes the same system from it
@@ -14,7 +15,8 @@ luban export box box.iso              # a disc a computer starts from, with all 
 ```
 
 A file is written whole or not at all, one that is there stays as it is, and it is yours alone until you say
-otherwise: the accounts of the system and the files of its users are in it.
+otherwise: the accounts of the system and the files of its users are in it. While it is written there is
+`<file>.partial` or `<file>.making` beside it. One that is there already is left as it is, and nothing is exported.
 
 ## For another luban
 
@@ -29,7 +31,12 @@ first generation of a new one; the generations before it are not carried. How yo
 (`~/.luban/environments/box.toml`) is yours and not the system's, and stays with you.
 
 Its programs come from that file and from nowhere else, so you are asked whether you trust whoever gave it to
-you. An archive that names a file outside of the system makes nothing.
+you. An archive that names a file outside of the system, or one name twice, makes nothing; nor does one that carries
+a package or an index under a name that no package or index of a store has.
+
+The packages it brings go into the store all your systems share, and a system made later is built from them where it
+wants the same ones. The question says how many of them are not here yet. An index that was not here before is removed
+once the system is made. Where the import fails, everything it brought is removed.
 
 ## For others
 
@@ -75,8 +82,10 @@ luban write box /dev/sdb              # a system: the disk is made, and written
 ```
 
 All that was on the drive is lost. It is a whole drive, and one that nothing uses: a partition, a drive with one
-that is mounted or swapped to, and the one your computer runs from are refused. You are asked to type its name; a
-program says `--yes --serial <serial number>`. What was written is read back.
+that is mounted or swapped to, a drive of a btrfs that is mounted, one whose partitions the kernel will not read again
+because something holds it (a ZFS pool), and the one your computer runs from are refused. This is looked at again right before writing.
+You are asked to type its name; a program says `--yes --serial <serial number>`, with the serial number udev has for
+the drive. A drive without one is written only by a person at a terminal. What was written is read back.
 
 Exporting, importing and writing name files and drives of your computer, so nothing in a run can do them for you.
 

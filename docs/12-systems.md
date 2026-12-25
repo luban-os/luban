@@ -40,7 +40,8 @@ box  Luban core 2026.10.24.1, 25 packages, generation 26
 
 A system that cannot be made, or in which nothing runs, is not there: what was
 begun of it is gone, and what was fetched for it stays for the next time. `nano`
-has no shell, and nothing is tried in it.
+has no shell, and nothing is tried in it. One whose making was killed is said not to be finished: nothing runs in it, and
+`luban rm` removes it.
 
 What is not luban's own is shown first, with what it brings, and made once you
 say yes (`--yes` where nobody is asked). The same thing is not asked about again;
@@ -217,10 +218,14 @@ of a package nothing uses any more; `--dry-run` lists them first.
 ## From inside a run
 
 A program in a run gives the same commands, and they are done outside of it. What
-you started yourself does them as you. An agent, and whatever has nothing but
-what it was given (`--in confined`, a system), waits for your word (`luban may`),
-and what you let is that command and no other for the same name. What is not
-luban's own you agree to yourself, outside of every run.
+you started yourself does them as you. An agent, and a run that has nothing but
+what it was given (`--in confined`), waits for your word (`luban may`), and what
+you let is that command and no other for the same name. What is not luban's own
+you agree to yourself, outside of every run.
+
+In a system, what you started there changes that system as you: its packages,
+`upgrade`, `rollback`. Another system, and a new one, wait for your word. An agent
+there looks at the system it is in, and waits for the rest.
 
 ## The first time on a host
 

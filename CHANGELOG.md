@@ -6,7 +6,7 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 - **A system is an environment**: `luban enter box`, `luban run box -- make` and `luban run --in box` are runs, with all that a
   run has (`luban ps`, `luban stop`, limits, `--detach`, `--branch`), and start in the project they are asked for in. They start in
-  about 0.2 s. `--temp` lets what is written go. One's own environment is laid over a system by `base = "box"`.
+  about 0.2 s. `--temp` lets what is written go; a run that has the environment of the one it is asked in has no `--temp`. One's own environment is laid over a system by `base = "box"`.
 - In a system one is its user of the same number, made as `user` where there is none, and no longer root. `/tmp`, `/run` and the
   processes are each run's own; a run has this host's name.
 - A system runs on a kernel of its own by `base = "box"` with `kernel = "linux"`: the machine's root is the system itself, and
@@ -20,6 +20,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   the packages of a system and makes the same system without a network; before it is made you are asked whether you trust it, and
   `--yes` answers. A computer starts from an image with the system's own `/sbin/init`: a system without one is not written as such, and
   the kernel is the one in the system, or `--kernel`. A `.iso` and a `.img` hold the system as it is in effect, and no generations.
+  An export waits until nothing runs in the system. An import says how many packages it adds to the store your systems
+  share. `write` looks at the drive again right before it writes, and takes its serial number from udev.
   `--boot` and boot profiles are gone, and so is the choice of a system at boot. None of the three is done for a run.
 - How runs are in a system is an environment you write, `~/.luban/environments/<system>.toml`. `luban config <system>` shows it, and
   begins it with `--write`; what was settled before is taken over there. `luban config` has no other options: the login shell, the
