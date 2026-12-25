@@ -16,7 +16,7 @@ using Words = std::vector<std::string>;
 // ── the xlings of these cases ─────────────────────────────────────────
 //
 // Beside its answers it does what files in its directory say: `newest` is the version of luban's own edition, `fails` keeps it from making
-// anything, `breaks` has the next generation begin no program.
+// anything, `breaks` has the next generation begin no program, `waits` keeps it from beginning for a while.
 
 std::string word(const Json& of, const char* name) { return of.is_object() ? of.value(name, std::string{}) : std::string{}; }
 void say(const Json& event) { std::println("{}", event.dump()); }
@@ -150,6 +150,7 @@ const child kXlings{"xlings", [](std::vector<std::string> a) {
     const Answering xlings;
     if (a.at(1) == "--version") return std::println("{}", Json{{"version", "2026.1.1"}, {"protocol_version", "1.24"}}.dump()), 0;
     std::ofstream{xlings.at / "asked", std::ios::app} << a.at(1) << " " << a.at(3) << "\n";
+    if (fs::remove(xlings.at / "waits")) std::this_thread::sleep_for(6s);
     const int status = xlings.answer(a.at(1), Json::parse(a.at(3)));
     say({{"kind", "result"}, {"exitCode", status}});
     return status;
@@ -302,7 +303,11 @@ UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWh
     const auto busy = me({"rm", "box", "--yes"});
     expect(eq(busy.status, 1) && busy.err.contains("luban stop box") && fs::exists(me.root("box"))) << busy.err;
     expect(eq(me({"stop", "box", "--now"}).status, 0) && ended(me, in));
-    expect(eq(me({"rm", "box", "-y"}).status, 0) && me.nothing_of("box") && ne(me({"rm", "box", "-y"}).status, 0));
+    // xlings does one thing at a time: whoever waits for it is told why nothing happens.
+    write(me.xlings / "waits", "");
+    const auto gone = me({"rm", "box", "-y"});
+    expect(eq(gone.status, 0) && gone.err.contains("one thing at a time")) << gone.err;
+    expect(me.nothing_of("box") && ne(me({"rm", "box", "-y"}).status, 0));
 }};
 
 UTest SystemCommands__HowRunsAreInOneIsAnEnvironment{"SystemCommands.HowRunsAreInOneIsAnEnvironment", tag{"system"}, clause{"SYSTEM-CONFIG"}, clause{"RUN-DEFINITION"}, [] {

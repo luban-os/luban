@@ -72,6 +72,8 @@ namespace os = mcpplibs::os;
 
 namespace {
 
+constexpr auto kQuiet = std::chrono::seconds{5};    // until whoever waits is told that nothing was heard
+
 std::string word(const Json& of, const char* name) {
     const auto it = of.find(name);
     return it != of.end() && it->is_string() ? it->get<std::string>() : std::string{};
@@ -180,8 +182,19 @@ std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Js
             for (auto more = started->read_error(); more && !more->empty(); more = started->read_error()) errors += *more;
         }};
         const std::stop_callback ends {over_, [&] { started->terminate(); }};
+        // It does one thing at a time in a home, and says to nobody that it waits for another.
+        std::mutex                  telling;
+        std::condition_variable_any said;
+        bool                        spoke = false;
+        std::jthread waits {[&](std::stop_token over) {
+            std::unique_lock held{telling};
+            if (!said.wait_for(held, over, kQuiet, [&] { return spoke; }) && !over.stop_requested() && tell)
+                tell({.kind = Progress::Kind::note, .text = "xlings has not begun yet: it does one thing at a time here, and waits where another command of it is at work"});
+        }};
         std::string pending;
         const auto  take = [&](std::string_view line) {
+            const std::scoped_lock held{telling};
+            if (!std::exchange(spoke, true)) said.notify_all();
             if (auto told = heard.line(line); told && tell && !told->text.empty()) tell(*told);
         };
         for (auto more = started->read_output(); more && !more->empty(); more = started->read_output()) {
