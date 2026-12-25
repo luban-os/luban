@@ -108,6 +108,8 @@ std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<
     std::error_code none;
     fs::create_directories(at, none);
     auto heard = channel::listener::listen(at, "broker");
+    // In a run that was asked for in one of this system the other's first program hears them: both have the same `/run`.
+    if (!heard && channel::endpoint::connect(at.string(), "broker")) return {};
     if (!heard) return std::unexpected(heard.error().message());
     std::thread([changes = std::move(changes), heard = std::move(*heard)]() mutable {
         for (;;) {
