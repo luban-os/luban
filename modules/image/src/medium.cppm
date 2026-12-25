@@ -377,24 +377,28 @@ std::optional<std::uint64_t> bytes_said(std::string_view size) {
 }
 
 std::expected<std::string, std::string> as_told(const Listing& files) {
-    std::string out, in = "/";
+    constexpr std::size_t kLongest = 8000;    // of a line: a longer one is read as two
+    const auto of_more = [](std::string_view text) { return text.find_first_of("\r\n") != text.npos; };
+    std::string out;
     for (const auto& e : files) {
         if (e.kind == Entry::Kind::console) continue;
         // One line is one thing to do.
-        if (e.at.contains('\n') || e.text.contains('\n') && e.kind == Entry::Kind::link || e.from.string().contains('\n')) return std::unexpected(std::format("holds a name of more than one line, `{}`, which this form cannot have", e.at));
-        const auto cut = e.at.rfind('/');
-        const auto directory = "/" + e.at.substr(0, cut == e.at.npos ? 0 : cut), name = cut == e.at.npos ? e.at : e.at.substr(cut + 1);
-        if (directory != in) out += std::format("cd {}\n", in_words(in = directory));
-        const auto word = in_words(name);
-        unsigned   kind = 0100000;
+        if (of_more(e.at) || (e.kind == Entry::Kind::link && of_more(e.text)) || of_more(e.from.string())) return std::unexpected(std::format("holds a name of more than one line, `{}`, which this form cannot have", e.at));
+        // Each by its whole name: `<2>` by itself would be read as the second file there is, which is the root.
+        const auto  word = in_words("/" + e.at);
+        std::string told;
+        unsigned    kind = 0100000;
         switch (e.kind) {
             // It begins with one of these.
-            case Entry::Kind::directory: kind = 0040000, out += std::format("mkdir {}\n", word); break;
-            case Entry::Kind::link: kind = 0120000, out += std::format("symlink {} {}\n", word, in_words(e.text)); break;
-            default: out += std::format("write {} {}\n", in_words(e.from.string()), word);
+            case Entry::Kind::directory: kind = 0040000, told = std::format("mkdir {}\n", word); break;
+            case Entry::Kind::link: kind = 0120000, told = std::format("symlink {} {}\n", word, in_words(e.text)); break;
+            default: told = std::format("write {} {}\n", in_words(e.from.string()), word);
         }
-        if (e.kind != Entry::Kind::link) out += std::format("sif {} mode 0{:o}\nsif {} mtime @{}\n", word, kind | (e.mode & 07777), word, e.time);
-        out += std::format("sif {} uid {}\nsif {} gid {}\n", word, e.user, word, e.group);
+        if (e.kind != Entry::Kind::link) told += std::format("sif {} mode 0{:o}\nsif {} mtime @{}\n", word, kind | (e.mode & 07777), word, e.time);
+        told += std::format("sif {} uid {}\nsif {} gid {}\n", word, e.user, word, e.group);
+        for (const auto line : told | std::views::split('\n'))
+            if (std::string_view{line}.size() > kLongest) return std::unexpected(std::format("holds a name that is too long for this form, `{}`", e.at.substr(0, 200)));
+        out += told;
     }
     return out;
 }

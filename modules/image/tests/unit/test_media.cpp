@@ -6,6 +6,7 @@ import luban.image.disk;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
+import mcpplibs.os.process;
 
 using namespace mcpplibs::mtest;
 using namespace luban;
@@ -197,14 +198,42 @@ UTest Media__TheKernelTakesFilesIntoItsMemory{"Media.TheKernelTakesFilesIntoItsM
 UTest Media__AFileSystemIsToldWhatIsInIt{"Media.AFileSystemIsToldWhatIsInIt", tag{"image"}, clause{"SYSTEM-MEDIUM"}, [] {
     const auto told = as_told({{.kind = Kind::directory, .at = "a", .mode = 0700, .user = 5, .group = 6, .time = 9}, {.at = "a/say \"hi\"", .from = "/here/x y", .mode = 04755}, {.kind = Kind::link, .at = "sh", .text = "a/b"}});
     expect(fatal(told.has_value()));
-    expect(told->contains("mkdir \"a\"\nsif \"a\" mode 040700\nsif \"a\" mtime @9\nsif \"a\" uid 5\nsif \"a\" gid 6\ncd \"/a\"\nwrite \"/here/x y\" \"say \"\"hi\"\"\"\n") && told->contains("mode 0104755\n") && told->contains("cd \"/\"\nsymlink \"sh\" \"a/b\"\n")) << *told;
-    // A name of two lines would be a thing of its own to do.
-    expect(!as_told({{.at = "x\nrm y", .from = "/x"}}) && !as_told({{.kind = Kind::link, .at = "x", .text = "a\nrm y"}}));
+    // Each by its whole name: a name alone can be read as the number of a file.
+    expect(told->starts_with("mkdir \"/a\"\nsif \"/a\" mode 040700\nsif \"/a\" mtime @9\nsif \"/a\" uid 5\nsif \"/a\" gid 6\nwrite \"/here/x y\" \"/a/say \"\"hi\"\"\"\n") && told->contains("mode 0104755\n") && told->contains("symlink \"/sh\" \"a/b\"\n") && !told->contains("cd ")) << *told;
+    // A name of two lines would be a thing of its own to do, and of a line that is too long the rest is read as one.
+    expect(!as_told({{.at = "x\nrm y", .from = "/x"}}) && !as_told({{.kind = Kind::link, .at = "x", .text = "a\nrm y"}}) && !as_told({{.at = "x\ry", .from = "/x"}}));
+    expect(!as_told({{.kind = Kind::link, .at = "x", .text = std::string(8200, 'a')}}).has_value());
     expect(form_of("box.img") == Form::disk && form_of("a/box.tar.gz") == Form::tar_gz && form_of("box/") == Form::directory && form_of("box.luban") == Form::portable && !form_of("box") && !form_of(".img") && !form_of("a/.iso"));
     expect(bytes_said("8G") == 8ull << 30 && bytes_said("600M") == 600ull << 20 && !bytes_said("8") && !bytes_said("0G") && !bytes_said("-1G") && !bytes_said("x") && !bytes_said("99999999999G"));
     const auto people = residents("root:x:0:0:root:/root:/bin/sh\nann:x:1000:1001::/home/ann:/bin/sh\nnobody:x:65534:65534::/:/bin/false\nbad:x:7:7::/home/../etc:/x\nbroken\n");
     expect(eq(people.size(), 1uz) && eq(people[0].home, "home/ann") && people[0].user == 1000 && people[0].group == 1001);
     expect(eq(package_in("/xlings/data/xpkgs/xim-x-glibc/2.44.3/lib/libc.so.6"), "xim-x-glibc/2.44.3") && package_in("/usr/lib/x").empty() && package_in("/xlings/data/xpkgs/../etc/x").empty() && package_in("/xlings/data/xpkgs/a/../../b").empty());
+}};
+
+// What it is told is done as it is meant: by the programs of this computer, where it has them.
+UTest Media__ANameThatIsANumberIsAName{"Media.ANameThatIsANumberIsAName", tag{"image"}, clause{"SYSTEM-MEDIUM"}, [] {
+    const std::string make = "/usr/sbin/mke2fs", tell = "/usr/sbin/debugfs";
+    if (!fs::exists(make) || !fs::exists(tell)) skip("nothing here makes such a file system");
+    const auto system = temp_dir() / "root.ext4", script = temp_dir() / "script", text = temp_dir() / "text";
+    write(system, ""), write(text, "x");
+    fs::resize_file(system, 8 << 20);
+    const auto does = [](const std::string& program, std::vector<std::string> words) {
+        const auto done = os::process::run({.program = program, .args = std::move(words), .in = os::process::stdio::null}, os::process::bounds{});
+        expect(fatal(done.has_value() && done->status.success())) << program << (done ? done->err : done.error().message());
+        return done->out;
+    };
+    does(make, {"-q", "-F", "-t", "ext4", system.string()});
+    const Entry directory {.kind = Kind::directory, .mode = 0700, .user = 7};
+    const auto  at = [&](Entry e, std::string name) { return e.at = std::move(name), e; };
+    // `<2>` is the number of the root.
+    const auto told = as_told({at(directory, "<2>"), at(directory, "var"), at(directory, "var/<2>"), {.at = "var/<2>/<3>", .from = text, .mode = 0600}, {.at = "<12>", .from = text}, {.kind = Kind::link, .at = "var/-p \"<2>\"", .text = "<2>"}});
+    expect(fatal(told.has_value()));
+    write(script, *told);
+    does(tell, {"-w", "-f", script.string(), system.string()});
+    const auto is = [&](std::string_view name) { return does(tell, {"-R", std::format("stat \"{}\"", name), system.string()}); };
+    expect(is("/").contains("Mode:  0755") && is("/").contains("User:     0")) << is("/");
+    for (const auto* name : {"/<2>", "/var/<2>"}) expect(is(name).contains("Mode:  0700") && is(name).contains("User:     7")) << name << is(name);
+    expect(is("/var/<2>/<3>").contains("Mode:  0600") && is("/<12>").contains("Type: regular") && is("/var/-p \"\"<2>\"\"").contains("Type: symlink"));
 }};
 
 UTest Media__OnlyAWholeDriveNothingUsesIsWrittenOver{"Media.OnlyAWholeDriveNothingUsesIsWrittenOver", tag{"image"}, clause{"SYSTEM-WRITE"}, [] {
