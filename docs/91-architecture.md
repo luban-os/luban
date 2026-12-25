@@ -105,8 +105,9 @@ supervisor tells the next manager what it holds. What a service does it tells wh
    (`luban.supervisor`). The manager is given a copy of the unit, so that a run outlives its supervisor.
 6. The program ends. The supervisor asks what changed, writes the end down, and returns the program's status.
 7. `luban take` compares project, branch and the version both come from (`luban.changes.take`), says what does not join before
-   it writes, and lets git merge commits. The branch goes, and of it, of the project before and after, a version is kept for seven days:
-   by these `luban take --undo` joins the other way round (`luban.changes.undo`).
+   it writes, and lets git merge commits. Of the branch, and of the project before and after, a version is kept for seven days: by
+   these `luban take --undo` joins the other way round (`luban.changes.undo`). That the run was taken is written down, and then the
+   branch goes: whoever ends between the two leaves something to clear away and no run whose files are not whole.
 
 ### A system
 
