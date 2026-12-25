@@ -159,13 +159,20 @@ luban new desk --desktop lxqt            # or: labwc, compositor, lxqt, kde
 ```bash
 luban export box box.luban      # the system, its packages and its index
 luban import box.luban          # elsewhere: made again with no network
+luban export box box.tar.gz     # for docker or WSL: one tree of files
 ```
 
 ## 8. 启动盘（可选）
 
+系统里有内核时，计算机就能从它启动，由系统自己的 `/sbin/init` 开始：
+
 ```bash
-luban write box.iso /dev/sdb  # every byte of the drive is replaced; it asks first
+luban run box -- xlings install linux-kernel
+luban write box /dev/sdb      # all that is on the drive is lost; it asks first
+luban export box box.iso      # or a disc, with all of it in memory
 ```
+
+其余见[把系统带到别处](05-images.md)。
 
 ## 9. 清理
 

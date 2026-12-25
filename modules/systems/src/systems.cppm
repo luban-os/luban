@@ -108,6 +108,7 @@ private:
     std::expected<System, Problems> named(const std::string& name) const;
     std::expected<Moves, Problems>  moves(const std::string& name, const std::string& to, bool only_said) const;
     std::expected<void, Problems>   complete(const Plan& plan, const std::optional<Account>& account, const Tried& tried, const std::function<std::expected<void, Problems>(const System&)>& then) const;
+    std::expected<void, Problems>   begin_the_domain() const;
     std::expected<void, Problems>   take_effect(const System& system, int generation) const;
     std::string                     successor_of(const System& system) const;
     std::set<std::filesystem::path> left_over(const std::string& name) const;
@@ -493,13 +494,25 @@ std::expected<Standing, Problems> Systems::make(const Plan& plan, const std::opt
     tell(Progress::Kind::step, std::format("making {} ({})", plan.name, plan.lineage.title()));
     std::vector<std::string> words {"new", plan.name, "--from", plan.from, "--rootfs", "--owner", std::string{kOwner}, "--domain", std::string{kDomain}};
     if (!carried.empty()) words.append_range(std::vector<std::string>{"--offline-from", carried});
-    auto done = xlings_.subos(words, false, tell_).transform([](const Heard&) {});
+    auto done = carried.empty() ? std::expected<void, Problems>{} : begin_the_domain();
+    if (done) done = xlings_.subos(words, false, tell_).transform([](const Heard&) {});
     if (done) done = complete(plan, account, tried, then);
     if (!done) {
         clear(plan.name, were);
         return std::unexpected(done.error());
     }
     return standing(plan.name).transform_error([](const subos::Problem& p) { return Problems{p}; });
+}
+
+// xlings puts what is carried into the place all systems of a person have their packages in, and makes no such place then: where this is the
+// first system, an empty one is made and removed before it. (xlings 2026.12.23.1: `subos new --offline-from` in a new home.)
+std::expected<void, Problems> Systems::begin_the_domain() const {
+    std::error_code none;
+    if (fs::exists(fs::path{xlings_.directory()} / "domains/xlings/private/.xlings-domain.json", none)) return {};
+    const std::string empty = "begins-the-place";
+    const auto made = xlings_.subos({"new", empty, "--rootfs", "--owner", std::string{kOwner}, "--domain", std::string{kDomain}}, false);
+    static_cast<void>(xlings_.subos({"remove", empty}, true));
+    return made.transform([](const Heard&) {});
 }
 
 // All that is done in it once its packages are there.

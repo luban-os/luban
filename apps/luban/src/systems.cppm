@@ -24,6 +24,7 @@ import luban.home;
 import luban.home.programs;
 import luban.home.version;
 import luban.cli.output;
+import luban.cli.telling;
 import luban.ipc.client;
 import luban.ipc.streams;
 import luban.authority.verbs;
@@ -45,63 +46,6 @@ enum class For : std::uint8_t { person, program, let };
 constexpr std::string_view kFor[] = {"person", "program", "let"};
 
 std::string joined(const std::vector<std::string>& words) { return words | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(); }
-
-// What is told while something is done: a line for each step, and in one line beneath it how far that is, for whoever looks on.
-class Telling {
-public:
-    explicit Telling(bool json) : json_(json), live_(!json && os::terminal::interactive(os::terminal::stream::err) && os::terminal::sequences(os::terminal::stream::err)) {}
-    ~Telling() { clear(); }
-    Telling(const Telling&) = delete;
-
-    void operator()(const Progress& p) {
-        if (json_) return;
-        if (p.kind == Progress::Kind::detail) {
-            const auto now = std::chrono::steady_clock::now();
-            if (!live_ || now - last_ < std::chrono::milliseconds{100}) return;
-            last_ = now;
-            const auto width = os::terminal::size(os::terminal::stream::err).value_or(os::terminal::dimensions{80, 24}).columns;
-            const auto part  = p.part >= 0 ? std::format("{:3.0f}%  ", p.part * 100) : std::string{};
-            std::print(std::cerr, "\r\x1b[K    {}{}", part, in_short(legible(p.text), width > 20 ? width - 12 : 8));
-            std::cerr.flush();
-            begun_ = true;
-            return;
-        }
-        clear();
-        std::println(std::cerr, "{}{}", p.kind == Progress::Kind::note ? "note: " : "  ", legible(p.text));
-    }
-
-private:
-    void clear() {
-        if (std::exchange(begun_, false)) std::print(std::cerr, "\r\x1b[K"), std::cerr.flush();
-    }
-    bool                                  json_, live_, begun_ { false };
-    std::chrono::steady_clock::time_point last_ {};
-};
-
-// Whether something runs in it, as every run does: with nothing else, and what it writes goes with it.
-std::expected<void, Problems> tried(const Home& home, const std::string& name) {
-    const auto no   = [&](std::string why) { return std::unexpected(Problems{{std::format("a run in {}", name), std::move(why), {}}}); };
-    const auto file = home.systems() / std::format("trial-of-{}.toml", name);
-    if (const auto done = write_file(file, std::format("[has]\nbase = \"{}\"\n[keeps]\nchanges = \"discard\"\n", name)); !done) return no(done.error());
-    const auto command = command_of(Part::luban, {"run", "--in", file.string(), "--", "/bin/sh", "-c", "test -r /etc/passwd && test -d /usr/bin"});
-    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.cwd = home.root;
-    how.env = {{std::string{kOutside}, std::nullopt}};
-    const auto      ended = os::process::run(how, os::process::bounds{.hard = std::chrono::minutes{2}});
-    std::error_code none;
-    fs::remove(file, none);
-    if (!ended) return no(ended.error().message());
-    if (ended->timed_out) return no("did not end");
-    if (ended->status.success()) return {};
-    // What luban says of a run that did not begin is its reasons, beneath a line that says so.
-    std::string said;
-    for (const auto part : ended->err | std::views::split('\n')) {
-        std::string_view line {part};
-        line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
-        if (!line.empty() && !line.starts_with("luban: nothing was started")) said += std::format("{}{}", said.empty() ? ": " : "; ", legible(line));
-    }
-    return no(std::format("ended with {}{}", ended->status.shell_code(), said));
-}
 
 // A word nobody sees who looks on; nothing where nobody is at a terminal.
 std::optional<std::string> hidden_here(std::string_view question) {

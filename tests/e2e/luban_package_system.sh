@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A system made by the installed package, as a person with an xlings makes one: `luban new`, the luban a run in it is
-# given, a package installed from inside, back a generation, an upgrade that has nothing to do, and its removal.
+# given, a package installed from inside, the system carried elsewhere and made again, back a generation, an upgrade that
+# has nothing to do, and its removal.
 #
 #   tests/e2e/luban_package_system.sh <luban-<version>-linux-<arch>.tar.gz>
 #
@@ -84,6 +85,16 @@ step "what stands" luban status box --check
 line "it was tried" "a run in it works"
 step "a package is installed from inside" timeout 600 luban run box -- xlings install -y make
 step "and is there" luban run box -- make --version
+# What lies at a name in the system, by its owner's eyes: the same elsewhere.
+as_person luban run box -- /bin/sh -c "echo kept > /etc/kept; chmod 640 /etc/kept"
+step "it is one file" timeout 300 luban export box box.luban
+step "and one tree" timeout 300 luban export box box.tar
+tar -tf "$root/work/box.tar" | grep -x "xlings/data/xpkgs/xim-x-make/[^/]*/bin/make" > /dev/null || fail "the tree lacks the package make"
+step "it is made again from its file" timeout 600 luban import box.luban --name twin --yes
+step "as it was" luban run twin -- /bin/sh -c "make --version | head -1; cat /etc/kept; stat -c %a /etc/kept"
+line "its file" "kept"
+line "its permissions" "640"
+step "the twin is removed" timeout 300 luban rm twin --yes
 step "back a generation" timeout 300 luban rollback box
 if as_person luban run box -- make --version > /dev/null 2>&1; then fail "make is there, a generation before it was installed"; fi
 step "nothing to upgrade" timeout 600 luban upgrade box --dry-run

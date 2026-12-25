@@ -16,6 +16,11 @@ What a person who has luban finds changed, the newest first. A release has the s
   help, `--json` for each of them, and from inside a run by the same rules as everything else: an agent waits for your word. A system
   that cannot be made, or in which nothing runs, leaves nothing; an upgrade that does not work is undone, and one that is gone back
   from can be made again.
+- **`luban export`, `import` and `write` are luban's own commands now** ([docs/05-images.md](docs/05-images.md)). A `.luban` file carries
+  the packages of a system and makes the same system without a network; before it is made you are asked whether you trust it, and
+  `--yes` answers. A computer starts from an image with the system's own `/sbin/init`: a system without one is not written as such, and
+  the kernel is the one in the system, or `--kernel`. A `.iso` and a `.img` hold the system as it is in effect, and no generations.
+  `--boot` and boot profiles are gone, and so is the choice of a system at boot. None of the three is done for a run.
 - How runs are in a system is an environment you write, `~/.luban/environments/<system>.toml`. `luban config <system>` shows it, and
   begins it with `--write`; what was settled before is taken over there. `luban config` has no other options: the login shell, the
   time zone and the users are changed in the system by its own programs.
@@ -25,6 +30,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   a system, `luban boot`, `display`, `logs` and `interface`, `--as` before a command, `enter --user`, `config --mode`, and the window of a desktop. A
   desktop can still be made, and is entered at its console.
 - luban is no longer put into a system: a run in it is given luban by the one who starts it.
+- All this of systems is so on Linux. On macOS and Windows no system is made by luban itself yet: there these commands are the older
+  program's of the package as before, and are gone with it once a system runs in a machine of luban's own.
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 
