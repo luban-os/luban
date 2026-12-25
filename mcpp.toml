@@ -12,13 +12,14 @@
 #   machine       a run in a machine of its own, over luban-os/mvm
 #   supervisor    holds one run from its start to its end
 #   changes       what a run changed: looked at, taken, dropped
+#   systems       the systems of a person: making one, upgrading it, going back
 #
 # A module is luban.<directory>.<file>; the one that gives a directory its name is luban.<directory>. native/ is a workspace
 # of its own and no member of this one: nothing here builds it (native/README.md).
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
-    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
 ]
 

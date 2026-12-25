@@ -46,13 +46,15 @@ struct Home {
     std::filesystem::path agents() const { return root / "agents"; }
     std::filesystem::path skills() const { return root / "skills"; }    // the system's
     std::filesystem::path runners() const { return root / "runners"; }
+    // What luban knows of the systems of this person's beside their files: what was agreed to, which edition each generation was made from.
+    std::filesystem::path systems() const { return root / "systems"; }
     // While it is there, the service of that name has something to see to, and is started with the others.
     std::filesystem::path stays(std::string_view service) const { return bus() / (std::string{service} + ".stays"); }
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 19> kInHome {"agents", "authority.json", "bus", "empty", "environments", "journal.ndjson", "log", "may.toml", "memory.json", "notices.json",
-                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "versions"};
+inline constexpr std::array<std::string_view, 20> kInHome {"agents", "authority.json", "bus", "empty", "environments", "journal.ndjson", "log", "may.toml", "memory.json", "notices.json",
+                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "systems", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
 // that looks after the system is there without one. Small letters, digits, `-` and `_`.
