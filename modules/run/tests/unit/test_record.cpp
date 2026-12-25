@@ -20,7 +20,7 @@ Record full() {
               .notes = {{"unit", "may be incomplete", ""}},
               .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .shares = 2, .copies = {".gitconfig"},
               .keys = {"KEY"}, .tools = "/usr/bin", .elsewhere = {{"/work", "/kept/run-7/files"}}, .still = true, .outcome = Outcome::dropped,
-              .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40},
+              .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40}, .going = true,
               .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
               .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};

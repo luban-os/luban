@@ -28,7 +28,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [at, from, write, hidden, read_only] = r.environment.places.front();
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
-                                  environment, notes, branches, shares, copies, keys, tools_at, elsewhere, still, outcome, undo, state, before, tried, reference, belonging,
+                                  environment, notes, branches, shares, copies, keys, tools_at, elsewhere, still, outcome, undo, going, state, before, tried, reference, belonging,
                                   asked, started, over, ending] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};

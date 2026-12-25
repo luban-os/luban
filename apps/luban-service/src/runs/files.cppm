@@ -33,8 +33,9 @@ public:
     std::expected<void, Problems> can_be_decided(RunId id) const;
     // Whether what of it was taken goes back when somebody asks for that, or why not.
     std::expected<void, Problems> can_be_undone(RunId id) const;
-    // Of what was taken so long ago that nobody can ask for that any more, what was kept for it goes.
-    void no_longer_undone();
+    // What nobody can ask for any more goes: the branches of runs that were decided about, where whoever was to see to that ended
+    // before, and what was kept of what was taken long ago.
+    void tidy();
     // Whether it is this program that holds the run still for a moment.
     bool holds_still(RunId id) const { return still_ == id; }
 
@@ -46,6 +47,7 @@ private:
     std::expected<Record, Problems> with_branches(RunId id, bool to_change) const;
     std::expected<Record, Problems> taken(RunId id) const;
     std::optional<RunId>            owner_of(const Record& record, const std::string& at) const;
+    void                            let_go(RunId id);
 
     Board&             board_;
     std::atomic<RunId> still_ { 0 };
@@ -264,18 +266,34 @@ std::expected<Record, Problems> Files::taken(RunId id) const {
 
 std::expected<void, Problems> Files::can_be_undone(RunId id) const { return taken(id).transform([](const auto&) {}); }
 
-void Files::no_longer_undone() {
-    std::vector<Record> over;
+// The branches of a run that was decided about go. Of what was taken the versions stay, for whoever asks for that back. It is
+// written down before that they are to go, so that whoever ends meanwhile leaves none that waits for a word and is not whole.
+void Files::let_go(RunId id) {
+    Record r;
     {
         const std::scoped_lock held{board_.lock};
-        for (const auto& r : board_.table.all() | std::views::values)
-            if (r.outcome == Outcome::taken && r.undo && !r.can_be_undone(now())) over.push_back(r);
+        const auto* there = board_.table.find(id);
+        if (!there || !there->going) return;
+        r = *there;
     }
-    for (const auto& r : over) {
-        const Turns::Turn turn{deciding_, std::to_string(r.id)};
-        if (!versions("drop", {{"run", r.id}, {"places", places_of(r)}})) continue;    // the next look asks again
+    if (!versions(r.undo ? "rest" : "drop", {{"run", id}, {"places", places_of(r)}})) return;    // the next look asks again
+    const std::scoped_lock held{board_.lock};
+    board_.change(id, [](Record& r) { r.going = false; });
+}
+
+void Files::tidy() {
+    std::vector<RunId> going;
+    {
         const std::scoped_lock held{board_.lock};
-        board_.change(r.id, [](Record& r) { r.undo.reset(); });
+        for (const auto& [id, r] : board_.table.all()) {
+            const bool over = r.outcome == Outcome::taken && r.undo && !r.can_be_undone(now());
+            if (over || r.going) going.push_back(id);
+            if (over) board_.change(id, [](Record& r) { r.undo.reset(), r.going = true; });
+        }
+    }
+    for (const auto id : going) {
+        const Turns::Turn turn{deciding_, std::to_string(id)};
+        let_go(id);
     }
 }
 
@@ -329,8 +347,14 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
             r.undo->add(names);
         });
     }
-    if (verb == "write" && back)
+    if (verb == "write" && back) {
+        const Turns::Turn turn{deciding_, std::to_string(id)};
+        {
+            const std::scoped_lock held{board_.lock};
+            board_.change(id, [](Record& r) { r.going = false; });
+        }
         if (auto there = versions("restore", {{"run", id}, {"places", places_of(*r)}}); !there) return there;
+    }
     const auto done = [&] { return versions(verb, ask, std::move(brought)); };
     return into && verb == "meet" ? still(*into, done) : done();
 }
@@ -357,17 +381,21 @@ Answer Files::decide(RunId id, const Json& with) {
     const auto r = with_branches(id, true);
     if (!r) return std::unexpected(r.error());
     const bool undone = outcome == Outcome::taken && r->undo;
-    if (auto gone = versions(undone ? "rest" : "drop", {{"run", id}, {"places", places_of(*r)}}); !gone) return gone;
+    if (undone)
+        if (auto kept = versions("keep", {{"run", id}, {"places", places_of(*r)}}); !kept) return kept;
     // What a taking that was ended has left.
     std::error_code ignored;
     std::filesystem::remove_all(board_.home.taking(id), ignored);
-    const std::scoped_lock held{board_.lock};
-    board_.change(id, [&](Record& r) {
-        r.outcome = outcome;
-        if (undone) r.undo->until = now() + std::chrono::milliseconds{kUndone}.count();
-        else r.undo.reset();
-    });
-    board_.note(luban::journal::Kind::Lifecycle, name_of(outcome), *board_.table.find(id));
+    {
+        const std::scoped_lock held{board_.lock};
+        board_.change(id, [&](Record& r) {
+            r.outcome = outcome, r.going = true;
+            if (undone) r.undo->until = now() + std::chrono::milliseconds{kUndone}.count();
+            else r.undo.reset();
+        });
+        board_.note(luban::journal::Kind::Lifecycle, name_of(outcome), *board_.table.find(id));
+    }
+    let_go(id);
     return nothing();
 }
 

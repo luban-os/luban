@@ -332,3 +332,46 @@ UTest Taking__OneOfManyTakes{"Taking.OneOfManyTakes", tag{"branch"}, clause{"RUN
         expect(eq(p.text(file), file) && text.ends_with(file + "\n") && text.find(file + "\n") == text.rfind(file + "\n")) << text;
     }
 }};
+
+// The branches of a run that was decided about go after that is written down. Whoever sees to it may end on its way: the next one
+// goes on, and where what was taken goes back meanwhile, nothing that is missing there was removed by the run.
+UTest Taking__WhatWasToGoGoesOrIsWholeAgain{"Taking.WhatWasToGoGoesOrIsWholeAgain", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto before = p.files();
+    const auto branch_of = [&](RunId run) {
+        for (const auto& one : fs::recursive_directory_iterator{luban.home.versions()})
+            if (one.is_directory() && one.path().filename() == std::format("run-{}", run) && fs::exists(one.path() / "state")) return one.path();
+        return fs::path{};
+    };
+    // As it is when the program that removes it ends with the half of it gone.
+    const auto half_gone = [&](const char* verb, RunId run) {
+        luban.end_services();
+        const auto at = branch_of(run), apart = luban.here / std::format("apart-{}", run);
+        expect(fatal(!at.empty()));
+        fs::copy(at, apart, fs::copy_options::recursive);
+        expect(fatal(eq(decide(luban, verb, run).status, 0)));
+        expect(!fs::exists(at));
+        luban.end_services();
+        fs::copy(apart, at, fs::copy_options::recursive);
+        expect(fatal(fs::remove(at / "files/src/lines")));
+        auto record = Json::parse(read(luban.home.record(run)));
+        record["going"] = true;
+        write(luban.home.record(run), record.dump());
+        return at;
+    };
+    const auto one   = works(luban, p.at, {"write", "made", "new\n"});
+    const auto there = half_gone("take", one);
+    const auto after = p.files();
+    const auto back  = decide(luban, "take", one, {"--yes", "--undo"});
+    expect(eq(back.status, 0) && p.files() == before) << back.err << differs(before, p.files());
+    const auto said = luban({"diff", std::to_string(one)}).out;
+    expect(said.contains("made") && !said.contains("lines") && fs::exists(there)) << said;
+    expect(eq(decide(luban, "take", one).status, 0) && p.files() == after) << differs(after, p.files());
+
+    for (const auto* verb : {"take", "drop"}) {
+        const auto at = half_gone(verb, works(luban, p.at, {"write", "more", verb}));
+        works(luban, p.at, {"write", "another", "new\n"});    // the next one that has a run managed
+        expect(eventually([&] { return !fs::exists(at); }, 60s)) << verb << luban.how_it_stands();
+    }
+}};
