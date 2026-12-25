@@ -94,6 +94,10 @@ std::expected<std::vector<Carried_package>, subos::Problem> packages_of(const Sy
             add(dep.value("install_dir", Json{}));
             for (const auto& libraries : dep.value("libdirs", Json::array())) add(libraries);
         }
+        std::set<std::string> further;
+        links_in(here, at, further);
+        for (const auto& to : further)
+            if (auto one = package_in(to); !one.empty()) todo.push_back(std::move(one));
         out.push_back({name, at, here});
     }
     std::ranges::sort(out, {}, &Carried_package::name);

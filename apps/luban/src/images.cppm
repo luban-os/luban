@@ -42,29 +42,61 @@ private:
     int carry_out() {
         const auto& name = t_.words[0];
         const auto& said = t_.words[1];
+        const auto  form = form_of(said);
         std::error_code none;
-        // `box/` is a directory, whether it is there or not.
-        const auto to = fs::absolute(said, none).lexically_normal();
+        const auto absolute = fs::absolute(said, none).lexically_normal();
+        const auto to = absolute.has_filename() ? absolute : absolute.parent_path();
         const auto at = plain(to.string());
-        if (fs::exists(fs::symlink_status(to, none))) return no("nothing was written", {{at, "is there, and stays as it is", {}}});
-        if (!fs::is_directory(to.parent_path(), none)) return no("nothing was written", {{plain(to.parent_path().string()), "is no directory", {}}});
-        // Whoever finds the file finds all of it.
-        const fs::path partial {to.string() + ".partial"};
-        // Its accounts and the files of its users are in it: it is the person's alone, until they say otherwise.
-        if (const auto done = write_file(partial, "").and_then([&] { return permit({partial}, "600"); }); !done) return no("nothing was written", {{at, done.error(), {}}});
-        const auto written = write_portable(systems_, name, partial, std::ref(telling_), os::interrupt::token());
-        if (!written) {
-            fs::remove(partial, none);
-            return no("nothing was written", written.error());
+        const auto refused = [&](std::string where, std::string what, std::string help = {}) { return no("nothing was written", {{std::move(where), std::move(what), std::move(help)}}); };
+        if (!form) return refused(at, "does not say what it is to be", ".luban for another luban; .tar, .tar.gz, .tar.xz, .tar.zst or a directory/ for others; .img, .qcow2, .iso or .ext4 to start a computer from");
+        Medium medium {.to = to, .form = *form, .kernel = {}, .size = 0};
+        if (const auto kernel = t_.value("--kernel")) {
+            if (!starts(*form) || *form == Form::files) return refused("--kernel", "is for .img, .qcow2 and .iso, which a computer starts from");
+            medium.kernel = fs::absolute(*kernel, none);
         }
-        fs::rename(partial, to, none);
-        if (none) return no("nothing was written", {{at, none.message(), {}}});
-        const auto size = fs::file_size(to, none);
-        const Steps next {{"make it there", {"luban", "import", to.filename().string()}}};
-        if (t_.json()) return give(Json{{"system", name}, {"file", at}, {"bytes", size}, {"files", written->files}}, next);
-        std::println("{} is in {}: {}, {}", name, at, count(written->files, "file"), bytes(size));
+        if (const auto size = t_.value("--size")) {
+            const auto bytes = bytes_said(*size);
+            if (!bytes || !starts(*form) || *form == Form::disc) return refused("--size", bytes ? "is for .img, .qcow2 and .ext4, whose files can become more" : "is a size as in 8G");
+            medium.size = *bytes;
+        }
+        if (fs::exists(fs::symlink_status(to, none))) return refused(at, "is there, and stays as it is");
+        if (!fs::is_directory(to.parent_path(), none)) return refused(plain(to.parent_path().string()), "is no directory");
+        const auto written = *form == Form::portable ? carried_whole(name, to) : made_plain(name, medium);
+        if (!written) return no("nothing was written", written.error());
+
+        const auto  file = to.filename().string();
+        const bool  directory = *form == Form::directory;
+        const auto  size = directory ? 0 : fs::file_size(to, none);
+        Steps next;
+        if (*form == Form::portable) next.push_back({"make it there", {"luban", "import", file}});
+        if (*form == Form::tar || *form == Form::tar_gz) next.append_range(Steps{{"in docker", {"docker", "import", file, name}}, {"on Windows", {"wsl", "--import", name, name, file}}});
+        if (*form == Form::disk || *form == Form::disc) next.push_back({"onto a drive", {"luban", "write", file, "<device>"}});
+        if (t_.json()) return give(Json{{"system", name}, {"file", at}, {"bytes", size}, {"files", *written}}, next);
+        std::println("{} is in {}: {}{}", name, at, count(*written, "file"), directory ? "" : ", " + bytes(size));
         for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
         return 0;
+    }
+
+    std::expected<std::size_t, Problems> carried_whole(const std::string& name, const fs::path& to) const {
+        std::error_code none;
+        const auto      not_done = [&](std::string why) { return std::unexpected(Problems{{plain(to.string()), std::move(why), {}}}); };
+        // Whoever finds the file finds all of it. The accounts and the files of its users are in it: it is the person's alone, until they
+        // say otherwise.
+        const fs::path partial {to.string() + ".partial"};
+        if (const auto done = write_file(partial, "").and_then([&] { return permit({partial}, "600"); }); !done) return not_done(done.error());
+        const auto written = write_portable(systems_, name, partial, std::ref(telling_), os::interrupt::token());
+        if (written) fs::rename(partial, to, none);
+        const auto why = none.message();
+        const bool put = written && !none;
+        if (!put) fs::remove(partial, none);
+        if (!written) return std::unexpected(written.error());
+        return put ? std::expected<std::size_t, Problems>{written->files} : not_done(why);
+    }
+
+    std::expected<std::size_t, Problems> made_plain(const std::string& name, const Medium& medium) const {
+        const auto system = System::named(systems_.xlings().directory(), name);
+        if (!system) return std::unexpected(Problems{system.error()});
+        return write_medium(*system, medium, Finding{{}, home_.person_home}, std::ref(telling_), os::interrupt::token());
     }
 
     int bring_in() {
@@ -104,7 +136,7 @@ private:
 
     const Typed& t_;
     Home         home_;
-    Telling      telling_ {t_.json()};
+    mutable Telling telling_ {t_.json()};
     Systems      systems_;
 };
 
