@@ -24,7 +24,7 @@ bool names_a_host(std::string_view text);
 // A request's head, with the empty line at its end; else the status it is answered with.
 std::expected<Wanted_host, int> read_request_head(std::string_view head);
 
-// Whether a host is one of those named: `example.org`, or below `*.example.org`.
+// Whether a host is one of those named: `example.org`, below `*.example.org`, or any for `*`.
 bool named(const std::vector<std::string>& hosts, std::string_view host);
 
 // The answer to a request that goes nowhere, with a line for a person.
@@ -124,7 +124,7 @@ std::expected<Wanted_host, int> read_request_head(std::string_view head) {
 }
 
 bool named(const std::vector<std::string>& hosts, std::string_view host) {
-    return std::ranges::any_of(hosts, [&](std::string_view one) { return host == one || (one.starts_with("*.") && host.ends_with(one.substr(1))); });
+    return std::ranges::any_of(hosts, [&](std::string_view one) { return one == "*" || host == one || (one.starts_with("*.") && host.ends_with(one.substr(1))); });
 }
 
 std::string answer_to(int status, std::string_view why) {

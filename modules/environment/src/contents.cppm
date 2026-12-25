@@ -189,6 +189,8 @@ public:
             for (const auto& one : more)
                 if (!std::ranges::contains(e_.hosts, one) && (stated || around_.reached(one))) e_.hosts.push_back(one);
         }
+        // By a proxy every host is named: there is no other way out than the one that answers for each.
+        if (!w.proxy.empty() && (e_.network == subos::Network::all || e_.hosts.empty())) e_.network = subos::Network::named, e_.hosts = {"*"};
         if (e_.network == subos::Network::all) e_.hosts.clear();
         else if (!e_.hosts.empty()) e_.network = subos::Network::named;
     }

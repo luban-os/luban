@@ -31,6 +31,7 @@ import luban.run.record;
 import luban.cli.system;
 import luban.cli.changes;
 import luban.cli.git_there;
+import luban.cli.packages;
 import luban.cli.setup;
 import luban.cli.output;
 import luban.ipc.terminal;
@@ -657,6 +658,7 @@ std::optional<int> stop_in(std::span<const std::string> rest) {
 int luban(std::vector<std::string> words) {
     if (words.size() == 2 && words.front() == "__supervise") return supervisor_of(words[1]);
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
+    if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
 
     // The command is the first word that is no option: `--as` and its like, before it, are luban-native's.
     std::size_t at = 0;

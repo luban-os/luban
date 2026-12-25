@@ -9,6 +9,7 @@ export import luban.home.programs;
 export import luban.run.record;
 export import mcpplibs.mtest;
 export import mcpplibs.os.process;
+import mcpplibs.os.channel;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
@@ -445,7 +446,7 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
-// answers), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
+// answers), `xlings <words>` (as xlings in a system asks for a change of it; says how that ended), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
 // again while luban is asked these words, and asked, `@` in them being the number of this run), `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
 // first line of each file beneath them, through links as well, and leaves a file `mark-<mark>` in each directory it can write).
 // The status is 0, or the number of the step that was not done.
@@ -537,6 +538,15 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (const auto& at : step | std::views::drop(2)) look(at, 0);
         } else if (what == "git" || what == "luban" || what == "tries" || what == "answered") {
             done = starts(what == "git" ? std::vector<std::string>{"git"} : luban_command(), step | std::views::drop(1), what == "answered" ? stdio::inherit : stdio::null) || what == "tries";
+        } else if (what == "xlings") {
+            auto peer = os::channel::endpoint::connect("/run/xlings", "broker");
+            const auto in = os::channel::stream::standard(0), out = os::channel::stream::standard(1), err = os::channel::stream::standard(2);
+            const os::channel::stream* const streams[] = {&in, &out, &err};
+            std::fflush(nullptr);
+            if (!peer || !peer->send(Json{{"op", "run"}, {"argv", step | std::views::drop(1) | std::ranges::to<std::vector>()}, {"tty", false}}.dump(), {}, streams)) return number;
+            const auto said = peer->receive();
+            const auto json = said ? luban::read_json(said->bytes) : Json{};
+            std::println("ended with {} {}", json.value("exit", -1), json.value("error", std::string{}));
         } else if (what == "swaps") {
             const auto this_run = fs::path{os::env::get("LUBAN_OUTSIDE").value_or("")}.parent_path().filename().string();
             const std::jthread other {[name = word(1), link = word(2)](std::stop_token ends) {

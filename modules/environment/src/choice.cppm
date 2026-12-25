@@ -222,6 +222,7 @@ public:
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
             if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door_beside(owner->environment));
             out_.record.keys   = owner->keys;
+            out_.record.proxy  = owner->proxy;
             out_.record.tools  = owner->tools;
             out_.record.copies = owner->copies;
             if (const auto name = system_in(owner->environment); !name.empty() && !typed().contains('/')) {
@@ -256,6 +257,11 @@ public:
         if (!wrong_.empty()) return std::unexpected(std::move(wrong_));
 
         auto& r     = out_.record;
+        // Whoever reaches hosts by one way alone gives no other to what they ask for.
+        if (before_.parent && !before_.parent->proxy.empty()) {
+            if (r.proxy.empty()) r.proxy = before_.parent->proxy;
+            if (r.proxy != before_.parent->proxy) return std::unexpected(Problems{{"proxy", std::format("is another than that of the environment outside, {}", before_.parent->proxy), {}}});
+        }
         r.id        = before_.id;
         r.parent    = before_.parent ? std::optional{before_.parent->id} : std::nullopt;
         r.agent     = from.agent.value;
@@ -462,6 +468,7 @@ private:
             wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), kMostPlaces),
                               "name one that holds several of them"});
         weaker_where_it_must(e);
+        out_.record.proxy = definition.wants.proxy;
     }
 
     // The system a definition names, where a run can be in it.

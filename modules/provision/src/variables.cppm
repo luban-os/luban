@@ -40,8 +40,12 @@ std::vector<std::string> as_in(const std::string& system, const Record& record, 
         const auto name = v.substr(0, v.find('='));
         return !std::ranges::contains(passed, name) && !std::ranges::contains(record.keys, name);
     });
-    // The system's own luban is found first, where it has one.
+    // A package that is installed while the run goes on is of a generation that comes after the one it has at `/usr`: its programs
+    // are found where the system itself says which that is.
     auto       finds  = kFindsInSystem | std::views::join_with(':') | std::ranges::to<std::string>();
+    const auto itself = std::ranges::find_if(record.environment.places, [&](const auto& p) { return p.from == std::format("{}{}{}", kOfSystem, system, p.at) && p.at.ends_with("/subos/" + system); });
+    if (itself != record.environment.places.end()) finds += std::format(":{}/root/usr/bin", itself->at);
+    // The system's own luban is found first, where it has one.
     const auto loader = mcpplibs::os::env::loader();
     if (const auto at = loader ? name_in(record.environment, plain(loader->parent_path().string())) : ""; at.starts_with(kLubansFiles)) finds += ":" + at;
     variables.push_back("PATH=" + finds);
@@ -51,6 +55,7 @@ std::vector<std::string> as_in(const std::string& system, const Record& record, 
     variables.push_back("LUBAN_KIND=sandbox");
     variables.push_back(std::format("LUBAN_PERSIST={}", record.environment.changes == subos::Changes::keep ? "all" : "none"));
     variables.push_back("XLINGS_ROOT_INSTANCE=" + system);
+    variables.push_back("XLINGS_SUBOS_MODE=sandbox");    // what is changed there is asked for outside (luban.init.system)
     return variables;
 }
 

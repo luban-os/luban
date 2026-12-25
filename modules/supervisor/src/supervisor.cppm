@@ -396,7 +396,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     };
     if (const auto may = manager.ask("try", which); !may) return refuse(kFailed, may.error());
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
-    const auto proxies = proxies_of(variables);
+    const auto proxies = record.proxy.empty() ? proxies_of(variables) : Proxies{record.proxy, record.proxy, record.proxy, {}};
     const auto door = door_of(record.environment);
     variables.push_back(std::format("{}={}", kOutside, door.empty() ? home.door(record.id).string() : door));
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.

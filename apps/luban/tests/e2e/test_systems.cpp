@@ -145,6 +145,65 @@ UTest Systems__WhatCannotBeMeantIsSaid{"Systems.WhatCannotBeMeantIsSaid", tag{"s
     expect(me.there({"run", "--in", "system:box"}, {"where"}).err.contains("mode = machine"));
 }};
 
+// What a system is made of is only read there, and is changed by the xlings outside: for that system, and as far as whoever asks may.
+UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFromInside", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-MAY"}, [] {
+    const Owner me;
+    const auto  xlings = me.itself / ".xlings/bin/xlings";
+    write(xlings, "#!/bin/sh\necho \"xlings $* for $XLINGS_ACTIVE_SUBOS\"\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
+    fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
+    const auto said = me.there({"run", "box"}, {"xlings", "install", "-y", "xim:make@4.3"});
+    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"xlings install --subos box -y xim:make@4.3 for box", "ended with 4 "}))) << said.out << said.err;
+    // Nothing else is done for whoever asks there: no other system, no other command, no recipe of their own.
+    for (const auto& words : {Words{"install", "--subos", "other", "make"}, {"install", "./mine.lua"}, {"install", "mine.lua"}, {"self", "update"}, {"install", "-g", "make"}, {}}) {
+        Words steps {"xlings"};
+        steps.append_range(words);
+        const auto no = me.there({"run", "box"}, steps);
+        expect(!no.out.contains("ended with 4") && !no.out.contains(" for box")) << no.out;
+    }
+    expect(eq(asked().size(), 1uz));
+    // An agent asks for the owner's word, for each system once.
+    RunId id = 0;
+    auto agents = me.start({"--agent", "--in", "box"}, {"tool", "--mtest-child", "does", "xlings", "install", "one", ";", "await", "go", ";", "xlings", "install", "one", ";", "await", "never"}, id, me.project);
+    const auto waits = [&] { return me({"may"}).out.contains("xlings install one in the system box"); };
+    expect(eventually(waits)) << me({"may"}).out;
+    expect(eq(me({"allow", "1"}).status, 0) && eq(asked().size(), 1uz));
+    write(me.project / "go", "");
+    expect(eventually([&] { return asked().size() == 2; })) << me({"may"}).out;
+    // Outside of a system there is nobody to ask.
+    expect(ne(me.does({"--in", "confined"}, {"xlings", "install", "one"}).status, 0));
+}};
+
+// Whatever it connects to goes through the proxy that is named, also what it asks for; and no other way leads out.
+UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NETWORK"}, [] {
+    const Owner me;
+    Upstream    upstream;
+    me.defines("by-one", std::format("[has]\nbase = \"box\"\nproxy = \"{}\"\n", upstream.at()));
+    const auto said = me.there({"run", "--in", "by-one"}, {"sends", "one.example", "hello", ";", "sends", "two.example", "there"});
+    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"hello", "there"}))) << said.out << said.err;
+    expect(eq(upstream.asked(), (Words{"CONNECT one.example:443", "CONNECT two.example:443"})));
+    // What it may reach can be named as well.
+    me.defines("by-one", std::format("[has]\nbase = \"box\"\nconnect = [\"one.example\"]\nproxy = \"{}\"\n", upstream.at()));
+    const auto less = me.there({"run", "--in", "by-one"}, {"sends", "one.example", "again", ";", "sends", "two.example", "never"});
+    expect(less.out.starts_with("again\n") && less.out.contains("403") && eq(upstream.asked().size(), 3uz)) << less.out << less.err;
+    // One that is asked for within a run that has one proxy has that one and no other.
+    me.defines("only", std::format("[has]\nproxy = \"{}\"\n", upstream.at()));
+    me.defines("another", "[has]\nproxy = \"http://127.0.0.1:9\"\n");
+    me.defines("direct-way", "[has]\nconnect = [\"three.example\"]\n");
+    const auto asks = [&](std::string_view in) {
+        Words words {"tries", "run", "--in", std::string{in}, "--"};
+        words.append_range(agent("does", {"sends", "three.example", "nested"}));
+        const auto done = me.does({"--in", "only"}, words);
+        return done.out + done.err;
+    };
+    expect(asks("direct-way").contains("nested") && eq(upstream.asked().size(), 4uz) && eq(upstream.asked().back(), "CONNECT three.example:443"));
+    expect(asks("another").contains("is another than that of the environment outside") && eq(upstream.asked().size(), 4uz));
+    for (const auto& [text, why] : {std::pair{"ftp://127.0.0.1:1", "names no proxy"}, {"http://", "names no proxy"}, {"http://me:word@127.0.0.1:1", "a password"}}) {
+        me.defines("odd", std::format("[has]\nproxy = \"{}\"\n", text));
+        expect(me.does({"--in", "odd"}, {"where"}).err.contains(why)) << text;
+    }
+}};
+
 // Whoever was given the project and no more does not come into a system of the person's by asking for one.
 UTest Systems__NobodyComesIntoOneByAsking{"Systems.NobodyComesIntoOneByAsking", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NEVER-MORE"}, [] {
     const Owner me;

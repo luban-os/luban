@@ -39,7 +39,7 @@ std::expected<May, Problems> read_may(std::string_view toml);
 
 // The places there are that are not a host: what is in one is at `<place>/<its name>`.
 namespace at {
-inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills";
+inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills", systems = "systems";
 }
 
 // A grant that holds, and where it comes from.
@@ -250,7 +250,7 @@ std::expected<May, Problems> read_may(const Home& home) {
 std::vector<Given> given_by(const May& may) {
     std::vector<Given> out;
     for (const auto& g : may.grants) out.push_back({g, Given::By::written, 0});
-    const std::vector<std::string> everywhere {std::string{at::runs}, std::string{at::agents}, std::string{at::services}, std::string{at::questions}, std::string{at::memory}, std::string{at::skills}};
+    const std::vector<std::string> everywhere {std::string{at::runs}, std::string{at::agents}, std::string{at::services}, std::string{at::questions}, std::string{at::memory}, std::string{at::skills}, std::string{at::systems}};
     // What goes with being the admin: to look after all there is, and to answer for the owner as far.
     if (const auto most = may.admin.may.effect) {
         const openas::Actor admin {openas::Kind::agent, std::string{kAdmin}, {}};

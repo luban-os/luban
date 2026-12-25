@@ -43,9 +43,13 @@ void add(Rows& rows, std::string_view head, std::span<const std::string> each) {
     for (const auto& one : each) rows.push_back({std::string{std::exchange(head, "")}, one});
 }
 
+// A system is one thing for a person, whatever it is made of; with it is where it holds what it is written to.
 std::vector<std::string> places_of(const subos::Environment& e) {
     std::vector<std::string> out;
+    const auto system = system_in(e);
+    if (!system.empty()) out.push_back(std::format("the system {}, {}", system, e.changes == subos::Changes::keep ? "read and written" : "what is written goes with the run"));
     for (const auto& p : e.places) {
+        if (!system.empty() && (p.from.starts_with(kOfSystem) || p.from.starts_with("empty:") || p.at.starts_with("/run/luban"))) continue;
         const auto from = from_where(p);
         out.push_back(std::format("{}  {}{}", p.at, p.write ? "read and written" : "read", from.empty() ? "" : ": " + from));
         if (!p.hidden.empty()) out.back() += std::format("; without {}", listed(p.hidden));
@@ -63,7 +67,8 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
     if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
     add(rows, "finds", places_of(e));
     rows.push_back({"", e.isolation != subos::Isolation::agreed ? "nothing else" : "and all else its owner finds: nothing holds it"});
-    rows.push_back({"network", e.network == subos::Network::none ? "none" : e.network == subos::Network::named ? listed(e.hosts)
+    rows.push_back({"network", e.network == subos::Network::none ? "none" : !record.proxy.empty() ? std::format("{}, through {} alone", e.hosts == std::vector<std::string>{"*"} ? "every host" : listed(e.hosts), record.proxy)
+                               : e.network == subos::Network::named ? listed(e.hosts)
                                : by_a_proxy(e) ? "every host, by a proxy" : "all of it"});
     if (!e.devices.empty()) rows.push_back({"devices", listed(e.devices)});
     if (!e.tools.empty()) rows.push_back({"tools", listed(e.tools) + (record.tools.empty() ? "" : std::format("  (in {})", record.tools))});

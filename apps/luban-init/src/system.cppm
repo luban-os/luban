@@ -1,8 +1,10 @@
-// luban.init.system: who somebody is in a system of the person's. A program there is started by the same user of the kernel as one
-// outside; what that user is called, where they are at home and which shell is theirs, the system itself says.
+// luban.init.system: what a program finds in a system of the person's beside its files. Who somebody is there: they are the same user
+// of the kernel as outside; what that user is called, where they are at home and which shell is theirs, the system itself says. And
+// the way its xlings has to whoever may change it: what it is made of is only read there.
 export module luban.init.system;
 
 import std;
+export import luban.ipc.client;
 
 export namespace luban {
 
@@ -16,11 +18,21 @@ User user_here(std::string_view called);
 // A program's variables with what they say of its user, and of where it starts.
 std::vector<std::string> as_user(const User& user, const std::string& work, std::vector<std::string> variables);
 
+// Hears what the system's xlings is asked to change, `install make`, and has `changes` do it with the streams it was asked with. The
+// answer is what a program would end with, and why where it did nothing. What serves it goes with this program.
+struct Changed {
+    int         status { 0 };
+    std::string why, help;
+};
+std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<std::string> words, Handles streams)> changes);
+
 }  // namespace luban
 
 module :private;
 
 import luban.home;
+import mcpplibs.os.channel;
+import openkal.types;
 
 namespace luban {
 
@@ -96,6 +108,39 @@ std::vector<std::string> as_user(const User& user, const std::string& work, std:
     std::erase_if(variables, [&](std::string_view v) { return std::ranges::contains(all | std::views::keys, v.substr(0, v.find('='))); });
     for (const auto& [name, value] : all) variables.push_back(std::format("{}={}", name, value));
     return variables;
+}
+
+// As xlings asks (luban-os/base, luban.subos.broker): a message with `argv` and the three streams at this name, and one with `exit`
+// back when it is done.
+std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<std::string>, Handles)> changes) {
+    namespace channel = mcpplibs::os::channel;
+    const fs::path  at {"/run/xlings"};
+    std::error_code none;
+    fs::create_directories(at, none);
+    auto heard = channel::listener::listen(at, "broker");
+    if (!heard) return std::unexpected(heard.error().message());
+    std::thread([changes = std::move(changes), heard = std::move(*heard)]() mutable {
+        for (;;) {
+            auto one = heard.accept();
+            if (!one) return;
+            std::thread([&changes, one = std::move(*one)]() mutable {
+                const auto asked = one.receive();
+                if (!asked) return;
+                const auto with = read_json(asked->bytes);
+                Changed    done {.status = kFailed, .why = "what was asked does not read"};
+                if (with.is_object() && with.value("op", "") == "run" && asked->streams.size() == 3) {
+                    Handles streams;
+                    for (const auto& s : asked->streams) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.handle()), kal::kind::stream));
+                    done = changes(with.value("argv", std::vector<std::string>{}), std::move(streams));
+                }
+                Json said {{"exit", done.status}};
+                if (!done.why.empty()) said["error"] = done.why, said["hint"] = done.help;
+                static_cast<void>(one.send(said.dump(-1, ' ', false, Json::error_handler_t::replace)));
+                static_cast<void>(one.receive());    // until it has read that and gone
+            }).detach();
+        }
+    }).detach();
+    return {};
 }
 
 }  // namespace luban

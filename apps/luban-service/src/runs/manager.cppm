@@ -1080,6 +1080,26 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (const auto yes = judge("device.use", std::format("device/{}", device), true, device, std::format("use the device {}", device), from); !yes) return std::unexpected(yes.error());
         return give_device(board_, *from, device, call.take_handles());
     }
+    // What a system is made of is changed by xlings, outside of the run and for that system alone. Whoever the owner starts there
+    // does it as the owner; an agent asks.
+    if (asked == "packages") {
+        std::string system;
+        if (from) {
+            const std::scoped_lock held{board_.lock};
+            system = system_in(board_.table.find(*from)->environment);
+        }
+        if (system.empty()) return refused("the packages", "of a system are changed by a run that is in it");
+        const auto words = with.value("words", std::vector<std::string>{});
+        const auto line  = words | std::views::join_with(' ') | std::ranges::to<std::string>();
+        const auto who   = asker(board_, from);
+        const bool agent = who.kind == openas::Kind::agent || std::ranges::any_of(who.via, [](const auto& one) { return one.starts_with("agent:"); });
+        // It is in that system, so it knows of it.
+        const Act  act {.verb = verb("system.change"), .place = std::format("{}/{}", at::systems, system), .own = !agent, .known = true};
+        if (const auto yes = authority_.judge(act, who, passed(board_, from), std::format("xlings {} in the system {}", line, system), from); !yes) return std::unexpected(yes.error());
+        std::vector<std::string> program {"__packages", system};
+        program.append_range(words);
+        return for_whoever_asked(std::move(program), call.take_handles(), {}, [&] { return call.cancelled(); });
+    }
     if (asked == "not-started" && from) {
         const std::scoped_lock held{board_.lock};
         board_.held[*from].refused = {{board_.table.find(*from)->path, with.value("why", std::string{}), {}}};

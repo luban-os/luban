@@ -21,6 +21,7 @@ struct Wants {
     std::vector<subos::Place> places;          // without a source: the host's directory of the same name
     std::vector<std::string>  hosts;
     bool                      every_host { false };
+    std::string               proxy;           // the one every host is reached by, and the only way out; empty: as the person's programs go
     std::vector<std::string>  tools, devices;
     std::vector<std::string>  variables;       // that hold a key and are passed all the same
     std::vector<std::string>  copies;          // files a home of the run's own begins with
@@ -64,6 +65,7 @@ void add(Wants& to, const Wants& more) {
             if (!std::ranges::contains(a, one)) a.push_back(one);
     };
     join(to.hosts, more.hosts);
+    if (to.proxy.empty()) to.proxy = more.proxy;
     join(to.tools, more.tools);
     join(to.devices, more.devices);
     join(to.variables, more.variables);
@@ -96,6 +98,13 @@ Wants read_wants(Written& table) {
         auto hosts     = table.words_or_word("connect").value_or(std::vector<std::string>{});
         out.every_host = std::erase(hosts, "all") != 0;
         out.hosts      = std::move(hosts);
+    }
+    if (auto proxy = table.word("proxy")) {
+        constexpr std::string_view kKinds[] = {"http://", "socks5://", "socks5h://"};
+        const auto kind = std::ranges::find_if(kKinds, [&](auto k) { return proxy->starts_with(k); });
+        if (kind == std::end(kKinds) || proxy->size() == kind->size()) table.say("proxy", std::format("is `{}`, which names no proxy", *proxy), "http://<host>:<port>, socks5://..., or socks5h://..., which finds the names of hosts itself");
+        else if (proxy->contains('@')) table.say("proxy", "holds a name and a password, which everybody who sees the run would read", "a proxy of your own at the loopback that has them");
+        else out.proxy = std::move(*proxy);
     }
     out.tools     = table.words("tools").value_or(std::vector<std::string>{});
     out.devices   = table.words("devices").value_or(std::vector<std::string>{});
@@ -164,6 +173,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     say("writes", std::move(written));
     say("reads", std::move(read));
     if (like && like->network != subos::Network::all) say("connects to", w.every_host ? std::vector<std::string>{"all"} : w.hosts);
+    if (!w.proxy.empty()) say("connects through", {w.proxy});
     say("copies", w.copies);
     say("passes", w.variables);
     say("has the tools", w.tools);
