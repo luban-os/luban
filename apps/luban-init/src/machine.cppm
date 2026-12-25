@@ -124,6 +124,19 @@ std::expected<Side, std::pair<int, std::string>> asked_of_the_supervisor(xbus::N
     return side;
 }
 
+// ── the graphics card ────────────────────────────────────────────────
+
+// Vulkan's driver for the machine's card, as the programs here have it: Mesa's `venus`. Where this system's own places are in
+// the machine its drivers are too, and every one but this finds no card here, or worse.
+std::optional<std::string> card_driver() {
+    for (const std::string_view in : {"/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d", "/usr/share/vulkan/icd.d"}) {
+        std::error_code ignored;
+        for (std::filesystem::directory_iterator it {in, ignored}, end; !ignored && it != end; it.increment(ignored))
+            if (const auto name = it->path().filename().string(); name.starts_with("virtio_icd") && name.ends_with(".json")) return it->path().string();
+    }
+    return std::nullopt;
+}
+
 // ── the programs ─────────────────────────────────────────────────────
 
 void set_variables(os::process::spawn_options& how, const std::vector<std::string>& variables) {
@@ -135,8 +148,10 @@ void set_variables(os::process::spawn_options& how, const std::vector<std::strin
 // Those the supervisor asks for: how each ended is told to whoever waits, also when they ask later.
 class Programs {
 public:
-    Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::optional<std::uint16_t> proxy)
-        : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), proxy_(proxy) {}
+    // `beside`: what its programs are told besides.
+    Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::optional<std::uint16_t> proxy,
+             std::vector<std::string> beside)
+        : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), proxy_(proxy), beside_(std::move(beside)) {}
 
     // In a system its programs are its user's, who has a home there.
     void in_system(User user) { user_ = std::move(user); }
@@ -157,6 +172,7 @@ public:
                 told_ = with["variables"].get<std::vector<std::string>>();
                 std::erase_if(told_, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
                 told_.push_back(std::format("{}={}", kOutside, dir_.string()));
+                told_.append_range(beside_);
                 if (proxy_) told_ = led_to(std::move(told_), *proxy_);
                 if (user_) told_ = as_user(*user_, work, std::move(told_));
             }
@@ -312,6 +328,7 @@ private:
     fs::path                                      dir_;
     std::optional<std::uint16_t>                  proxy_;
     std::optional<User>                           user_;
+    std::vector<std::string>                      beside_;
     std::mutex                                    lock_;
     std::condition_variable                       changed_;
     std::vector<std::string>                      told_;
@@ -339,7 +356,8 @@ void refuse_inside(xbus::Node& node) {
 
 int within(std::vector<std::string> words) {
     const auto brought = brought_in(words.empty() ? "" : words.front());
-    const bool hosts = std::ranges::contains(brought, kHostsWord), system = std::ranges::contains(brought, kSystemWord);
+    const auto is      = [&](std::string_view word) { return std::ranges::contains(brought, word); };
+    const bool hosts = is(kHostsWord), system = is(kSystemWord);
     const fs::path dir {kWithinDirectory};
     std::error_code ignored;
     fs::create_directories(dir, ignored);
@@ -367,7 +385,12 @@ int within(std::vector<std::string> words) {
         if (const auto port = hear_hosts([node = *up](const Wanted_host& wanted) { return asked_of_the_supervisor(*node, wanted); })) proxy = *port;
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
     }
-    static Programs programs {*up, *here, dir, proxy};
+    std::vector<std::string> beside;
+    if (is("gpu")) {
+        if (const auto driver = card_driver()) beside.push_back("VK_DRIVER_FILES=" + *driver);
+        else std::println(std::cerr, "luban: nothing here has Vulkan's driver for a machine's graphics card (Debian and Ubuntu: mesa-vulkan-drivers)");
+    }
+    static Programs programs {*up, *here, dir, proxy, std::move(beside)};
     if (system) {
         programs.in_system(user_here());
         static_cast<void>(hear_changes([](std::vector<std::string>, Handles) {

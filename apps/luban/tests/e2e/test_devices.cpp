@@ -128,11 +128,11 @@ UTest Devices__WhatNobodyGivesIsSaidBeforeAnythingStarts{"Devices.WhatNobodyGive
     me.defines("hears", "like = \"confined\"\n[has]\ndevices = [\"microphone\"]\n");
     const auto unknown = me.runs_({"--in", "hears"}, agent("exit", {"0"}));
     expect(ne(unknown.status, 0) && unknown.err.contains("devices[microphone]") && unknown.err.contains("is no device luban gives")) << unknown.err;
-    me.defines("far", "like = \"confined\"\n[has]\ndevices = [\"gpu\"]\nkernel = \"linux\"\n");
-    const auto far = me.runs_({"--in", "far"}, agent("exit", {"0"}));
-    expect(ne(far.status, 0) && far.err.contains("a Linux of its own")) << far.err;
-    // The provider has been taken away: this is looked at for each run.
+    // The provider has been taken away: this is looked at for each run, and for one with a Linux of its own as well.
     fs::remove(me.provider);
-    const auto none = me.runs_({"--in", "draws"}, agent("exit", {"0"}));
-    expect(ne(none.status, 0) && none.err.contains("openhal-gpu")) << none.err;
+    me.defines("far", "like = \"confined\"\n[has]\ndevices = [\"gpu\"]\nkernel = \"linux\"\n");
+    for (const std::string in : {"draws", "far"}) {
+        const auto none = me.runs_({"--in", in}, agent("exit", {"0"}));
+        expect(ne(none.status, 0) && none.err.contains("devices[gpu]") && none.err.contains("openhal-gpu")) << none.err;
+    }
 }};

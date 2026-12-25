@@ -22,16 +22,19 @@ struct Machinery {
     std::uint32_t      cpus { 1 };
     std::string        command_line;
     std::string        owner;    // `<uid>:<gid>`: whom the files of the shares are said to be
+    std::optional<kal_handle> card;    // the machine has a graphics card, and this is a connection to a provider of it (openhal §11)
 };
 
 class Hypervisor {
 public:
     using Heard = std::function<void(std::string_view)>;
+    // A connection to a provider of graphics cards of its own, for one more program of the guest; it is given away.
+    using Card = std::function<std::expected<kal_handle, std::string>()>;
 
     // `connection`: the end kept of the one `mvm serve` has as its standard input. `console` is what the guest's
     // console says, `control` what comes by its control port, `over` is called once, when there is no machine any
-    // more; all three on one thread.
-    Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over);
+    // more; all three on one thread. `card` is asked on another.
+    Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over, Card card);
     ~Hypervisor();    // closes
     // The connection ends, and `mvm` turns its machine off; nothing more is heard when this returns, and whoever
     // waits to tell the guest something is let go.
@@ -88,7 +91,9 @@ struct Hypervisor::State {
     kal_conn              connection {};
     Heard                 console, control;
     std::function<void()> ended;
+    Card                  card;
     std::thread           reading;
+    std::thread           giving;    // what the machine asks for, one after another, from the first time it does
 
     std::mutex                        sending;
     std::mutex                        lock;    // of what is below
@@ -97,6 +102,7 @@ struct Hypervisor::State {
     std::uint64_t                     window { 0 };    // of the control stream, to the guest
     std::uint32_t                     last { kFirstCall };
     std::map<std::uint32_t, std::optional<std::string>> answers;    // by call: empty, or what was refused
+    std::deque<std::pair<std::uint32_t, bool>>          wanted;     // by the machine: a call, and whether it is of a card
     std::string                       reason;
 
     bool send(Frame f, std::span<const kal_handle> handles = {}) {
@@ -164,10 +170,44 @@ struct Hypervisor::State {
                 reason = std::format("{}: {}", envelope->fields.value("how"), envelope->fields.value("reason"));
                 return;
             }
+            case Kind::call: {
+                const auto envelope = openbus::open_envelope(f.payload);
+                const bool known = envelope && envelope->fields.value("path").ends_with("card/connect");
+                {
+                    const std::scoped_lock held{lock};
+                    wanted.emplace_back(f.channel, known);
+                }
+                if (!giving.joinable()) giving = std::thread([this] { give(); });
+                break;
+            }
             case Kind::ping: static_cast<void>(send(frame(Kind::pong, f.channel, {}))); return;
             default: return;
         }
         changed.notify_all();
+    }
+
+    // Answers what the machine asks for, until it is over; what is asked for may take a while.
+    void give() {
+        for (;;) {
+            std::unique_lock held{lock};
+            changed.wait(held, [&] { return over || !wanted.empty(); });
+            if (over) return;
+            const auto [channel, known] = wanted.front();
+            wanted.pop_front();
+            held.unlock();
+            give(channel, known);
+        }
+    }
+    void give(std::uint32_t channel, bool known) {
+        const auto given = known ? card() : std::unexpected<std::string>("nothing of that name is given here");
+        if (given) {
+            static_cast<void>(send(frame(Kind::reply, channel, {}), std::span{&*given, 1}));
+            static_cast<void>(send(frame(Kind::reply_end, channel, {})));
+            return kal_close(*given);
+        }
+        Fields fields;
+        fields.add("code", std::string{openbus::name_of(openbus::ErrorCode::denied)}).add("message", given.error());
+        static_cast<void>(send(frame(Kind::error, channel, fields.encode())));
     }
 
     void read() {
@@ -221,12 +261,13 @@ struct Hypervisor::State {
     }
 };
 
-Hypervisor::Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over)
+Hypervisor::Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over, Card card)
     : state_(std::make_unique<State>()) {
     state_->connection = kal_conn{connection};
     state_->console    = std::move(console);
     state_->control    = std::move(control);
     state_->ended      = std::move(over);
+    state_->card       = std::move(card);
     state_->reading    = std::thread([s = state_.get()] { s->read(); });
 }
 
@@ -238,6 +279,7 @@ Hypervisor::~Hypervisor() {
 void Hypervisor::close() {
     static_cast<void>(kal::conn::shutdown(state_->connection, kal::conn::shut::both));
     if (state_->reading.joinable()) state_->reading.join();
+    if (state_->giving.joinable()) state_->giving.join();
 }
 
 std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
@@ -258,6 +300,10 @@ std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
         handles.push_back(share.directory);
     }
     handles.push_back(m.processors);
+    if (m.card) {
+        body.add("card", "1");
+        handles.push_back(*m.card);
+    }
     return s.call("machine/start", body, handles);
 }
 

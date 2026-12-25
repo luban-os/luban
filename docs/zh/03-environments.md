@@ -91,7 +91,11 @@ connect = ["packages"]
 [mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的 Vulkan，在 ok 镜像里和在本机程序里都一样。每个程序有自己的提供者，即
 [ohal](https://github.com/luban-os/ohal) 的 `openhal-gpu`：驱动在它那里，它在运行之外，随那个程序结束。luban 在 `PATH`、加载器旁边，或服务启动时
 `OPENHAL_GPU` 写明的位置找它；找不到时什么也不启动，并说明原因。显存和提供者占用的内存不计入 `[bounds]`。环境没有写这个设备的运行得不到它，
-它再要求的运行也得不到。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。自己有一个 Linux 的运行目前还得不到显卡。
+它再要求的运行也得不到。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。
+
+自己有一个 Linux 的运行（见下一节）得到的是机器的显卡，即 `virtio-gpu`：里面的程序用 Mesa 为它写的 Vulkan 驱动，这个驱动由这个系统安装
+（Debian 和 Ubuntu 的 `mesa-vulkan-drivers`），每个程序同样在外面有自己的提供者。ok 镜像在里面找不到显卡，画出来的东西也不会显示在任何屏幕上。
+内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡，并在启动任何东西之前说明。
 
 ### 另一个内核
 

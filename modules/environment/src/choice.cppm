@@ -451,8 +451,7 @@ private:
             },
             .package = [&](const std::string& name) { return installed.package(name); },
             .no_device = [&](const std::string& name) -> std::optional<subos::Problem> {
-                if (e.kernel != subos::Kernel::outer)
-                    return subos::Problem{std::format("devices[{}]", name), "is not given to a Linux of its own yet", "an environment on this system's kernel"};
+                if (const auto none = none_for(name, e.kernel)) return none;
                 const auto by = provider_of(name, home_.person_home);
                 return by ? std::nullopt : std::optional{by.error()};
             },

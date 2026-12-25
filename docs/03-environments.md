@@ -109,7 +109,12 @@ in an ok image as in a program of the system. Each program has a provider of its
 `PATH`, beside the loader, or where `OPENHAL_GPU` says when luban's services start; where there is none, nothing is started and
 that is said. The memory of a card, and what its provider uses, are not counted against `[bounds]`. A run of an environment
 that does not name the device cannot have it, nor can what it asks for. An environment like `direct` or `branch` has the
-devices of the system as every program has. A Linux of the run's own is not given one yet.
+devices of the system as every program has.
+
+A Linux of the run's own (below) has the cards as a machine has them, by `virtio-gpu`: its programs use Mesa's Vulkan for that,
+which this system has installed (`mesa-vulkan-drivers` of Debian and Ubuntu), and each has a provider of its own here as well.
+An ok image finds no card in it, and what is drawn in it is shown nowhere. A system whose pages of memory are larger than
+4 KiB, as those of Apple's processors, gives it none, and that is said before anything starts.
 
 ### Another kernel
 

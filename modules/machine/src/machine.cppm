@@ -337,6 +337,19 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         stream.close();
     }
 
+    // A connection to a provider of the graphics cards, which luban outside starts for a program of the machine's alone.
+    std::expected<kal_handle, std::string> card() const {
+        kal_conn mine {}, theirs {};
+        if (kal_conn_pair(kal::conn::messages_with_handles.bits, &mine, &theirs) != kal_ok) return std::unexpected("no connection can be made");
+        Handles with;
+        with.emplace_back(static_cast<std::intptr_t>(theirs.h), kal::kind::conn);
+        auto       said   = node->call_with(at("outside/device"), Json{{"device", "gpu"}}.dump(), std::move(with), 30s);
+        const auto answer = said ? joined(*said, nullptr) : Answer{refused("the luban outside", said.error().message)};
+        if (answer) return kal_handle{kal::kind::conn, mine.h};
+        kal_close(kal_handle{kal::kind::conn, mine.h});
+        return std::unexpected(std::format("{} {}", answer.error().front().where, answer.error().front().what));
+    }
+
     // ── the programs ──
 
     // Has it started in the machine. A program that did not start is `{"not_started", "found"}`.
@@ -700,9 +713,12 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
             const std::scoped_lock held{s->lock};
             s->over = true;
             s->changed.notify_all();
-        });
+        },
+        [s = state.get()] { return s->card(); });
 
     state->variables = of.of_a_linux ? std::move(variables) : meant_there(record, home, std::move(variables));
+    // Which driver of this system's the person has Vulkan use is no word about the machine's.
+    std::erase_if(state->variables, [](const std::string& v) { return v.starts_with("VK_DRIVER_FILES=") || v.starts_with("VK_ICD_FILENAMES="); });
     state->offer();
 
     Machinery made_of {.kernel = kal_handle{kal::kind::file, kernel->handle()}, .files = kal_handle{kal::kind::file, initrd->handle()},
@@ -715,7 +731,13 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     made_of.cpus = record.environment.limits.processors.value_or(std::clamp(std::thread::hardware_concurrency(), 1u, kProcessors));
     made_of.command_line = kCommandLine;
     made_of.owner = owner;
-    const auto made = state->hypervisor->start(made_of);
+    std::expected<void, std::string> made;
+    if (std::ranges::contains(record.environment.devices, "gpu")) {
+        if (const auto card = state->card()) made_of.card = *card;
+        else made = std::unexpected(card.error());
+    }
+    if (made) made = state->hypervisor->start(made_of);
+    if (made_of.card) kal_close(*made_of.card);
     kal_close(kal_handle{kal::kind::conn, providers.h});
     fs::remove(state->directory / "initrd", why);
     auto machine = std::unique_ptr<Machine>(new Machine(state));
