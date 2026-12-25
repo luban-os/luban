@@ -162,7 +162,7 @@ std::expected<void, std::string> TarWriter::add(const Entry& e) {
     if (size != 0 && e.from.empty()) to_.write(e.text.data(), static_cast<std::streamsize>(size));
     if (size != 0 && !e.from.empty()) {
         std::ifstream     in {e.from, std::ios::binary};
-        std::vector<char> piece(kPiece);
+        std::vector<char> piece(std::min<std::uint64_t>(kPiece, size));
         for (auto left = size; left != 0;) {
             const auto part = std::min<std::uint64_t>(left, piece.size());
             // What was said to be there is there, or this is no archive.
@@ -188,7 +188,7 @@ std::expected<TarReader, std::string> TarReader::open(const fs::path& file) {
     TarReader       out;
     std::error_code why;
     out.rest_ = fs::file_size(file, why);
-    if (why) return std::unexpected(why.message());
+    if (why) return std::unexpected(why == std::errc::no_such_file_or_directory ? "is not there" : why.message());
     out.in_.open(file, std::ios::binary);
     if (!out.in_) return std::unexpected("cannot be read");
     return out;

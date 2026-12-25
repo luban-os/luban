@@ -110,6 +110,20 @@ std::vector<std::string> packages_said_before(const Json& manifest) {
     return {out.begin(), out.end()};
 }
 
+// How many programs a package has registered is counted by the xlings that installed it; to another one that has none of them the package
+// is one whose installation broke off, and is fetched again.
+std::expected<void, std::string> forget_registrations(const fs::path& payloads) {
+    std::error_code none;
+    for (fs::directory_iterator name {payloads, none}, end; !none && name != end; name.increment(none))
+        for (fs::directory_iterator version {name->path(), none}; !none && version != end; version.increment(none)) {
+            const auto file = version->path() / ".xpkg-install.json";
+            auto       json = json_in(file);
+            if (json.erase("registered") == 0) continue;
+            if (auto done = write_file(file, json.dump(2) + "\n"); !done) return done;
+        }
+    return {};
+}
+
 }  // namespace
 
 Portable read_manifest(const Json& m) {
@@ -237,6 +251,8 @@ std::expected<Standing, Problems> make_from(const Systems& systems, const Portab
     };
     for (const auto* part : {"payloads", "index"})
         if (auto done = unpack(file, part, room.at / part, told, over); !done) return no(where, done.error());
+
+    if (auto done = forget_registrations(room.at / "payloads"); !done) return no(where, done.error());
 
     Plan plan {.name = name, .from = what.lineage.layers.front().ref, .lineage = what.lineage, .key = {}, .agreed = true};
     const auto edition = words(what.lineage.layers.front().manifest, "packages");
