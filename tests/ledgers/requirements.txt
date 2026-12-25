@@ -242,3 +242,14 @@ SYSTEM-CONFIG
 # a run asks for a system outside: whoever the owner started does it as the owner; what is held to what it was given and an agent wait
 # for the owner's word, for that command and no other of the same name; a file of the host is nobody's to name from there
 SYSTEM-ASK
+
+# a system is written into one file and made again from it, by another person and without a network: the same files, permissions and
+# links, by any name; a file that names what is outside of it, that is cut short or that is none of these makes nothing
+SYSTEM-CARRY
+
+# in the other forms it is one tree, whose links end in it, with the packages it stands on and nothing else of xlings's; its files are its
+# root's and its users'; what a computer starts from is read by a firmware and a kernel, and one without a first program is none
+SYSTEM-MEDIUM
+
+# a drive is written over where it is a whole one nothing uses and its name or its number was said; never for a run
+SYSTEM-WRITE

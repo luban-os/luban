@@ -169,6 +169,12 @@ std::expected<Portable, Problems> write_portable(const Systems& systems, const s
         if (fs::is_directory(fs::symlink_status(root / part, none)))
             if (auto done = add(root / part, std::format("state/{}", part), own); !done) return no(std::format("the system {}", name), done.error());
 
+    // A link that goes up more often than there are directories ends at the root, there as here; in an archive it would leave that.
+    for (auto& e : all) {
+        const auto name = std::string_view{e.at}.substr(std::string_view{"state/"}.size());
+        if (e.kind == Entry::Kind::link && !leads_beneath(name, e.text)) e.text = beneath(e.text, std::format("/{}", name.substr(0, name.rfind('/'))));
+    }
+
     std::set<std::string> leads;
     links_in(system->here("/usr"), "/usr", leads);
     links_in(system->here("/etc"), "/etc", leads);

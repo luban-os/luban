@@ -1,0 +1,126 @@
+// Archives: what is written is read again as it was, and one that somebody else made does nothing but what it may.
+import std;
+import luban.image;
+import luban.image.tar;
+import mcpplibs.mtest;
+import mcpplibs.os.fs;
+
+using namespace mcpplibs::mtest;
+using namespace luban;
+namespace os = mcpplibs::os;
+namespace fs = std::filesystem;
+using Kind = Entry::Kind;
+
+namespace {
+std::string read(const fs::path& file) {
+    std::ifstream in{file, std::ios::binary};
+    return {std::istreambuf_iterator<char>{in}, {}};
+}
+void write(const fs::path& file, std::string_view text) {
+    fs::create_directories(file.parent_path());
+    std::ofstream{file, std::ios::binary} << text;
+}
+// Whatever is in it: the writer takes any name.
+fs::path archive(const Listing& of) {
+    static int n = 0;
+    const auto    file = temp_dir() / std::format("{}.tar", ++n);
+    std::ofstream out{file, std::ios::binary};
+    TarWriter     to{out};
+    for (const auto& e : of) expect(to.add(e).has_value()) << e.at;
+    expect(to.end().has_value());
+    return file;
+}
+// Its first header with these bytes at a place, and right again otherwise.
+fs::path altered(const fs::path& file, std::size_t at, std::string_view with) {
+    auto text = read(file);
+    text.replace(at, with.size(), with);
+    text.replace(148, 8, "        ");
+    unsigned sum = 0;
+    for (const char c : std::string_view{text}.substr(0, 512)) sum += static_cast<unsigned char>(c);
+    text.replace(148, 7, std::format("{:06o}", sum) + '\0');
+    write(file, text);
+    return file;
+}
+std::string why_not(const fs::path& file, const fs::path& into) {
+    const auto done = unpack(file, "in", into);
+    return done ? "" : done.error();
+}
+}  // namespace
+
+UTest Archives__WhatIsWrittenIsReadAgain{"Archives.WhatIsWrittenIsReadAgain", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
+    const std::string far(150, 'f'), deep = std::format("in/{}/{}", std::string(90, 'd'), far);
+    const auto        file = archive({{.kind = Kind::directory, .at = "in", .mode = 0755}, {.at = "in/a", .text = "one\n", .mode = 0640, .user = 1000, .time = 1234}, {.at = "in/none", .mode = 0444},
+                                      {.kind = Kind::directory, .at = "in/" + std::string(90, 'd'), .mode = 0700}, {.at = deep, .text = std::string(2000, 'x')}, {.kind = Kind::link, .at = "in/" + std::string(90, 'd') + "/up", .text = "../a"},
+                                      {.kind = Kind::link, .at = "in/long", .text = "/" + far}, {.at = "other/b", .text = "two"}});
+    auto reader = TarReader::open(file);
+    expect(fatal(reader.has_value()));
+    std::vector<std::string> names;
+    while (const auto e = reader->next()) {
+        if (!*e) break;
+        names.push_back((*e)->at);
+        if ((*e)->at == "in/a") expect((*e)->mode == 0640 && (*e)->user == 1000 && (*e)->time == 1234 && reader->text(100) == "one\n");
+        if ((*e)->at == "in/long") expect(eq((*e)->text, "/" + far));
+    }
+    expect(eq(names.size(), 8uz) && eq(names[4], deep) && eq(names.back(), "other/b"));
+    const auto into = temp_dir() / "into";
+    const auto done = unpack(file, "in", into);
+    expect(fatal(done.has_value())) << (done ? "" : done.error());
+    expect(eq(read(into / "a"), "one\n") && eq(read(into / deep.substr(3)).size(), 2000uz) && fs::exists(into / "none") && !fs::exists(into / "b") && !fs::exists(into / "other"));
+    expect(eq(fs::read_symlink(into / std::string(90, 'd') / "up").string(), "../a"));
+}};
+
+UTest Archives__OneThatIsHostileIsRefused{"Archives.OneThatIsHostileIsRefused", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
+    const auto into = temp_dir() / "into", outside = temp_dir() / "outside";
+    write(outside / "kept", "kept");
+    const auto refused = [&](const Listing& of, std::string_view why) {
+        const auto said = why_not(archive(of), into);
+        expect(said.contains(why)) << of.back().at << " " << said;
+        expect(!fs::exists(temp_dir() / "x") && eq(read(outside / "kept"), "kept"));
+    };
+    for (const auto* name : {"/etc/x", "in/../../x", "../x", "in/..", "in//x", "in\\..\\x"}) refused({{.at = name, .text = "x"}}, "leaves the directory");
+    // It would leave the directory once the part of the name before it is gone, or already does.
+    for (const auto* to : {"../../outside", "../..", "a/../../.."}) refused({{.kind = Kind::link, .at = "in/x", .text = to}}, "leaves the directory");
+    refused({{.kind = Kind::link, .at = "in/x", .text = "../y"}}, "leaves the directory");
+    refused({{.kind = Kind::console, .at = "in/x"}}, "no file, no directory and no link");
+    expect(why_not(altered(archive({{.at = "in/x"}}), 156, "1"), into).contains("no file, no directory"));    // another name of a file
+    expect(why_not(altered(archive({{.at = "in/x"}}), 156, "6"), into).contains("no file, no directory"));    // a pipe
+    // What says it is longer than all there is, in either way a length is written.
+    for (const std::string_view size : {std::string_view{"77777777777\0", 12}, std::string_view{"\x80\0\0\0\x7f\xff\xff\xff\xff\xff\xff\xff", 12}, std::string_view{"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff", 12}})
+        expect(why_not(altered(archive({{.at = "in/x", .text = "x"}}), 124, size), into).contains("longer than the archive"));
+    write(temp_dir() / "cut.tar", read(archive({{.at = "in/x", .text = std::string(5000, 'x')}})).substr(0, 2048));
+    expect(why_not(temp_dir() / "cut.tar", into).contains("longer than the archive"));
+    // Between two of its files is no better a place.
+    write(temp_dir() / "cut.tar", read(archive({{.at = "in/x"}, {.at = "in/y"}})).substr(0, 512));
+    expect(why_not(temp_dir() / "cut.tar", into).contains("cut short"));
+    write(temp_dir() / "none.tar", std::string(2000, 'n'));
+    expect(why_not(temp_dir() / "none.tar", into).contains("no archive") && why_not(temp_dir() / "gone.tar", into).contains("is not there"));
+}};
+
+UTest Archives__NothingIsWrittenThroughALink{"Archives.NothingIsWrittenThroughALink", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
+    const auto into = temp_dir() / "into", outside = temp_dir() / "outside";
+    write(outside / "kept", "kept");
+    fs::create_directories(into);
+    if (!os::fs::create_link(outside.string(), into / "there", true)) skip("no link can be made here");
+    // One that was there, and one that the archive brings itself; each to a directory, and to a file.
+    expect(eq(why_not(archive({{.at = "in/there/kept", .text = "mine"}, {.kind = Kind::link, .at = "in/its", .text = outside.string()}, {.at = "in/its/kept", .text = "mine"}, {.kind = Kind::link, .at = "in/file", .text = (outside / "kept").string()},
+                               {.at = "in/file", .text = "mine"}}), into), ""));
+    expect(eq(read(outside / "kept"), "kept") && eq(read(into / "there/kept"), "mine") && eq(read(into / "its/kept"), "mine") && eq(read(into / "file"), "mine") && !fs::is_symlink(into / "there"));
+}};
+
+UTest Archives__WhatIsNoSystemIsSaid{"Archives.WhatIsNoSystemIsSaid", tag{"image"}, clause{"SYSTEM-CARRY"}, [] {
+    const auto says = [](const Listing& of) {
+        const auto is = read_portable(archive(of));
+        return is ? "is " + is->name : is.error().front().what;
+    };
+    const std::string layers = R"("lineage":{"layers":[{"ref":"luban:tiny@2","index":"xim","manifest":{"packages":["xim:shell@1"]}}]},"packages":["xim:shell@1"])";
+    expect(says({{.at = "a", .text = "x"}}).contains("no system"));
+    expect(says({{.at = "manifest.json", .text = "{"}}).contains("no system") && says({{.at = "manifest.json", .text = R"({"format":"other"})"}}).contains("no system"));
+    expect(says({{.at = "manifest.json", .text = R"({"format":"luban-environment","version":9,"name":"box"})"}}).contains("newer luban"));
+    expect(says({{.at = "manifest.json", .text = R"({"format":"luban-environment","version":2,"name":"box"})"}}).contains("none of luban's editions"));
+    const Entry good{.at = "manifest.json", .text = R"({"format":"luban-environment","version":2,"name":"box",)" + layers + "}"};
+    expect(eq(says({good}), "is box") && says({good, good}).contains("twice") && says({good, {.at = "../x", .text = "x"}}).contains("leaves the directory"));
+    // As luban wrote them before: what it is made from, by its edition, and each program with the package it came from.
+    const auto old = read_manifest(Json::parse(R"({"version":1,"name":"old","edition":{"ref":"my:os@1","index":"mine","chain":["luban:tiny@2"],"chain_index":["xim"]},
+        "packages":{"make":{"active":"4.3","installed":["4.3"]},"cc":"xim:15"},"providers":{"make":{"4.3":"xim:make@4.3"}},"settings":{"mode":"run"},"policy":{"isolation":{"net":"none"}}})"));
+    expect(eq(old.name, "old") && eq(old.lineage.layers.size(), 2uz) && eq(old.lineage.layers[1].ref, "luban:tiny@2") && eq(old.packages, std::vector<std::string>{"xim:cc@15", "xim:make@4.3"}) && !old.policy.empty());
+}};

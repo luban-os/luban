@@ -205,7 +205,7 @@ std::expected<std::optional<Entry>, std::string> TarReader::next() {
     for (;;) {
         if (auto passed = pass_over(); !passed) return std::unexpected(passed.error());
         Block h {};
-        if (rest_ == 0) return std::nullopt;
+        // One that is whole says where it ends.
         if (rest_ < kBlock || !in_.read(h.data(), kBlock)) return std::unexpected("is cut short");
         rest_ -= kBlock;
         if (std::ranges::all_of(h, [](char c) { return c == '\0'; })) return std::nullopt;

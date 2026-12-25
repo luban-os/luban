@@ -2,9 +2,12 @@
 // lays a system out as xlings does, whose shell and whose other programs are this program as well.
 import std;
 import luban.test;
+import luban.image;
+import luban.image.tar;
 import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.fs;
+import mcpplibs.os.process;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -16,7 +19,7 @@ using Words = std::vector<std::string>;
 // ── the xlings of these cases ─────────────────────────────────────────
 //
 // Beside its answers it does what files in its directory say: `newest` is the version of luban's own edition, `fails` keeps it from making
-// anything, `breaks` has the next generation begin no program.
+// anything, `breaks` has the next generation begin no program, `without-network` leaves it with the packages it has or is given.
 
 std::string word(const Json& of, const char* name) { return of.is_object() ? of.value(name, std::string{}) : std::string{}; }
 void say(const Json& event) { std::println("{}", event.dump()); }
@@ -66,11 +69,26 @@ struct Answering {
         return out;
     }
     void edition(const std::string& name, const Json& of) const {
-        write(owners(name), Json{{"kind", "rootfs"}, {"owner", "luban"}, {"edition", {{"ref", of[0]["ref"]}, {"chain", of.size() > 1 ? Json::array({of[1]["ref"]}) : Json::array()}, {"packages", {{"xim:tool", "1"}}}}}}.dump());
+        write(owners(name), Json{{"kind", "rootfs"}, {"owner", "luban"}, {"edition", {{"ref", of[0]["ref"]}, {"index", of[0]["index"]}, {"chain", of.size() > 1 ? Json::array({of[1]["ref"]}) : Json::array()}, {"chain_index", of.size() > 1 ? Json::array({of[1]["index"]}) : Json::array()}, {"packages", {{"xim:tool", "1"}}}}}}.dump());
         write(instance(name) / "rootfs/etc/os-release", std::format("PRETTY_NAME=\"Tiny {}\"\n", of.back()["ref"].get<std::string>().substr(11)));
     }
 
-    int make(const std::string& name, const std::string& from, bool dry) const {
+    // What it was given stands where its own packages are. As xlings does, it has no place for that before there is a system, and holds a
+    // package for broken whose programs were counted by another.
+    std::string place(const fs::path& given) const {
+        if (!fs::exists(domain / ".xlings-domain.json")) return "domain ownership must be a readable regular file";
+        const bool had = fs::exists(domain / "data/xpkgs/xim-x-shell");
+        for (const auto& [from, to] : {std::pair{"payloads", "data/xpkgs"}, std::pair{"index", "data"}})
+            for (const auto& one : fs::directory_iterator{given / from}) fs::copy(one.path(), domain / to / one.path().filename(), fs::copy_options::recursive | fs::copy_options::copy_symlinks | fs::copy_options::skip_existing);
+        return !had && read(domain / "data/xpkgs/xim-x-shell/1/.xpkg-install.json").contains("registered") ? "download failed" : "";
+    }
+
+    int make(const std::string& name, const std::string& from, bool dry, const std::string& given) const {
+        if (from.empty()) {
+            write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
+            fs::create_directories(domain / "data/xpkgs");
+            return 0;
+        }
         const auto of = layers(from);
         if (!of) return error(std::format("{} is not found", from));
         if (dry) return data("subos_plan", {{"layers", *of}, {"packages", {"xim:shell@1"}}}), 0;
@@ -80,9 +98,13 @@ struct Answering {
             write(domain / "subos" / std::format(".unfinished-{}-7", name) / "half", "x");
             return error("there is no room\nfor it", std::format("xlings subos remove {}", name));
         }
+        if (const auto why = given.empty() ? std::string{} : place(given); !why.empty()) return error(why);
         write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
+        if (given.empty()) write(domain / "data/xim-pkgindex/pkgs/shell", "about it"), write(domain / "data/xim-pkgindex/.git/config", "its history");
         const auto shell = domain / "data/xpkgs/xim-x-shell/1/bin";
         if (!fs::exists(shell / "tool")) {
+            if (fs::exists(at / "without-network")) return error("download failed");
+            write(shell / "../.xpkg-install.json", R"({"registered": 2, "revision": 1})");
             fs::create_directories(shell);
             fs::copy_file(agent("exit", {}).front(), shell / "tool");
             write(shell / "sh", "#!/usr/bin/tool --mtest-child\n");
@@ -113,7 +135,7 @@ struct Answering {
     int subos(const Words& words) const {
         const auto value = [&](std::string_view option) { const auto it = std::ranges::find(words, option); return it == words.end() ? std::string{} : *std::next(it); };
         const bool dry   = std::ranges::contains(words, "--dry-run");
-        if (words[0] == "new") return make(words[1], value("--from"), dry);
+        if (words[0] == "new") return make(words[1], value("--from"), dry, value("--offline-from"));
         if (words[0] == "upgrade") return upgrade(words[1], value("--to"), dry);
         if (words[0] != "remove") return error("is no such command");
         for (const auto& gone : {instance(words[1]), at / "config/subos" / words[1], domain / "config/subos" / words[1]}) fs::remove_all(gone);
@@ -393,4 +415,134 @@ UTest SystemCommands__WhoeverIsInARunAsksForThem{"SystemCommands.WhoeverIsInARun
     write(go.string() + "-on", "");
     works.join();
     expect(eq(me.told({"status", "made"})["edition"].get<std::string>(), "luban:tiny@2")) << said.out << said.err;
+}};
+
+namespace {
+// Everything beneath the directories of a system that are its own: what each is, who may do what with it, and what is in it.
+std::map<std::string, std::string> state(const fs::path& root, const std::string& name) {
+    std::map<std::string, std::string> out;
+    for (const auto* part : {"etc", "home", "root", "var", "opt", "srv"}) {
+        if (!fs::exists(root / part)) continue;
+        std::vector<fs::path> all {root / part};
+        for (const auto& e : fs::recursive_directory_iterator{root / part}) all.push_back(e.path());
+        for (const auto& at : all) {
+            auto& is = out[at.lexically_relative(root).generic_string()];
+            if (fs::is_symlink(at)) {
+                is = "to " + fs::read_symlink(at).string();
+                if (const auto by = is.find("/subos/" + name + "/"); by != is.npos) is.replace(by + 7, name.size(), "it");
+                continue;
+            }
+            const auto said = os::process::run({.program = "stat", .args = {"-c", "%a", at.string()}}, os::process::bounds{});
+            is = std::format("{} {}", said ? said->out.substr(0, said->out.find('\n')) : "?", fs::is_directory(at) ? "directory" : read(at));
+        }
+    }
+    out.erase("etc/machine-id");
+    return out;
+}
+void mode(const fs::path& file, const char* is) { expect(fatal(os::process::run({.program = "chmod", .args = {is, file.string()}}, os::process::bounds{}).has_value())); }
+
+// Files of every kind somebody may have in a system.
+void lives_in(const fs::path& root, const std::string& name) {
+    write(root / "home/ann/a letter", "dear"), mode(root / "home/ann/a letter", "600");
+    write(root / "home/ann" / std::string(120, 'n') / "deep", "far"), mode(root / "home/ann" / std::string(120, 'n'), "700");
+    write(root / "root/tool", "#!/bin/sh\n"), mode(root / "root/tool", "755");
+    write(root / "etc/nothing", ""), mode(root / "etc/nothing", "444");
+    write(root / "etc/machine-id", "of this one\n");
+    for (const auto& [at, to] : std::map<std::string, std::string>{{"etc/own", "/xlings/subos/" + name + "/root/usr/bin/tool"}, {"home/ann/near", "a letter"}, {"home/ann/up", "../../etc/passwd"}, {"srv", ""}, {"opt", ""}})
+        if (to.empty()) fs::create_directories(root / at);
+        else fs::create_symlink(to, root / at);
+}
+}  // namespace
+
+UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedElsewhereAsItIs", tag{"system"}, clause{"SYSTEM-CARRY"}, [] {
+    const auto  file = temp_dir() / "box.luban";
+    const Owner me;
+    expect(fatal(eq(me({"new", "box", "--edition", "tiny", "--user", "ann", "--no-password", "--xpkg", "xim:one"}).status, 0)));
+    lives_in(me.root("box"), "box");
+    const auto were = state(me.root("box"), "box");
+    const auto told = me.told({"export", "box", file.string()});
+    expect(fatal(fs::exists(file))) << told.dump();
+    expect(told["next"].dump().contains("import") && eq(me({"export", "box", file.string()}).status, 1) && !fs::exists(file.string() + ".partial"));
+
+    // Somebody else, who has no system yet and no network, has the same one.
+    const Owner other;
+    write(other.xlings / "without-network", "");
+    const auto asks = other({"import", file.string()});
+    expect(eq(asks.status, 1) && asks.out.contains("xim:one@1") && asks.err.contains("nobody at this terminal") && !fs::exists(other.root("box"))) << asks.out << asks.err;
+    const auto made = other({"import", file.string(), "--yes"});
+    expect(fatal(eq(made.status, 0))) << made.out << made.err;
+    const auto are = state(other.root("box"), "box");
+    for (const auto& [at, is] : were) expect(are.contains(at) && are.at(at) == is) << at << is << (are.contains(at) ? are.at(at) : " is not there");
+    expect(eq(are.size(), were.size())) << (are | std::views::keys | std::views::join_with('\n') | std::ranges::to<std::string>());
+    expect(read(other.root("box") / "etc/machine-id") != "of this one\n" && !fs::exists(other.domain / "data/xim-pkgindex/.git") && fs::exists(other.domain / "data/xim-pkgindex/pkgs/shell"));
+    expect(eq(other({"run", "box", "--", "one", "--mtest-child", "exit", "5"}).status, 5) && eq(other.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@2"));
+    for (const auto& left : fs::directory_iterator{other.home.systems()}) expect(!left.path().filename().string().starts_with("carried-")) << left.path().string();
+
+    // Beside the one it was, by another name: what in it names itself names the new one.
+    const auto twin = me({"import", file.string(), "--yes", "--name", "twin"});
+    expect(eq(me({"import", file.string(), "--yes"}).status, 1) && eq(twin.status, 0)) << twin.err;
+    expect(state(me.root("twin"), "twin") == were && eq(fs::read_symlink(me.root("twin") / "etc/own").string(), "/xlings/subos/twin/root/usr/bin/tool"));
+
+    // One that somebody made to do harm leaves nothing.
+    std::ofstream out{temp_dir() / "bad.luban", std::ios::binary | std::ios::trunc};
+    out << read(file).substr(0, 512 * 3);
+    out.close();
+    const auto bad = other({"import", (temp_dir() / "bad.luban").string(), "--yes", "--name", "bad"});
+    expect(eq(bad.status, 1) && other.nothing_of("bad")) << bad.out << bad.err;
+}};
+
+UTest SystemCommands__OthersHaveOneAsOneTree{"SystemCommands.OthersHaveOneAsOneTree", tag{"system"}, clause{"SYSTEM-MEDIUM"}, [] {
+    const Owner me;
+    expect(fatal(eq(me({"new", "box", "--edition", "tiny", "--user", "ann", "--no-password", "--xpkg", "xim:one"}).status, 0)));
+    lives_in(me.root("box"), "box");
+    write(me.domain / "logs/secret", "x"), write(me.domain / "config/subos/box/secret", "x");
+    const auto file = temp_dir() / "box.tar";
+    const auto said = me({"export", "box", file.string()});
+    expect(fatal(eq(said.status, 0))) << said.err;
+    std::map<std::string, luban::Entry> all;
+    auto reader = luban::TarReader::open(file);
+    expect(fatal(reader.has_value()));
+    for (auto e = reader->next(); e && *e; e = reader->next()) all[(*e)->at] = **e;
+    for (const auto* there : {"proc", "sys", "dev", "run", "tmp", "etc/passwd", "usr/bin/sh", "usr/bin/one", "xlings/data/xpkgs/xim-x-shell/1/bin/tool", "home/ann/a letter"}) expect(all.contains(there)) << there;
+    for (const auto& [at, e] : all) {
+        // Nothing xlings keeps for itself, no other system, and nothing that leads there.
+        expect(!at.starts_with("xlings/") || at.starts_with("xlings/data")) << at;
+        expect(e.kind != luban::Entry::Kind::link || !e.text.starts_with("/xlings/subos")) << at << e.text;
+        const bool hers = at == "home/ann" || at.starts_with("home/ann/");
+        expect(hers ? e.user != 0 : e.user == 0) << at;
+    }
+    expect(eq(all["etc/own"].text, "/usr/bin/tool") && all["home/ann/a letter"].mode == 0600 && all["tmp"].mode == 01777 && all["etc/machine-id"].size == 0);
+    // As a directory it is the same, and whose the files are is lost.
+    const auto as = me({"export", "box", (temp_dir() / "box/").string()});
+    expect(eq(as.status, 0) && as.err.contains("are yours") && eq(read(temp_dir() / "box/home/ann/a letter"), "dear") && eq(fs::read_symlink(temp_dir() / "box/etc/own").string(), "/usr/bin/tool")) << as.err;
+
+    // It has no first program, so no computer starts from it.
+    const auto refused = [&](Words words, std::string_view why) {
+        words.insert(words.begin(), {"export", "box"});
+        const auto no = me(words);
+        expect(eq(no.status, 1) && no.err.contains(why)) << words.back() << no.err;
+        expect(!fs::exists(words[2]) && !fs::exists(words[2] + ".making")) << words[2];
+    };
+    refused({(temp_dir() / "a.img").string()}, "/sbin/init");
+    refused({(temp_dir() / "a.zip").string()}, ".luban for another luban");
+    refused({(temp_dir() / "a.tar").string(), "--size", "8G"}, "is for .img");
+    refused({(temp_dir() / "a.img").string(), "--size", "much"}, "as in 8G");
+    refused({(temp_dir() / "none/a.tar").string()}, "is no directory");
+    expect(eq(me({"export", "none", (temp_dir() / "a.tar").string()}).status, 1) && eq(me({"export", "box", file.string()}).status, 1));
+}};
+
+UTest SystemCommands__ADriveIsWrittenOverWhenItIsMeant{"SystemCommands.ADriveIsWrittenOverWhenItIsMeant", tag{"system"}, clause{"SYSTEM-WRITE"}, clause{"SYSTEM-ASK"}, [] {
+    const Owner me;
+    const auto  image = temp_dir() / "box.img", file = temp_dir() / "drive";
+    write(image, "image"), write(file, "kept");
+    for (const auto& device : {file.string(), std::string{"/dev/null"}, std::string{"/dev/none"}}) {
+        const auto said = me({"write", image.string(), device, "--yes"});
+        expect(eq(said.status, 1) && said.err.contains("nothing was written")) << said.out << said.err;
+    }
+    expect(eq(read(file), "kept"));
+    // The files and drives these name are the owner's, whom nobody in a run is.
+    for (const auto& words : {Words{"tries", "write", image.string(), "/dev/none"}, {"tries", "export", "box", (temp_dir() / "x.tar").string()}, {"tries", "import", image.string()}}) {
+        const auto said = me.does({}, words);
+        expect(said.err.contains("not done for a run")) << said.out << said.err;
+    }
 }};
