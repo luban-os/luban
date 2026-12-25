@@ -56,7 +56,7 @@ since nobody but root can give a file away.
 
 The firmware starts limine, limine the kernel, and the kernel the `/sbin/init` of the system itself. So a system needs
 
-- **a first program**: `tiny` has busybox's, the larger ones systemd;
+- **a first program**: luban's editions have busybox's;
 - **a kernel**: `luban run box -- xlings install linux-kernel`, or `linux-kernel-virt` for a virtual machine.
   `--kernel <file>` takes another.
 

@@ -50,7 +50,7 @@ wsl --import box C:\wsl\box box.tar.gz
 
 固件启动 limine，limine 启动内核，内核启动系统自己的 `/sbin/init`。所以系统需要：
 
-- **第一个程序**：`tiny` 有 busybox 的，更大的有 systemd；
+- **第一个程序**：luban 的各个 edition 用 busybox 的；
 - **内核**：`luban run box -- xlings install linux-kernel`，虚拟机用 `linux-kernel-virt`。也可以用 `--kernel <file>` 另给一个。
 
 写镜像的计算机上需要 limine（`xlings install limine`），除 `.iso` 之外还需要 e2fsprogs 的程序。缺什么会说明，并给出安装它的命令。

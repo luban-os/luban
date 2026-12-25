@@ -169,6 +169,8 @@ private:
         const auto form  = image ? form_of(source) : std::optional{Form::disk};
         if (form != Form::disk && form != Form::disc) return refused({{plain(file.string()), "is not written to a drive as it is", "luban export <system> <name>.img"}});
         if (!image && !System::there(systems_.xlings().directory(), source)) return refused({{source, "is no file and none of your systems", "luban ls"}});
+        for (const auto* of_a_system : {"--kernel", "--size"})
+            if (image && t_.has(of_a_system)) return refused({{of_a_system, std::format("is for a system, and {} is an image already", source), {}}});
         const auto larger = [&](std::uint64_t size) { return Problems{{drive->device, std::format("has {}, and {} is {}", bytes(drive->bytes), source, bytes(size)), {}}}; };
         if (image && fs::file_size(file, none) > drive->bytes) return refused(larger(fs::file_size(file, none)));
         const auto agreed = meant(*drive, std::format("({}, {}, serial number {}) loses all that is on it", drive->model.empty() ? "a drive" : drive->model, bytes(drive->bytes), drive->serial));

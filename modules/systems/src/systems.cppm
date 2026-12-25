@@ -469,6 +469,9 @@ void Systems::clear(const std::string& name, const std::set<fs::path>& were) con
     const Xlings xlings {xlings_.directory()};
     if (System::there(xlings.directory(), name) || fs::exists(fs::path{xlings.directory()} / "subos" / name, none) || fs::exists(fs::path{xlings.directory()} / "config/subos" / name, none))
         static_cast<void>(xlings.subos({"remove", name}, true));
+    // One whose making was ended is known where its packages are, and no longer to the xlings of the person, which would call the name taken.
+    for (fs::directory_iterator it {fs::path{xlings.directory()} / "domains", none}, end; !none && it != end; it.increment(none))
+        if (std::error_code no; fs::exists(it->path() / "private/config/subos" / name, no)) static_cast<void>(Xlings{plain((it->path() / "private").string())}.subos({"remove", name}, true));
     for (const auto& one : left_over(name))
         if (!were.contains(one)) static_cast<void>(os::fs::remove_tree(one));
     for (const auto* kept : {".json", ".lock"}) fs::remove(home_.systems() / (name + kept), none);

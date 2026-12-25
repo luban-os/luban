@@ -96,6 +96,11 @@ struct Answering {
         write(at / "config/subos" / name / "instance.json", "{}");
         if (fs::exists(at / "fails")) {
             write(domain / "subos" / std::format(".unfinished-{}-7", name) / "half", "x");
+            // Where its packages are it is known already; the xlings there is the one that can take that back.
+            write(owners(name), "{}");
+            fs::create_directories(domain / "bin");
+            fs::copy_file(at / "bin/xlings", domain / "bin/xlings", fs::copy_options::overwrite_existing);
+            static_cast<void>(os::fs::set_executable(domain / "bin/xlings", true));
             return error("there is no room\nfor it", std::format("xlings subos remove {}", name));
         }
         if (const auto why = given.empty() ? std::string{} : place(given); !why.empty()) return error(why);
@@ -138,6 +143,7 @@ struct Answering {
         if (words[0] == "new") return make(words[1], value("--from"), dry, value("--offline-from"));
         if (words[0] == "upgrade") return upgrade(words[1], value("--to"), dry);
         if (words[0] != "remove") return error("is no such command");
+        if (!fs::exists(instance(words[1]))) return fs::remove_all(at / "config/subos" / words[1]) != 0 ? 0 : error("not found");
         for (const auto& gone : {instance(words[1]), at / "config/subos" / words[1], domain / "config/subos" / words[1]}) fs::remove_all(gone);
         return 0;
     }
