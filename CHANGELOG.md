@@ -9,7 +9,8 @@ It is for a system without a desktop, Linux first; what is written on the disk m
 preview, and says so here when it does.
 
 - **`luban run`** starts a program where you are, on a branch of the project (`--branch`), or with nothing else of yours
-  (`--in confined`). What it changed waits: `luban diff`, `luban take`, `luban drop`.
+  (`--in confined`). What it changed waits: `luban diff`, `luban take`, `luban drop`. What was taken goes back:
+  `luban take --undo`.
 - **An environment is a file** in `~/.luban/environments/`: files, hosts, tools, graphics cards, limits, a Linux of its own.
 - **Agents** are programs with a name of their own: `luban agent new`, what they remember, what they may do, who is asked.
 - **Graphics cards**: `devices = ["gpu"]` gives a run the cards of this system, by a provider for each program.

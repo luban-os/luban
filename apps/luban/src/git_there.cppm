@@ -86,8 +86,12 @@ int git_of_a_run(const std::vector<std::string>& words) {
     std::vector<std::string> arguments {"git"};
     arguments.append_range(kGit);
     arguments.append_range(words | std::views::drop(3));
-    // Whoever asked for the other side names the repository last; it is the one this starts in.
-    if (words[3] == "upload-pack") arguments.back() = ".";
+    // Whoever asked for the other side names the repository last; it is the one this starts in. What was put away with `git stash`
+    // has no name of its own but for the last one: git gives a commit it is asked for by its number.
+    if (words[3] == "upload-pack") {
+        arguments.back() = ".";
+        arguments.insert(arguments.end() - 2, {"-c", "uploadpack.allowAnySHA1InWant=true"});
+    }
     auto variables = os::env::variables();
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::format("{}=", kLook)); });
     if (environment.isolation != subos::Isolation::agreed) variables = told(of->record, std::move(variables), notes);

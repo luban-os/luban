@@ -22,7 +22,7 @@ luban diff 3 && luban take 3       # what run 3 changed, and into the project wi
 | `preparing` | its environment is put together; nothing has started |
 | `running`, `paused` | it has a program; paused, its programs are held still |
 | `stopping` | it was asked to end and starts nothing new |
-| `ended` | no program of it is left |
+| `ended` | no program of it is left; `luban ps --all` says how: `returned 0`, `ended: past its memory` |
 | `lost` | whether one is left cannot be told; it is never taken for ended |
 
 Every program a run starts belongs to it, and so does every run its programs ask for: each is listed beneath the one
@@ -187,19 +187,33 @@ package = "xim:wine"            # what is said to be missing where it is not fou
 ## What it changed
 
 A run on a branch works on the project as it is at that moment, uncommitted changes included, and the project stays as
-it is. When its program has ended luban looks at what changed, which takes its time in a large project: Ctrl-C and
+it is. A file luban may not read is left out of the branch, and that is said. When its program has ended luban looks at what changed, which takes its time in a large project: Ctrl-C and
 `luban stop` do not wait for that. The changes wait for a word:
 
-- `luban diff <run>` shows them: commits, then files.
+- `luban diff <run>` shows them: commits, then files. A link is shown as one, and one that leads out of the project is said.
 - `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what
-  has changed here meanwhile. Whatever does not join is said before anything is written; `--mine` and `--theirs` settle
-  it. Files git ignores stay out unless `--ignored` is given, and are gone with the branch: that is said before, and where
-  a run changed nothing else, nothing is taken. `.git` itself is never copied, so hooks and settings of a run do not come
-  over: a repository the run made comes by git, with its commits, branches and tags, into one that git makes here. A
-  commit that changes what was only to be read is not taken, and with it none: `--files` brings the files alone.
+  has changed here meanwhile. What does not join is said before anything is written: `--mine` has it as it is here,
+  `--theirs` as the run has it, and only where both changed the same.
+- `luban take --undo <run>` takes that back, for seven days.
 - `luban drop <run>` forgets them.
 
-A taking that is ended half-way is completed by taking again.
+A taking that is ended half-way is completed by taking again, or goes back whole.
+
+What of a run's changes comes, and what does not:
+
+| | |
+|---|---|
+| commits, branches, tags, stashes | come. Where the project is on another branch than the run began on they are refused as long as files come with them: `git switch` first, or `--files` brings the files alone |
+| what was in no commit here | is told of where it is in one of the run's commits, or where the run took it back or removed it |
+| files git ignores | stay out unless `--ignored` is given, and are gone with the branch: a `.env` the run wrote is one of them. That is said before; where a run changed nothing else, nothing is taken |
+| `.git` itself | is never copied, so hooks and settings of a run do not come. A repository the run made comes by git, into one that git makes here |
+| a commit that changes what was only to be read | is not taken, and with it none: `--files` brings the files |
+| who may read a file | is as git has it: the right to be executed comes, and what the run changed of a file only you may read is readable as a new file is |
+
+**Taking back** brings what was here before against what is here now. What you changed since stays; where that is in the same
+lines, it is said, and `--mine` and `--theirs` settle it. Branches and tags go back where nothing goes on from them; else nothing
+does, and `--files` takes the files back and leaves the commits. The run's changes wait for a word again after that. What a run
+took into its own branch from one it asked for is not taken back.
 
 A project may have come with its repository, whose settings and hooks name programs for git to start. Luban starts none of
 them where it starts a run or shows what one changed. In taking, git does its work in the project as the project's settings
@@ -285,4 +299,5 @@ luban services restart runs        # another in its place
 Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`,
 `secrets.toml`; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
 made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what
-luban's services write. It is as private as the person's home directory.
+luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
+such rights; what is kept of a project goes once that is gone.

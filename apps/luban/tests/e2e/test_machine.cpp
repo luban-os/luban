@@ -76,7 +76,7 @@ struct Anywhere : Luban {
         auto o = how(words);
         o.cwd  = project;
         const auto done = os::process::run(o, os::process::bounds{.hard = 120s}, input);
-        expect(fatal(done.has_value() && !done->timed_out)) << (done ? done->err : done.error().message());
+        expect(fatal(done.has_value() && !done->timed_out)) << (done ? done->err : done.error().message()) << how_it_stands();
         return {done->status.shell_code(), done->out, done->err};
     }
     Said there(Words words, std::string_view input = {}) const {

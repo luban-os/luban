@@ -12,10 +12,12 @@ struct Diff {
         std::string              at;    // the repository, as the run finds it
         bool                     anew { false };    // the run made it
         std::vector<std::string> lines;
+        std::vector<std::string> stashes;            // what was put away
     };
     std::string              at;                    // the project, as the run finds it
     std::vector<Changed>     files;
     std::vector<Commits>     commits;
+    std::vector<std::string> notes;
     std::vector<std::string> unknown;               // of which repositories the commits are not known, and why
     std::size_t              repositories { 0 };    // all there are
     std::size_t              ignored { 0 };         // files git ignores
@@ -33,7 +35,7 @@ import luban.subos.core.path;
 namespace luban {
 
 std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
-    constexpr std::string_view kNotKnown = "what the run changed is not known", kNoTexts = "how the files differ is not known";
+    constexpr std::string_view kNotKnown = "there is nothing to be shown", kNoTexts = "how the files differ is not known";
     const auto of = subject(outside, run);
     if (!of) return std::unexpected(Refused{kNotKnown, of.error()});
     const auto told = outside.ask("changes", {{"run", run}}, {}, nullptr, kLong);
@@ -56,6 +58,8 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
     const auto paths = shown | std::views::filter([](const Changed& c) { return !c.directory; }) | std::views::transform(&Changed::path) | std::ranges::to<std::vector>();
     std::erase_if(shown, [&](const Changed& c) { return c.directory && std::ranges::any_of(paths, [&](const auto& p) { return subos::below(p, c.path).has_value(); }); });
 
+    out.notes = told_of_links(shown);
+
     constexpr std::size_t kAsked = 64;    // at once
     std::map<std::string, Changed*, std::less<>> files;
     std::vector<std::string> todo;
@@ -73,7 +77,7 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
         return {};
     };
     for (auto& c : shown) {
-        if (c.directory) continue;
+        if (c.directory || !c.link.empty()) continue;
         files.emplace(c.path, &c);
         todo.push_back(c.path);
         if (todo.size() < kAsked) continue;
@@ -82,8 +86,8 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
     if (const auto done = ask(); !done) return std::unexpected(Refused{kNoTexts, done.error()});
 
     for (const auto& r : repositories.moved) {
-        auto said = git ? commits_of(r, theirs, *git) : std::expected<std::vector<std::string>, std::string>{std::unexpected("git is not on the path")};
-        if (said) out.commits.push_back({r.at, r.anew, std::move(*said)});
+        auto said = git ? commits_of(r, theirs, *git) : std::expected<Committed, std::string>{std::unexpected("git is not on the path")};
+        if (said) out.commits.push_back({r.at, r.anew, std::move(said->commits), std::move(said->stashes)});
         else out.unknown.push_back(std::format("the commits in {} are not known: {}", r.at, said.error()));
     }
     return out;

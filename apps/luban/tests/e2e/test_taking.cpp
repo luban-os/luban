@@ -1,0 +1,315 @@
+// What a run changed comes into the project so that nothing of the person's is lost by it: a side decides what both changed and
+// nothing else, what was in no commit is there or is told of, and what was taken goes back.
+import std;
+import luban.test;
+import luban.test.project;
+import mcpplibs.mtest;
+import mcpplibs.os.env;
+import mcpplibs.os.process;
+
+using namespace mcpplibs::mtest;
+using namespace std::chrono_literals;
+using namespace testing;
+
+namespace {
+
+using os::process::stdio;
+
+const std::string kRun = "RUN\ntwo\nthree\nfour\nfive\nsix\nOF THE RUN\n", kMine = "MINE\ntwo\nthree\nFOUR\nfive\nsix\nseven\n";
+
+// A taking that is ended somewhere in it, by its own end or that of a service it asks.
+void ended_in_it(const Luban& luban, RunId run, int by, std::chrono::milliseconds after) {
+    auto how = luban.how({"take", std::to_string(run), "--yes"});
+    how.in = how.out = how.err = stdio::null;
+    auto takes = os::process::process::spawn(how);
+    expect(fatal(takes.has_value()));
+    std::this_thread::sleep_for(after);
+    if (by == 0) takes->kill();
+    else if (const auto name = by == 1 ? "versions" : "runs"; luban.service(name) != 0) luban.end(name);    // the first may be done already
+    static_cast<void>(takes->wait());
+}
+
+}  // namespace
+
+UTest Taking__ASideDecidesWhatBothChangedAndNothingElse{"Taking.ASideDecidesWhatBothChangedAndNothingElse", tag{"branch"}, clause{"RUN-CONFLICT"}, [] {
+    const Luban luban;
+    for (const auto& [side, first] : {std::pair{"--mine", "MINE"}, std::pair{"--theirs", "RUN"}}) {
+        const Project p{luban.here / side};
+        write(p.at / "gone/one", "1\n");
+        p.said({"add", "gone"});
+        p.said({"commit", "-q", "-m", "second"});
+        const auto run = works(luban, p.at, {"write", "src/lines", kRun, ";", "remove", "gone", ";", "write", "made", "new\n"});
+        write(p.at / "src/lines", kMine);
+        write(p.at / "gone/two", "the run never saw it\n");
+        const auto refused = decide(luban, "take", run);
+        expect(eq(refused.status, 1) && refused.err.contains("src/lines")) << refused.err;
+        const auto taken = decide(luban, "take", run, {"--yes", side});
+        expect(eq(taken.status, 0)) << taken.err;
+        expect(eq(p.text("src/lines"), std::format("{}\ntwo\nthree\nFOUR\nfive\nsix\nOF THE RUN\n", first))) << side;
+        expect(eq(p.text("gone/two"), "the run never saw it\n") && eq(p.text("made"), "new\n")) << side;
+        expect(eq(fs::exists(p.at / "gone/one"), false)) << side;
+    }
+}};
+
+// Files, commits, branches and tags, and what was in no commit; and the run's changes wait for a word again.
+UTest Taking__WhatWasTakenGoesBack{"Taking.WhatWasTakenGoesBack", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "src/other", "not committed\n");
+    write(p.at / "staged", "staged\n");
+    p.said({"add", "staged"});
+    const Words all {"write", "src/lines", "changed\n", ";", "write", "made", "new\n", ";", "git", "add", "src", "made", ";", "git", "commit", "-q", "-m", "the run's", ";",
+                     "git", "branch", "one-more", ";", "git", "tag", "v1", ";", "remove", "notes", ";", "write", "deep/loose", "l\n"};
+    const auto run    = works(luban, p.at, all);
+    const auto before = p.files();
+    const auto names  = p.said({"for-each-ref"}), open = p.open();
+    const auto taken  = decide(luban, "take", run);
+    expect(fatal(eq(taken.status, 0))) << taken.err;
+    expect(taken.out.contains(std::format("luban take --undo {}", run)) && eq(p.said({"log", "-1", "--format=%s"}), "the run's")) << taken.out;
+    expect(luban({"show", std::to_string(run)}).out.contains("--undo"));
+
+    // Without a terminal nobody can agree to that either.
+    expect(eq(luban({"take", "--undo", std::to_string(run)}).status, 1));
+    write(p.at / "after", "written after it\n");
+    const auto back = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(fatal(eq(back.status, 0))) << back.err;
+    expect(eq(p.text("after"), "written after it\n"));
+    fs::remove(p.at / "after");
+    expect(p.files() == before) << differs(before, p.files());
+    expect(eq(p.said({"for-each-ref"}), names) && eq(p.open(), open) && p.whole()) << p.open();
+    expect(eq(outcome(luban, run), "undecided"));
+    // Once more all of it, and what the run has is there to be looked at.
+    expect(luban({"diff", std::to_string(run)}).out.contains("the run's"));
+    const auto again = decide(luban, "take", run);
+    expect(eq(again.status, 0) && eq(p.text("src/lines"), "changed\n") && eq(p.said({"rev-parse", "one-more", "v1"}), p.said({"rev-parse", "HEAD", "HEAD"}))) << again.err;
+    expect(eq(decide(luban, "take", run, {"--yes", "--undo"}).status, 0) && p.files() == before) << differs(before, p.files());
+    expect(eq(decide(luban, "drop", run).status, 0) && p.files() == before);
+    const auto none = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(none.status, 1) && none.err.contains("dropped")) << none.err;
+}};
+
+// What came after it is nobody's to undo.
+UTest Taking__WhatCameAfterItStays{"Taking.WhatCameAfterItStays", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, clause{"RUN-CONFLICT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto run = works(luban, p.at, {"write", "src/lines", kRun, ";", "write", "made", "new\n", ";", "write", "more", "more\n"});
+    expect(fatal(eq(decide(luban, "take", run).status, 0)));
+    write(p.at / "src/lines", "after\ntwo\nthree\nfour\nFIVE\nsix\nOF THE RUN\n");
+    write(p.at / "made", "new\nand more\n");
+    const auto before = p.files();
+    const auto refused = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(refused.status, 1) && refused.err.contains("src/lines") && refused.err.contains("made") && refused.err.contains("--mine") && p.files() == before) << refused.err;
+    expect(eq(outcome(luban, run), "taken"));
+    expect(eq(decide(luban, "take", run, {"--yes", "--undo", "--mine"}).status, 0));
+    expect(eq(p.text("src/lines"), "after\ntwo\nthree\nfour\nFIVE\nsix\nseven\n") && eq(p.text("made"), "new\nand more\n") && !fs::exists(p.at / "more")) << p.text("src/lines");
+
+    // Commits that others are on by now stay, and the files go back without them.
+    const Project q{luban.here / "other"};
+    const auto commits = works(luban, q.at, {"write", "src/other", "of the run\n", ";", "git", "commit", "-q", "-m", "the run's", "src/other", ";", "write", "made", "new\n"});
+    expect(fatal(eq(decide(luban, "take", commits).status, 0)));
+    write(q.at / "own", "own\n");
+    q.said({"add", "own"});
+    q.said({"commit", "-q", "-m", "after it"});
+    const auto on_it = decide(luban, "take", commits, {"--yes", "--undo"});
+    expect(eq(on_it.status, 1) && on_it.err.contains("main") && on_it.err.contains("--files") && eq(q.text("src/other"), "of the run\n") && fs::exists(q.at / "made")) << on_it.err;
+    const auto files = decide(luban, "take", commits, {"--yes", "--undo", "--files"});
+    expect(eq(files.status, 0) && eq(q.text("src/other"), "other\n") && !fs::exists(q.at / "made") && eq(q.said({"log", "--format=%s"}), "after it\nthe run's\nfirst")) << files.err;
+}};
+
+// One that was ended and taken up again goes back whole, with what the person wrote between the two.
+UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    std::mt19937 random {20261225};
+    for (int round = 0; round < 9; ++round) {
+        Words steps {"add", "src/lines", "of the run\n", ";", "git", "commit", "-q", "-a", "-m", "the run's"};
+        for (int i = 0; i < 12; ++i) steps.append_range(Words{";", "write", std::format("deep/{}", i), "new\n"});
+        const auto run    = works(luban, p.at, steps);
+        const auto before = p.files();
+        ended_in_it(luban, run, round % 3, std::chrono::milliseconds{random() % 160});
+        write(p.at / "between", "written between\n");
+        if (outcome(luban, run) == "undecided") {
+            const auto again = decide(luban, "take", run);
+            expect(eq(again.status, 0)) << round << ": " << again.err;
+        }
+        expect(eq(p.said({"log", "-1", "--format=%s"}), "the run's") && fs::exists(p.at / "deep/11")) << round;
+        const auto back = decide(luban, "take", run, {"--yes", "--undo"});
+        expect(eq(back.status, 0)) << round << ": " << back.err;
+        expect(eq(p.text("between"), "written between\n")) << round;
+        fs::remove(p.at / "between");
+        expect(p.files() == before) << round << "\n" << differs(before, p.files());
+        expect(eq(p.said({"log", "-1", "--format=%s"}), "first") && eq(decide(luban, "drop", run).status, 0)) << round;
+    }
+}};
+
+// It can be had for a while, and what it takes to have it goes after that.
+UTest Taking__ItCanBeHadForAWhile{"Taking.ItCanBeHadForAWhile", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto run = works(luban, p.at, {"write", "made", "new\n"});
+    expect(fatal(eq(decide(luban, "take", run).status, 0)));
+    const auto record = [&] { return Json::parse(read(luban.home.record(run)), nullptr, false); };
+    auto then = record();
+    expect(fatal(then.contains("undo")));
+    luban.end_services();
+    then["undo"]["until"] = 1;
+    write(luban.home.record(run), then.dump());
+    const auto late = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(late.status, 1) && late.err.contains("taken") && eq(p.text("made"), "new\n")) << late.err;
+    expect(eventually([&] { return !record().contains("undo"); })) << record().dump(1);
+}};
+
+// What a run puts away with `git stash` is not lost with the run.
+UTest Taking__WhatWasStashedComes{"Taking.WhatWasStashedComes", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-TAKE-UNDONE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "src/other", "worked on for a day\n");
+    p.said({"stash", "-q"});    // one that was there before
+    write(p.at / "src/lines", "worked on since\n");
+    const auto before = p.files();
+    const auto kept   = p.said({"stash", "list"});
+    const auto run = works(luban, p.at, {"git", "stash", "-q", "-u", ";", "write", "src/other", "put away\n", ";", "git", "stash", "push", "-q", "-m", "the second", ";", "write", "made", "new\n"});
+    const auto taken = decide(luban, "take", run);
+    expect(eq(taken.status, 0) && taken.out.contains("stash")) << taken.out << taken.err;
+    const auto stashes = lines(p.said({"stash", "list"}));
+    expect(eq(stashes.size(), 3uz) && stashes.front().contains("the second")) << p.said({"stash", "list"});
+    expect(eq(p.said({"show", "stash@{1}:src/lines"}), "worked on since") && eq(p.said({"show", "stash@{1}^3:notes"}), "mine, and in no commit"));
+    expect(eq(p.said({"show", "stash@{0}:src/other"}), "put away") && p.said({"for-each-ref", "refs/luban"}).empty() && p.whole());
+    expect(eq(decide(luban, "take", run, {"--yes", "--undo"}).status, 0));
+    expect(eq(p.said({"stash", "list"}), kept) && eq(p.text("src/lines"), "worked on since\n") && eq(p.text("notes"), "mine, and in no commit\n"));
+    expect(p.files() == before) << differs(before, p.files());
+}};
+
+// What was in no commit here and is in one of the run's, or is as it was committed again.
+UTest Taking__WhatWasInNoCommitIsToldOf{"Taking.WhatWasInNoCommitIsToldOf", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "src/lines", "one\ntwo\nthree\nfour\nfive\nsix\nmine, not committed\n");
+    write(p.at / "src/other", "mine too\n");
+    const auto run = works(luban, p.at, {"write", "src/lines", "RUN\ntwo\nthree\nfour\nfive\nsix\nmine, not committed\n", ";", "git", "commit", "-q", "-m", "the run's", "src/lines", ";",
+                                         "git", "checkout", "-q", "--", "src/other", ";", "remove", "notes"});
+    const auto taken = decide(luban, "take", run);
+    expect(eq(taken.status, 0)) << taken.err;
+    expect(taken.out.contains("src/lines: what was not committed here is in the run's commits")) << taken.out;
+    expect(taken.out.contains("src/other: what was not committed here was taken back by the run")) << taken.out;
+    expect(taken.out.contains("notes: is in no commit, and the run removed it")) << taken.out;
+    expect(eq(decide(luban, "take", run, {"--yes", "--undo"}).status, 0) && eq(p.text("src/other"), "mine too\n") && eq(p.text("notes"), "mine, and in no commit\n"));
+
+    // Nothing is told where there is nothing of it.
+    const Project q{luban.here / "clean"};
+    const auto other = works(luban, q.at, {"write", "src/lines", "changed\n", ";", "git", "commit", "-q", "-a", "-m", "the run's"});
+    const auto plain = decide(luban, "take", other);
+    expect(eq(plain.status, 0) && !plain.out.contains("not committed") && !plain.out.contains("no commit")) << plain.out;
+}};
+
+UTest Taking__AnotherBranchIsCheckedOutHere{"Taking.AnotherBranchIsCheckedOutHere", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-CONFLICT"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const Words both {"write", "src/other", "of the run\n", ";", "git", "commit", "-q", "-m", "the run's", "src/other", ";", "write", "loose", "l\n"};
+    const auto run = works(luban, p.at, both);
+    p.said({"checkout", "-q", "-b", "feature"});
+    const auto before  = p.files();
+    const auto refused = decide(luban, "take", run);
+    expect(eq(refused.status, 1) && refused.err.contains("feature") && refused.err.contains("git switch main") && refused.err.contains("--files")) << refused.err;
+    expect(p.files() == before && eq(p.said({"rev-parse", "main"}), p.said({"rev-parse", "feature"}))) << differs(before, p.files());
+    const auto files = decide(luban, "take", run, {"--yes", "--files"});
+    expect(eq(files.status, 0) && eq(p.text("src/other"), "of the run\n") && eq(p.said({"log", "-1", "--format=%s"}), "first") && files.out.contains("feature")) << files.out << files.err;
+
+    // Another repository at the same name is not the project.
+    const auto more = works(luban, p.at, both);
+    fs::remove_all(p.at / ".git");
+    git(p.at, {"init", "-q"});
+    git(p.at, {"add", "src"});
+    git(p.at, {"commit", "-q", "-m", "another first"});
+    const auto other = decide(luban, "take", more);
+    expect(eq(other.status, 1) && other.err.contains("another repository") && eq(p.said({"log", "--format=%s"}), "another first")) << other.err;
+}};
+
+// A link is told of as one, and where it leads.
+UTest Taking__ALinkIsToldOfAsOne{"Taking.ALinkIsToldOfAsOne", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto outside = (luban.here / "elsewhere").string();
+    fs::create_directories(outside);
+    const auto run = works(luban, p.at, {"link", outside, "out", ";", "link", "src", "within"});
+    const auto said = luban({"diff", std::to_string(run)}).out;
+    expect(said.contains(std::format("out -> {}", outside)) && said.contains("within -> src") && !said.contains("+" + outside)) << said;
+    expect(said.contains("out: is a link that leads out of the project") && !said.contains("within: is a link")) << said;
+    const auto taken = decide(luban, "take", run);
+    expect(eq(taken.status, 0) && taken.out.contains("out: is a link that leads out of the project") && eq(fs::read_symlink(p.at / "within").string(), "src")) << taken.out << taken.err;
+}};
+
+UTest Taking__AFileThatMayNotBeReadHoldsUpNoRun{"Taking.AFileThatMayNotBeReadHoldsUpNoRun", tag{"branch"}, clause{"RUN-BRANCH"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    write(p.at / "closed", "of somebody else\n");
+    // The permission of a file is nothing openkal speaks of: a program of the system's changes it.
+    if (!os::env::find_executable("chmod")) skip("nothing here keeps a file from this program");
+    const auto permit = [&](const char* mode) { static_cast<void>(program("chmod", p.at, {mode, "closed"})); };
+    permit("000");
+    if (std::ifstream{p.at / "closed"}.good()) skip("a file cannot be kept from this program here");
+    const auto run   = works(luban, p.at, {"write", "made", "new\n"});
+    const auto taken = decide(luban, "take", run);
+    expect(eq(taken.status, 0) && eq(p.text("made"), "new\n") && fs::exists(p.at / "closed")) << taken.err;
+    permit("600");
+    expect(eq(p.text("closed"), "of somebody else\n"));
+}};
+
+// The run left its commits on no branch, and the person has gone on: they have a name of luban's.
+UTest Taking__CommitsOnNoBranchAreNotLost{"Taking.CommitsOnNoBranchAreNotLost", tag{"branch"}, clause{"RUN-TAKE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto run = works(luban, p.at, {"git", "checkout", "-q", "--detach", ";", "write", "made", "new\n", ";", "git", "add", "made", ";", "git", "commit", "-q", "-m", "on none"});
+    p.said({"commit", "-q", "--allow-empty", "-m", "the person's"});
+    const auto taken = decide(luban, "take", run);
+    const auto name  = std::format("refs/luban/run-{}/HEAD", run);
+    expect(eq(taken.status, 0) && taken.out.contains("git merge " + name)) << taken.out << taken.err;
+    expect(eq(p.said({"log", "-1", "--format=%s", name}), "on none") && eq(p.said({"log", "-1", "--format=%s"}), "the person's"));
+}};
+
+// A project that had no commit has none again, and a file of the run's own branch goes with that.
+UTest Taking__AFirstCommitGoesBack{"Taking.AFirstCommitGoesBack", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, [] {
+    const Luban luban;
+    const auto at = luban.here / "new";
+    fs::create_directories(at);
+    git(at, {"init", "-q"});
+    write(at / "mine", "mine\n");
+    const auto first = git(at, {"symbolic-ref", "HEAD"});
+    const auto run   = works(luban, at, {"git", "add", "mine", ";", "git", "commit", "-q", "-m", "the first", ";", "git", "checkout", "-q", "-b", "other", ";", "write", "made", "new\n"});
+    expect(fatal(eq(decide(luban, "take", run).status, 0)));
+    expect(eq(git(at, {"log", "--format=%s"}), "the first") && eq(git(at, {"symbolic-ref", "HEAD"}), "refs/heads/other"));
+    const auto back = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(back.status, 0)) << back.err;
+    expect(eq(git(at, {"for-each-ref"}), ""));
+    expect(eq(git(at, {"symbolic-ref", "HEAD"}), first));
+    expect(eq(git(at, {"status", "--short"}), "?? mine") && !fs::exists(at / "made"));
+}};
+
+// What was kept of a project that is gone goes, once nothing of a run's waits there.
+UTest Taking__NothingIsKeptOfAProjectThatIsGone{"Taking.NothingIsKeptOfAProjectThatIsGone", tag{"branch"}, clause{"RUN-HISTORIES"}, [] {
+    const Luban luban;
+    const Project gone{luban.here / "gone"}, there{luban.here / "there"};
+    const std::string much(1 << 20, 'x');
+    for (int i = 0; i < 4; ++i) write(gone.at / std::format("large-{}", i), std::format("{}{}", i, much));
+    const auto run = works(luban, gone.at, {"write", "made", "new\n"});
+    expect(eq(decide(luban, "take", run).status, 0));
+    const auto kept = [&] {
+        // Another program works there meanwhile.
+        const auto size = [](this auto&& self, const fs::path& at) -> std::uintmax_t {
+            std::uintmax_t  all = 0;
+            std::error_code gone;
+            for (fs::directory_iterator it {at, gone}, end; !gone && it != end; it.increment(gone)) {
+                const auto kind = it->symlink_status(gone).type();
+                all += kind == fs::file_type::directory ? self(it->path()) : kind == fs::file_type::regular ? size_of(it->path()) : 0;
+            }
+            return all;
+        };
+        return size(luban.home.versions());
+    };
+    expect(ge(kept(), 4uz << 20)) << kept();
+    fs::remove_all(gone.at);
+    // The next one that has a branch, of whatever project, has the histories looked through.
+    luban.end("versions");
+    expect(eq(decide(luban, "take", works(luban, there.at, {"write", "made", "new\n"})).status, 0));
+    expect(eventually([&] { return kept() < (1uz << 20); }, 60s)) << kept();
+}};

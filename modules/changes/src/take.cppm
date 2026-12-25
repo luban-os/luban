@@ -36,10 +36,14 @@ using Agree = std::function<std::expected<bool, Problems>(const What&)>;
 
 struct Taken {
     Offer       what;
-    std::string before;    // the version that keeps what was here
+    std::string before;             // the version that keeps what was here
+    bool        undone { false };   // whether it can be: it went into a person's directory
 };
 // Nothing: they did not agree.
 std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, const Taking& how, const Agree<Offer>& agree);
+
+// What both changed and what does not join, as the manager answers it.
+Problems clashes(const Json& conflicts, bool settled);
 
 // What goes is told in words: `3 files and its commits`. The answer is the manager's; nothing: they did not agree.
 std::expected<std::optional<Json>, Refused> drop(Outside& outside, RunId run, const Agree<std::string>& agree);
@@ -48,6 +52,7 @@ std::expected<std::optional<Json>, Refused> drop(Outside& outside, RunId run, co
 
 module :private;
 
+import luban.environment.project;
 import luban.home;
 import luban.provision.places;
 import luban.run.record;
@@ -69,6 +74,28 @@ Handles handle_of(const Room& room) {
 }
 
 }  // namespace
+
+Problems clashes(const Json& conflicts, bool settled) {
+    Problems why;
+    bool     either = true;
+    for (const auto& c : conflicts) {
+        const auto clash = c.value("clash", std::string{});
+        const auto holds = c.value("holds", std::string{});
+        either = either && holds.empty();
+        const auto path = c.value("path", std::string{});
+        why.push_back({path, holds == path         ? "is a directory in the run, and a file with secrets here, which stays: the run did not see them"
+                             : !holds.empty()      ? std::format("is no directory any more in the run, and holds {} here, which stays: the run did not see its secrets", holds)
+                             : settled             ? "is a directory on one side, and holds what the other never saw"
+                             : clash == "contents" ? "was changed on both sides, in the same lines"
+                             : clash == "kinds"    ? "is another kind of thing on each side"
+                                                   : "was changed on one side and removed on the other", {}});
+    }
+    if (why.empty()) return why;
+    why.back().help = !either ? "--mine keeps these as they are here, and takes the rest; or move what holds the secrets away first"
+                      : settled ? "move it away first"
+                                : "--mine has these as they are here, --theirs as the run has them, and only where both changed the same; the rest is taken from both";
+    return why;
+}
 
 std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, const Taking& how, const Agree<Offer>& agree) {
     constexpr std::string_view kNothing = "nothing was taken", kNotAll = "not everything was taken";
@@ -145,32 +172,11 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
         for (const auto& f : j.ours) ours.push_back(repositories.from_top(j.repository, f));
         for (const auto& f : j.made) made.push_back(repositories.from_top(j.repository, f));
     }
-    Json ask {{"run", run}, {"ours", met->at("ours")}, {"theirs", met->at("theirs")}, {"settled", {{"ours", ours}, {"made", made}}}};
-    auto merged = outside.ask("merge", ask, handle_of(room), nullptr, kLong);
-    if (merged && !merged->at("conflicts").empty() && (how.mine || how.theirs)) {
-        auto& side = ask["settled"][how.mine ? "ours" : "theirs"];
-        if (side.is_null()) side = Json::array();
-        for (const auto& c : (*merged)["conflicts"]) side.push_back(c["path"]);
-        merged = outside.ask("merge", ask, handle_of(room), nullptr, kLong);
-    }
+    Json settled {{"ours", ours}, {"made", made}};
+    if (how.mine || how.theirs) settled["prefer"] = how.mine ? "ours" : "theirs";
+    const auto merged = outside.ask("merge", {{"run", run}, {"ours", met->at("ours")}, {"theirs", met->at("theirs")}, {"settled", settled}}, handle_of(room), nullptr, kLong);
     if (!merged) return clear(), no(kNothing, merged.error());
-    bool either = true;
-    for (const auto& c : merged->at("conflicts")) {
-        const auto clash = c.value("clash", std::string{});
-        const auto holds = c.value("holds", std::string{});
-        either = either && holds.empty();
-        const auto path = c.value("path", std::string{});
-        why.push_back({path, holds == path         ? "is a directory in the run, and a file with secrets here, which stays: the run did not see them"
-                             : !holds.empty()      ? std::format("is no directory any more in the run, and holds {} here, which stays: the run did not see its secrets", holds)
-                             : clash == "contents" ? "was changed on both sides, in the same lines"
-                             : clash == "kinds"    ? "is another kind of thing on each side"
-                                                   : "was changed on one side and removed on the other", {}});
-    }
-    if (!why.empty()) {
-        why.back().help = either ? "--mine keeps these as they are here, --theirs takes them as the run has them; the rest is taken from both"
-                                 : "--mine keeps these as they are here, and takes the rest; or move what holds the secrets away first";
-        return clear(), no(kNothing, why);
-    }
+    if (why = clashes(merged->at("conflicts"), how.mine || how.theirs); !why.empty()) return clear(), no(kNothing, why);
 
     Taken       out;
     auto&       offer = out.what;
@@ -189,6 +195,33 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     // Of what is taken: what git ignores stays as it is here.
     for (const auto& n : met->value("notes", Json::array()))
         if (const auto path = n.value("path", std::string{}); !among(path, ignored)) offer.notes.push_back(std::format("{} {}", path, n.value("what", std::string{})));
+    offer.notes.append_range(told_of_links(come, ignored));
+    // By repository: whether another branch is checked out in it than the run began on, and what was in no commit here.
+    std::map<const Repository*, std::map<std::string, bool>> by_repository;
+    for (const auto& c : offer.changes)
+        if (const auto* r = c.directory || of_a_repository(c.path) ? nullptr : repositories.of(c.path))
+            by_repository[r].emplace(std::string{*subos::below(std::format("{}/{}", repositories.top, c.path), r->at)}, c.what == "removed");
+    for (const auto& r : repositories.all) {
+        const auto joining = std::ranges::find(joinings, r.at, [](const Joining& j) { return j.repository.at; });
+        const auto files   = by_repository.find(&r);
+        if (!git || r.anew || (joining == joinings.end() && files == by_repository.end())) continue;
+        const auto here = checked_out(*git, r.here);
+        if (!r.began_on.empty() && here != r.began_on && (joining == joinings.end() || !joining->began_on.empty())) {
+            const auto is = here.empty() ? std::string{"no branch"} : here;
+            if (files != by_repository.end() && joining != joinings.end() && joining->changes_anything())
+                return clear(), no(kNothing, {{r.here, std::format("is on {} now, and the run began on {}: its commits would go there, and its other files here", is, r.began_on),
+                                               std::format("git switch {}, and take it then; or its files without the commits: luban take --files {}", r.began_on, run)}});
+            offer.notes.push_back(std::format("the run began on {}, and {} is checked out here{}", r.began_on, is, joining != joinings.end() && !joining->moves.empty() ? std::format(": its commits come to {}", r.began_on) : ""));
+        }
+        const auto told = [&](std::vector<std::string> names, std::string_view what) {
+            for (auto& n : names) n = repositories.from_top(r, n);
+            if (!names.empty()) offer.notes.push_back(std::format("{}: {}", some_of(names), what));
+        };
+        const auto [committed, taken_back, removed] = uncommitted(*git, r, theirs, joining == joinings.end() ? nullptr : &*joining, files == by_repository.end() ? std::map<std::string, bool>{} : files->second);
+        told(committed, "what was not committed here is in the run's commits");
+        told(taken_back, "what was not committed here was taken back by the run");
+        told(removed, removed.size() == 1 ? "is in no commit, and the run removed it" : "are in no commit, and the run removed them");
+    }
     for (const auto& at : elsewhere) offer.notes.push_back(std::format("{} is a submodule or another working tree, whose repository lies elsewhere: git submodule update --init", at));
     if (offer.anything && agree) {
         const auto word = agree(offer);
@@ -196,19 +229,21 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
         if (!*word) return clear(), std::nullopt;
     }
 
-    // The files, then the names git has: ended between the two, the files are there, and taking again does the rest.
+    // Where git's names are goes down first, then the files are written, then the names move: ended between two of these, taking again
+    // does the rest, and all of it goes back.
     writes = true;
-    if (!offer.changes.empty()) {
-        const auto done = outside.ask("write", {{"run", run}, {"ours", met->at("ours")}, {"merged", merged->at("merged")}}, {}, nullptr, kLong);
-        if (!done) return clear(), no(kNotAll, done.error());
-        out.before = done->value("before", std::string{});
-    }
+    std::vector<Undo::Name> names;
+    for (const auto& j : joinings) names.append_range(moved_by(*git, j));
+    const auto done = outside.ask("write", {{"run", run}, {"ours", met->at("ours")}, {"merged", merged->at("merged")}, {"names", to_json(names)}}, {}, nullptr, kLong);
+    if (!done) return clear(), no(kNotAll, done.error());
+    out.before = done->value("before", std::string{});
+    out.undone = done->value("undone", false);
     for (auto& j : joinings)
         for (auto& p : settle(*git, j, run)) why.push_back(std::move(p));
     clear();
     if (!why.empty()) return no(kNotAll, why);
-    if (const auto done = outside.ask("decide", {{"run", run}, {"outcome", name_of(Outcome::taken)}}, {}, nullptr, kLong); !done)
-        return no("everything was taken, and that could not be written down", done.error());
+    if (const auto word = outside.ask("decide", {{"run", run}, {"outcome", name_of(Outcome::taken)}}, {}, nullptr, kLong); !word)
+        return no("everything was taken, and that could not be written down", word.error());
     for (const auto& j : joinings) offer.notes.append_range(j.notes);
     return out;
 }

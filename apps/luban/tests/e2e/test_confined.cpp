@@ -420,6 +420,8 @@ UTest Confined__NothingIsHadByAskingForARun{"Confined.NothingIsHadByAskingForARu
                                      {"partly", "/kept would be shown"}, {"cased", "is no branch"}, {"another", "is no source here"}}) {
         const auto refused = asks(name, {"where"});
         expect(ne(refused.status, 0) && refused.err.contains(says)) << name << refused.out << refused.err;
+        // It is told by the names it was asked for by, and what would let it is said.
+        if (std::string_view{name} == "notes") expect(!refused.err.contains("places[") && refused.err.contains("--beside")) << name << refused.err;
     }
     expect(asks("covered", {"read", "/x/file"}).out.contains("partly") && asks("covered", {"read", "/x/kept/file"}).out.contains("nothing"));
     // Another agent's home is had by nobody who calls itself that agent.
