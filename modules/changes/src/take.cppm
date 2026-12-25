@@ -110,9 +110,14 @@ Problems clashes(const Json& conflicts, bool settled) {
 
 std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, const Taking& how, const Agree<Offer>& agree) {
     constexpr std::string_view kNothing = "nothing was taken", kNotAll = "not everything was taken";
-    const auto no = [](std::string_view what, Problems reasons) { return std::unexpected(Refused{what, std::move(reasons)}); };
     const auto of = subject(outside, run);
-    if (!of) return no(kNothing, of.error());
+    if (!of) return std::unexpected(Refused{kNothing, of.error()});
+    const auto no = [&](std::string_view what, Problems reasons) {
+        // Whatever could not be found out: where somebody else has decided about it meanwhile the branch is gone, and that is why.
+        if (const auto now = what == kNothing ? subject(outside, run) : of; now && now->record.outcome != Outcome::undecided)
+            reasons = {{std::format("run {}", run), std::format("had changes, which were {}", name_of(now->record.outcome)), {}}};
+        return std::unexpected(Refused{what, std::move(reasons)});
+    };
     const auto met = outside.ask("meet", {{"run", run}}, {}, nullptr, kLong);
     if (!met) return no(kNothing, met.error());
     const auto git    = Git::found();
