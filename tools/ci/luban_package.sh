@@ -153,6 +153,9 @@ if card:
     with tarfile.open(card) as t:
         for member in t.getmembers():
             name = member.name.split("/", 1)[-1]
+            # A program of Windows lies at the top of its archive, and what it loads beside it.
+            if "/" not in name and name.lower().endswith((".exe", ".dll")):
+                name = "bin/" + name
             if member.isfile() and name.startswith(("bin/", "lib/", "share/licenses/")):
                 files.append((name, 0o755 if name.startswith("bin/") else 0o644, t.extractfile(member).read()))
 if "-linux-" not in top:

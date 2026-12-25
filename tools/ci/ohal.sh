@@ -3,6 +3,6 @@
 # commit named here and nowhere else:
 #   tools/ci/ohal.sh <directory>
 set -euo pipefail
-rev=cd5cb42fd895760c84917846c03f96b746e52e80
+rev=979fcdae34a42dbb13dac337e64d9d2d33e13600
 git clone -q https://github.com/luban-os/ohal.git "${1:?usage: ohal.sh <directory>}"
 git -C "$1" checkout -q "$rev"
