@@ -24,7 +24,7 @@ void data(std::string_view kind, const Json& payload) { say({{"kind", "data"}, {
 int  error(std::string_view what, std::string_view help = "") { return say({{"kind", "error"}, {"message", what}, {"hint", help}}), 1; }
 
 struct Answering {
-    fs::path    at {std::getenv("XLINGS_HOME")}, domain = at / "domains/xlings/private";
+    fs::path    at {std::getenv("XLINGS_HOME")}, domain = at.filename() == "private" ? at : at / "domains/xlings/private";    // it may be asked there itself
     std::string newest = fs::exists(at / "newest") ? read(at / "newest") : "2";
 
     fs::path instance(const std::string& name) const { return domain / "subos" / name; }
@@ -77,6 +77,9 @@ struct Answering {
         say({{"kind", "progress"}, {"message", "installed xim:shell@1"}, {"percent", 1.0}});
         write(at / "config/subos" / name / "instance.json", "{}");
         if (fs::exists(at / "fails")) {
+            // It takes back what it has here, and not what it knows of it in the domain.
+            fs::remove_all(at / "config/subos" / name);
+            write(owners(name), "{}");
             write(domain / "subos" / std::format(".unfinished-{}-7", name) / "half", "x");
             return error("there is no room\nfor it", std::format("xlings subos remove {}", name));
         }
@@ -116,6 +119,7 @@ struct Answering {
         if (words[0] == "new") return make(words[1], value("--from"), dry);
         if (words[0] == "upgrade") return upgrade(words[1], value("--to"), dry);
         if (words[0] != "remove") return error("is no such command");
+        if (!fs::exists(instance(words[1])) && !fs::exists(at / "config/subos" / words[1])) return error(std::format("subos '{}' not found", words[1]));
         for (const auto& gone : {instance(words[1]), at / "config/subos" / words[1], domain / "config/subos" / words[1]}) fs::remove_all(gone);
         return 0;
     }
@@ -166,8 +170,10 @@ struct Owner : Person {
         if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
         std::string starts;
         for (const auto& w : child_command("xlings", {})) starts += std::format("'{}' ", w);
-        write(xlings / "bin/xlings", std::format("#!/bin/sh\nexec {}\"$@\"\n", starts));
-        static_cast<void>(os::fs::set_executable(xlings / "bin/xlings", true));
+        for (const auto& at : {xlings, domain}) {
+            write(at / "bin/xlings", std::format("#!/bin/sh\nexec {}\"$@\"\n", starts));
+            static_cast<void>(os::fs::set_executable(at / "bin/xlings", true));
+        }
     }
     fs::path root(const std::string& name) const { return domain / "subos" / name / "rootfs"; }
     int      generation(const std::string& name) const { return std::stoi(fs::read_symlink(domain / "subos" / name / "root").filename().string()); }

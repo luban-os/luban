@@ -111,6 +111,7 @@ private:
     std::expected<void, Problems>   take_effect(const System& system, int generation) const;
     std::string                     successor_of(const System& system) const;
     std::set<std::filesystem::path> left_over(const std::string& name) const;
+    std::vector<std::filesystem::path> homes() const;
     void                            clear(const std::string& name, const std::set<std::filesystem::path>& were) const;
 
     Home   home_;
@@ -448,13 +449,19 @@ std::expected<void, Problems> Systems::agree(const Plan& plan) const {
     return {};
 }
 
+// Where xlings has systems: in its own directory, and in each domain, which is a directory of an xlings itself.
+std::vector<fs::path> Systems::homes() const {
+    std::error_code       none;
+    std::vector<fs::path> out {xlings_.directory()};
+    for (fs::directory_iterator it {fs::path{xlings_.directory()} / "domains", none}, end; !none && it != end; it.increment(none)) out.push_back(it->path() / "private");
+    return out;
+}
+
 // What makings that ended halfway put aside.
 std::set<fs::path> Systems::left_over(const std::string& name) const {
     std::set<fs::path> out;
     std::error_code    none;
-    std::vector<fs::path> homes {xlings_.directory()};
-    for (fs::directory_iterator it {fs::path{xlings_.directory()} / "domains", none}, end; !none && it != end; it.increment(none)) homes.push_back(it->path() / "private");
-    for (const auto& home : homes)
+    for (const auto& home : homes())
         for (fs::directory_iterator it {home / "subos", none}, end; !none && it != end; it.increment(none)) {
             const auto file = it->path().filename().string(), begins = std::format(".unfinished-{}-", name);
             if (file.starts_with(begins) && number_in(file.substr(begins.size()))) out.insert(it->path());
@@ -468,6 +475,9 @@ void Systems::clear(const std::string& name, const std::set<fs::path>& were) con
     const Xlings xlings {xlings_.directory()};
     if (System::there(xlings.directory(), name) || fs::exists(fs::path{xlings.directory()} / "subos" / name, none) || fs::exists(fs::path{xlings.directory()} / "config/subos" / name, none))
         static_cast<void>(xlings.subos({"remove", name}, true));
+    // One that could not be made is known to the domain still, which is asked itself then: no other of that name would be made.
+    for (const auto& home : homes() | std::views::drop(1))
+        if (fs::exists(home / "config/subos" / name, none)) static_cast<void>(Xlings{home.string()}.subos({"remove", name}, true));
     for (const auto& one : left_over(name))
         if (!were.contains(one)) static_cast<void>(os::fs::remove_tree(one));
     for (const auto* kept : {".json", ".lock"}) fs::remove(home_.systems() / (name + kept), none);
