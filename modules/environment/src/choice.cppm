@@ -150,9 +150,10 @@ void name_the_file(Problems& wrong, std::string_view file, Problems found) {
     for (auto& p : found) wrong.push_back({std::format("{}: {}", file, p.where), std::move(p.what), std::move(p.help)});
 }
 
-// One file of a person's directory of such files; nothing where there is none.
+// One file of a person's directory of such files; nothing where there is none. A system named as one, `system:box`, has none: and not
+// every system takes `:` for a part of a file's name.
 std::expected<std::optional<std::string>, subos::Problem> written(const std::filesystem::path& directory, std::string_view name) {
-    if (!subos::plain_path(name) || name.contains('/')) return std::nullopt;
+    if (!subos::plain_path(name) || name.contains('/') || name.starts_with(kOfSystem)) return std::nullopt;
     const auto file = directory / (std::string{name} + ".toml");
     const auto text = read_file(file);
     if (!text) return std::unexpected(subos::Problem{file.string(), text.error(), {}});

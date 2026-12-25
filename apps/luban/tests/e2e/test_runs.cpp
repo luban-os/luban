@@ -402,6 +402,13 @@ UTest Run__ASystemIsNamedBeforeAProgram{"Run.ASystemIsNamedBeforeAProgram", tag{
         expect(eq(said.status, 125) && said.err.contains("the system box is none of yours")) << words.front() << ": " << said.err;
     }
     expect(eq(luban({"stop", "box"}).status, 1) && luban.runs(true).empty());
+    // It is the system that is named, `system:box`, and no file of that name is read for it. (Not every system takes such a name.)
+    if (std::string_view{os::env::system().value_or("")} != "windows") {
+        fs::create_directories(luban.home.environments());
+        std::ofstream{luban.home.environments() / "system:box.toml"} << "agnet = true\n";
+        const auto said = luban({"run", "box", "--", "sh"});
+        expect(eq(said.status, 125) && said.err.contains("the system box is none of yours")) << said.err;
+    }
     // A program that is on the path is meant, or the system of its name where there is one.
     expect(eq(luban({"run", "git", "--version", "--"}).status, 0));
     fs::create_directories(luban.here / "xlings" / "subos" / "git" / "rootfs");
