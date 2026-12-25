@@ -16,8 +16,10 @@ module :private;
 
 import luban.image;
 import luban.cli.output;
+import luban.cli.systems;
 import luban.cli.telling;
 import luban.ipc.client;
+import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
 
 namespace luban {
@@ -54,6 +56,7 @@ private:
         if (!medium) return no("nothing was written", medium.error());
         if (fs::exists(fs::symlink_status(to, none))) return refused(at, "is there, and stays as it is");
         if (!fs::is_directory(to.parent_path(), none)) return refused(plain(to.parent_path().string()), "is no directory");
+        if (const auto still = nothing_runs_in(name); !still) return no("nothing was written", still.error());
         const auto written = *form == Form::portable ? carried_whole(name, to) : made_plain(name, *medium);
         if (!written) return no("nothing was written", written.error());
 
@@ -86,20 +89,35 @@ private:
         return out;
     }
 
+    // A system's files are read one after another: what runs there could put another thing at a name between looking at it and reading it.
+    std::expected<void, Problems> nothing_runs_in(const std::string& name) const {
+        const auto runs = runs_in(name);
+        if (!runs) return std::unexpected(runs.error());
+        if (runs->empty()) return {};
+        return std::unexpected(Problems{{std::format("run {}", *runs | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), std::format("is at work in {}", name), std::format("luban stop {}", name)}});
+    }
+
     std::expected<std::size_t, Problems> carried_whole(const std::string& name, const fs::path& to) const {
-        std::error_code none;
-        const auto      not_done = [&](std::string why) { return std::unexpected(Problems{{plain(to.string()), std::move(why), {}}}); };
-        // Whoever finds the file finds all of it. The accounts and the files of its users are in it: it is the person's alone, until they
-        // say otherwise.
+        const auto not_done = [](const fs::path& where, std::string why, std::string help = {}) { return std::unexpected(Problems{{plain(where.string()), std::move(why), std::move(help)}}); };
+        // Whoever finds the file finds all of it. It is written beside, made anew: what was there is not this one's to write over or to
+        // remove, and of two that write one file the second finds the first's.
         const fs::path partial {to.string() + ".partial"};
-        if (const auto done = write_file(partial, "").and_then([&] { return permit({partial}, "600"); }); !done) return not_done(done.error());
+        if (const auto made = os::fs::publish(partial, ""); !made)
+            return made.error().code == os::errc::exists ? not_done(partial, "is there: another is writing it, or was ended while it did", "remove it, where nobody is writing it") : not_done(partial, made.error().message());
+        struct Unfinished {
+            fs::path at;
+            ~Unfinished() {
+                std::error_code none;
+                if (!at.empty()) fs::remove(at, none);
+            }
+        } unfinished {partial};
+        // The accounts and the files of its users are in it: it is the person's alone, until they say otherwise.
+        if (const auto done = permit({partial}, "600"); !done) return not_done(partial, done.error());
         const auto written = write_portable(systems_, name, partial, std::ref(telling_), os::interrupt::token());
-        if (written) fs::rename(partial, to, none);
-        const auto why = none.message();
-        const bool put = written && !none;
-        if (!put) fs::remove(partial, none);
         if (!written) return std::unexpected(written.error());
-        return put ? std::expected<std::size_t, Problems>{written->files} : not_done(why);
+        if (const auto put = os::fs::rename(partial, to, false); !put) return not_done(to, put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
+        unfinished.at.clear();
+        return written->files;
     }
 
     std::expected<std::size_t, Problems> made_plain(const std::string& name, const Medium& medium) const {
@@ -170,6 +188,8 @@ private:
         const auto form  = image ? form_of(source) : std::optional{Form::disk};
         if (form != Form::disk && form != Form::disc) return refused({{plain(file.string()), "is not written to a drive as it is", "luban export <system> <name>.img"}});
         if (!image && !System::there(systems_.xlings().directory(), source)) return refused({{source, "is no file and none of your systems", "luban ls"}});
+        if (!image)
+            if (const auto still = nothing_runs_in(source); !still) return refused(still.error());
         for (const auto* of_a_system : {"--kernel", "--size"})
             if (image && t_.has(of_a_system)) return refused({{of_a_system, std::format("is for a system, and {} is an image already", source), {}}});
         const auto larger = [&](std::uint64_t size) { return Problems{{drive->device, std::format("has {}, and {} is {}", bytes(drive->bytes), source, bytes(size)), {}}}; };

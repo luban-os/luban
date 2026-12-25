@@ -4,8 +4,12 @@ export module luban.cli.systems;
 
 import std;
 export import luban.cli.command_tree;
+export import luban.home.terms;
 
 export namespace luban {
+
+// The runs that are at work in a system, by their numbers. What is done to its files as a whole waits for them.
+std::expected<std::vector<std::string>, Problems> runs_in(const std::string& system);
 
 // The status of the command; nothing where it is none of these.
 std::optional<int> of_the_systems(const Typed& t);
@@ -337,21 +341,10 @@ private:
         return 0;
     }
 
-    // Those that are at work in it, which would lose the ground they stand on.
-    std::expected<std::vector<std::string>, Problems> at_work() const {
-        auto outside = Outside::here();
-        if (!outside) return std::unexpected(outside.error());
-        const auto all = outside->ask("list", {{"all", false}});
-        if (!all) return std::unexpected(all.error());
-        std::vector<std::string> out;
-        for (const auto& one : *all)
-            if (const auto r = read_record(one); r && system_in(r->environment) == name()) out.push_back(std::to_string(r->id));
-        return out;
-    }
-
     int remove() {
         const auto there = System::there(systems_.xlings().directory(), name());
-        const auto runs  = at_work();
+        // Those that are at work in it would lose the ground they stand on.
+        const auto runs  = runs_in(name());
         if (!runs) return no("nothing was removed", runs.error());
         if (!runs->empty()) return no("nothing was removed", {{std::format("run {}", joined(*runs)), std::format("is at work in {}", name()), std::format("luban stop {}", name())}});
         // The owner let an agent do it, by a question that said what it is.
@@ -402,6 +395,17 @@ std::vector<std::string> words_of(const Typed& t) {
 }
 
 }  // namespace
+
+std::expected<std::vector<std::string>, Problems> runs_in(const std::string& system) {
+    auto outside = Outside::here();
+    if (!outside) return std::unexpected(outside.error());
+    const auto all = outside->ask("list", {{"all", false}});
+    if (!all) return std::unexpected(all.error());
+    std::vector<std::string> out;
+    for (const auto& one : *all)
+        if (const auto r = read_record(one); r && system_in(r->environment) == system) out.push_back(std::to_string(r->id));
+    return out;
+}
 
 std::optional<int> of_the_systems(const Typed& t) {
     const auto verb = t.verb();

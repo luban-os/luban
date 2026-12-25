@@ -57,12 +57,16 @@ class Writing {
 public:
     Writing(const System& system, const Medium& medium, const Finding& finding, const Sink& tell, std::stop_token over)
         : system_(system), medium_(medium), finding_(finding), tell_(tell), over_(std::move(over)), room_(medium.to.string() + ".making") {}
-    ~Writing() { static_cast<void>(os::fs::remove_tree(room_)); }
+    // Only what this one made is removed.
+    ~Writing() {
+        if (made_) static_cast<void>(os::fs::remove_tree(room_));
+    }
     Writing(const Writing&) = delete;
 
     std::expected<std::size_t, Problems> whole() {
         std::error_code why;
-        if (!fs::create_directory(room_, why)) return no(room_, why ? why.message() : "is there: another is writing it, or was ended while it did");
+        if (!fs::create_directory(room_, why)) return no(plain(room_.string()), why ? why.message() : "is there: another is writing it, or was ended while it did", why ? "" : "remove it, where nobody is writing it");
+        made_ = true;
         // The accounts and the files of its users pass through here.
         if (auto done = permit({room_}, "700"); !done) return no(room_, done.error());
         auto plain = plain_of(system_, tell_, over_);
@@ -78,8 +82,8 @@ public:
             // The files of its users are whoever's it is who made it.
             if (medium_.form != Form::directory)
                 if (auto held = permit({*done}, "600"); !held) return no(*done, held.error());
-            fs::rename(*done, medium_.to, why);
-            if (why) return no(medium_.to, why.message());
+            // What came to be at that name meanwhile stays.
+            if (const auto put = os::fs::rename(*done, medium_.to, false); !put) return no(medium_.to, put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
         }
         return plain_.files.size();
     }
@@ -338,6 +342,7 @@ private:
     const Sink&     tell_;
     std::stop_token over_;
     fs::path        room_;    // beside what is written, and gone with this
+    bool            made_ { false };
     Plain           plain_;
 };
 

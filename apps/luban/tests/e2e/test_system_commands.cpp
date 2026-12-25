@@ -592,6 +592,28 @@ UTest SystemCommands__WhatItsLinksSayLeadsNowhereElse{"SystemCommands.WhatItsLin
     expect(eq(said.status, 0)) << said.out << said.err;
 }};
 
+UTest SystemCommands__AnExportTouchesOnlyWhatItMakes{"SystemCommands.AnExportTouchesOnlyWhatItMakes", tag{"system"}, clause{"SYSTEM-CARRY"}, clause{"SYSTEM-MEDIUM"}, [] {
+    const Owner me;
+    me.makes("box");
+    // What is beside the file by the name it is written under first is somebody's: of another export, too.
+    const auto tar = temp_dir() / "precious.tar", carried = temp_dir() / "precious.luban";
+    write(tar.string() + ".making/notes", "mine"), write(carried.string() + ".partial", "mine");
+    for (const auto& file : {tar, carried}) {
+        const auto said = me({"export", "box", file.string()});
+        expect(eq(said.status, 1) && said.err.contains("is there") && !fs::exists(file)) << file.filename().string() << said.err;
+    }
+    expect(eq(read(tar.string() + ".making/notes"), "mine") && eq(read(carried.string() + ".partial"), "mine"));
+    // Programs that run in it could change what is read while it is read.
+    RunId in    = 0;
+    auto  there = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, in, me.project);
+    for (const auto* name : {"busy.tar", "busy.luban"}) {
+        const auto said = me({"export", "box", (temp_dir() / name).string()});
+        expect(eq(said.status, 1) && said.err.contains("is at work in box") && said.err.contains("luban stop box") && !fs::exists(temp_dir() / name)) << name << said.err;
+    }
+    expect(eq(me({"stop", "box", "--now"}).status, 0) && ended(me, in));
+    expect(eq(me({"export", "box", (temp_dir() / "free.luban").string()}).status, 0) && !fs::exists(temp_dir() / "free.luban.partial"));
+}};
+
 UTest SystemCommands__ADriveIsWrittenOverWhenItIsMeant{"SystemCommands.ADriveIsWrittenOverWhenItIsMeant", tag{"system"}, clause{"SYSTEM-WRITE"}, clause{"SYSTEM-ASK"}, [] {
     const Owner me;
     const auto  image = temp_dir() / "box.img", file = temp_dir() / "drive";
