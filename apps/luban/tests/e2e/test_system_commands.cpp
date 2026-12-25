@@ -236,6 +236,11 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     // Somebody is in it, whose password nobody can read, and what was asked for with it is there.
     expect(read(me.root("box") / "etc/passwd").contains("\nann:x:") && read(me.root("box") / "etc/shadow").contains("\nann:$6$") && !read(me.xlings / "asked").contains("a word"));
     expect(eq(me({"run", "box", "--", "one", "--mtest-child", "exit", "5"}).status, 5));
+    // The value of an option before the name is not taken for the name: its shell is what ends so.
+    for (const auto& words : {Words{"enter", "box"}, {"enter", "--time", "5m", "box"}, {"enter", "--time=5m", "--temp", "box"}, {"enter", "--temp", "--time", "5m", "box"}}) {
+        const auto entered = me(words);
+        expect(eq(entered.status, 9)) << words[1] << entered.err;
+    }
     // It was tried without a trace.
     expect(!read(me.root("box") / "etc/passwd").contains("user") || me.runs(true).size() > 1);
 

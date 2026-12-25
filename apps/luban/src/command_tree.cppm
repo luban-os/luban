@@ -10,6 +10,8 @@ import openas;
 export namespace luban {
 
 bool is_command(std::string_view word);
+// Whether the word after an option of a command is that option's value.
+bool takes_a_value(std::string_view command, std::string_view option);
 
 // A command line that was read: which command, by its words (`agent new`), what is said of it and its other words.
 struct Typed {
@@ -193,6 +195,11 @@ std::string names(const std::vector<std::string>& near) {
 }  // namespace
 
 bool is_command(std::string_view word) { return !word.contains(' ') && found(word) != nullptr; }
+
+bool takes_a_value(std::string_view command, std::string_view option) {
+    const auto* is = found(command);
+    return is && std::ranges::any_of(is->options, [&](const auto& o) { return o.syntax.contains('<') && std::ranges::contains(spec::option_aliases(o), option); });
+}
 
 bool Typed::has(std::string_view name) const { return std::ranges::contains(options | std::views::keys, name); }
 std::optional<std::string> Typed::value(std::string_view name) const {

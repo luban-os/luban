@@ -594,8 +594,10 @@ bool of_a_system(std::string_view command, std::span<const std::string> rest) {
 // Such a command as one of a run: `luban run --in system:<name> -- <command>`, or in the environment a person wrote for that system.
 std::vector<std::string> in_a_system(std::span<const std::string> rest) {
     const auto before = rest.subspan(1, static_cast<std::size_t>(std::ranges::find(rest, "--") - rest.begin()) - 1);
-    const auto named  = std::ranges::find_if(before, [](const auto& w) { return !w.starts_with('-'); });
-    const auto home   = Home::of_this_person();
+    // Its name is the first word that is no option and no option's value.
+    auto named = before.begin();
+    while (named != before.end() && named->starts_with('-')) named += takes_a_value(rest.front(), *named) && named + 1 != before.end() ? 2 : 1;
+    const auto home = Home::of_this_person();
     if (named == before.end()) return {rest.begin(), rest.end()};
     std::vector<std::string> words {"run", "--in", home && is_defined(*home, *named) ? *named : std::string{kOfSystem} + *named};
     for (const auto& w : before)
