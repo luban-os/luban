@@ -47,7 +47,7 @@ struct Repositories {
     std::string             top;
 
     // Without those the run made where git ignores what is there, unless that is asked for too: what a build fetched.
-    Repositories(const Json& json, const Subject& of, const std::optional<Git>& git, const Theirs& theirs, bool also_ignored);
+    static std::expected<Repositories, Problems> of_a_run(const Json& json, const Subject& of, const std::optional<Git>& git, const Theirs& theirs, bool also_ignored);
     // The innermost one a directory lies in, which may be one itself.
     const Repository* around_it(std::string_view name) const;
     // The innermost one a path of the project is in.
@@ -57,7 +57,7 @@ struct Repositories {
 };
 
 // What git ignores of what changed, asked of the repository each path is in.
-std::vector<std::string> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const Theirs& theirs, const std::vector<Changed>& changes);
+std::expected<std::vector<std::string>, Problems> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const Theirs& theirs, const std::vector<Changed>& changes);
 // Of files that changed, by path, what is left out because git ignores it: files, and directories that came with
 // nothing else in them.
 std::vector<std::string> left_out(const std::vector<std::string>& files, const std::set<std::string>& ignored, const std::vector<std::string>& new_directories);
@@ -124,14 +124,29 @@ Theirs theirs_of(RunId run) {
     };
 }
 
-Repositories::Repositories(const Json& json, const Subject& of, const std::optional<Git>& git, const Theirs& theirs, bool also_ignored) : top(of.at) {
+namespace {
+
+Problems not_known(const Repository& r, const std::string& why) { return {{r.at, std::format("what git ignores in it is not known: {}", why), {}}}; }
+
+}  // namespace
+
+std::expected<Repositories, Problems> Repositories::of_a_run(const Json& json, const Subject& of, const std::optional<Git>& git, const Theirs& theirs, bool also_ignored) {
+    Repositories out;
+    out.top = of.at;
     for (const auto& r : json) {
         const auto at = r.value("at", std::string{});
-        all.push_back({at, r.value("git", std::string{}), of.where(at), r.value("new", false), r.value("on", std::string{})});
-        const auto* around = git && all.back().anew && !also_ignored ? around_it(at) : nullptr;
-        if (around && !ignored_by(*git, *around, theirs, {std::string{*subos::below(at, around->at)}}).empty()) all.pop_back();
-        else if (r.value("moved", false)) moved.push_back(all.back());
+        out.all.push_back({at, r.value("git", std::string{}), of.where(at), r.value("new", false), r.value("on", std::string{})});
+        if (const auto* around = git && out.all.back().anew && !also_ignored ? out.around_it(at) : nullptr) {
+            const auto ignored = ignored_by(*git, *around, theirs, {std::string{*subos::below(at, around->at)}});
+            if (!ignored) return std::unexpected(not_known(*around, ignored.error()));
+            if (!ignored->empty()) {
+                out.all.pop_back();
+                continue;
+            }
+        }
+        if (r.value("moved", false)) out.moved.push_back(out.all.back());
     }
+    return out;
 }
 
 const Repository* Repositories::around_it(std::string_view name) const {
@@ -146,8 +161,8 @@ std::string Repositories::from_top(const Repository& r, std::string_view path) c
     return within.empty() ? std::string{path} : std::format("{}/{}", within, path);
 }
 
-std::vector<std::string> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const Theirs& theirs, const std::vector<Changed>& changes) {
-    if (!git || repositories.all.empty()) return {};
+std::expected<std::vector<std::string>, Problems> ignored_of(const std::optional<Git>& git, const Repositories& repositories, const Theirs& theirs, const std::vector<Changed>& changes) {
+    if (!git || repositories.all.empty()) return std::vector<std::string>{};
     std::map<const Repository*, std::vector<std::string>> by_repository;
     std::vector<std::string> files, made;
     for (const auto& c : changes) {
@@ -161,8 +176,11 @@ std::vector<std::string> ignored_of(const std::optional<Git>& git, const Reposit
             by_repository[r].push_back(std::string{*subos::below(std::format("{}/{}", repositories.top, c.path), r->at)});
     }
     std::set<std::string> ignored;
-    for (const auto& [r, paths] : by_repository)
-        for (const auto& path : ignored_by(*git, *r, theirs, paths)) ignored.insert(repositories.from_top(*r, path));
+    for (const auto& [r, paths] : by_repository) {
+        const auto some = ignored_by(*git, *r, theirs, paths);
+        if (!some) return std::unexpected(not_known(*r, some.error()));
+        for (const auto& path : *some) ignored.insert(repositories.from_top(*r, path));
+    }
     return left_out(files, ignored, made);
 }
 

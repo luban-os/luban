@@ -65,6 +65,17 @@ namespace {
 
 namespace os = mcpplibs::os;
 
+// Whether there is a link on the way from a directory to one beneath it.
+bool by_a_link(const std::string& top, const std::string& at) {
+    std::error_code       none;
+    std::filesystem::path name {top};
+    for (const auto part : subos::below(at, top).value_or("") | std::views::split('/')) {
+        name /= std::string_view{part};
+        if (std::filesystem::is_symlink(std::filesystem::symlink_status(name, none))) return true;
+    }
+    return false;
+}
+
 // Where git joins the project's, in a room.
 std::string joined_in(const Room& room) { return room.at() + "/joined"; }
 Handles handle_of(const Room& room) {
@@ -99,15 +110,22 @@ Problems clashes(const Json& conflicts, bool settled) {
 
 std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, const Taking& how, const Agree<Offer>& agree) {
     constexpr std::string_view kNothing = "nothing was taken", kNotAll = "not everything was taken";
-    const auto no = [](std::string_view what, Problems reasons) { return std::unexpected(Refused{what, std::move(reasons)}); };
     const auto of = subject(outside, run);
-    if (!of) return no(kNothing, of.error());
+    if (!of) return std::unexpected(Refused{kNothing, of.error()});
+    const auto no = [&](std::string_view what, Problems reasons) {
+        // Whatever could not be found out: where somebody else has decided about it meanwhile the branch is gone, and that is why.
+        if (const auto now = what == kNothing ? subject(outside, run) : of; now && now->record.outcome != Outcome::undecided)
+            reasons = {{std::format("run {}", run), std::format("had changes, which were {}", name_of(now->record.outcome)), {}}};
+        return std::unexpected(Refused{what, std::move(reasons)});
+    };
     const auto met = outside.ask("meet", {{"run", run}}, {}, nullptr, kLong);
     if (!met) return no(kNothing, met.error());
     const auto git    = Git::found();
     const auto theirs = theirs_of(run);
     const auto come   = read_changes(met->value("come", Json::array()));
-    const Repositories repositories {met->value("repositories", Json::array()), *of, git, theirs, how.ignored};
+    const auto found  = Repositories::of_a_run(met->value("repositories", Json::array()), *of, git, theirs, how.ignored);
+    if (!found) return no(kNothing, found.error());
+    const auto& repositories = *found;
 
     // What git brings is found out first: it may not join.
     const Room room(outside.home() ? outside.home()->taking(run) : os::dirs::temp() / "luban-taking");
@@ -124,6 +142,11 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     if (!moved.empty() && !git)
         return no(kNothing, {{std::format("run {}", run), "committed something, and git, which brings that, is not on the path", {}}});
     for (const auto& r : moved) {
+        // Made where a link is at its name, it would lie wherever that leads.
+        if (r.anew && by_a_link(of->where(of->at), r.here)) {
+            why.push_back({r.here, "is a link here, or lies beneath one, and the run made a repository there", std::format("its files without the commits: luban take --files {}", run)});
+            continue;
+        }
         const auto within = r.anew ? std::format("{}/new-{}", room.at(), joinings.size()) : r.at == of->at ? joined_in(room) : std::format("{}/{}", joined_in(room), *subos::below(r.at, of->at));
         auto joined = join(*git, r, run, theirs, within);
         if (joined) joinings.push_back(std::move(*joined));
@@ -161,12 +184,30 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     std::vector<std::string> ours, made, elsewhere;
     for (const auto& r : repositories.all)
         if (!r.anew) ours.push_back(repositories.from_top(r, ".git"));
-    const auto ignored = how.ignored ? std::vector<std::string>{} : ignored_of(git, repositories, theirs, come);
+    // What cannot be read on the branch may be what was written there, and goes with it.
+    std::vector<std::string> shut;
+    auto                     asked = come;
+    for (const auto& l : met->value("left", Json::array()))
+        if (l.value("why", std::string{}) == "unreadable") asked.push_back({.path = shut.emplace_back(l.value("path", std::string{})), .what = "changed", .link = {}, .text = {}});
+    const auto known = how.ignored ? std::expected<std::vector<std::string>, Problems>{std::vector<std::string>{}} : ignored_of(git, repositories, theirs, asked);
+    if (!known) return clear(), no(kNothing, known.error());
+    const auto& ignored = *known;
+    for (const auto& path : shut)
+        if (!how.mine && !among(path, ignored)) why.push_back({path, "cannot be read on the run's branch: the run closed it, or another program has it open", {}});
+    if (!why.empty()) {
+        why.back().help = "--mine keeps these as they are here, and takes the rest; or take it again once they can be read";
+        return clear(), no(kNothing, why);
+    }
     for (const auto& c : come) {
         if (c.path != ".git" && !c.path.ends_with("/.git")) continue;
         ours.push_back(c.path);
         if (!c.directory && c.what == "added" && !among(c.path, ignored)) elsewhere.push_back(c.path.substr(0, c.path.size() - 5));
     }
+    // Another system may take it for one.
+    std::set<std::string> spelled;
+    for (const auto& c : come)
+        if (const auto name = spelled_as_a_repository(c.path); !name.empty() && c.what != "removed") spelled.emplace(name);
+    ours.append_range(spelled);
     ours.append_range(ignored);
     for (const auto& j : joinings) {
         for (const auto& f : j.ours) ours.push_back(repositories.from_top(j.repository, f));
@@ -196,6 +237,7 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     for (const auto& n : met->value("notes", Json::array()))
         if (const auto path = n.value("path", std::string{}); !among(path, ignored)) offer.notes.push_back(std::format("{} {}", path, n.value("what", std::string{})));
     offer.notes.append_range(told_of_links(come, ignored));
+    for (const auto& name : spelled) offer.notes.push_back(std::format("{} is a repository's directory on some systems, and does not come", name));
     // By repository: whether another branch is checked out in it than the run began on, and what was in no commit here.
     std::map<const Repository*, std::map<std::string, bool>> by_repository;
     for (const auto& c : offer.changes)
@@ -217,12 +259,16 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
             for (auto& n : names) n = repositories.from_top(r, n);
             if (!names.empty()) offer.notes.push_back(std::format("{}: {}", some_of(names), what));
         };
-        const auto [committed, taken_back, removed] = uncommitted(*git, r, theirs, joining == joinings.end() ? nullptr : &*joining, files == by_repository.end() ? std::map<std::string, bool>{} : files->second);
+        const auto open = uncommitted(*git, r, theirs, joining == joinings.end() ? nullptr : &*joining, files == by_repository.end() ? std::map<std::string, bool>{} : files->second);
+        if (!open) return clear(), no(kNothing, {{r.at, std::format("what is in no commit is not known: {}", open.error()), {}}});
+        const auto& [committed, taken_back, removed] = *open;
         told(committed, "what was not committed here is in the run's commits");
         told(taken_back, "what was not committed here was taken back by the run");
         told(removed, removed.size() == 1 ? "is in no commit, and the run removed it" : "are in no commit, and the run removed them");
     }
     for (const auto& at : elsewhere) offer.notes.push_back(std::format("{} is a submodule or another working tree, whose repository lies elsewhere: git submodule update --init", at));
+    std::map<const Joining*, std::size_t> said;    // what git says once it has moved the names comes after these
+    for (const auto& j : joinings) offer.notes.append_range(j.notes), said.emplace(&j, j.notes.size());
     if (offer.anything && agree) {
         const auto word = agree(offer);
         if (!word) return clear(), no(kNothing, word.error());
@@ -244,7 +290,7 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     if (!why.empty()) return no(kNotAll, why);
     if (const auto word = outside.ask("decide", {{"run", run}, {"outcome", name_of(Outcome::taken)}}, {}, nullptr, kLong); !word)
         return no("everything was taken, and that could not be written down", word.error());
-    for (const auto& j : joinings) offer.notes.append_range(j.notes);
+    for (const auto& j : joinings) offer.notes.append_range(j.notes | std::views::drop(said.at(&j)));
     return out;
 }
 

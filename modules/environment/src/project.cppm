@@ -25,6 +25,9 @@ std::optional<std::string> named_in(std::string_view git_file, std::string_view 
 
 // Whether a path is a repository's own: a `.git`, or what is in one.
 bool of_a_repository(std::string_view path);
+// The path to a name that is a `.git` on some systems, and is spelled otherwise: with capitals, as Windows' short name, with signs
+// macOS passes over. Empty: there is none in it.
+std::string_view spelled_as_a_repository(std::string_view path);
 
 // A project may have come with its repository, whose hooks and settings name programs for git to start. Luban starts git with these
 // words before its own, by which it runs no hook, and asks no program what has changed or who signed.
@@ -136,6 +139,30 @@ subos::Problem unknown_to(const std::string& shared, const std::string& own, con
 
 bool of_a_repository(std::string_view path) {
     return path == ".git" || path.starts_with(".git/") || path.ends_with("/.git") || path.contains("/.git/");
+}
+
+std::string_view spelled_as_a_repository(std::string_view path) {
+    // Signs of no width, by their bytes: those HFS+ leaves out where it compares names.
+    const auto passed_over = [](std::string_view at) {
+        const auto last = at.size() > 2 ? static_cast<unsigned char>(at[2]) : 0u;
+        return (at.starts_with("\xe2\x80") && ((last >= 0x8c && last <= 0x8f) || (last >= 0xaa && last <= 0xae)))
+            || (at.starts_with("\xe2\x81") && last >= 0xaa && last <= 0xaf) || at.starts_with("\xef\xbb\xbf");
+    };
+    for (std::size_t from = 0; from < path.size();) {
+        const auto  end  = std::min(path.find('/', from), path.size());
+        const auto  part = path.substr(from, end - from);
+        std::string name;
+        for (std::size_t i = 0; i < part.size();) {
+            if (passed_over(part.substr(i))) i += 3;
+            else name += part[i++];
+        }
+        // What NTFS does not have at the end of a name, and what names another part of the same file there.
+        name.resize(std::min(name.find(':'), name.size()));
+        while (name.ends_with(' ') || name.ends_with('.')) name.pop_back();
+        if (part != ".git" && (is_called(name, ".git") || is_called(name, "git~1"))) return path.substr(0, end);
+        from = end + 1;
+    }
+    return {};
 }
 
 std::optional<std::string> named_in(std::string_view git_file, std::string_view directory) {

@@ -43,9 +43,13 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
     const auto git = Git::found();
     const auto& place = told->at("places").at(0);
     const auto theirs = theirs_of(run);
-    const Repositories repositories {told->value("repositories", Json::array()), *of, git, theirs, false};
+    const auto found   = Repositories::of_a_run(told->value("repositories", Json::array()), *of, git, theirs, false);
+    if (!found) return std::unexpected(Refused{kNotKnown, found.error()});
+    const auto& repositories = *found;
     const auto changes = read_changes(place.value("changes", Json::array()));
-    const auto ignored = ignored_of(git, repositories, theirs, changes);
+    const auto known   = ignored_of(git, repositories, theirs, changes);
+    if (!known) return std::unexpected(Refused{kNotKnown, known.error()});
+    const auto& ignored = *known;
 
     Diff out {.at = of->at, .repositories = repositories.all.size(), .left = place.value("left", Json::array())};
     auto& shown = out.files;
@@ -87,6 +91,7 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
 
     for (const auto& r : repositories.moved) {
         auto said = git ? commits_of(r, theirs, *git) : std::expected<Committed, std::string>{std::unexpected("git is not on the path")};
+        if (said && said->gone != 0) out.notes.push_back(std::format("the run gave the branch another history in {}: {} not in that any more", r.at, said->gone == 1 ? "1 commit it had is" : std::format("{} commits it had are", said->gone)));
         if (said) out.commits.push_back({r.at, r.anew, std::move(said->commits), std::move(said->stashes)});
         else out.unknown.push_back(std::format("the commits in {} are not known: {}", r.at, said.error()));
     }

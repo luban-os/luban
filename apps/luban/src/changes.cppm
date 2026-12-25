@@ -71,6 +71,7 @@ std::vector<std::string> lines_of_left(const Json& left) {
                                   why == "carried" ? "it holds what is a person's, and stays as it is here"
                                   : why == "read-only" ? "it was only to be read"
                                   : why == "hidden" ? "a file of that name was kept from the run"
+                                  : why == "unreadable" ? "it cannot be read on the run's branch, and what is here of it stays"
                                                     : "this system cannot hold it beside another name"));
     }
     return out;

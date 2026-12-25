@@ -128,17 +128,37 @@ UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"bra
         const auto before = p.files();
         ended_in_it(luban, run, round % 3, std::chrono::milliseconds{random() % 160});
         write(p.at / "between", "written between\n");
-        if (outcome(luban, run) == "undecided") {
-            const auto again = decide(luban, "take", run);
+        const auto left = outcome(luban, run);
+        Said again;
+        if (left == "undecided") {
+            again = decide(luban, "take", run);
             expect(eq(again.status, 0)) << round << ": " << again.err;
         }
-        expect(eq(p.said({"log", "-1", "--format=%s"}), "the run's") && fs::exists(p.at / "deep/11")) << round;
+        expect(eq(p.said({"log", "-1", "--format=%s"}), "the run's")) << round << ": it was " << left << "; " << again.out << again.err << luban.how_it_stands();
+        expect(fs::exists(p.at / "deep/11")) << round << ": it was " << left << "; " << again.out << again.err << luban.how_it_stands();
         const auto back = decide(luban, "take", run, {"--yes", "--undo"});
         expect(eq(back.status, 0)) << round << ": " << back.err;
         expect(eq(p.text("between"), "written between\n")) << round;
         fs::remove(p.at / "between");
         expect(p.files() == before) << round << "\n" << differs(before, p.files());
         expect(eq(p.said({"log", "-1", "--format=%s"}), "first") && eq(decide(luban, "drop", run).status, 0)) << round;
+    }
+}};
+
+// Of a repository the run made the second one finds what the first has made of it.
+UTest Taking__AnEndedOneFinishesARepository{"Taking.AnEndedOneFinishesARepository", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    std::mt19937 random {20261226};
+    for (int round = 0; round < 6; ++round) {
+        const auto at = luban.here / std::format("new-{}", round);
+        write(at / "file", "mine\n");
+        const auto run = works(luban, at, {"write", "made", "new\n", ";", "git", "init", "-q", ";", "git", "add", ".", ";", "git", "commit", "-q", "-m", "the run's"});
+        ended_in_it(luban, run, round % 3, std::chrono::milliseconds{random() % 160});
+        if (outcome(luban, run) == "undecided") {
+            const auto again = decide(luban, "take", run);
+            expect(eq(again.status, 0)) << round << ": " << again.err;
+        }
+        expect(eq(git(at, {"log", "--format=%s"}), "the run's") && eq(git(at, {"status", "--short"}), "") && fs::exists(at / "made")) << round;
     }
 }};
 
@@ -292,7 +312,7 @@ UTest Taking__NothingIsKeptOfAProjectThatIsGone{"Taking.NothingIsKeptOfAProjectT
     const std::string much(1 << 20, 'x');
     for (int i = 0; i < 4; ++i) write(gone.at / std::format("large-{}", i), std::format("{}{}", i, much));
     const auto run = works(luban, gone.at, {"write", "made", "new\n"});
-    expect(eq(decide(luban, "take", run).status, 0));
+    expect(eq(decide(luban, "drop", run).status, 0));
     const auto kept = [&] {
         // Another program works there meanwhile.
         const auto size = [](this auto&& self, const fs::path& at) -> std::uintmax_t {

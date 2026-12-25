@@ -67,7 +67,8 @@ struct Undo {
     };
     std::vector<Name> names;
     std::int64_t      until { 0 };    // milliseconds since 1970; 0: what was written is not all of it yet
-    // With what a second taking has moved, where the first was ended on its way: each from where it was at first.
+    // With what a second taking moves, where the first was ended on its way: what that had moved goes back to where it was before
+    // both, and what its person moved between the two to where they had it.
     void add(const std::vector<Name>& more);
 };
 
@@ -132,7 +133,9 @@ struct Record {
     // Whether something is still to become of its branches; and whether that is somebody's to say.
     bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
     bool waits() const { return undecided() && !decided_already(); }
-    bool can_be_undone(std::int64_t now) const { return outcome == Outcome::taken && undo && undo->until > now; }
+    // A taking of it was ended on its way, or failed there: some of it may be written.
+    bool half_taken() const { return outcome == Outcome::undecided && undo; }
+    bool can_be_undone(std::int64_t now) const { return half_taken() || (outcome == Outcome::taken && undo && undo->until > now); }
     // What becomes of them where nobody has to say so: none could be made, or all of them were to be forgotten.
     std::optional<Outcome> decided_already() const;
     // Changes the state, and says whether that may happen to it now.
@@ -250,10 +253,20 @@ private:
 }  // namespace
 
 void Undo::add(const std::vector<Name>& more) {
+    const auto known = [&](const Name& one) {
+        return std::ranges::find_if(names, [&](const Name& n) { return n.at == one.at && n.name == one.name && (n.name != "refs/stash" || n.to == one.to); });
+    };
+    // Where the first one moved nothing, what was staged then is not what goes back either.
+    std::set<std::string> begun;
+    for (const auto& one : more)
+        if (const auto was = known(one); was != names.end() && !was->to.empty() && was->to == one.from) begun.insert(one.at);
     for (const auto& one : more) {
-        const auto same = std::ranges::find_if(names, [&](const Name& n) { return n.at == one.at && n.name == one.name && (n.name != "refs/stash" || n.to == one.to); });
-        if (same == names.end()) names.push_back(one);
-        else same->to = one.to;
+        const auto was = known(one);
+        if (was == names.end()) names.push_back(one);
+        else {
+            if (one.name.starts_with("refs/") || one.name == "HEAD" ? was->to != one.from : !begun.contains(one.at)) was->from = one.from;
+            was->to = one.to;
+        }
     }
 }
 

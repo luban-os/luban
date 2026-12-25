@@ -158,6 +158,8 @@ constexpr std::string_view kKept[] = {
     "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
     "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", kPrograms,
     kCardAt, "VK_DRIVER_FILES",    // the graphics cards' provider, and where that looks for their drivers
+    // How this person reaches other hosts: packages a run asks for are fetched outside of it.
+    "https_proxy", "http_proxy", "all_proxy", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
     "USERNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir",
     "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles"};
 
