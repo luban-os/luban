@@ -13,6 +13,9 @@ export namespace luban {
 inline constexpr std::string_view kProject = "project";
 // A place whose source begins so is read as the host has it, and what is written there goes with the run.
 inline constexpr std::string_view kApart = "apart:";
+// What an environment that gives only what it names is laid over: the directories programs of the host need, and the person's
+// tools; nothing; or, by any other word, the system of that name (luban.environment.systems).
+inline constexpr std::string_view kBaseHost = "host", kBaseNone = "none";
 
 struct Wants {
     std::vector<subos::Place> places;          // without a source: the host's directory of the same name
@@ -29,8 +32,11 @@ void add(Wants& to, const Wants& more);
 struct Definition {
     subos::Environment environment;    // without places
     Wants              wants;
-    bool               system { true };    // the directories programs of the host need, and the person's tools
-    std::string        like;               // the preset it begins with
+    std::string        base { kBaseHost };
+    std::string        like;                  // the preset it begins with
+
+    // The system it is laid over, where it is one.
+    std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
 };
 
 // `files`, `connect`, `tools`, `devices`, `variables` and `copies` of a table.
@@ -45,6 +51,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
 
 module :private;
 
+import luban.subos.core.path;
 import luban.subos.core.preset;
 
 namespace luban {
@@ -111,9 +118,12 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
     {
         auto has = file.table("has");
         out.wants = read_wants(has);
-        static constexpr std::string_view kernels[] = {"outer", "linux"}, bases[] = {"host", "none"};
+        static constexpr std::string_view kernels[] = {"outer", "linux"};
         if (const auto k = has.one_of("kernel", kernels)) e.kernel = *k == 0 ? Kernel::outer : Kernel::own_linux;
-        if (const auto b = has.one_of("base", bases)) out.system = *b == 0;
+        if (auto base = has.word("base")) {
+            if (base->empty() || !plain_path(*base) || base->contains('/')) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
+            else out.base = std::move(*base);
+        }
     }
     {
         auto bounds = file.table("bounds");
@@ -150,6 +160,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     const auto say = [&](std::string_view kind, std::vector<std::string> what) {
         if (!what.empty()) out.emplace_back(kind, std::move(what));
     };
+    if (const auto system = d.system()) say("is in the system", {*system});
     say("writes", std::move(written));
     say("reads", std::move(read));
     if (like && like->network != subos::Network::all) say("connects to", w.every_host ? std::vector<std::string>{"all"} : w.hosts);

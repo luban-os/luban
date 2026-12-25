@@ -30,8 +30,6 @@ public:
 
     // `xim:git`, or `xim:git@2.53.0`; without a version, the newest there is. Else what is wrong, and what brings it.
     std::expected<Package, subos::Problem> package(std::string_view name) const;
-    // Whether a system of this name was made there, as `luban new` does.
-    bool system(const std::string& name) const;
 
 private:
     const Json& written() const;    // what is known of each program by its name
@@ -219,11 +217,6 @@ void by_record(const Program& p, const fs::path& bin, const std::string& loader,
 Installed Installed::of(const std::string& person_home) {
     const auto said = mcpplibs::os::env::get("XLINGS_HOME");
     return Installed{said && !said->empty() ? beneath(*said, "/") : person_home + "/.xlings"};
-}
-
-bool Installed::system(const std::string& name) const {
-    std::error_code none;
-    return !name.empty() && fs::is_directory(fs::path{directory_} / "subos" / name, none);
 }
 
 const Json& Installed::written() const {

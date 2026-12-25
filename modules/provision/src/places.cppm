@@ -96,6 +96,7 @@ module :private;
 
 import luban.home.programs;
 import luban.environment.project;
+import luban.environment.catalog;
 import luban.environment.contents;
 import luban.subos.core.path;
 import luban.xfs.files;
@@ -232,6 +233,28 @@ fs::path empty_place(const Home& home, const Covers& covers, const subos::Place&
     return covers.room / name;
 }
 
+// The person's system that is of this name, as it is now.
+std::optional<System> system_named(const Home& home, const std::string& name) {
+    if (name.empty()) return std::nullopt;
+    auto system = System::named(Installed::of(home.person_home).directory(), name);
+    return system ? std::optional{std::move(*system)} : std::nullopt;
+}
+
+// A directory of a system's. Its own files stay as they are left where the environment keeps what is changed; else what is
+// written goes with the run.
+Handle of_a_system(const Home& home, const Record& record, const System& system, const subos::Place& place) {
+    const auto directory = system.here(place.at);
+    return place.write && record.environment.changes != subos::Changes::keep ? apart(home, record, directory) : open_directory(directory);
+}
+
+// What its programs ask the host's names of is what the host asks.
+void begin_system(const Record& record, const System& system) {
+    if (record.environment.network != subos::Network::all) return;
+    const auto names = read_file("/etc/resolv.conf");
+    const auto file  = system.here("/etc/resolv.conf");
+    if (names && *names && read_file(file).value_or(std::nullopt) != *names) static_cast<void>(write_file(file, **names));
+}
+
 // One that was not brought.
 Handle open_here(const Home& home, const Record& record, const Covers& covers, const subos::Place& place, Problems& notes) {
     if (source(place, kEmpty)) {
@@ -338,6 +361,10 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
     begin_tools(home, record);
     if (record.environment.places.empty()) return Places{};
     begin_home(home, record);
+    const auto in     = system_in(record.environment);
+    const auto system = system_named(home, in);
+    if (!in.empty() && !system) return refused(std::format("the system {}", in), "is not there any more");
+    if (system) begin_system(record, *system);
     if (auto wrong = make_room(home, record); !wrong.empty()) return std::unexpected(std::move(wrong));
     Handles brought;
     auto places = given_by(manager.ask("files", {{"run", record.id}}, {}, &brought, kLong), brought);
@@ -347,10 +374,18 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
     Problems wrong;
     for (const auto& p : record.environment.places) {
         if (has(*places, p.at)) continue;
-        auto directory = open_here(home, record, covers_of(home, record), p, places->notes);
+        auto directory = p.from.starts_with(kOfSystem) ? system ? of_a_system(home, record, *system, p) : Handle{} : open_here(home, record, covers_of(home, record), p, places->notes);
         if (directory.valid()) places->held.push_back({p.at, std::move(directory), {}});
         else if (const auto word = source(p, kOwn)) wrong.push_back(stands_in_the_way(p.at, own_place(home, record, *word)));
         else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
+    }
+    if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    // In what is a system's own, a directory that has a place over it is made by the name the run has for it.
+    for (const auto& p : record.environment.places) {
+        const auto* above = around(record.environment.places, p);
+        if (!above || !above->from.starts_with(kOfSystem) || !above->write) continue;
+        const auto it = std::ranges::find(places->held, above->at, &Places::Held::at);
+        if (!beneath(it->directory, *subos::below(p.at, above->at), true).valid()) wrong.push_back(stands_in_the_way(p.at, system->here(p.at)));
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
     return places;
@@ -372,7 +407,13 @@ subos::Environment to_read(const Record& record) {
     // Its branches, and of an environment that gives only what it names, what programs of the system need.
     const auto stays = [&](const subos::Place& p) { return p.from.starts_with(kBranched) || (only_named && p.from.starts_with(kHost) && !p.write); };
     std::vector<subos::Place> places;
+    // A system's programs are not asked: git is this one's, and has what it needs of the host.
+    const bool in_a_system = !system_in(record.environment).empty();
+    if (in_a_system)
+        for (const auto& at : known().system)
+            if (std::error_code none; fs::is_directory(at, none)) places.push_back({.at = at, .from = std::string{kHost} + at});
     for (auto p : record.environment.places) {
+        if (in_a_system && !p.from.starts_with(kBranched)) continue;
         const bool inside = std::ranges::any_of(record.environment.places, [&](const auto& q) { return stays(q) && within(p, q); });
         // Where there is more than what is named, every cover covers something. Elsewhere what lies within a place
         // that stays is what a program of the run finds there, instead of what that place holds: a directory of the

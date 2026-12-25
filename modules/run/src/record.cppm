@@ -122,6 +122,11 @@ struct Record {
 // machine, which has no network of this system's.
 bool by_a_proxy(const subos::Environment& environment);
 
+// The source of the places a system of the person's is made of: `system:box/usr` is what its programs find at `/usr`.
+inline constexpr std::string_view kOfSystem = "system:";
+// The system that is the root of an environment; empty where it is none.
+std::string system_in(const subos::Environment& environment);
+
 // Its beginning in at most so many bytes, cut between letters; and in one line, with what says that there is more.
 std::string_view begin_of(std::string_view text, std::size_t most);
 std::string      in_short(std::string_view text, std::size_t most);
@@ -228,6 +233,12 @@ Started started_through(std::span<const Through> through, const std::string& pat
     out.arguments.push_back(path);
     out.arguments.append_range(arguments | std::views::drop(1));
     return out;
+}
+
+std::string system_in(const subos::Environment& environment) {
+    const auto it = std::ranges::find(environment.places, std::string_view{"/"}, &subos::Place::at);
+    if (it == environment.places.end() || !it->from.starts_with(kOfSystem)) return {};
+    return it->from.substr(kOfSystem.size());
 }
 
 bool by_a_proxy(const subos::Environment& e) {

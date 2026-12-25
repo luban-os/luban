@@ -23,6 +23,7 @@ import luban.home;
 import luban.ipc.protocol;
 import luban.ipc.streams;
 import luban.environment.packages;
+import luban.environment.systems;
 import luban.provision.places;
 import luban.home.programs;
 import luban.home.version;
@@ -92,6 +93,14 @@ std::expected<Text, int> text_of(const std::string& name) {
     return Text{name, std::move(**text)};
 }
 
+// Whether an environment that is named is a system of the person's, and by no other word.
+bool of_the_systems(const std::string& in) {
+    const auto home = Home::of_this_person();
+    if (in.starts_with(kOfSystem)) return true;
+    std::error_code none;
+    return home && !subos::preset(in) && !std::filesystem::exists(home->environments() / (in + ".toml"), none) && System::there(Installed::of(home->person_home).directory(), in);
+}
+
 std::expected<Wanted, int> wanted(const Typed& t) {
     Request r {.path = {}, .arguments = t.words, .work = here(), .finds = finds_in(os::env::variables()), .person = persons_name(), .line = {}, .file = {}, .environment = {}};
     if (t.has("--branch")) r.line.files = "branch";
@@ -99,6 +108,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     if (t.has("--agent")) r.line.agent = true;
     r.line.as = t.value("--as");
     if (t.has("--detach")) r.line.detached = true;
+    if (t.has("--temp")) r.line.temp = true;
     r.beside = t.has("--beside");
     for (const auto& [name, value] : t.options)
         if (name == "--may") r.may.push_back(value);
@@ -130,13 +140,14 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         r.definition = Text{is->at("file").get<std::string>(), is->at("description").get<std::string>()};
         r.otherwise  = is->value("otherwise", std::string{});
     }
-    if (r.arguments.empty()) return std::unexpected(unread("which program is to run is not said"));
+    // Without one, whoever names a system is at its shell.
+    if (r.arguments.empty() && !(r.line.in && of_the_systems(*r.line.in))) return std::unexpected(unread("which program is to run is not said"));
     // Asked for and written down as text, the program would be given something else than was typed.
     for (std::size_t i = 0; i < r.arguments.size(); ++i)
         if (!is_text(r.arguments[i])) return std::unexpected(unread(std::format("word {} of the program is no text (UTF-8), and would not reach it as it is", i + 1)));
     if (!is_text(r.work)) return std::unexpected(unread("the name of the directory this starts in is no text (UTF-8)"));
     // One that is not found here may be of the environment's tools.
-    r.path = program_file(r.arguments.front()).value_or("");
+    if (!r.arguments.empty()) r.path = program_file(r.arguments.front()).value_or("");
     if (!r.path.empty()) {
         const auto home = Home::of_this_person();
         auto       by   = through_here(r.path, home ? std::optional{*home} : std::nullopt);
@@ -154,7 +165,8 @@ std::vector<std::string> variables() { return os::env::variables(); }
 // Why nothing was started, and the status: that of a question, or a shell's own for a program that is nowhere.
 int not_started(const Problems& why, const Wanted& w, bool json) {
     const auto status = refuse("nothing was started", why, json);
-    return status == kAsked ? kAsked : w.request.path.empty() ? kNotFound : kFailed;
+    const bool nowhere = w.request.path.empty() && !w.request.arguments.empty() && std::ranges::contains(why, w.request.arguments.front(), &subos::Problem::where);
+    return status == kAsked ? kAsked : nowhere ? kNotFound : kFailed;
 }
 
 // This program is the supervisor of a run it asked for in another: what it was told, and where that luban is at home.
@@ -229,6 +241,11 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     const auto at = [&](std::string_view name) { return std::format("run/{}/{}", *run, name); };
     const auto direct = started_through(w.request.through, w.request.path, w.request.arguments);
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
+    // In a system a program is that system's, which is found by its name there; and a directory it does not have is none to start in.
+    if (!system_in(record->environment).empty()) {
+        if (!direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
+        if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = "";
+    }
     // A program in a machine has its streams carried to it: at a terminal it is given one of its own there, and what is
     // typed goes to it as it is.
     const bool in_a_machine = record->environment.kernel != subos::Kernel::outer;
@@ -553,7 +570,7 @@ int prepare(const Typed& t) {
 }
 
 // The commands for systems, a Linux of one's own with its packages (docs/12-systems.md), which are luban-native's.
-constexpr std::array<std::string_view, 17> kOfSystems {"new", "enter", "ls", "search", "status", "config", "history", "upgrade", "rollback",
+constexpr std::array<std::string_view, 16> kOfSystems {"new", "ls", "search", "status", "config", "history", "upgrade", "rollback",
                                                        "export", "import", "write", "rm", "boot", "logs", "display", "interface"};
 bool is_of_systems(std::string_view word) { return std::ranges::contains(kOfSystems, word); }
 
@@ -578,16 +595,61 @@ int begin() {
     return 0;
 }
 
-// Of the commands both have, whether this is the other's: `luban stop <name>` ends the sessions of a system, where
+// Of the commands both have, whether this is about a system: `luban stop <name>` ends what runs there, where
 // `luban stop <number>` ends a run, and `luban run <name> [options] -- <command>` runs one in a system. Where a program
 // has the name too, it is the system's if there is that system; `luban run -- <name>` always means the program.
 bool of_a_system(std::string_view command, std::span<const std::string> rest) {
+    if (command == "enter") return true;
     if (command == "stop") return std::ranges::none_of(rest, [](const auto& w) { return number(w).has_value() || w == "--help" || w == "-h" || w == "--all"; });
     if (command != "run" || !std::ranges::contains(rest, "--")) return false;
     const auto& first = rest.front();
     if (first.starts_with('-') || plain(first).contains('/')) return false;
     const auto home = Home::of_this_person();
-    return (home && Installed::of(home->person_home).system(first)) || !program_file(first);
+    return (home && System::there(Installed::of(home->person_home).directory(), first)) || !program_file(first);
+}
+
+// Such a command as one of a run: `luban run --in system:<name> -- <command>`. Nothing where luban-native still answers it: what
+// is no system by its name (an image in a file), what somebody has settled of it that a run does not hold to, options a run
+// has not, and a desktop, which it opens.
+std::optional<Typed> in_a_system(std::span<const std::string> rest) {
+    const auto& command = rest.front();
+    const auto  before  = rest.subspan(1, static_cast<std::size_t>(std::ranges::find(rest, "--") - rest.begin()) - 1);
+    const auto  named   = std::ranges::find_if(before, [](const auto& w) { return !w.starts_with('-'); });
+    const auto  home    = Home::of_this_person();
+    if (!home || named == before.end()) return std::nullopt;
+    const auto system = System::named(Installed::of(home->person_home).directory(), *named);
+    const auto can    = subos::abilities();
+    if (!system || !system->settled().empty() || !can.names || !can.confines || (command == "enter" && system->has_a_desktop())) return std::nullopt;
+
+    std::vector<std::string> words {"run", "--in", std::string{kOfSystem} + *named};
+    for (const auto& w : before)
+        if (&w != &*named) words.push_back(w);
+    words.append_range(rest.subspan(1 + before.size()));
+    auto t = read_line(words);
+    return t ? std::optional{std::move(*t)} : std::nullopt;
+}
+
+// `luban stop <name>`: every run there, with all it asked for; nothing where there is none.
+std::optional<int> stop_in(std::span<const std::string> rest) {
+    const auto name = std::ranges::find_if(rest.subspan(1), [](const auto& w) { return !w.starts_with('-'); });
+    auto outside = Outside::here();
+    if (!outside || name == rest.end()) return std::nullopt;
+    const auto all = outside->ask("list", {{"all", false}});
+    if (!all) return std::nullopt;
+    std::size_t ended = 0;
+    const bool  json  = std::ranges::contains(rest, "--json");
+    for (const auto& one : *all) {
+        const auto r = read_record(one);
+        if (!r || system_in(r->environment) != *name) continue;
+        Json with {{"run", r->id}};
+        if (std::ranges::contains(rest, "--now")) with["grace"] = 0;
+        if (const auto done = outside->ask("stop", with); !done && done.error().front().what != "has ended") return refuse("not everything has ended", done.error(), json);
+        ++ended;
+    }
+    if (ended == 0) return std::nullopt;
+    if (json) std::println("{}", Json{{"stopped", ended}}.dump());
+    else std::println("{} ended in {}", ended, *name);
+    return 0;
 }
 
 }  // namespace
@@ -624,7 +686,18 @@ int luban(std::vector<std::string> words) {
         return begin();
     }
     const auto name = words[at];
-    if (is_of_systems(name) || (is_command(name) && of_a_system(name, std::span{words}.subspan(at + 1)))) return hand_on(words);
+    if (is_of_systems(name)) return hand_on(words);
+    if (is_command(name) && of_a_system(name, std::span{words}.subspan(at + 1))) {
+        auto rest = std::vector<std::string>{words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
+        const bool asks = std::ranges::contains(rest | std::views::take_while([](const auto& w) { return w != "--"; }), "--help");
+        if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
+        if (name == "stop" && !asks) {
+            if (const auto status = stop_in(rest)) return *status;
+            if (!native()) return misunderstood("nothing runs there", "stop"), kNo;
+        }
+        if (const auto t = name != "stop" && !asks ? in_a_system(rest) : std::nullopt) return run(*t);
+        if (name != "enter" || !asks) return hand_on(words);
+    }
 
     // Of a word before the command that is not looked at nobody would know.
     if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())

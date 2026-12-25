@@ -92,6 +92,12 @@ RUN-KNOWN
 # way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
 RUN-CONFINED
 
+# a run may be in a system of the person's, a root of its own that `luban new` made: it finds what programs of that system find,
+# with the packages of the generation in effect, and of the host the project alone, unless the system has something at that
+# name; it is somebody there, with a home; what it writes stays, or goes with it where that is said; no other system is seen,
+# and nobody who was not given it comes into one by asking
+RUN-SYSTEM
+
 # a device is there for a run whose environment names it and for no other: each program that uses it has a provider of its
 # own outside of the run, which ends with it; what nobody gives is said before anything starts
 RUN-DEVICES

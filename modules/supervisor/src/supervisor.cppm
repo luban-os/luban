@@ -47,6 +47,7 @@ import luban.provision.places;
 import luban.home.programs;
 import luban.provision.proxy;
 import luban.run.table;
+import luban.environment.contents;
 import luban.environment.launch;
 import luban.run.usage;
 import luban.provision.variables;
@@ -216,8 +217,9 @@ std::vector<std::string> with_tools(std::vector<std::string> variables, const st
 Started start(const Home& home, Outside& manager, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes,
               std::map<std::string, std::string>& elsewhere, std::shared_ptr<Machine>& machine) {
     const auto with_the_cache = [&](std::vector<std::string> told_of) {
-        if (const auto cache = loaders_cache(home.person_home); std::ranges::contains(record.environment.places, cache, &subos::Place::at))
-            told_of.push_back(std::format("{}={}", kLoadersCache, cache));
+        const auto cache = loaders_cache(home.person_home);
+        if (const auto at = name_in(record.environment, cache); std::ranges::contains(record.environment.places, at, &subos::Place::at))
+            told_of.push_back(std::format("{}={}", kLoadersCache, at));
         return told_of;
     };
     // What was kept back is said.
@@ -251,6 +253,7 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     if (only_named(record)) {
         // The luban there is the first program, and starts the run's.
         program.arguments = command_of(Part::init, first_words(record));
+        for (auto& file : program.arguments | std::views::take(command_of(Part::init).size())) file = name_in(record.environment, file);
         program.path      = program.arguments.front();
         program.variables = with_the_cache(tell(std::move(program.variables)));
     }
@@ -394,7 +397,8 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     if (const auto may = manager.ask("try", which); !may) return refuse(kFailed, may.error());
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
     const auto proxies = proxies_of(variables);
-    variables.push_back(std::format("{}={}", kOutside, home.door(record.id).string()));
+    const auto door = door_of(record.environment);
+    variables.push_back(std::format("{}={}", kOutside, door.empty() ? home.door(record.id).string() : door));
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.
     if (!record.branches.empty())
         if (const auto much = manager.ask("look", which, {}, nullptr, kLong); much)
@@ -537,7 +541,9 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             const auto told = summary_of(**changes);
             if (told.files != 0 || !told.commits) found["changed"] = std::vector{told.files};
             found["nothing"] = told.files == 0 && !told.commits;
-            if (told.files != 0 || told.commits)
+            if ((told.files != 0 || told.commits) && record.environment.changes == subos::Changes::discard)
+                std::println(std::cerr, "luban: run {} changed {} on its branch, which is gone with it", record.id, told.text);
+            else if (told.files != 0 || told.commits)
                 std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);
             else if (!told.kept.empty())
                 std::println(std::cerr, "luban: run {} changed {}, and nothing else: that is a person's, is never taken, and is here as it was", record.id,

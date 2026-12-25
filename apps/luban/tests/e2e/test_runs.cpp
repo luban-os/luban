@@ -392,7 +392,7 @@ UTest Run__TheCommandsOfASystemStayWhatTheyWere{"Run.TheCommandsOfASystemStayWha
     // A program that is on the path is meant, or the system of its name where there is one.
     luban.more.emplace_back("XLINGS_HOME", luban::plain((luban.here / "xlings").string()));
     expect(eq(luban({"run", "git", "--version", "--"}).status, 0));
-    fs::create_directories(luban.here / "xlings" / "subos" / "git");
+    fs::create_directories(luban.here / "xlings" / "subos" / "git" / "rootfs");
     expect(eq(luban({"run", "git", "--version", "--"}).status, 126));
     expect(eq(luban({"run", "--", "git", "--version", "--"}).status, 0));
     expect(eq(luban({"run", "./box", "--", "sh"}).status, 127));

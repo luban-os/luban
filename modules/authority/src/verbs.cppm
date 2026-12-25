@@ -20,6 +20,7 @@ inline constexpr Verb kVerbs[] = {
     {"me",              openas::Effect::read,         "Who this is and for whom, where it is, what it may do, and what waits for it"},
     {"run.start",       openas::Effect::external,     "Run a program, and know it: what it starts, how it ends"},
     {"run.beside",      openas::Effect::external,     "Start a run beside the one that asks, with what its owner could give it"},
+    {"system.enter",    openas::Effect::external,     "Come into a system of yours: its shell, at home there or in the project this is asked for in"},
     {"run.list",        openas::Effect::read,         "What runs, who started it, and what it uses"},
     {"run.show",        openas::Effect::read,         "One thing, whole: a run by its number, agent/<name>, service/<name> or environment/<name>"},
     {"run.pause",       openas::Effect::reversible,   "Hold every program of a run still, and of those it asked for"},

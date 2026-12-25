@@ -14,8 +14,11 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
 
 module :private;
 
+import luban.environment.contents;
+import luban.home;
 import luban.home.finding;
 import luban.provision.proxy;
+import mcpplibs.os.env;
 
 namespace luban {
 
@@ -29,9 +32,32 @@ bool holds_a_key(std::string_view variable) {
                                [&](std::string_view part) { return name.contains(part); });
 }
 
+// A system has names and words of its own: of the person's variables those are passed that say what terminal they are at, how the
+// network is reached, and what is named.
+std::vector<std::string> as_in(const std::string& system, const Record& record, std::vector<std::string> variables) {
+    static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", "USER", kOutside, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
+    std::erase_if(variables, [&](const std::string& v) {
+        const auto name = v.substr(0, v.find('='));
+        return !std::ranges::contains(passed, name) && !std::ranges::contains(record.keys, name);
+    });
+    // The system's own luban is found first, where it has one.
+    auto       finds  = kFindsInSystem | std::views::join_with(':') | std::ranges::to<std::string>();
+    const auto loader = mcpplibs::os::env::loader();
+    if (const auto at = loader ? name_in(record.environment, plain(loader->parent_path().string())) : ""; at.starts_with(kLubansFiles)) finds += ":" + at;
+    variables.push_back("PATH=" + finds);
+    variables.push_back("PWD=" + record.work);
+    variables.push_back("LANG=C.UTF-8");
+    // As the files of a system read it: its prompt says where one is, and its xlings whose it is.
+    variables.push_back("LUBAN_KIND=sandbox");
+    variables.push_back(std::format("LUBAN_PERSIST={}", record.environment.changes == subos::Changes::keep ? "all" : "none"));
+    variables.push_back("XLINGS_ROOT_INSTANCE=" + system);
+    return variables;
+}
+
 }  // namespace
 
 std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes) {
+    if (const auto system = system_in(record.environment); !system.empty()) variables = as_in(system, record, std::move(variables));
     std::vector<std::string> kept_back;
     if (record.environment.network != subos::Network::all || by_a_proxy(record.environment)) variables = without_proxies(std::move(variables));
     std::erase_if(variables, [&](const std::string& v) {

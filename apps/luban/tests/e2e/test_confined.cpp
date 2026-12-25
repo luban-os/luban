@@ -204,7 +204,7 @@ UTest Confined__ADefinitionThatCannotBeMeantIsSaid{"Confined.ADefinitionThatCann
     for (const auto what : {"like (line 1)", "has.file (line 3)", "has.kernel (line 4)", "bounds.memory (line 6)"}) expect(wrong.err.contains(what)) << what << wrong.err;
     me.defines("gone", "[has]\nfiles = [{ at = \"~/nowhere\" }, { at = \"/\" }, { at = \"/x\", from = \"disk:x\" }]\n");
     const auto gone = me.does({"--in", "gone"}, {"where"});
-    expect(eq(gone.status, 125) && gone.err.contains("~/nowhere") && gone.err.contains("luban new") && gone.err.contains("disk:x")) << gone.err;
+    expect(eq(gone.status, 125) && gone.err.contains("~/nowhere") && gone.err.contains("luban ls") && gone.err.contains("disk:x")) << gone.err;
     expect(me.does({"--in", "none-such"}, {"where"}).err.contains("confined"));
 }};
 

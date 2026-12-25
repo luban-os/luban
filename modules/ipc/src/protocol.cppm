@@ -15,6 +15,8 @@ std::vector<std::string> first_words(const Record& record);
 inline constexpr std::string_view kInMachine = "machine";
 // `hosts`, reached by its proxy, and the devices of the environment, with commas between them; `none` where there are neither.
 inline constexpr std::string_view kHostsWord = "hosts";
+// Among them: that it is a system of the person's the program is in, which says who they are there.
+inline constexpr std::string_view kSystemWord = "system";
 std::string brought_word(const Record& record);
 std::vector<std::string> brought_in(std::string_view word);
 
@@ -51,6 +53,7 @@ std::string in_a_machine(std::string_view path) {
 std::string brought_word(const Record& r) {
     auto all = r.environment.devices;
     if (by_a_proxy(r.environment)) all.insert(all.begin(), std::string{kHostsWord});
+    if (!system_in(r.environment).empty()) all.push_back(std::string{kSystemWord});
     return all.empty() ? "none" : all | std::views::join_with(',') | std::ranges::to<std::string>();
 }
 

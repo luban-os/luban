@@ -51,7 +51,7 @@ life    = "agent"
 )toml", "work");
     expect(fatal(d.has_value())) << (d ? "" : d.error().front().where + d.error().front().what);
     const auto& e = d->environment;
-    expect(eq(e.name, "work") && !d->system);
+    expect(eq(e.name, "work") && eq(d->base, "none") && !d->system());
     expect(e.isolation == subos::Isolation::kernel && e.changes == subos::Changes::discard && e.life == subos::Life::agent);
     expect(eq(e.limits.memory_bytes.value_or(0), 2ull << 30) && eq(e.limits.processors.value_or(0), 3u) && e.limits.time == std::chrono::minutes{90});
     const Wants wants {
@@ -67,7 +67,7 @@ UTest Definition__AnEmptyOneIsWhatItIsLike{"Definition.AnEmptyOneIsWhatItIsLike"
     expect(fatal(d.has_value()));
     auto confined = *subos::preset("confined");
     confined.name = "mine";
-    expect(d->environment == confined && d->wants == Wants{} && d->system);
+    expect(d->environment == confined && d->wants == Wants{} && eq(d->base, "host") && !d->system());
     // One with a kernel of its own is on a machine: it need not be said twice.
     const auto linux = read_definition("[has]\nkernel = \"linux\"\n", "l");
     expect(fatal(linux.has_value()));
