@@ -24,6 +24,7 @@ module :private;
 import luban.service.versions.git_index;
 import luban.ipc.client;
 import luban.service.versions.hidden_files;
+import luban.service.versions.shared_look;
 import luban.provision.places;
 import luban.environment.project;
 import luban.run.record;
@@ -41,7 +42,9 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr auto kIdle = 5s;
+// What was read of a project and what was laid out of it for branches is there for the next one, which comes soon where agents
+// work: made again it is most of the wait for a branch of a large project.
+constexpr auto kIdle = 30s;
 
 // What a directory's history is called: for a person by its last name, and by a digest of all of it.
 std::string history_of(std::string_view at) {
@@ -125,7 +128,7 @@ private:
     std::expected<xfs::Version, Problems> with_carried(xfs::Scope& scope, const std::string& at, xfs::Version version, kal_dir from, RunId run);
     std::expected<Working, Problems>      working(RunId run, const std::string& at);
     std::expected<xfs::Version, Problems> began_with(xfs::Scope& scope, RunId run, const std::string& at);
-    std::expected<xfs::Version, Problems> recorded(xfs::Scope& scope, const std::string& at, std::string label, Json* notes);
+    std::expected<xfs::Version, Problems> recorded(xfs::Scope& scope, RunId run, const std::string& at, std::string label, Json* notes);
     std::expected<std::vector<xfs::Change>, Problems> changed(RunId run, const std::string& at, Json* into);
     Json repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come);
     Json        named(const std::string& at, const xfs::WorkingDirectory& work) const;
@@ -144,6 +147,7 @@ private:
     std::mutex opening_;    // a branch is opened once
     Turns      turns_;      // of the runs whose branches are made
     std::map<std::string, std::mutex>                 looking_;
+    Shared_look<xfs::Result<xfs::Recorded>>           looks_;     // at the directories persons have
     std::map<std::pair<RunId, std::string>, Working>  open_;
     std::map<std::pair<RunId, std::string>, std::map<std::string, xfs::Change, std::less<>>> last_;    // changes as they were told
     std::map<std::string, xfs::Directory>             laid_;
@@ -227,14 +231,18 @@ std::expected<xfs::Version, Problems> Versions::began_with(xfs::Scope& scope, Ru
 }
 
 // The directory a person has, as a version.
-std::expected<xfs::Version, Problems> Versions::recorded(xfs::Scope& scope, const std::string& at, std::string label, Json* notes) {
+std::expected<xfs::Version, Problems> Versions::recorded(xfs::Scope& scope, RunId run, const std::string& at, std::string label, Json* notes) {
+    const auto rules = hiding_.names_of(run) | std::views::join_with('\n') | std::ranges::to<std::string>();
     const auto from = named_directory(at);
     if (!from) return wrong(at, from.error());
-    const std::scoped_lock one{one_at_a_time(at)};
-    auto now = scope.record(from->get(), std::move(label));
+    // Many agents begin at once on one project: one look tells all of them who have the same rules.
+    const auto now = looks_.at(at + "\n" + rules, [&]() -> xfs::Result<xfs::Recorded> {
+        const std::scoped_lock one{one_at_a_time(at)};
+        return scope.record(from->get(), std::move(label));
+    });
     if (!now) return wrong(at, now.error());
     if (notes) *notes = to_json(now->notes);
-    return std::move(now->version);
+    return now->version;
 }
 
 // ── a run begins ─────────────────────────────────────────────────────
@@ -307,7 +315,7 @@ std::expected<Versions::Begin, Problems> Versions::begin_with(const Question& q,
         if (!scope) return wrong(p.at, scope.error());
         std::expected<xfs::Version, Problems> version = std::unexpected(Problems{});
         if (kept) version = *kept;
-        else if (!owner) version = recorded(*scope, p.at, std::format("before run {}", q.run), &out.notes);
+        else if (!owner) version = recorded(*scope, q.run, p.at, std::format("before run {}", q.run), &out.notes);
         else {
             const auto id = xfs::ContentId::parse(p.version);
             auto       of = id ? scope->version(*id) : xfs::Result<xfs::Version>{xfs::fail(xfs::Cause::invalid, "names no version")};
@@ -654,7 +662,7 @@ Answer Versions::meet(const Question& q, Handles&, Handles&) {
         if (!done) return wrong(at, done.error());
         ours = with_carried(*scope, at, std::move(done->version), (*own)->directory(), q.run);
     } else {
-        ours = recorded(*scope, at, std::format("before run {} was taken", q.run), nullptr);
+        ours = recorded(*scope, q.run, at, std::format("before run {} was taken", q.run), nullptr);
     }
     if (!ours) return std::unexpected(ours.error());
     const auto come = scope->compare(*from, theirs->version), mine = scope->compare(*from, *ours);

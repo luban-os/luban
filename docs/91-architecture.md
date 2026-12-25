@@ -79,7 +79,7 @@ two alone.
 |---|---|---|---|
 | `bus` | `doors/` | the bus (openbus): who is met by which name, and a door for each run | first, and as long as another is |
 | `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the supervisor of a run asked for elsewhere, and for each program that uses a device of its environment the provider of that | while there is a run |
-| `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 5 s after the last question |
+| `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 30 s after the last question |
 | `network` | `network/` | connections to the hosts an environment names | while they are used |
 | `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
