@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The program `mvm` as an ok image for each processor named, from luban-os/mvm at the commit mcpp.toml names
 # for luban.mvm, so that it is the one whose files this workspace lays out:
-#   tools/ci/mvm.sh <out> <processor>...     gives <out>/<processor>/programs/mvm.oke
+#   tools/ci/mvm.sh <out> <processor>...     gives <out>/<processor>/programs/mvm.oke, and in
+#   licenses/ beside it those of what is linked into it
 set -euo pipefail
 out="${1:?usage: mvm.sh <out> <processor>...}"; shift
 [ "$#" -gt 0 ] || { echo "usage: mvm.sh <out> <processor>..." >&2; exit 2; }
@@ -20,4 +21,5 @@ for arch in "$@"; do
   [ -n "$image" ] || { echo "::error::the build of mvm for $arch left no image"; exit 1; }
   mkdir -p "$out/$arch/programs"
   cp "$image" "$out/$arch/programs/mvm.oke"
+  python3 -I "$root/tools/ci/licenses.py" "$out/$arch/programs/licenses" "$work/mvm/mcpp.lock"
 done

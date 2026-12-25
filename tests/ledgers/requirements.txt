@@ -203,3 +203,7 @@ RUN-SKILLS
 # puts them back; ordinary code, digests and identifiers stay as they are. A file is given as it is unless whoever starts
 # the run names it: then a branch has marks in it, what is taken has the secrets again, and what is asked for has no more
 RUN-SECRETS
+
+# luban goes from a system when a person says so: they are told what of theirs goes with it, nothing goes while something
+# runs, and what is not luban's stays
+RUN-GONE

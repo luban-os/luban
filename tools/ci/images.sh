@@ -17,6 +17,8 @@ for arch in x86_64 aarch64; do
   for program in luban luban-init luban-service luban-agent; do cp "$(newest "$arch" "$program.oke")" "$out/$arch/programs/"; done
   ls -l "$out/$arch" "$out/$arch/programs"
 done
+# The licences of what is linked into them, which a package holds; mvm.sh adds those of its own.
+for arch in x86_64 aarch64; do python3 -I "$(dirname "$0")/licenses.py" "$out/$arch/programs/licenses" mcpp.lock; done
 bash "$(dirname "$0")/mvm.sh" "$out" x86_64 aarch64
 bash "$(dirname "$0")/machine.sh" "$out" x86_64 aarch64
 bash "$(dirname "$0")/draws.sh" "$out" x86_64

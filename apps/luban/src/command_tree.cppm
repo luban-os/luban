@@ -136,7 +136,7 @@ All made() {
                     {"rm", {"skill.remove", {name}, {{"--shared", "The system's"}}}}}}},
         {"sessions", {"sessions", {{"file", "One of them, whose end is shown"}}, {}, Level::More}},
         {"services", {"service.list", {}, {}, Level::More, {{"restart", {"service.restart", {name}}}}}},
-        {"setup", {"setup", {}, {{"--check", "Only say it"}, {"-y, --yes", "Without asking"}}, Level::More}},
+        {"setup", {"setup", {}, {{"--check", "Only say it"}, {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}, Level::More}},
     };
     All all {.tree = {.name = "luban", .description = "Programs and agents: what runs, for whom, and what it may do",
                       .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}, {"--version", "Which luban this is"}}},

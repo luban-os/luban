@@ -49,6 +49,8 @@ void as_it_is_now(subos::Environment& environment, const Places& places);
 
 // What a run had of its own, removed.
 void forget_own(const Home& home, RunId run);
+// All luban keeps there, whatever its files allow, and the home where nothing else is in it. Nobody works in it any more.
+std::expected<void, std::string> forget_all(const Home& home);
 
 // The directory of that name in the system; an invalid one where there is none that can be opened.
 Handle open_directory(const std::string& name);
@@ -484,6 +486,19 @@ std::optional<End> end_of(const std::string& directory, std::string_view path, s
 void forget_own(const Home& home, RunId run) {
     const auto at = home.run(run).string();
     if (const auto above = open_directory(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
+}
+
+std::expected<void, std::string> forget_all(const Home& home) {
+    const auto at = open_directory(plain(home.root.string()));
+    if (!at.valid()) return std::unexpected("it cannot be opened");
+    for (const auto name : kInHome)
+        if (const auto gone = xfs::remove_all(directory_of(at), name); !gone) return std::unexpected(gone.error().what);
+    std::error_code none;
+    std::string     left;
+    for (std::filesystem::directory_iterator it {home.root, none}, end; !none && it != end; it.increment(none)) left += (left.empty() ? "" : ", ") + plain(it->path().filename().string());
+    if (!left.empty()) return std::unexpected(std::format("it holds what is not luban's: {}", left));
+    std::filesystem::remove(home.root, none);
+    return none ? std::expected<void, std::string>{std::unexpected(none.message())} : std::expected<void, std::string>{};
 }
 
 std::expected<subos::Plan, Problems> planned(const subos::Environment& environment) {

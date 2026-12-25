@@ -30,6 +30,7 @@ import luban.run.record;
 import luban.cli.system;
 import luban.cli.changes;
 import luban.cli.git_there;
+import luban.cli.setup;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
@@ -498,74 +499,6 @@ int act(const Typed& t) {
     return 0;
 }
 
-// ── this system ──────────────────────────────────────────────────────
-
-struct Can {
-    std::string_view what;
-    bool             yes;
-    std::string_view otherwise;
-};
-
-bool say_abilities() {
-    const auto a = subos::abilities();
-    const bool confined = a.names && a.confines && a.holds_off_programs && a.own_network;
-    const Can all[] = {
-        {"a branch is found at the project's own path", a.names, "a run works on it at another path"},
-        {"a run has nothing but what it is given", confined, "a run that asks for it is refused; agents work on a branch"},
-        {"images are started like the system's own programs", a.images, "luban run starts them"},
-        {"all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it"},
-        {"a run can be paused", a.pauses, {}},
-        {"a run is held to its memory", a.memory != subos::Held::no, {}}};
-    for (const auto& c : all) std::println("{}  {}{}{}", c.yes ? "yes" : "no ", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise);
-    return a.names;
-}
-
-std::optional<std::string> native();
-int                        hand_on(const std::vector<std::string>& words);
-
-// The loader of this image prepares its system, where that asks an administrator for it (`okrun --prepare`); it
-// says itself where nothing has to be done.
-int prepare_for_runs() {
-    if (subos::abilities().names) return static_cast<void>(say_abilities()), 0;
-    const auto loader = os::env::loader();
-    if (!loader) return say("nothing was prepared", {{"the loader of this program", "is not known", {}}}), kFailed;
-    // Whoever is no administrator learns first whether one is needed.
-    constexpr int kNotAdministrator = 77;
-    const std::vector<std::string> prepare {plain(loader->string()), "--prepare"};
-    const auto tried = os::process::run({.program = prepare.front(), .args = {prepare.back()}}, os::process::bounds{.hard = std::chrono::minutes{1}});
-    if (!tried) return say("nothing was prepared", {{prepare.front(), tried.error().message(), {}}}), kFailed;
-    const auto at_this_terminal = [](std::vector<std::string> words) {
-        os::process::spawn_options how {.program = words.front(), .args = {words.begin() + 1, words.end()}};
-        how.in = how.out = how.err = os::process::stdio::inherit;
-        auto       started = os::process::process::spawn(how);
-        const auto ended   = started ? started->wait() : std::unexpected(started.error());
-        return ended ? ended->shell_code() : kFailed;
-    };
-    int status = tried->status.shell_code();
-    if (status != kNotAdministrator) std::print("{}", tried->out), std::print(std::cerr, "{}", tried->err);
-    else {
-        const auto sudo = os::env::find_executable("sudo");
-        if (!sudo) return say("this is an administrator's to do", {{"run as one", std::format("{} --prepare", prepare.front()), {}}}), kFailed;
-        std::println("An administrator does this once: it installs the program that starts others with the names luban gives them, "
-                     "and a rule that lets it. Nothing else of the system changes.");
-        std::fflush(nullptr);
-        status = at_this_terminal({plain(sudo->string()), prepare.front(), prepare.back()});
-    }
-    // What can be done is found by a program that starts now.
-    if (status == 0) static_cast<void>(at_this_terminal(command_of(Part::luban, {"setup", "--check"})));
-    return status;
-}
-
-int setup(const Typed& t) {
-    if (t.has("--check")) return say_abilities() ? 0 : 1;
-    if (const int status = prepare_for_runs(); status != 0) return status;
-    // The systems of `luban new` are luban-native's, and stand in what xlings prepares: for whoever has that.
-    if (!native() || !os::env::find_executable("xlings")) return 0;
-    std::println("\nSystems (luban new):");
-    std::fflush(nullptr);
-    return hand_on(t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"});
-}
-
 // ── what is not of runs ──────────────────────────────────────────────
 
 // $LUBAN_NATIVE, else beside this image or in the `bin` of the directory it was laid out in, else on the path.
@@ -607,6 +540,16 @@ int hand_on(const std::vector<std::string>& words) {
     }};
     const auto ended = started->wait();
     return ended ? ended->shell_code() : kFailed;
+}
+
+int prepare(const Typed& t) {
+    if (t.has("--check")) return say_abilities() ? 0 : 1;
+    if (const int status = prepare_for_runs(); status != 0) return status;
+    // The systems of `luban new` are luban-native's, and stand in what xlings prepares: for whoever has that.
+    if (!native() || !os::env::find_executable("xlings")) return 0;
+    std::println("\nSystems (luban new):");
+    std::fflush(nullptr);
+    return hand_on(t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"});
 }
 
 // The commands for systems, a Linux of one's own with its packages (docs/12-systems.md), which are luban-native's.
@@ -698,7 +641,7 @@ int luban(std::vector<std::string> words) {
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "setup") return setup(*t);
+    if (name == "setup") return t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     return act(*t);
 }
