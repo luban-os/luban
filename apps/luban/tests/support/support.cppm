@@ -607,7 +607,7 @@ public:
             for (const auto& [n, r] : runs(true))
                 if (!before.contains(n) && r.state == State::running && !r.parent) id = n;
             return id != 0;
-        });
+        }, 60s);    // a run is prepared as long as its branch takes to make
         expect(fatal(known)) << "no run was seen: " << (*this)({"ps", "--all"}).out << read(home.journal());
         return std::move(*started);
     }
