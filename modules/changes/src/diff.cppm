@@ -87,6 +87,7 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
 
     for (const auto& r : repositories.moved) {
         auto said = git ? commits_of(r, theirs, *git) : std::expected<Committed, std::string>{std::unexpected("git is not on the path")};
+        if (said && said->gone != 0) out.notes.push_back(std::format("the run gave the branch another history in {}: {} not in that any more", r.at, said->gone == 1 ? "1 commit it had is" : std::format("{} commits it had are", said->gone)));
         if (said) out.commits.push_back({r.at, r.anew, std::move(said->commits), std::move(said->stashes)});
         else out.unknown.push_back(std::format("the commits in {} are not known: {}", r.at, said.error()));
     }

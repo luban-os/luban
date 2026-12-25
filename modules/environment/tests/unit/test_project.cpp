@@ -135,3 +135,11 @@ UTest Project__WhatCannotBeBranchedIsRefused{"Project.WhatCannotBeBranchedIsRefu
     expect(p.refused("odd", "does not say where"));
     expect(p.refused("absent", "not a directory"));
 }};
+
+// By another spelling some systems have the same directory.
+UTest Project__ARepositoryIsKnownByEverySpelling{"Project.ARepositoryIsKnownByEverySpelling", tag{"project"}, clause{"RUN-TAKE"}, [] {
+    for (const auto& [path, name] : {std::pair<std::string_view, std::string_view>{"a/.Git/config", "a/.Git"}, {".GIT", ".GIT"}, {"git~1/hooks/x", "git~1"}, {"a/GIT~1", "a/GIT~1"}, {".git./x", ".git."},
+                                     {".git /x", ".git "}, {"b/.git::$INDEX_ALLOCATION/x", "b/.git::$INDEX_ALLOCATION"}, {".g\u200cit/x", ".g\u200cit"}, {"\ufeff.git", "\ufeff.git"}})
+        expect(eq(spelled_as_a_repository(path), name)) << path;
+    for (const std::string_view path : {".git/config", "a/.git", ".gitignore", "a/.gitx/b", "git", "git~10", ".github/x", "g\u200cit/x", ""}) expect(spelled_as_a_repository(path).empty()) << path;
+}};

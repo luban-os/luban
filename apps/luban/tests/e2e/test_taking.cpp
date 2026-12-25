@@ -142,6 +142,23 @@ UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"bra
     }
 }};
 
+// Of a repository the run made the second one finds what the first has made of it.
+UTest Taking__AnEndedOneFinishesARepository{"Taking.AnEndedOneFinishesARepository", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    std::mt19937 random {20261226};
+    for (int round = 0; round < 6; ++round) {
+        const auto at = luban.here / std::format("new-{}", round);
+        write(at / "file", "mine\n");
+        const auto run = works(luban, at, {"write", "made", "new\n", ";", "git", "init", "-q", ";", "git", "add", ".", ";", "git", "commit", "-q", "-m", "the run's"});
+        ended_in_it(luban, run, round % 3, std::chrono::milliseconds{random() % 160});
+        if (outcome(luban, run) == "undecided") {
+            const auto again = decide(luban, "take", run);
+            expect(eq(again.status, 0)) << round << ": " << again.err;
+        }
+        expect(eq(git(at, {"log", "--format=%s"}), "the run's") && eq(git(at, {"status", "--short"}), "") && fs::exists(at / "made")) << round;
+    }
+}};
+
 // It can be had for a while, and what it takes to have it goes after that.
 UTest Taking__ItCanBeHadForAWhile{"Taking.ItCanBeHadForAWhile", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, [] {
     const Luban luban;
@@ -292,7 +309,7 @@ UTest Taking__NothingIsKeptOfAProjectThatIsGone{"Taking.NothingIsKeptOfAProjectT
     const std::string much(1 << 20, 'x');
     for (int i = 0; i < 4; ++i) write(gone.at / std::format("large-{}", i), std::format("{}{}", i, much));
     const auto run = works(luban, gone.at, {"write", "made", "new\n"});
-    expect(eq(decide(luban, "take", run).status, 0));
+    expect(eq(decide(luban, "drop", run).status, 0));
     const auto kept = [&] {
         // Another program works there meanwhile.
         const auto size = [](this auto&& self, const fs::path& at) -> std::uintmax_t {

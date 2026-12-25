@@ -338,25 +338,39 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
         else if (asks.environment.isolation != subos::Isolation::agreed && verb != "changes" && verb != "texts")
             return refused(std::format("run {}", *from), "has no branch any more to take into", std::format("luban take {}", id));
     }
+    if (back) ask["half"] = r->half_taken();
     if (back && into) return refused(std::format("run {}", *from), std::format("works on a branch of its own, and run {} was taken into its person's directory", id));
     // Before anything is written it is known what of it goes back, and where to.
-    if (verb == "write" && !into && !back) {
+    const bool begins = verb == "write" && !into && !back;
+    if (begins) {
+        ask["again"] = r->undo.has_value();
         const std::scoped_lock held{board_.lock};
         board_.change(id, [names = read_names(with.value("names", Json::array()))](Record& r) {
             if (!r.undo) r.undo.emplace();
             r.undo->add(names);
         });
     }
-    if (verb == "write" && back) {
+    if (verb == "write" && back && !r->half_taken()) {
         const Turns::Turn turn{deciding_, std::to_string(id)};
         {
             const std::scoped_lock held{board_.lock};
-            board_.change(id, [](Record& r) { r.going = false; });
+            board_.change(id, [](Record& r) {
+                r.going = false;
+                // Whoever has begun to take it back is let finish.
+                if (r.undo) r.undo->until = std::max<std::int64_t>(r.undo->until, now() + std::chrono::milliseconds{1h}.count());
+            });
         }
         if (auto there = versions("restore", {{"run", id}, {"places", places_of(*r)}}); !there) return there;
     }
     const auto done = [&] { return versions(verb, ask, std::move(brought)); };
-    return into && verb == "meet" ? still(*into, done) : done();
+    auto said = into && verb == "meet" ? still(*into, done) : done();
+    if (!begins || !said || !said->contains("why")) return said;
+    // It did not write it. Where nothing is written nothing is to go back but what was before.
+    if (!said->value("in_part", true)) {
+        const std::scoped_lock held{board_.lock};
+        board_.change(id, [&](Record& now) { now.undo = r->undo; });
+    }
+    return std::unexpected(read_problems(said->at("why")));
 }
 
 bool Files::is_decided(RunId id, std::string_view outcome) const {
@@ -372,14 +386,22 @@ Answer Files::decide(RunId id, const Json& with) {
     const Turns::Turn turn{deciding_, std::to_string(id)};
     if (is_decided(id, word)) return nothing();
     if (outcome == Outcome::undecided) {    // it was taken back, and its branches are there again
-        if (const auto r = taken(id); !r) return std::unexpected(r.error());
-        const std::scoped_lock held{board_.lock};
-        board_.change(id, [](Record& r) { r.outcome = Outcome::undecided, r.undo.reset(); });
-        board_.note(luban::journal::Kind::Lifecycle, "taken back", *board_.table.find(id));
+        const auto r = taken(id);
+        if (!r) return std::unexpected(r.error());
+        {
+            const std::scoped_lock held{board_.lock};
+            board_.change(id, [](Record& r) { r.outcome = Outcome::undecided, r.undo.reset(); });
+            board_.note(luban::journal::Kind::Lifecycle, "taken back", *board_.table.find(id));
+        }
+        static_cast<void>(versions("undone", {{"run", id}, {"places", places_of(*r)}}));    // else it takes room until the run goes
         return nothing();
     }
     const auto r = with_branches(id, true);
     if (!r) return std::unexpected(r.error());
+    // What was written of it would be nobody's then, and what was there before is known by this run alone.
+    std::error_code none;
+    if (outcome == Outcome::dropped && r->half_taken() && std::filesystem::exists(r->branches.front().at, none))
+        return refused(std::format("run {}", id), "was taken in part, and what was written of it would stay", std::format("luban take --undo {0} takes that back, and luban take {0} does the rest", id));
     const bool undone = outcome == Outcome::taken && r->undo;
     if (undone)
         if (auto kept = versions("keep", {{"run", id}, {"places", places_of(*r)}}); !kept) return kept;

@@ -62,6 +62,7 @@ struct Joining {
     std::string       branch;          // what HEAD names; empty: a commit
     bool              switched { false };    // ... which is another than it did
     std::vector<Move> moves;
+    std::vector<Move> left_behind;     // names of luban's for commits a branch was at, which the new ones do not go on from
     std::vector<Stash> stashes;        // the run's, the oldest first
     std::size_t       commits { 0 };
     std::vector<std::string> notes;    // what whoever takes is told
@@ -113,9 +114,11 @@ Problems go_back(const Git& git, const std::vector<Undo::Name>& names, RunId run
 // so itself or made the repository.
 std::set<std::string> ignored_by(const Git& git, const Repository& repository, const Theirs& theirs, const std::vector<std::string>& paths);
 
-// What a run committed on the branch it was on, and what it put away: a line for each, the newest first.
+// What a run committed on the branch it was on, and what it put away: a line for each, the newest first. And how many commits the
+// branch had, and has not any more.
 struct Committed {
     std::vector<std::string> commits, stashes;
+    std::size_t              gone { 0 };
 };
 std::expected<Committed, std::string> commits_of(const Repository& repository, const Theirs& theirs, const Git& git);
 
@@ -178,6 +181,7 @@ std::expected<Refs, std::string> refs_in(const Git::Ran& ran) {
     return out;
 }
 
+std::string kept_before(RunId run) { return std::format("refs/luban/before-run-{}/", run); }
 std::string brought(RunId run, std::string_view name) { return std::format("refs/luban/run-{}/{}", run, name.substr(name.find('/') + 1)); }
 
 std::string_view short_name(std::string_view name) {
@@ -343,6 +347,15 @@ std::expected<Joining, Problems> joined_anew(const Git& git, const Repository& r
     return out;
 }
 
+// Whether the repository that is here is what comes, as far as that has come: one whose taking was ended. Nothing else is in it.
+bool is_what_comes(const Git& git, const Repository& r, const Refs& now) {
+    const auto here = refs_of(git, r);
+    if (!here || !here->stash.empty() || (!here->head.empty() && here->head != now.head)) return false;
+    if (std::ranges::any_of(here->names, [&](const auto& n) { return now.of(n.first) != n.second; })) return false;
+    const auto staged = git.asked(r.here, {"ls-files", "--stage"});
+    return staged.ok() && (staged.out.empty() || (!here->head.empty() && git.asked(r.here, {"diff", "--cached", "--quiet", "--no-ext-diff", here->head}).ok()));
+}
+
 // The one in the room becomes that of the working tree, whose files are written: made there by git, with the settings and
 // hooks of whoever takes and none of the run's.
 Problems settled_anew(const Git& git, const Joining& j) {
@@ -353,7 +366,7 @@ Problems settled_anew(const Git& git, const Joining& j) {
     std::vector<std::string> init {"init", "-q"};
     if (j.head.size() == 64) init.push_back("--object-format=sha256");
     if (const auto done = git(at, std::move(init)); !done.ok()) return wrong(done);
-    if (const auto done = git(at, {"-c", "gc.auto=0", "fetch", "-q", "--no-tags", "--update-head-ok", j.room, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", "+refs/luban/*:refs/luban/*"}); !done.ok()) return wrong(done);
+    if (const auto done = git(at, {"-c", "gc.auto=0", "fetch", "-q", "--no-tags", "--update-head-ok", j.room, "refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*", "+refs/luban/*:refs/luban/*"}); !done.ok()) return wrong(done);
     if (!j.branch.empty())
         if (const auto done = git(at, {"symbolic-ref", "HEAD", j.branch}); !done.ok()) return wrong(done);
     if (j.head.empty()) return {};
@@ -366,19 +379,49 @@ Problems settled_anew(const Git& git, const Joining& j) {
     return {};
 }
 
+// What whoever takes has begun with git, and would lose where HEAD comes to another commit meanwhile. Empty: nothing.
+std::string begun_in(const Git& git, const std::string& at) {
+    for (const auto& [name, what] : {std::pair{"MERGE_HEAD", "a merge"}, {"CHERRY_PICK_HEAD", "a cherry-pick"}, {"REVERT_HEAD", "a revert"}})
+        if (!commit_at(git, at, name).empty()) return what;
+    std::error_code none;
+    for (const auto* name : {"rebase-merge", "rebase-apply"})
+        if (const auto where = git.asked(at, {"rev-parse", "--git-path", name}); where.ok() && std::filesystem::exists(std::filesystem::path{at} / parts(where.out, '\n').front(), none)) return "a rebase";
+    return git.asked(at, {"ls-files", "-u"}).out.empty() ? "" : "a merge";
+}
+
+// Files that are staged otherwise than they are in the working tree, and otherwise than the commit has them HEAD comes to: what is
+// staged is nowhere else, and git cannot keep it.
+std::vector<std::string> staged_alone(const Git& git, const std::string& at, const std::string& from, const std::string& to) {
+    const auto was = from.empty() ? parts(git(at, {"hash-object", "-w", "-t", "tree", "--stdin"}).out, '\n').front() : from;
+    if (git(at, {"read-tree", "-n", "-i", "-m", was, to}).ok()) return {};
+    const auto differ = [&](std::vector<std::string> how) {
+        how.insert(how.begin(), {"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"});
+        return parts(git(at, std::move(how)).out, '\0') | std::ranges::to<std::set<std::string>>();
+    };
+    auto       out = differ({"--cached", was});
+    const auto in_the_files = differ({}), in_that = differ({"--cached", to});
+    std::erase_if(out, [&](const std::string& file) { return !in_the_files.contains(file) || !in_that.contains(file); });
+    return {out.begin(), out.end()};
+}
+
+std::string many(std::size_t n, std::string_view one, std::string_view more) { return n == 1 ? std::string{one} : std::string{more}; }
+
 }  // namespace
 
 std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId run, const Theirs& theirs, const std::string& room) {
     const auto refuse = [&](std::string what, std::string help = {}) { return std::unexpected(Problems{{r.here, std::move(what), std::move(help)}}); };
     const auto began = began_of(git, r, theirs), now = refs_of(git, r, through(theirs, When::now, r));
     if (!began || !now) return refuse(std::format("what the run committed cannot be read: {}", !began ? began.error() : now.error()));
+    std::error_code none;
+    const auto alone = std::format("its files without the commits: luban take --files {}", run);
+    if (r.anew && std::filesystem::exists(std::filesystem::symlink_status(std::filesystem::path{r.here} / ".git", none)) && !is_what_comes(git, r, *now))
+        return refuse("has a repository, and the run made another in its place", alone);
     if (r.anew) return joined_anew(git, r, *now, theirs, room);
     Joining out {.repository = r};
     if (*began == *now) return out;
-    std::error_code none;
     if (!std::filesystem::is_directory(r.here, none)) return refuse("is not here any more, and the run committed something in it", std::format("luban take --files {}", run));
     if (!began->head.empty() && !git.asked(r.here, {"cat-file", "-e", began->head + "^{commit}"}).ok())
-        return refuse("is another repository than the one the run began with", std::format("its files without the commits: luban take --files {}", run));
+        return refuse("is another repository than the one the run began with", alone);
 
     const auto prefix = std::format("refs/luban/run-{}/", run);
     std::vector<std::string> fetch {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--no-recurse-submodules"};
@@ -412,6 +455,7 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
     // The branch that is checked out, with the files.
     bool aside = false;    // the run's commits come, and not to where whoever takes is
     if (now->branch != began->branch || now->head != began->head) {
+        if (const auto what = begun_in(git, r.here); !what.empty()) return refuse(std::format("is in the middle of {}, and the run committed something", what), std::format("finish that first, or give it up; or {}", alone));
         const bool untouched = mine->branch == began->branch && mine->head == began->head
                             && (now->branch.empty() || now->branch == mine->branch || comes(now->branch));
         const bool together  = now->branch == began->branch && mine->branch == began->branch;
@@ -446,6 +490,26 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
             }
         }
     }
+
+    if (!out.head.empty())
+        if (const auto staged = staged_alone(git, r.here, mine->head, out.head); !staged.empty()) {
+            if (!out.room.empty()) static_cast<void>(git(r.here, {"worktree", "remove", "--force", out.room}));
+            Problems why;
+            for (const auto& file : staged) why.push_back({r.here + "/" + file, "is staged otherwise than the file is, and the run committed it", {}});
+            why.back().help = std::format("commit what is staged, or take it out (git restore --staged); or {}", alone);
+            return std::unexpected(std::move(why));
+        }
+    // Commits a name was at stay where the new ones do not go on from them, by a name of luban's.
+    const auto comes_to = [&](const std::string& name, const std::string& from, const std::string& to) {
+        if (from.empty() || ancestor(from, to)) return;
+        std::size_t n = 0;
+        const auto  said = git(r.here, {"rev-list", "--count", from, "^" + to}).out;
+        std::from_chars(said.data(), said.data() + said.size(), n);
+        out.left_behind.push_back({kept_before(run) + (name == "HEAD" ? name : name.substr(name.find('/') + 1)), from, {}});
+        out.notes.push_back(std::format("the run gave {} another history: {} it had {} not in that, and {} kept at {}", name == "HEAD" ? "what is checked out" : short_name(name),
+                                        many(n, "1 commit", std::format("{} commits", n)), many(n, "is", "are"), many(n, "is", "are"), out.left_behind.back().name));
+    };
+    if (!out.head.empty() && !out.switched) comes_to(out.branch.empty() ? "HEAD" : out.branch, mine->head, out.head);
 
     // Files that are git's to settle: those the run committed, and wrote nothing into since. Where its commits do
     // not come to where whoever takes is, nothing of them is to appear there as if it were not committed.
@@ -486,6 +550,7 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
             if (!aside) continue;    // it comes with HEAD
         } else if (comes(name)) {
             out.moves.push_back({name, is, own});
+            if (name.starts_with(kHeads)) comes_to(name, own, is);
             continue;
         }
         if (name.starts_with(kHeads) && ancestor(is, own)) continue;
@@ -549,6 +614,7 @@ Problems settle(const Git& git, Joining& j, RunId run) {
     const auto update = [&](const std::string& name, const std::string& to, const std::string& from) {
         updates += std::format("update {} {} {}\n", name, to, from.empty() ? std::string(to.size(), '0') : from);
     };
+    for (const auto& m : j.left_behind) updates += std::format("update {} {}\n", m.name, m.to);
     for (const auto& m : j.moves) update(m.name, m.to, m.from);
     if (!j.head.empty() && !j.switched && !j.branch.empty()) update(j.branch, j.head, j.from);
     if (!updates.empty())
@@ -560,7 +626,7 @@ Problems settle(const Git& git, Joining& j, RunId run) {
     if (!j.head.empty()) {
         const auto staged = index_from(git, at, j.from, j.head);
         if (!staged) return wrong(staged.error());
-        if (!*staged) j.notes.push_back("what was staged is not staged any more: the same files are in the commits that came");
+        if (!*staged) j.notes.push_back("what was staged is not staged any more, and is in the files: the commits that came have the same ones");
     }
     for (const auto& s : j.stashes) {
         if (const auto done = git(at, {"stash", "store", "-q", "-m", s.says, s.commit}); !done.ok()) return wrong(done);
@@ -641,6 +707,8 @@ Problems go_back(const Git& git, const std::vector<Undo::Name>& all, RunId run) 
             if (it == there.end()) continue;    // whoever had it has used it
             if (const auto done = git(at, {"stash", "drop", "-q", std::format("stash@{{{}}}", it - there.begin())}); !done.ok()) return wrong(done);
         }
+        // Its branches are at those commits again.
+        if (const auto left = git(at, {"for-each-ref", "--format=delete %(refname)", kept_before(run)}); left.ok() && !left.out.empty()) static_cast<void>(git(at, {"update-ref", "--stdin"}, left.out));
     }
     return {};
 }
@@ -761,13 +829,17 @@ std::expected<Committed, std::string> commits_of(const Repository& r, const Thei
     Committed out;
     for (const auto& s : stashed_by(git, r, *began, *now, theirs)) out.stashes.push_back(s.says);
     if (now->head.empty() || now->head == began->head) return out;
-    auto words = kLog;
-    words.push_back(now->head);
-    if (!began->head.empty()) words.push_back("^" + began->head);
-    words.push_back("--");
-    const auto said = Git::run(started_in(r), theirs(When::now, r.at, std::move(words)));
+    const auto without = [&](const std::string& one, const std::string& other) {
+        auto words = kLog;
+        words.push_back(one);
+        if (!other.empty()) words.push_back("^" + other);
+        words.push_back("--");
+        return Git::run(started_in(r), theirs(When::now, r.at, std::move(words)));
+    };
+    const auto said = without(now->head, began->head);
     if (!said.ok()) return std::unexpected(said.why());
     out.commits = parts(said.out, '\n');
+    if (!began->head.empty() && now->branch == began->branch) out.gone = parts(without(began->head, now->head).out, '\n').size();
     return out;
 }
 

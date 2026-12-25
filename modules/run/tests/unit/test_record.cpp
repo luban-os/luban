@@ -62,11 +62,20 @@ UTest Record__WhatWasTakenGoesBackForAWhile{"Record.WhatWasTakenGoesBackForAWhil
     undo.add({{"/a", "refs/heads/main", "1", "2"}, {"/a", "refs/stash", "", "s"}});
     undo.add({{"/a", "refs/heads/main", "2", "3"}, {"/a", "refs/stash", "", "t"}, {"/b", "refs/heads/main", "8", "9"}});
     expect(undo.names == std::vector<Undo::Name>{{"/a", "refs/heads/main", "1", "3"}, {"/a", "refs/stash", "", "s"}, {"/a", "refs/stash", "", "t"}, {"/b", "refs/heads/main", "8", "9"}});
+    // The first moved nothing, and its person went on: to where they had it.
+    Undo failed;
+    failed.add({{"/a", "index", "t1", ""}, {"/a", "refs/heads/main", "1", "2"}});
+    failed.add({{"/a", "index", "t2", ""}, {"/a", "refs/heads/main", "1b", "3"}});
+    expect(failed.names == std::vector<Undo::Name>{{"/a", "index", "t2", ""}, {"/a", "refs/heads/main", "1b", "3"}});
+    failed.add({{"/a", "index", "t3", ""}, {"/a", "refs/heads/main", "3", "4"}});
+    expect(failed.names == std::vector<Undo::Name>{{"/a", "index", "t2", ""}, {"/a", "refs/heads/main", "1b", "4"}});
     auto r = full();
-    expect(!r.can_be_undone(39));
+    expect(!r.can_be_undone(39) && !r.half_taken());
+    r.outcome = Outcome::undecided;
+    expect(r.half_taken() && r.can_be_undone(100)) << "one that was ended on its way goes back whenever that is";
     r.outcome = Outcome::taken;
     expect(r.can_be_undone(39) && !r.can_be_undone(40));
-    r.undo->until = 0;    // one that was ended on its way
+    r.undo->until = 0;
     expect(!r.can_be_undone(1));
 }};
 

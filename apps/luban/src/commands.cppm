@@ -440,7 +440,8 @@ int show(const Typed& t) {
     if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
     if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
-        rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
+        rows.push_back({"changes", r->half_taken() ? std::format("taken in part: luban take {0} does the rest, luban take --undo {0} takes it back", r->id)
+                                   : r->waits()    ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
                                               : std::string{name_of(r->decided_already().value_or(r->outcome))}
                                                     + (r->can_be_undone(now()) ? std::format(": luban take --undo {}, for {} more", r->id, since(now(), r->undo->until)) : "")});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});

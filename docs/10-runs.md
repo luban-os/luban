@@ -197,7 +197,8 @@ it is. A file luban may not read is left out of the branch, and that is said. Wh
 - `luban take --undo <run>` takes that back, for seven days.
 - `luban drop <run>` forgets them.
 
-A taking that is ended half-way is completed by taking again, or goes back whole.
+A taking that is ended half-way, or fails there, is completed by taking again, or goes back whole with `--undo`. Until one of the two is
+done the run is not dropped: what was here before is known by it alone.
 
 What of a run's changes comes, and what does not:
 
@@ -206,9 +207,13 @@ What of a run's changes comes, and what does not:
 | commits, branches, tags, stashes | come. Where the project is on another branch than the run began on they are refused as long as files come with them: `git switch` first, or `--files` brings the files alone |
 | what was in no commit here | is told of where it is in one of the run's commits, or where the run took it back or removed it |
 | files git ignores | stay out unless `--ignored` is given, and are gone with the branch: a `.env` the run wrote is one of them. That is said before; where a run changed nothing else, nothing is taken |
-| `.git` itself | is never copied, so hooks and settings of a run do not come. A repository the run made comes by git, into one that git makes here |
+| `.git` itself | is never copied, so hooks and settings of a run do not come, by whatever spelling of that name (`.Git`, `git~1`). A repository the run made comes by git, into one that git makes here; where there is one by then, only its files come (`--files`) |
+| a branch the run gave another history | comes, and that is said: the commits it had stay at `refs/luban/before-run-<run>/` |
 | a commit that changes what was only to be read | is not taken, and with it none: `--files` brings the files |
 | who may read a file | is as git has it: the right to be executed comes, and what the run changed of a file only you may read is readable as a new file is |
+
+Commits do not come while you are in the middle of a merge, a rebase or a cherry-pick, nor where something is staged that is in no file and that
+the run committed as well: both would be lost. Finish that first, or take the files alone.
 
 **Taking back** brings what was here before against what is here now. What you changed since stays; where that is in the same
 lines, it is said, and `--mine` and `--theirs` settle it. Branches and tags go back where nothing goes on from them; else nothing
