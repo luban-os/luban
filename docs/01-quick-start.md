@@ -8,7 +8,7 @@ The project here is a git repository with `hello.txt` and a `Makefile` whose `te
 ## 1. Set up
 
 ```bash
-xlings install luban      # from the first release that has runs; before it, the archive CI builds of each change
+xlings install luban      # or a release's archive, unpacked anywhere, with its `bin/luban` linked to on the path
 luban setup               # what this system lets luban do; where that takes an administrator, it says so and asks
 ```
 
@@ -124,7 +124,11 @@ luban stop --all          # everything that runs
 luban drop 3              # the changes of a run that nobody took
 ```
 
-Everything luban writes is beneath `~/.luban`.
+Everything luban writes is beneath `~/.luban`, but for what `luban setup` had an administrator install.
+
+```bash
+luban setup --undo        # both are gone, once you agreed to what is lost with them; luban itself is `xlings remove luban`
+```
 
 ## Further
 

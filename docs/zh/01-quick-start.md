@@ -8,7 +8,7 @@
 ## 1. 准备
 
 ```bash
-xlings install luban      # 从第一个带“运行”的发行版起；在那之前，用 CI 为每次改动构建的归档
+xlings install luban      # 或者把发行版的归档解压到任何地方，把其中的 `bin/luban` 链接到 PATH 里
 luban setup               # 这个系统让 luban 做什么；需要管理员的地方，它会说明并询问
 ```
 
@@ -123,7 +123,11 @@ luban stop --all          # 正在运行的一切
 luban drop 3              # 没人取走的改动
 ```
 
-luban 写的东西都在 `~/.luban` 下面。
+luban 写的东西都在 `~/.luban` 下面，另外只有 `luban setup` 请管理员安装的那一点。
+
+```bash
+luban setup --undo        # 两者都会去掉；先说明会丢掉什么，等你同意。luban 本身用 `xlings remove luban` 去掉
+```
 
 ## 接着读
 
