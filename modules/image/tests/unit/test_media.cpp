@@ -270,6 +270,8 @@ UTest Media__OnlyAWholeDriveNothingUsesIsWrittenOver{"Media.OnlyAWholeDriveNothi
     write(at / "btrfs/0f3a/devices/sdg1", "");
     expect(why("sdg").contains("btrfs"));
 
+    // Files are named here as udev names its own, and not every system takes such a name.
+    if (std::string_view{os::env::system().value_or("")} == "windows") return;
     // The serial number is the one udev found, by the numbers of the drive; else the kernel's own; else there is none.
     const auto serial = [&] { return drive_at((at / "dev/sde").string(), those).value_or(Drive{}).serial; };
     write(at / "block/sde/dev", "8:64\n");

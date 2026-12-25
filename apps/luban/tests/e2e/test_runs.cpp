@@ -407,6 +407,10 @@ UTest Run__WhatDecidedIsSaid{"Run.WhatDecidedIsSaid", tag{"run"}, clause{"RUN-DE
 }};
 
 UTest Run__ASystemIsNamedBeforeAProgram{"Run.ASystemIsNamedBeforeAProgram", tag{"run"}, clause{"RUN-NAMED"}, [] {
+    // In a package for macOS or Windows another luban is beside this one, which systems are asked of.
+    for (const auto& word : luban_command())
+        for (auto at = fs::path{word}; at.has_relative_path(); at = at.parent_path())
+            if (fs::exists(at / "bin/luban-native") || fs::exists(at / "bin/luban-native.exe")) skip("systems are another luban's in this package");
     Luban luban;
     luban.more.emplace_back("XLINGS_HOME", luban::plain((luban.here / "xlings").string()));
     // Neither a program nor a system.
