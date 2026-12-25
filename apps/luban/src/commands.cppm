@@ -1,5 +1,5 @@
-// luban.cli.commands: what a person types. The commands of runs are answered here; those for systems are
-// `luban-native`'s and are handed to it as they were typed, with this program's streams and its status.
+// luban.cli.commands: what a person types. The commands of runs are answered here; what is of agents, of systems and of what a run
+// changed has a module of its own.
 export module luban.cli.commands;
 
 import std;
@@ -24,6 +24,7 @@ import luban.ipc.protocol;
 import luban.ipc.streams;
 import luban.environment.packages;
 import luban.environment.systems;
+import luban.systems.settled;
 import luban.provision.places;
 import luban.home.programs;
 import luban.home.version;
@@ -31,8 +32,10 @@ import luban.run.record;
 import luban.cli.system;
 import luban.cli.changes;
 import luban.cli.git_there;
+import luban.cli.native;
 import luban.cli.packages;
 import luban.cli.setup;
+import luban.cli.systems;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
@@ -94,12 +97,14 @@ std::expected<Text, int> text_of(const std::string& name) {
     return Text{name, std::move(**text)};
 }
 
-// Whether an environment that is named is a system of the person's, and by no other word.
-bool of_the_systems(const std::string& in) {
+// Whether an environment that is named is in a system of the person's.
+bool in_one_of_theirs(const std::string& in) {
     const auto home = Home::of_this_person();
     if (in.starts_with(kOfSystem)) return true;
+    if (!home || subos::preset(in)) return false;
     std::error_code none;
-    return home && !subos::preset(in) && !std::filesystem::exists(home->environments() / (in + ".toml"), none) && System::there(Installed::of(home->person_home).directory(), in);
+    if (std::filesystem::exists(definition_file(*home, in), none)) return base_of(*home, in).has_value();
+    return System::there(Installed::of(home->person_home).directory(), in);
 }
 
 std::expected<Wanted, int> wanted(const Typed& t) {
@@ -142,7 +147,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         r.otherwise  = is->value("otherwise", std::string{});
     }
     // Without one, whoever names a system is at its shell.
-    if (r.arguments.empty() && !(r.line.in && of_the_systems(*r.line.in))) return std::unexpected(unread("which program is to run is not said"));
+    if (r.arguments.empty() && !(r.line.in && in_one_of_theirs(*r.line.in))) return std::unexpected(unread("which program is to run is not said"));
     // Asked for and written down as text, the program would be given something else than was typed.
     for (std::size_t i = 0; i < r.arguments.size(); ++i)
         if (!is_text(r.arguments[i])) return std::unexpected(unread(std::format("word {} of the program is no text (UTF-8), and would not reach it as it is", i + 1)));
@@ -531,66 +536,29 @@ int act(const Typed& t) {
 
 // ── what is not of runs ──────────────────────────────────────────────
 
-// $LUBAN_NATIVE, else beside this image or in the `bin` of the directory it was laid out in, else on the path.
-std::optional<std::string> native() {
-    if (const auto said = os::env::get("LUBAN_NATIVE"); said && !said->empty()) return plain(*said);
-    const std::string name = "luban-native";
-    if (const auto image = os::env::image()) {
-        auto at = plain(image->string());
-        for (int up = 0; up < 3; ++up) {
-            at = at.substr(0, at.rfind('/'));
-            for (const auto& place : {at + "/" + name, at + "/bin/" + name, at + "/" + name + ".exe", at + "/bin/" + name + ".exe"}) {
-                std::error_code ec;
-                if (std::filesystem::is_regular_file(place, ec)) return place;
-            }
-            if (!at.contains('/')) break;
-        }
-    }
-    if (const auto found = os::env::find_executable(name)) return plain(found->string());
-    return std::nullopt;
-}
-
-int hand_on(const std::vector<std::string>& words) {
-    const auto program = native();
-    if (!program) {
-        say("this command is luban-native's", {{"luban-native", "is not beside this program nor on the path", {}}});
-        return kNotFound;
-    }
-    os::process::spawn_options how {.program = *program, .args = words, .argv0 = "luban"};
+int prepare(const Typed& t) {
+    if (t.has("--check")) return say_abilities() ? 0 : 1;
+    if (const int status = prepare_for_runs(); status != 0) return status;
+    if (const auto status = handed_on("setup", true, t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"})) return *status;
+    // Systems are made by xlings, in an environment of its own, which it prepares itself.
+    const auto home   = Home::of_this_person();
+    const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
+    std::error_code none;
+    if (!std::filesystem::is_regular_file(xlings, none)) return 0;
+    std::println("\nSystems (luban new):");
+    std::fflush(nullptr);
+    os::process::spawn_options how {.program = xlings, .args = {"self", "doctor", "--isolation", "--fix"}};
+    if (t.has("--yes")) how.args.push_back("-y");
     how.in = how.out = how.err = os::process::stdio::inherit;
-    // The terminal's requests reach both; this program waits for the answer of the other.
-    static_cast<void>(os::interrupt::requested());
     auto started = os::process::process::spawn(how);
-    if (!started) {
-        say("luban-native was not started", {{*program, started.error().message(), {}}});
-        return kNotStarted;
-    }
-    const std::stop_callback ask {os::interrupt::token(), [&] {
-        if (!os::terminal::interactive(os::terminal::stream::in)) started->terminate();
-    }};
+    if (!started) return say("systems were not prepared", {{plain(xlings.string()), started.error().message(), {}}}), kNotStarted;
     const auto ended = started->wait();
     return ended ? ended->shell_code() : kFailed;
 }
 
-int prepare(const Typed& t) {
-    if (t.has("--check")) return say_abilities() ? 0 : 1;
-    if (const int status = prepare_for_runs(); status != 0) return status;
-    // The systems of `luban new` are luban-native's, and stand in what xlings prepares: for whoever has that.
-    if (!native() || !os::env::find_executable("xlings")) return 0;
-    std::println("\nSystems (luban new):");
-    std::fflush(nullptr);
-    return hand_on(t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"});
-}
-
-// The commands for systems, a Linux of one's own with its packages (docs/12-systems.md), which are luban-native's.
-constexpr std::array<std::string_view, 16> kOfSystems {"new", "ls", "search", "status", "config", "history", "upgrade", "rollback",
-                                                       "export", "import", "write", "rm", "boot", "logs", "display", "interface"};
-bool is_of_systems(std::string_view word) { return std::ranges::contains(kOfSystems, word); }
-
 int help(const Typed& t) {
     if (t.json()) return give(description());
     std::print("{}", luban::help(nullptr, t.has("--all")));
-    if (native()) std::println("\nsystems, a Linux of your own with its packages: luban help systems");
     return 0;
 }
 
@@ -600,6 +568,7 @@ int begin() {
     for (const auto& [words, does] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
              {"luban run --branch -- <program>", "on a branch of the project here, which stays as it is"},
              {"luban run --in confined -- <program>", "with that branch, and nothing else of yours"},
+             {"luban new box", "a system: a Linux of its own, with its packages; luban enter box goes into it"},
              {"luban ps --all", "what runs, and what has ended and waits to be taken"},
              {"luban me", "who this is, what it may do, and what waits for a word"},
              {"luban setup --check", "what can be done on this system"},
@@ -621,36 +590,29 @@ bool of_a_system(std::string_view command, std::span<const std::string> rest) {
     return (home && System::there(Installed::of(home->person_home).directory(), first)) || !program_file(first);
 }
 
-// Such a command as one of a run: `luban run --in system:<name> -- <command>`. Nothing where luban-native still answers it: what
-// is no system by its name (an image in a file), what somebody has settled of it that a run does not hold to, options a run
-// has not, and a desktop, which it opens.
-std::optional<Typed> in_a_system(std::span<const std::string> rest) {
-    const auto& command = rest.front();
-    const auto  before  = rest.subspan(1, static_cast<std::size_t>(std::ranges::find(rest, "--") - rest.begin()) - 1);
-    const auto  named   = std::ranges::find_if(before, [](const auto& w) { return !w.starts_with('-'); });
-    const auto  home    = Home::of_this_person();
-    if (!home || named == before.end()) return std::nullopt;
-    const auto system = System::named(Installed::of(home->person_home).directory(), *named);
-    const auto can    = subos::abilities();
-    if (!system || !system->settled().empty() || !can.names || !can.confines || (command == "enter" && system->has_a_desktop())) return std::nullopt;
-
-    std::vector<std::string> words {"run", "--in", std::string{kOfSystem} + *named};
+// Such a command as one of a run: `luban run --in system:<name> -- <command>`, or in the environment a person wrote for that system.
+std::vector<std::string> in_a_system(std::span<const std::string> rest) {
+    const auto before = rest.subspan(1, static_cast<std::size_t>(std::ranges::find(rest, "--") - rest.begin()) - 1);
+    const auto named  = std::ranges::find_if(before, [](const auto& w) { return !w.starts_with('-'); });
+    const auto home   = Home::of_this_person();
+    if (named == before.end()) return {rest.begin(), rest.end()};
+    std::vector<std::string> words {"run", "--in", home && is_defined(*home, *named) ? *named : std::string{kOfSystem} + *named};
     for (const auto& w : before)
         if (&w != &*named) words.push_back(w);
     words.append_range(rest.subspan(1 + before.size()));
-    auto t = read_line(words);
-    return t ? std::optional{std::move(*t)} : std::nullopt;
+    return words;
 }
 
-// `luban stop <name>`: every run there, with all it asked for; nothing where there is none.
-std::optional<int> stop_in(std::span<const std::string> rest) {
+// `luban stop <name>`: every run there, with all it asked for.
+int stop_in(std::span<const std::string> rest) {
     const auto name = std::ranges::find_if(rest.subspan(1), [](const auto& w) { return !w.starts_with('-'); });
+    const bool json = std::ranges::contains(rest, "--json");
+    if (name == rest.end()) return misunderstood("`luban stop <run>`: its number, as `luban ps` lists it, or the name of a system", "stop");
     auto outside = Outside::here();
-    if (!outside || name == rest.end()) return std::nullopt;
+    if (!outside) return refuse("nothing was done", outside.error(), json);
     const auto all = outside->ask("list", {{"all", false}});
-    if (!all) return std::nullopt;
+    if (!all) return refuse("what runs is not known", all.error(), json);
     std::size_t ended = 0;
-    const bool  json  = std::ranges::contains(rest, "--json");
     for (const auto& one : *all) {
         const auto r = read_record(one);
         if (!r || system_in(r->environment) != *name) continue;
@@ -659,7 +621,7 @@ std::optional<int> stop_in(std::span<const std::string> rest) {
         if (const auto done = outside->ask("stop", with); !done && done.error().front().what != "has ended") return refuse("not everything has ended", done.error(), json);
         ++ended;
     }
-    if (ended == 0) return std::nullopt;
+    if (ended == 0) return refuse("nothing was done", {{std::format("the system {}", *name), "has nothing at work in it", "luban ps"}}, json);
     if (json) std::println("{}", Json{{"stopped", ended}}.dump());
     else std::println("{} ended in {}", ended, *name);
     return 0;
@@ -671,16 +633,16 @@ int luban(std::vector<std::string> words) {
     if (words.size() == 2 && words.front() == "__supervise") return supervisor_of(words[1]);
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
+    if (!words.empty() && words.front() == "__systems") return systems_asked_for({words.begin() + 1, words.end()});
 
-    // The command is the first word that is no option: `--as` and its like, before it, are luban-native's.
+    // The command is the first word that is no option.
     std::size_t at = 0;
     std::vector<std::string> before;
     while (at < words.size() && words[at].starts_with('-')) {
         before.push_back(words[at]);
-        at += words[at] == "--as" ? 2 : 1;
+        ++at;
     }
-    // `luban help diff` is `luban diff --help`, and `luban help systems` tells of the commands for these.
-    if (at + 1 < words.size() && words[at] == "help" && words[at + 1] == "systems") return hand_on({"--help"});
+    // `luban help diff` is `luban diff --help`.
     if (at + 1 < words.size() && words[at] == "help" && !words[at + 1].starts_with('-')) {
         words.erase(words.begin() + static_cast<std::ptrdiff_t>(at));
         words.push_back("--help");
@@ -700,31 +662,26 @@ int luban(std::vector<std::string> words) {
         return begin();
     }
     const auto name = words[at];
-    if (is_of_systems(name)) return hand_on(words);
-    if (is_command(name) && of_a_system(name, std::span{words}.subspan(at + 1))) {
-        auto rest = std::vector<std::string>{words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
-        const bool asks = std::ranges::contains(rest | std::views::take_while([](const auto& w) { return w != "--"; }), "--help");
-        if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
-        if (name == "stop" && !asks) {
-            if (const auto status = stop_in(rest)) return *status;
-            if (!native()) return misunderstood("nothing runs there", "stop"), kNo;
-        }
-        if (const auto t = name != "stop" && !asks ? in_a_system(rest) : std::nullopt) return run(*t);
-        if (name != "enter" || !asks) return hand_on(words);
-    }
-
+    const bool help_asked = std::ranges::contains(words | std::views::take_while([](const auto& w) { return w != "--"; }), "--help");
+    if (const auto status = handed_on(name, !help_asked && of_a_system(name, std::span{words}.subspan(at + 1)), words)) return *status;
     // Of a word before the command that is not looked at nobody would know.
     if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
         return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
 
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
+    const bool of_one = is_command(name) && !help_asked && of_a_system(name, std::span{rest}.subspan(1));
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
+    if (of_one) {
+        if (name == "stop") return stop_in(rest);
+        rest = in_a_system(rest);
+    }
     const auto t = read_line(rest);
     if (!t) return misunderstood(t.error().what, t.error().command), name == "run" ? kFailed : kNo;
     if (t->has("--help")) return std::print("{}", luban::help(&*t, true)), 0;
     if (t->command == "skill run") return run_skill(*t);
     if (const auto status = of_the_system(*t)) return *status;
-    if (name == "run") return run(*t);
+    if (const auto status = of_the_systems(*t)) return *status;
+    if (t->command == "run") return run(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);

@@ -1,6 +1,6 @@
-# 08 — The Desktop and the Luban OS Window
+# The Desktop and the Luban OS Window
 
-**English** | [简体中文](zh/08-desktop.md)
+**English** | [简体中文](zh/desktop.md)
 
 Luban OS is also a window: `luban-os` shows the environments of this home, then
 one of them as a display shows a system — its console, or its desktop when it
@@ -495,7 +495,7 @@ lands in the workspace of the screen it is let go on. Detached, its workspace
 stays (its windows a key away); attached again, it shows that workspace again.
 The status bar stays on the primary.
 
-Everything here is a path on the bus ([The bus](09-bus.md)): `luban display`
+Everything here is a path on the bus ([The bus](bus.md)): `luban display`
 is one client of it, `xbus call` another; tests and agents use the same paths.
 
 An agent (`--agent`, `XLINGS_AGENT_MODE=1`) drives a desktop -- its input, its
@@ -593,7 +593,7 @@ graph LR
   it apart from the picture (ext-image-copy-capture's cursor session, wlroots
   0.19 and later), and leaves it in the picture otherwise.
 - Sound: with the `audio` grant a machine's Pulse clients reach this host's
-  PipeWire or PulseAudio ([Environments](03-environments.md)).
+  PipeWire or PulseAudio ([Environments](environments.md)).
 - A machine keeps the log of its sessions in its own `/var/log/luban/desktop.log`.
 
 ## What it does not do yet

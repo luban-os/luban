@@ -15,4 +15,4 @@ A run whose environment asks for a kernel of its own, as the run's supervisor ha
 
 Its cases start machines, `test_machine` in `apps/luban/tests/e2e`, and are skipped where there are no processors to use.
 
-More: [machines](../../docs/06-machine.md) and [programs of other systems](../../docs/12-systems.md).
+More: [another kernel](../../docs/03-environments.md#another-kernel).

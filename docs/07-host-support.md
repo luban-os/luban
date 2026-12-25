@@ -2,112 +2,57 @@
 
 **English** | [简体中文](zh/07-host-support.md)
 
+What there is on each system, what has to be there, and what to do when something is not.
+
 ## What runs where
 
-| | x86_64 Linux | aarch64 Linux | macOS | Windows |
-|---|---|---|---|---|
-| environments (nano, tiny, tiny-musl, core, agent-workspace) | yes | yes | in the Luban host machine (Apple silicon, Virtualization.framework) | in the Luban host machine (WSL 2) |
-| the private agent workspace | yes | yes | in the Luban host machine | in the Luban host machine |
-| images: ISO, drive, qcow2, tar | yes | yes | — | — |
-| boot: BIOS and UEFI | yes | UEFI | — | — |
-| `luban enter --mode machine` (a local VM) | yes | yes (emulated without KVM) | yes (Virtualization.framework) | on Windows 11 (the host machine's KVM) |
-| a desktop in the Luban OS window | yes | the desktop runs; the window is not packaged yet | the window (the app for macOS) | the window (the app for Windows) |
-| boot profiles | `generic` (machines), `virt` (VMs) | `virt` | — | — |
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| runs, `direct` and on a `branch` | yes | yes | yes |
+| `confined`: nothing but what is named | yes | not yet: refused where a person asks for it | not yet, as on macOS |
+| a kernel of its own (`kernel = "linux"`) | with KVM | Apple silicon, macOS 15; never tried on a real Mac yet | x86_64, with the Windows Hypervisor Platform |
+| a graphics card for a run (`devices = ["gpu"]`) | yes | yes | yes |
+| systems (`luban new`) | yes | by the older `luban-native` of the package | by the older `luban-native` of the package |
 
-## Hosts it is checked on
+Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Windows. The same programs run on each of them.
 
-Every release runs the same scenarios — the one-time setup, every policy preset,
-proxy-only networking, the clipboard, nano, tiny, tiny-musl, the agent workspace,
-upgrade, a terminal-attached run — as an ordinary user without sudo, on:
+## Where it is checked
 
-| Host | Kernel and LSM |
-|---|---|
-| Ubuntu 24.04, AppArmor restriction as shipped / turned off | the runner's |
-| Ubuntu 22.04 | the runner's |
-| Ubuntu 24.04 and 22.04 on arm (aarch64) | the runner's |
-| Fedora (SELinux enforcing), Debian 12, Arch | their own kernels, in virtual machines |
-| Fedora, Arch, openSUSE Tumbleweed, Debian testing and 12, Ubuntu 20.04 | containers: their userland |
+Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
+branch, a day of work, an upgrade, leaving. On Linux x86_64 a system is made and worked in as well, and machines are started on
+Linux and on Windows. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15.
 
 ## What the host must have
 
-Its kernel (user namespaces), and nothing installed from its package manager.
-Everything an environment, an image or a VM needs comes from the index: bwrap,
-pasta, e2fsprogs, limine, the kernels, qemu, UEFI firmware, the clipboard tools.
-The only things taken from the host are the operating system's own — the kernel,
-`sudo` for the one-time setup, AppArmor's loader
-([Supported platforms](https://github.com/openxlings/xlings/blob/main/docs/51-supported-platforms.md)).
+Its kernel, and nothing from its package manager. On Linux user namespaces hold a run; a system's packages, the kernel of a
+machine and `openhal-gpu` come from [xlings](https://github.com/openxlings/xlings) or with luban. What a run needs git for is done
+by the git on the path.
 
 ## The one-time setup
 
-Ubuntu 23.10 and later restrict unprivileged user namespaces with AppArmor. The
-setup installs a root-owned bwrap and one AppArmor profile that allows it exactly
-that — once, for every user; it does not turn the restriction off.
-
 ```bash
-luban setup                              # what runs need, then xlings self doctor --isolation --fix
-xlings self doctor --isolation           # what this host can isolate with, and why not
+luban setup --check      # what this system lets luban do, and what is missing for the rest
+luban setup              # what is to be prepared by an administrator, once for every user; it asks before
+luban setup --undo       # that taken back, and what luban keeps of yours gone, once you agreed
 ```
 
-`luban new` checks the host before anything is downloaded and asks for it
-there; in agent mode it exits 2 with the command. Unattended (CI, a script),
-`luban setup -y` answers its one question. What a run in an environment needs of the
-system is prepared by the same command, for whoever has no xlings as well
-([Runs](10-runs.md#this-system)).
-
-## What this computer can do
-
-`luban status` says, for each way of running a system, whether it is ready
-here and how it runs -- and when it is not, why and the next step -- then the
-devices it found. The Luban OS app's quick start and `luban status --json`
-read the same report.
-
-```
-$ luban status
-Luban OS 2026.10.15.1 -- Linux 6.8.0 (x86_64), host
-  sandbox  ready      isolated here (bwrap)
-  machine  ready      its own kernel, with hardware virtualization (KVM)
-  desktop  ready      in a Luban OS window
-  devices  1 GPU (NVIDIA GeForce RTX 4090) · 2 displays · 3 audio outputs · 1 audio input
-```
-
-| | Linux | macOS (Apple silicon) | Windows |
-|---|---|---|---|
-| sandbox | this computer's kernel, isolated (bwrap) | in the Luban host machine (Virtualization.framework) | in the Luban host machine (WSL 2) |
-| machine | its own kernel: KVM, or emulated (slow) without it | its own kernel (Virtualization.framework) | its own kernel on the host machine's KVM (Windows 11 gives WSL 2 nested virtualization) |
-| desktop | a Luban OS window | a Luban OS window | a Luban OS window |
-
-The Luban host machine is one small Linux machine per home -- xlings and
-luban with a static busybox and bwrap, all from the package index -- that the
-systems of a Mac or a PC run in; their files live on its
-Linux file system, and a folder of this computer reaches one only when it is
-granted. Ready (a sandbox or a machine) exits 0, not ready 1, the same on
-every platform.
-
-You never enter it, so what happens there comes back here: a failure while a
-system is made (a package's hook, say) reaches `luban` with the message the
-host machine gave, and the log it names is copied to
-`<home>/logs/carriers/<carrier>/`. The host machine is kept at this release by
-this computer -- it is given the Linux build that came with the release, without
-network of its own -- and `luban status` names its xlings, and an update that
-did not take (tried again on the next use). Packages are installed there as on
-a Linux with nothing but busybox: a recipe that needs a distribution's tools
-in its hooks says so in its error, not silently.
+Ubuntu 23.10 and later keep programs without an AppArmor profile from user namespaces. The setup installs one profile that lets
+one program of luban's have them, and leaves the restriction as it is for all others. Where xlings is installed it prepares what
+systems need as well. Unattended, `luban setup -y`.
 
 ## When something fails
 
 ```bash
-luban status                     # this host: what it gives, what is missing
-luban status box                 # an environment: what it asks for and gets, and what a shared kernel cannot hide
-xlings subos doctor              # every environment, with a real entry
-xlings self doctor               # the home itself
+luban me                 # who this is, what waits, what happened last
+luban show 12            # one run: how it ended, and why
+luban show service/runs  # one of luban's services, and the end of its log
+luban status box --check # a system: what it is made of, and whether something runs in it
 ```
 
 | Seen | Meaning | What to do |
 |---|---|---|
-| `setting up uid map: Permission denied` | AppArmor's restriction | `luban setup` |
-| a private environment refuses to enter: the bwrap cannot forbid nested user namespaces | a setuid bwrap | `luban setup` |
-| `--temp` or `--persist home` says no bwrap here has overlays | the host's bwrap is older than 0.10, or setuid | `xlings install bwrap` (it is installed the first time when it can be) |
-| exit 125 with a list | the policy asks for what this host cannot give | the list names each item and its fix |
-| an edition is refused before anything is made | it is not built for this machine's architecture | another edition ([02](02-editions.md)) |
-| exit 2 in agent mode | a question an agent cannot answer | the error names the option that answers it |
-| `the … host machine runs xlings X and was not brought to Y` | the host machine could not take this release's Linux build | the log it names (`<home>/carriers/<carrier>/update.log`); the next use tries again |
+| exit 125, and a list | the environment asks for what this system does not hold | each line names what, and what would let it |
+| exit 2, with a question's number | somebody has to say yes | `luban may`, `luban allow <number>` |
+| a branch is found at another path | the system shows a directory at no other name: macOS, Windows, and Linux before `luban setup` | `luban setup --check` says it |
+| "a program that made itself a background service may have left the run" | the system gives luban no control group | nothing: it is said, so that `luban stop` is not trusted further than it goes |
+| "nobody answers", with the name of a file | luban's services did not start | the end of that file; `luban services` |

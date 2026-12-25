@@ -2,7 +2,7 @@
 
 [English](../91-architecture.md) | **简体中文**
 
-给开发者：Luban 是怎样组成的。它是四个程序加十一个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
+给开发者：Luban 是怎样组成的。它是四个程序加十三个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
 一次**运行**，即某个程序在某个环境里为某人工作；有一处知道所有的运行，并决定谁可以做什么。
 
 ## 问题
@@ -29,7 +29,8 @@
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
               运行的守护者       启动各个服务         network
  ─────────────────────────────────────────────────────────────────────────────────────────────
- modules/     changes  supervisor  machine  provision  secrets  ipc             做事
+ modules/     image  systems  changes  supervisor  machine  provision           做事
+              secrets  ipc
               environment  authority  run  runner  home                         数据和规则
  ─────────────────────────────────────────────────────────────────────────────────────────────
  接入         subos        xfs         mvm 加 ohal 的设备            agentsys
@@ -51,7 +52,9 @@
 | `provision` | 把环境变成运行真正得到的：目录、网络、变量 |
 | `machine` | 在自己的机器里的运行 |
 | `supervisor` | 从开始到结束守护一次运行 |
-| `changes` | 一次运行改了什么：查看、取回、丢弃 |
+| `changes` | 一次运行改了什么：查看、取回、撤回、丢弃 |
+| `systems` | 使用者的各个系统：可以由什么建立，以及建立、升级、回退、删除 |
+| `image` | 一个系统成为一个文件，或成为机器和容器启动所用的内容 |
 
 模块名是 `luban.<目录>.<文件>`；与目录同名的那个是 `luban.<目录>`。每个子系统只在一处接入，写在 `tools/allowed.txt` 里，由 lint 检查：
 
@@ -63,7 +66,7 @@
 | [agentsys](https://github.com/luban-os/agentsys) | 一个系统里的 agent | `luban-agent` |
 
 `docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本。真正启动 luban
-的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。[native/](../../native/README.md) 是有“运行”以前的程序，自成一个工作空间，到删除为止。
+的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。[native/](../../native/README.md) 是有“运行”以前的程序，自成一个工作空间：macOS 和 Windows 上的系统仍由它建立。
 
 ### 服务
 
@@ -93,7 +96,14 @@
 5. subos 说明这个环境在这里怎样保证，或者缺什么；程序作为一个单元启动（`luban.supervisor`）。运行管理得到这个单元的一份引用，
    所以守护者不在了，运行仍然在。
 6. 程序结束。守护者查明改动，写下结局，返回程序自己的状态码。
-7. `luban take` 比较项目、分支和两者共同的起点（`luban.changes.take`），写入之前先说明哪些合不上，提交由 git 合并，最后丢弃分支。
+7. `luban take` 比较项目、分支和两者共同的起点（`luban.changes.take`），写入之前说明合不到一起的地方，并让 git 合并提交。分支随后删除；运行留下的内容、取回前后的项目，
+   各保留一个版本，保留七天：`luban take --undo` 用它们把同样的合并倒过来做一次（`luban.changes.undo`）。
+
+### 系统
+
+系统是根不在本机的环境（`luban.environment.systems`）：`luban enter box` 就是在 `system:box` 里的一次运行，自己写的环境里的 `base = "box"` 把别的约定铺在它上面。
+它的软件包归 xlings，放在它自己的存放处：`luban.systems` 请 xlings 建立、改动和删除系统，两条命令之间没有任何 luban 的程序留着。里面的运行像要求别的东西一样，
+从它的门要求软件包，由外面的 xlings 只为那个系统去做。
 
 ### 谁可以
 

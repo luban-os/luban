@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh/91-architecture.md)
 
-For developers: how Luban is put together. It is four programs over eleven modules, and the one place where subsystems that
+For developers: how Luban is put together. It is four programs over thirteen modules, and the one place where subsystems that
 do not know each other are joined. The idea it is built on: whatever is started is a **run**, a program in an environment
 for somebody, and there is one place that knows all runs and decides who may what.
 
@@ -32,7 +32,8 @@ for somebody, and there is one place that knows all runs and decides who may wha
               command, and      first program;      bus, runs, versions,        the service agents
               supervisor        starts services     network
  ─────────────────────────────────────────────────────────────────────────────────────────────
- modules/     changes  supervisor  machine  provision  secrets  ipc                do something
+ modules/     image  systems  changes  supervisor  machine  provision              do something
+              secrets  ipc
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
  joined       subos        xfs         mvm with ohal's devices       agentsys
@@ -54,7 +55,9 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | `provision` | that environment as a run is given it: its directories, its network, its variables |
 | `machine` | a run in a machine of its own |
 | `supervisor` | holds one run from its start to its end |
-| `changes` | what a run changed: looked at, taken, dropped |
+| `changes` | what a run changed: looked at, taken, taken back, dropped |
+| `systems` | the systems of a person: what one can be made from, making, upgrading, going back, removing |
+| `image` | a system as one file, and as what a machine or a container starts from |
 
 A module is `luban.<directory>.<file>`; the one that gives a directory its name is `luban.<directory>`. A subsystem is joined
 in one place, which `tools/allowed.txt` names and the lint holds to:
@@ -68,7 +71,7 @@ in one place, which `tools/allowed.txt` names and the lint holds to:
 
 `docs/` is for who uses luban, `tests/` holds the checks of the installed package and the requirements every case answers for,
 `tools/` the lint and what CI makes a release with. The cases that run luban for real lie with the program they start,
-`apps/luban/tests/e2e`. [native/](../native/README.md) is what was before runs, a workspace of its own, until it is removed.
+`apps/luban/tests/e2e`. [native/](../native/README.md) is what was before runs, a workspace of its own: on macOS and Windows systems are still made by it.
 
 ### The services
 
@@ -102,7 +105,15 @@ supervisor tells the next manager what it holds. What a service does it tells wh
    (`luban.supervisor`). The manager is given a copy of the unit, so that a run outlives its supervisor.
 6. The program ends. The supervisor asks what changed, writes the end down, and returns the program's status.
 7. `luban take` compares project, branch and the version both come from (`luban.changes.take`), says what does not join before
-   it writes, lets git merge commits, and forgets the branch.
+   it writes, and lets git merge commits. The branch goes, and of it, of the project before and after, a version is kept for seven days:
+   by these `luban take --undo` joins the other way round (`luban.changes.undo`).
+
+### A system
+
+A system is an environment whose root is not this one's (`luban.environment.systems`): `luban enter box` is a run in `system:box`,
+and `base = "box"` in an environment of a person's lays that over it. Its packages are xlings', in a store of its own: `luban.systems`
+has xlings make, change and remove one, and nothing of luban's is there between two commands. A run in it asks for packages through
+its door like for anything else, and xlings does it outside, for that system.
 
 ### Who may
 

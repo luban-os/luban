@@ -100,7 +100,7 @@ UTest Systems__WhatCannotBeWorkedInIsSaid{"Systems.WhatCannotBeWorkedInIsSaid", 
     expect(eq(System::named(made.xlings, "other").error().what, "has no generation in effect"));
     // One of before domains lies among the person's own environments.
     fs::create_directories(made.xlings + "/subos/old/rootfs");
-    expect(eq(System::named(made.xlings, "old").error().help, "luban upgrade old"));
+    expect(System::named(made.xlings, "old").error().help.contains("luban new old-2"));
     // What a run does not hold to yet: what a person has said goes before what the edition does.
     expect(eq(made.system().settled(), "") && !made.system().has_a_desktop());
     write(made.box + "/root.gen/2/usr/share/luban/settings.json", R"({"mode": "machine"})");

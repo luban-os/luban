@@ -1,24 +1,20 @@
 # native
 
-What Luban OS was before it was made of runs: programs built for each system, among them `luban-native`, to which `luban`
-([apps/luban](../apps/luban)) hands every command it does not know itself. It is kept until those commands are runs' too,
-and is then removed as a whole; nothing new is written here.
+What Luban OS was before it was made of runs: programs built for each system, among them `luban-native`. On Linux nothing of it is
+used any more. On macOS and Windows the package of luban still has that one program, and `luban` hands what is of systems to it
+([apps/luban/src/native.cppm](../apps/luban/src/native.cppm)), until a system is made there in a machine of luban's own. Then this
+directory is removed as a whole; nothing new is written here.
 
 It is a workspace of its own and no member of the one above: `mcpp build` at the root of the repository builds nothing of
 it, and nothing outside of this directory links it. The package of luban holds one program of it, `luban-native`
 ([tools/ci/luban_package.sh](../tools/ci/luban_package.sh)).
 
-## What is still done here
+## What is done here, on macOS and Windows alone
 
-| Command | What becomes of it |
-|---|---|
-| `new`, `ls`, `status`, `history`, `config`, `upgrade`, `rollback`, `rm`, `search` | a service of `luban-service` |
-| `export`, `import`, `write` | the same service's, over a library of images |
-| `enter`, `run <system>`, `stop <system>` | `luban run`, in an environment that is a system |
-| `boot` | `luban-init` and [mvm](https://github.com/luban-os/mvm) |
-| the app `luban-os`, `display`, `logs` | not kept: the desktop will use luban by its commands and its bus |
-
-Every command and option: [docs/generated/luban-command-reference.md](docs/generated/luban-command-reference.md).
+`new`, `ls`, `search`, `status`, `config`, `history`, `upgrade`, `rollback`, `rm`, `export`, `import`, `write`, and `enter`, `run` and `stop` with the
+name of a system. Every command and option: [docs/generated/luban-command-reference.md](docs/generated/luban-command-reference.md);
+[environments](docs/environments.md), [the agent workspace](docs/agent-workspace.md), [the machine](docs/machine.md),
+[the desktop](docs/desktop.md), [the bus](docs/bus.md).
 
 ## What is in it
 

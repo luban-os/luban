@@ -1,6 +1,6 @@
-# 08 —— 桌面与 Luban OS 窗口
+# 桌面与 Luban OS 窗口
 
-[English](../08-desktop.md) | **简体中文**
+[English](../desktop.md) | **简体中文**
 
 Luban OS 也是一个窗口：`luban-os` 列出这个 home 的环境，然后像一台显示器一样显示其中一个系统——它的控制台，或者它有桌面时
 显示它的桌面。其余的一切都在管理面板里。窗口做不了 `luban` 命令做不了的事：它做的每件事都是一条 `luban` 命令。
@@ -356,7 +356,7 @@ luban display box end
 用 Super+数字切到它时两者互换），在 WuXian 视图里平面延续到它上面。窗口拖过去，落在松开时所在屏幕的工作区里。拔下后它的工作区
 还在（窗口按一个键就能回到），再接上时又显示那个工作区。状态栏留在主屏。
 
-这里的一切都是总线上的路径（[总线](09-bus.md)）：`luban display` 是它的一个客户端，`xbus call` 是另一个；测试与 Agent 用的是同样的路径。
+这里的一切都是总线上的路径（[总线](bus.md)）：`luban display` 是它的一个客户端，`xbus call` 是另一个；测试与 Agent 用的是同样的路径。
 
 Agent（`--agent`、`XLINGS_AGENT_MODE=1`）操作桌面——输入、显示器（截图、录制、接入、拔下）、xdesk 的控制、结束桌面——需要系统的授权，
 因为能注入输入就等于以它的用户运行命令：`luban config box --allow desktop-control`。读状态、事件与日志不需要授权。对 Agent 的每次
@@ -427,7 +427,7 @@ graph LR
 - 窗口告诉它自己的尺寸；桌面跟随。窗口显示了上一帧之后才发下一帧，慢通道上画面不会堆积。
 - 指针由这台电脑来画：xdesk 告诉它形状或图像；opensal-wlr 在别的合成器能把指针与画面分开给出时（ext-image-copy-capture 的指针会话，
   wlroots 0.19 起）转交它的指针，否则指针留在画面里。
-- 声音：有 `audio` 授权时，机器里的 Pulse 客户端连到这台宿主的 PipeWire 或 PulseAudio（[环境](03-environments.md)）。
+- 声音：有 `audio` 授权时，机器里的 Pulse 客户端连到这台宿主的 PipeWire 或 PulseAudio（[环境](environments.md)）。
 - 机器把会话的日志保存在它自己的 `/var/log/luban/desktop.log`。
 
 ## 还不支持的

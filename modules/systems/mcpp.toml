@@ -1,0 +1,27 @@
+[package]
+namespace   = "luban"
+name        = "systems"
+version     = "0.1.0"
+description = "The systems of a person: what an index offers, making one, upgrading it, going back, removing it"
+license     = "Apache-2.0"
+
+[targets.systems]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.run                  = { path = "../run" }
+luban.environment          = { path = "../environment" }
+mcpplibs.os.workspace      = true
+luban.subos-core.workspace = true
+luban.sha.workspace        = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

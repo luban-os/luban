@@ -13,12 +13,14 @@ luban take 1
 | `commands.cppm` | the commands of runs |
 | `changes.cppm` | `diff`, `take` and `drop` |
 | `system.cppm` | the commands about the system: who one is, what waits, what may be done, the agents, what happened |
+| `systems.cppm` | the commands of the systems a person has: `new`, `ls`, `upgrade`, `rm` and the others |
+| `packages.cppm` | `luban __packages`: xlings for a system, asked for by a run in it |
 | `attach.cppm` | a person at the terminal of a run that goes on by itself |
 | `output.cppm` | the answers: lines for a person, JSON of the same content for a program, and what can be done next |
+| `native.cppm` | on macOS and Windows: what is of systems goes to the package's `luban-native`, until [native/](../../native/README.md) is removed |
 | `git_there.cppm` | `luban __git`: git where a run worked |
 
 - It holds no state: the services do, and they are started when a command needs them.
-- A command it does not have goes to `luban-native` ([native/](../../native/README.md)), until that is removed.
 
 `tests/unit` tests the commands; `tests/e2e` runs luban for real, in homes of its own.
 

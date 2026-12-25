@@ -1,0 +1,396 @@
+// The commands that make and change the systems of a person, against an xlings that is this test program: it answers its interface and
+// lays a system out as xlings does, whose shell and whose other programs are this program as well.
+import std;
+import luban.test;
+import luban.subos.core;
+import mcpplibs.mtest;
+import mcpplibs.os.fs;
+
+using namespace mcpplibs::mtest;
+using namespace std::chrono_literals;
+using namespace testing;
+
+namespace {
+using Words = std::vector<std::string>;
+
+// ── the xlings of these cases ─────────────────────────────────────────
+//
+// Beside its answers it does what files in its directory say: `newest` is the version of luban's own edition, `fails` keeps it from making
+// anything, `breaks` has the next generation begin no program.
+
+std::string word(const Json& of, const char* name) { return of.is_object() ? of.value(name, std::string{}) : std::string{}; }
+void say(const Json& event) { std::println("{}", event.dump()); }
+void data(std::string_view kind, const Json& payload) { say({{"kind", "data"}, {"dataKind", kind}, {"payload", payload}}); }
+int  error(std::string_view what, std::string_view help = "") { return say({{"kind", "error"}, {"message", what}, {"hint", help}}), 1; }
+
+struct Answering {
+    fs::path    at {std::getenv("XLINGS_HOME")}, domain = at / "domains/xlings/private";
+    std::string newest = fs::exists(at / "newest") ? read(at / "newest") : "2";
+
+    fs::path instance(const std::string& name) const { return domain / "subos" / name; }
+    fs::path owners(const std::string& name) const { return domain / "config/subos" / name / "instance.json"; }
+    Json     json(const fs::path& file) const { return Json::parse(read(file)); }
+
+    // What a system of that package is made of, the uppermost first.
+    std::optional<Json> layers(std::string ref) const {
+        const Json tiny {{"ref", std::format("luban:tiny@{}", ref.starts_with("luban:tiny@") ? ref.substr(11) : newest)}, {"index", "xim"}, {"manifest", {{"packages", {"xim:shell@1"}}}}};
+        if (ref.starts_with("luban:tiny")) return Json::array({tiny});
+        if (ref.starts_with("my:os")) return Json::array({Json{{"ref", "my:os@1"}, {"index", "mine"}, {"manifest", {{"packages", {"my:tool@1"}}}}}, tiny});
+        return std::nullopt;
+    }
+    // One generation more, with these programs beside its shell.
+    void generation(const std::string& name, const std::set<std::string>& programs) const {
+        const auto system = instance(name);
+        int next = 1;
+        while (fs::exists(system / "root.gen" / std::to_string(next))) ++next;
+        const auto usr = system / "root.gen" / std::to_string(next) / "usr";
+        fs::create_directories(usr / "bin");
+        for (const auto& p : programs) fs::create_symlink("/xlings/data/xpkgs/xim-x-shell/1/bin/tool", usr / "bin" / p);
+        fs::create_symlink(std::format("/xlings/data/xpkgs/xim-x-shell/1/bin/{}", fs::remove(at / "breaks") ? "broken" : "sh"), usr / "bin/sh");
+        write(usr / "../generation.json", Json{{"created", "2026-01-01T00:00:00Z"}, {"reason", "workspace change"}, {"links", programs.size()}}.dump());
+        write(system / "generations" / std::format("{}.content.json", next), Json{{"content", next}}.dump());
+        write(system / "content" / std::format("{}.json", next), Json(programs).dump());
+        fs::remove(system / "root");
+        fs::create_symlink(std::format("root.gen/{}", next), system / "root");
+        packages(name, programs);
+    }
+    void packages(const std::string& name, const std::set<std::string>& programs) const {
+        auto of = json(instance(name) / ".xlings.json");
+        of["workspace"] = Json::object();
+        for (const auto& p : programs) of["workspace"][p] = {{"active", "1"}}, of["configured"]["xim:" + p + "@1"] = 1;
+        write(instance(name) / ".xlings.json", of.dump());
+    }
+    std::set<std::string> now(const std::string& name) const {
+        std::set<std::string> out;
+        for (const auto& [p, is] : json(instance(name) / ".xlings.json")["workspace"].get<Json::object_t>()) out.insert(p);
+        return out;
+    }
+    void edition(const std::string& name, const Json& of) const {
+        write(owners(name), Json{{"kind", "rootfs"}, {"owner", "luban"}, {"edition", {{"ref", of[0]["ref"]}, {"chain", of.size() > 1 ? Json::array({of[1]["ref"]}) : Json::array()}, {"packages", {{"xim:tool", "1"}}}}}}.dump());
+        write(instance(name) / "rootfs/etc/os-release", std::format("PRETTY_NAME=\"Tiny {}\"\n", of.back()["ref"].get<std::string>().substr(11)));
+    }
+
+    int make(const std::string& name, const std::string& from, bool dry) const {
+        const auto of = layers(from);
+        if (!of) return error(std::format("{} is not found", from));
+        if (dry) return data("subos_plan", {{"layers", *of}, {"packages", {"xim:shell@1"}}}), 0;
+        say({{"kind", "progress"}, {"message", "installed xim:shell@1"}, {"percent", 1.0}});
+        write(at / "config/subos" / name / "instance.json", "{}");
+        if (fs::exists(at / "fails")) {
+            write(domain / "subos" / std::format(".unfinished-{}-7", name) / "half", "x");
+            return error("there is no room\nfor it", std::format("xlings subos remove {}", name));
+        }
+        write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
+        const auto shell = domain / "data/xpkgs/xim-x-shell/1/bin";
+        if (!fs::exists(shell / "tool")) {
+            fs::create_directories(shell);
+            fs::copy_file(agent("exit", {}).front(), shell / "tool");
+            write(shell / "sh", "#!/usr/bin/tool --mtest-child\n");
+            write(shell / "broken", "#!/usr/bin/none\n");
+            for (const auto* p : {"tool", "sh", "broken"}) static_cast<void>(os::fs::set_executable(shell / p, true));
+        }
+        const auto root = instance(name) / "rootfs";
+        for (const auto* own : {"dev", "etc", "home", "proc", "root", "run", "tmp", "usr", "var/tmp", "xlings"}) fs::create_directories(root / own);
+        write(root / "etc/passwd", "root:x:0:0:root:/root:/bin/sh\n");
+        write(root / "etc/group", "root:x:0:\n");
+        fs::create_symlink("usr/bin", root / "bin");
+        write(instance(name) / ".xlings.json", Json{{"from", from}, {"packages", {"xim:shell@1"}}}.dump());
+        generation(name, {"tool"});
+        edition(name, *of);
+        return 0;
+    }
+    int upgrade(const std::string& name, const std::string& to, bool dry) const {
+        auto       of   = json(owners(name));
+        const auto was  = of["edition"]["ref"].get<std::string>(), is = std::format("luban:tiny@{}", to.empty() ? newest : to);
+        data("subos_upgrade_plan", {{"from", was}, {"to", is}, {"up_to_date", was == is}, {"upgrade", {{{"key", "xim:shell"}, {"from", "1"}, {"to", "1.1"}}}}, {"add", Json::array()}, {"keep", Json::array()}});
+        if (dry || was == is) return 0;
+        auto programs = now(name);
+        programs.insert("of-" + is.substr(11));
+        generation(name, programs);
+        edition(name, *layers(is));
+        return 0;
+    }
+    int subos(const Words& words) const {
+        const auto value = [&](std::string_view option) { const auto it = std::ranges::find(words, option); return it == words.end() ? std::string{} : *std::next(it); };
+        const bool dry   = std::ranges::contains(words, "--dry-run");
+        if (words[0] == "new") return make(words[1], value("--from"), dry);
+        if (words[0] == "upgrade") return upgrade(words[1], value("--to"), dry);
+        if (words[0] != "remove") return error("is no such command");
+        for (const auto& gone : {instance(words[1]), at / "config/subos" / words[1], domain / "config/subos" / words[1]}) fs::remove_all(gone);
+        return 0;
+    }
+    int answer(const std::string& asked, const Json& with) const {
+        if (asked == "subos_command") return subos(with["argv"].get<Words>());
+        if (asked == "search_packages") {
+            const bool desktops = word(with, "category") == "luban-desktop";
+            const Json tiny {{"namespace", "luban"}, {"name", "tiny"}, {"index", "xim"}, {"version", newest}, {"description", "small"}, {"status", "stable"}}, core {{"namespace", "luban"}, {"name", "core"}, {"index", "xim"}, {"version", newest}};
+            return data("packages", desktops ? Json::array({Json{{"namespace", "luban"}, {"name", "labwc"}, {"index", "xim"}}}) : Json::array({core, tiny, Json{{"namespace", "my"}, {"name", "os"}, {"index", "mine"}}})), 0;
+        }
+        if (asked == "package_info") {
+            const auto target = word(with, "target"), bare = target.substr(0, target.find('@'));
+            if (bare != "my:os" && bare != "xim:one") return error(std::format("package '{}' not found\nin any index", target), "xlings update");
+            const auto colon = bare.find(':');
+            return data("package_info", {{"namespace", bare.substr(0, colon)}, {"name", bare.substr(colon + 1)}, {"index", bare == "my:os" ? "mine" : "xim"}, {"version", "1"}, {"type", bare == "my:os" ? "subos" : "package"}}), 0;
+        }
+        if (asked == "install_packages") {
+            const auto name = word(with, "subos");
+            if (fs::exists(at / "fetches-nothing")) return error("nothing answers");
+            auto       programs = now(name);
+            const auto before   = programs.size();
+            for (const auto& target : with["targets"].get<Words>()) programs.insert(target.substr(target.find(':') + 1, target.find('@') - target.find(':') - 1));
+            if (programs.size() != before) generation(name, programs);
+            return 0;
+        }
+        if (asked == "scope_restore") return packages(word(with, "name"), json(instance(word(with, "name")) / "content" / std::format("{}.json", with["generation"].get<int>())).get<std::set<std::string>>()), 0;
+        return error("is no such capability");
+    }
+};
+
+const child kXlings{"xlings", [](std::vector<std::string> a) {
+    const Answering xlings;
+    if (a.at(1) == "--version") return std::println("{}", Json{{"version", "2026.1.1"}, {"protocol_version", "1.24"}}.dump()), 0;
+    std::ofstream{xlings.at / "asked", std::ios::app} << a.at(1) << " " << a.at(3) << "\n";
+    const int status = xlings.answer(a.at(1), Json::parse(a.at(3)));
+    say({{"kind", "result"}, {"exitCode", status}});
+    return status;
+}};
+
+// The shell of its systems, started by its first line: all that is asked of it works.
+const child kShell{"/bin/sh", [](std::vector<std::string> a) { return a.size() == 2 && a.at(0) == "-c" ? 0 : 9; }};
+
+struct Owner : Person {
+    fs::path xlings = itself / ".xlings", domain = xlings / "domains/xlings/private";
+
+    Owner() {
+        if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+        std::string starts;
+        for (const auto& w : child_command("xlings", {})) starts += std::format("'{}' ", w);
+        write(xlings / "bin/xlings", std::format("#!/bin/sh\nexec {}\"$@\"\n", starts));
+        static_cast<void>(os::fs::set_executable(xlings / "bin/xlings", true));
+    }
+    fs::path root(const std::string& name) const { return domain / "subos" / name / "rootfs"; }
+    int      generation(const std::string& name) const { return std::stoi(fs::read_symlink(domain / "subos" / name / "root").filename().string()); }
+    Json     told(Words words) const {
+        words.push_back("--json");
+        const auto said = (*this)(words);
+        const auto json = Json::parse(said.out, nullptr, false);
+        expect(fatal(json.is_object())) << said.out << said.err;
+        return json;
+    }
+    void makes(const std::string& name) const {
+        const auto said = (*this)({"new", name, "--edition", "tiny"});
+        expect(fatal(eq(said.status, 0))) << said.out << said.err;
+    }
+    // Whether nothing at all is left of one of that name.
+    bool nothing_of(const std::string& name) const {
+        for (const auto& there : {domain / "subos" / name, domain / "subos" / std::format(".unfinished-{}-7", name), xlings / "config/subos" / name, domain / "config/subos" / name, home.systems() / (name + ".json"), home.systems() / (name + ".lock")})
+            if (fs::exists(there)) return false;
+        return true;
+    }
+};
+}  // namespace
+
+UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{"system"}, clause{"SYSTEM-MAKE"}, clause{"SYSTEM-USER"}, [] {
+    const Owner me;
+    expect(me({"ls"}).out.contains("luban new"));
+    const auto said = me({"new", "box", "--edition", "tiny", "--user", "ann", "--password-stdin", "--xpkg", "xim:one"}, "a word\n");
+    expect(fatal(eq(said.status, 0))) << said.out << said.err;
+    expect(said.out.starts_with("box  Luban tiny 2") && said.out.contains("luban enter box") && said.err.contains("trying box")) << said.out << said.err;
+    // Somebody is in it, whose password nobody can read, and what was asked for with it is there.
+    expect(read(me.root("box") / "etc/passwd").contains("\nann:x:") && read(me.root("box") / "etc/shadow").contains("\nann:$6$") && !read(me.xlings / "asked").contains("a word"));
+    expect(eq(me({"run", "box", "--", "one", "--mtest-child", "exit", "5"}).status, 5));
+    // It was tried without a trace.
+    expect(!read(me.root("box") / "etc/passwd").contains("user") || me.runs(true).size() > 1);
+
+    const auto is = me.told({"status", "box", "--check"});
+    expect(eq(is["edition"].get<std::string>(), "luban:tiny@2") && is["works"].get<bool>() && eq(is["users"].get<Words>(), Words{"ann"}) && eq(is["shell"].get<std::string>(), "/bin/sh")) << is.dump();
+    expect(std::ranges::contains(is["packages"].get<Words>(), "xim:one@1"));
+    const auto all = me.told({"ls"})["systems"];
+    expect(eq(all.size(), 1uz) && eq(all[0]["name"].get<std::string>(), "box") && me.told({"ls", "nothing"})["systems"].empty());
+    const auto history = me.told({"history", "box"})["generations"];
+    expect(eq(history.size(), 2uz) && !history[0]["in_effect"].get<bool>() && history[1]["in_effect"].get<bool>());
+    // Its name is taken.
+    const auto again = me({"new", "box"});
+    expect(eq(again.status, 1) && again.err.contains("is there already") && again.err.contains("luban rm box")) << again.err;
+}};
+
+UTest SystemCommands__WhatItWouldBeIsSaidAndNothingMade{"SystemCommands.WhatItWouldBeIsSaidAndNothingMade", tag{"system"}, clause{"SYSTEM-MAKE"}, clause{"SYSTEM-SEARCH"}, [] {
+    const Owner me;
+    const auto  plan = me.told({"new", "box", "--edition", "tiny", "--dry-run"});
+    expect(eq(plan["from"].get<std::string>(), "luban:tiny@2") && eq(plan["title"].get<std::string>(), "Luban tiny 2") && !plan["waits"].get<bool>()) << plan.dump();
+    expect(me.nothing_of("box") && me.told({"ls"})["systems"].empty());
+    for (const auto& [words, why] : {std::pair{Words{"new", "box", "--edition", "none"}, "core, tiny"}, {{"new", "box", "--edition", "labwc"}, "--desktop labwc"}, {{"new", "../box"}, "is no name"}, {{"new", "confined"}, "means something else"},
+                                     {{"new", "12"}, "is no name"}, {{"new", "box", "--xpkg", "my:none"}, "not found"}, {{"new", "box", "--edition", "tiny", "--xpkg", "my:os"}, "one is made of one"}, {{"new", "box", "--edition", "tiny", "--user", "A B"}, "--user"},
+                                     {{"new", "box", "--no-password"}, "somebody's"}, {{"new", "box", "--edition", "tiny", "--desktop", "none-such"}, "labwc"}}) {
+        const auto said = me(words);
+        expect(eq(said.status, 1) && said.err.contains(why)) << words.back() << said.err;
+    }
+    expect(me.nothing_of("box"));
+    const auto offers = me.told({"search", "small"});
+    expect(eq(offers["systems"].size(), 1uz) && eq(offers["systems"][0]["name"].get<std::string>(), "tiny") && offers["desktops"].empty());
+    expect(me({"search", "--desktops"}).out.contains("labwc") && !me({"search", "--desktops"}).out.contains("tiny"));
+}};
+
+UTest SystemCommands__WhatIsNotLubansOwnIsAgreedToOnce{"SystemCommands.WhatIsNotLubansOwnIsAgreedToOnce", tag{"system"}, clause{"SYSTEM-AGREE"}, [] {
+    const Owner me;
+    const auto  no = me({"new", "box", "--xpkg", "my:os"});
+    expect(eq(no.status, 1) && no.out.contains("my:tool@1") && no.err.contains("nobody at this terminal")) << no.out << no.err;
+    expect(me.nothing_of("box") && me.told({"new", "box", "--xpkg", "my:os", "--dry-run"})["waits"].get<bool>());
+    expect(eq(me({"new", "box", "--xpkg", "my:os", "--yes"}).status, 0));
+    expect(read(me.root("box") / "etc/os-release").contains("PRETTY_NAME=\"os 1 (Luban tiny)\""));
+    // It is the same thing the next time.
+    const auto again = me({"new", "other", "--xpkg", "my:os"});
+    expect(eq(again.status, 0) && !me.told({"new", "third", "--xpkg", "my:os", "--dry-run"})["waits"].get<bool>()) << again.err;
+    expect(!fs::exists(me.xlings / "config/luban"));
+}};
+
+UTest SystemCommands__OneThatCannotBeMadeLeavesNothing{"SystemCommands.OneThatCannotBeMadeLeavesNothing", tag{"system"}, clause{"SYSTEM-MAKE"}, [] {
+    const Owner me;
+    const auto  refused = [&](Words words, std::string_view why) {
+        words.insert(words.begin(), {"new", "box", "--edition", "tiny"});
+        const auto said = me(words);
+        expect(eq(said.status, 1) && said.err.contains(why)) << said.out << said.err;
+        expect(me.nothing_of("box")) << why;
+    };
+    write(me.xlings / "fails", "");
+    refused({}, "there is no room");
+    fs::remove(me.xlings / "fails");
+    write(me.xlings / "fetches-nothing", "");
+    refused({"--xpkg", "xim:one"}, "nothing answers");
+    fs::remove(me.xlings / "fetches-nothing");
+    // One in which nothing runs is none.
+    write(me.xlings / "breaks", "");
+    refused({}, "ended with");
+    me.makes("box");
+}};
+
+UTest SystemCommands__AnUpgradeThatDoesNotWorkIsUndone{"SystemCommands.AnUpgradeThatDoesNotWorkIsUndone", tag{"system"}, clause{"SYSTEM-UPGRADE"}, [] {
+    const Owner me;
+    me.makes("box");
+    expect(!me.told({"upgrade", "box"})["any"].get<bool>() && me({"upgrade", "box"}).out.contains("newest"));
+    write(me.xlings / "newest", "3");
+    const auto would = me.told({"upgrade", "box", "--dry-run"});
+    expect(would["any"].get<bool>() && eq(would["to"].get<std::string>(), "luban:tiny@3") && eq(me.generation("box"), 1)) << would.dump();
+    // Its next generation begins no program: it is on the one before, and is made from what that is made from.
+    write(me.xlings / "breaks", "");
+    const auto broken = me({"upgrade", "box"});
+    expect(eq(broken.status, 1) && broken.err.contains("is as it was before") && eq(me.generation("box"), 1)) << broken.err;
+    expect(eq(me.told({"status", "box", "--check"})["edition"].get<std::string>(), "luban:tiny@2") && me.told({"upgrade", "box", "--dry-run"})["any"].get<bool>());
+    const auto moved = me.told({"upgrade", "box"});
+    expect(moved["goes_back"].get<bool>() && eq(me.generation("box"), 3) && eq(me.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@3")) << moved.dump();
+    expect(eq(me({"run", "box", "--", "of-3", "--mtest-child", "exit", "4"}).status, 4));
+    // Back, and what it is made from goes back with it: it can be upgraded again.
+    const auto back = me.told({"rollback", "box", "--to", "1"});
+    expect(eq(back["from"].get<int>(), 3) && eq(back["to"].get<int>(), 1) && eq(me.generation("box"), 1)) << back.dump();
+    expect(ne(me({"run", "box", "--", "of-3"}).status, 0) && eq(me.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@2"));
+    expect(me.told({"upgrade", "box", "--dry-run"})["any"].get<bool>());
+    expect(eq(me({"rollback", "box", "--to", "3"}).status, 0) && eq(me.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@3"));
+    for (const auto& words : {Words{"rollback", "box", "--to", "9"}, {"rollback", "box", "--to", "3"}, {"rollback", "box", "--to", "x"}, {"rollback", "none"}, {"upgrade", "none"}, {"history", "none"}}) expect(eq(me(words).status, 1)) << words.back();
+    expect(eq(me.generation("box"), 3));
+}};
+
+UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWhenThatIsMeant", tag{"system"}, clause{"SYSTEM-REMOVE"}, [] {
+    const Owner me;
+    me.makes("box");
+    write(me.root("box") / "home/ann/letter", "to keep\n");
+    const auto asks = me({"rm", "box"});
+    expect(eq(asks.status, 1) && asks.err.contains("--yes") && fs::exists(me.root("box"))) << asks.err;
+    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains("1 file"));
+    // Nobody loses the ground they stand on.
+    RunId in = 0;
+    auto  there = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, in, me.project);
+    const auto busy = me({"rm", "box", "--yes"});
+    expect(eq(busy.status, 1) && busy.err.contains("luban stop box") && fs::exists(me.root("box"))) << busy.err;
+    expect(eq(me({"stop", "box", "--now"}).status, 0) && ended(me, in));
+    expect(eq(me({"rm", "box", "-y"}).status, 0) && me.nothing_of("box") && ne(me({"rm", "box", "-y"}).status, 0));
+}};
+
+UTest SystemCommands__HowRunsAreInOneIsAnEnvironment{"SystemCommands.HowRunsAreInOneIsAnEnvironment", tag{"system"}, clause{"SYSTEM-CONFIG"}, clause{"RUN-DEFINITION"}, [] {
+    const Owner me;
+    me.makes("box");
+    const auto file = me.home.environments() / "box.toml";
+    const auto as_made = me.told({"config", "box"});
+    expect(!as_made["written"].get<bool>() && as_made.contains("is") && !fs::exists(file)) << as_made.dump();
+    expect(eq(me({"config", "box", "--write"}).status, 0) && read(file).contains("base = \"box\""));
+    // What is written first is what holds without it.
+    auto written = me.told({"config", "box"});
+    expect(written["written"].get<bool>()) << written.dump();
+    for (const auto* part : {"places", "network", "changes", "kernel", "isolation"}) expect(eq(written["is"]["environment"].value(part, Json{}).dump(), as_made["is"]["environment"].value(part, Json{}).dump())) << part;
+    // Nobody but the person changes it, and it holds for each way into the system.
+    expect(eq(me({"config", "box", "--write"}).status, 1));
+    me.defines("box", "like = \"system\"\n[has]\nbase = \"box\"\nconnect = \"all\"\n[keeps]\nchanges = \"discard\"\n");
+    const Words steps {"--", "tool", "--mtest-child", "does", "write", "/etc/passes", "x", ";", "read", "/etc/passes"};
+    for (const auto& how : {Words{"run", "box"}, Words{"run", "--in", "box"}}) {
+        auto words = how;
+        words.append_range(steps);
+        const auto said = me(words);
+        expect(eq(said.out, "x") && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
+    }
+    // One of that name that is about something else is not meant.
+    me.defines("box", "[has]\nbase = \"other\"\n");
+    expect(eq(me({"run", "box", "--", "tool", "--mtest-child", "exit", "6"}).status, 6));
+}};
+
+UTest SystemCommands__WhatWasSettledBeforeIsTakenOver{"SystemCommands.WhatWasSettledBeforeIsTakenOver", tag{"system"}, clause{"SYSTEM-CONFIG"}, [] {
+    const Owner me;
+    me.makes("box");
+    write(me.xlings / "config/subos/box/machine.json", R"({"persist": "none", "on_close": "ask"})");
+    write(me.domain / "config/subos/box/policy.json", R"({"isolation": {"net": "none", "grants": ["clipboard"]}, "mounts": [{"src": "/srv/notes", "mode": "ro"}]})");
+    const Words asks {"run", "box", "--", "tool", "--mtest-child", "does", "write", "/etc/passes", "x", ";", "read", "/etc/passes"};
+    const auto  no = me(asks);
+    expect(eq(no.status, 125) && no.err.contains("luban config box --write")) << no.err;
+    const auto says = me.told({"config", "box"});
+    expect(says["before"].dump().contains("connect = []") && says["before"].dump().contains("/srv/notes") && says["lost"].dump().contains("clipboard")) << says.dump();
+    expect(eq(me({"config", "box", "--write"}).status, 0));
+    const auto text = read(me.home.environments() / "box.toml");
+    expect(text.contains("connect = []") && text.contains("changes = \"discard\"") && text.contains("at = \"/srv/notes\"")) << text;
+    me.defines("box", "like = \"system\"\n[has]\nbase = \"box\"\nconnect = []\n[keeps]\nchanges = \"discard\"\n");
+    const auto said = me(asks);
+    expect(eq(said.out, "x") && !fs::exists(me.root("box") / "etc/passes")) << said.err;
+}};
+
+// Whoever is in a run asks for it outside. What the owner started and holds to nothing does it as the owner; for others the owner is asked.
+UTest SystemCommands__WhoeverIsInARunAsksForThem{"SystemCommands.WhoeverIsInARunAsksForThem", tag{"system"}, clause{"SYSTEM-ASK"}, clause{"RUN-MAY"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Owner me;
+    const Words tiny {"new", "box", "--edition", "tiny"};
+    const auto  asks = [&](Words options, Words words) {
+        words.insert(words.begin(), "tries");
+        return me.does(std::move(options), std::move(words));
+    };
+    const auto own = asks({}, tiny);
+    expect(own.out.contains("box  Luban tiny 2") && fs::exists(me.root("box"))) << own.out << own.err;
+    expect(asks({}, {"ls"}).out.contains("box"));
+    // One that has nothing but what it was given sees none of them, and waits for a word before it makes or removes one.
+    const auto held = asks({"--in", "confined"}, {"ls"});
+    expect(!held.out.contains("box") && held.err.contains("not there")) << held.out << held.err;
+    for (const auto& words : {Words{"rm", "box", "--yes"}, {"new", "other", "--edition", "tiny"}, {"upgrade", "box"}, {"rollback", "box"}}) {
+        const auto said = asks({"--in", "confined"}, words);
+        expect(said.err.contains("waits for the owner's word")) << words.front() << said.out << said.err;
+    }
+    expect(fs::exists(me.root("box")) && !fs::exists(me.root("other")));
+    // What reaches a file here is nobody's to ask for from there, nor what a person writes.
+    expect(asks({}, {"config", "box", "--write"}).err.contains("a person's to write") && !fs::exists(me.home.environments() / "box.toml"));
+
+    // An agent asks as well, and does what was let: that, and nothing else for the same name.
+    const auto go = me.home.root / "go";
+    Said said;
+    std::jthread works {[&] {
+        said = me.does({"--agent"}, {"tries", "new", "made", "--edition", "tiny", ";", "await", go.string(), ";", "tries", "new", "made", "--edition", "core", ";", "tries", "new", "made", "--xpkg", "my:os", "--yes", ";",
+                                     "tries", "new", "made", "--edition", "tiny", ";", "await", go.string() + "-on"});
+    }};
+    std::string question;
+    const auto waits = [&] {
+        for (const auto& line : lines(me({"may"}).out))
+            if (line.contains("luban new") && line.contains("made")) question = line.substr(9, line.find(' ', 9) - 9);
+        return !question.empty();
+    };
+    expect(fatal(eventually(waits, 30s))) << me({"may"}).out;
+    expect(eq(me({"allow", question}).status, 0) && !fs::exists(me.root("made")));
+    write(go, "");
+    expect(eventually([&] { return fs::exists(me.home.systems() / "made.lock") && me({"status", "made", "--check"}).status == 0; }, 60s)) << me({"may"}).out;
+    const auto left = me({"may"}).out;
+    expect(left.contains("--edition core") && left.contains("--xpkg my:os")) << left;
+    write(go.string() + "-on", "");
+    works.join();
+    expect(eq(me.told({"status", "made"})["edition"].get<std::string>(), "luban:tiny@2")) << said.out << said.err;
+}};

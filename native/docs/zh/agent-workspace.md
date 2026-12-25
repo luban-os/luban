@@ -1,6 +1,6 @@
-# 04 —— Agent 工作区
+# Agent 工作区
 
-[English](../04-agent-workspace.md) | **简体中文**
+[English](../agent-workspace.md) | **简体中文**
 
 一个给 AI agent 的、长期存在的私有空间：从创建那一刻起就是私有的，而不是等你记得去锁定之后。
 

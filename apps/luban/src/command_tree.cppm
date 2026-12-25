@@ -19,6 +19,7 @@ struct Typed {
     bool                       has(std::string_view name) const;
     std::optional<std::string> value(std::string_view name) const;
     bool                       json() const { return has("--json"); }
+    std::string_view           verb() const;    // which verb it is, `system.new`
 };
 // The words after the program's name, or why they do not read and of which command. Options stand before the word where
 // a program begins, and anywhere where none does.
@@ -96,6 +97,23 @@ All made() {
                   more("--explain", "Say what would run and what decided it, and run nothing")}}},
         {"enter", {"system.enter", {{"system", "Its name, as `luban ls` has it", true}},
                    {{"--temp", "What is written there goes when it is left"}, more("--memory <SIZE>", "What it may use at most, as in 8G"), more("--time <TIME>", "How long it may take at most, as in 30m")}}},
+        {"new", {"system.new", {{"name", "What it is called from then on", true}},
+                 {{"--edition <NAME>", "One of luban's own: core (default), tiny, nano, desktop"},
+                  {"--desktop <NAME>", "With this desktop"},
+                  {"--user <NAME>", "With a user of that name; a run needs none"},
+                  {"--dry-run", "Say what it would be made of, and make nothing"},
+                  {"-y, --yes", "Agree to what is not luban's own, without being asked"},
+                  more("--xpkg <PACKAGE>", "Made from this system of any index, or with this package in it: more than once"),
+                  more("--password-stdin", "The user's password is the first line of the input"),
+                  more("--no-password", "The user logs in without one, and `sudo` asks for none")}}},
+        {"ls", {"system.list", {{"part", "Those with this in their name"}}}},
+        {"status", {"system.show", {{"system", "Its name; without one, how luban and xlings are here"}}, {{"--check", "And try whether something runs in it"}}}},
+        {"upgrade", {"system.upgrade", {{"system", "Its name", true}}, {{"--dry-run", "Say what would move, and move nothing"}, more("--to <VERSION>", "To this version, or to the package it is made from afterwards")}}},
+        {"rm", {"system.remove", {{"system", "Its name", true}}, {{"-y, --yes", "Without asking"}}}},
+        {"search", {"system.search", {{"word", "What it is about, or a part of its name"}}, {{"--systems", "Only those"}, {"--desktops", "Only those"}}, Level::More}},
+        {"history", {"system.history", {{"system", "Its name", true}}, {}, Level::More}},
+        {"rollback", {"system.rollback", {{"system", "Its name", true}}, {{"--to <NUMBER>", "To this generation; else to the one before"}}, Level::More}},
+        {"config", {"system.config", {{"system", "Its name", true}}, {{"--write", "Write what holds now into a file of yours, where there is none"}}, Level::More}},
         {"ps", {"run.list", {}, {{"--all", "What has ended too"}}}},
         {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
         {"stop", {"run.stop", {{"run", "Its number; or the name of a system, for all that runs there", false}}, {{"--now", "Without asking first"}, {"--all", "Everything that runs"}}}},
@@ -176,6 +194,11 @@ std::optional<std::string> Typed::value(std::string_view name) const {
     for (const auto& [n, v] : options)
         if (n == name) return v;
     return std::nullopt;
+}
+
+std::string_view Typed::verb() const {
+    const auto it = all().verbs.find(command);
+    return it == all().verbs.end() ? std::string_view{} : std::string_view{it->second};
 }
 
 std::expected<Typed, Misread> read_line(std::span<const std::string> words) {

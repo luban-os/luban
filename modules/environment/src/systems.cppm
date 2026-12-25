@@ -49,7 +49,7 @@ private:
     struct Part {
         std::string at, here;
     };
-    std::string       name_, home_, seen_;    // the domain it is in, here and for its programs
+    std::string       name_, xlings_, home_, seen_;    // the directory of xlings's; the domain it is in, here and for its programs
     std::vector<Part> parts_;                 // its root first, then what lies over a part of one before it
 };
 
@@ -120,7 +120,7 @@ std::expected<System, subos::Problem> System::named(const std::string& xlings, c
         const auto instance = std::format("{}/subos/{}", home, name);
         if (!fs::is_directory(instance + "/rootfs", none)) continue;
         System out;
-        out.name_ = name, out.home_ = home;
+        out.name_ = name, out.xlings_ = xlings, out.home_ = home;
         out.seen_ = json_of(home + "/.xlings-domain.json").value("logical_home", std::string{"/xlings"});
         // The generation in effect now: one that comes after is that of the next run.
         const auto generation = fs::canonical(instance + "/root", none);
@@ -136,7 +136,7 @@ std::expected<System, subos::Problem> System::named(const std::string& xlings, c
         }
         return out;
     }
-    return refuse("was made before a system had packages of its own", "luban upgrade " + name);
+    return refuse("was made before a system had packages of its own, and nothing runs in it now", std::format("export it with the luban that made it, or make another: luban new {}-2", name));
 }
 
 std::vector<subos::Place> System::places() const {
@@ -239,7 +239,7 @@ std::string System::title() const {
 // One of its settings: what a person said, else what its edition does, else what it was made with.
 std::string System::setting(const char* what, std::string otherwise) const {
     const auto made = json_of(std::format("{}/subos/{}/.xlings.json", home_, name_)).value("luban", Json::object());
-    for (const auto& all : {json_of(std::format("{}/config/subos/{}/machine.json", home_, name_)), json_of(leads_to("/usr/share/luban/settings.json").value_or("")),
+    for (const auto& all : {json_of(std::format("{}/config/subos/{}/machine.json", xlings_, name_)), json_of(std::format("{}/config/subos/{}/machine.json", home_, name_)), json_of(leads_to("/usr/share/luban/settings.json").value_or("")),
                             made.is_object() ? made.value("settings", Json::object()) : Json::object()})
         if (const auto it = all.is_object() ? all.find(what) : all.end(); it != all.end() && it->is_string()) return it->get<std::string>();
     return otherwise;
