@@ -12,19 +12,19 @@ kind = "lib"
 [dependencies]
 nlohmann.json = "3.12.0"   # JSON: mcpp-index's, one copy for every package
 luban-compat = { path = "../compat" }
-luban.sha = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-luban.platform = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-luban.journal = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-luban.subos = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }   # the SubOS model (D68)
-luban.climodel = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-luban.i18n     = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.sha = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+luban.platform = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+luban.runtime  = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+luban.journal = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+luban.subos = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }   # the SubOS model (D68)
+luban.climodel = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+luban.i18n     = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 luban-service = { path = "../service" }
 luban-vm = { path = "../vm" }
-opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+opensal.opensal = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
 openlifa.openhal = { git = "https://github.com/openlifa/openhal.git", rev = "6459665b616d2f55ad907c8d35cb93a812034aff" }   # 0.6.0, until it is indexed (D70)
 openhal.emu = { git = "https://github.com/luban-os/ohal.git", rev = "33946c743b576b933ace5eb8bb7c23aea2df05a5" }
 openlifa.openas = "0.2.1"
 opensal-wlr = { path = "../../adapters/opensal-wlr" }
-luban.xbus        = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
-openbus.openbus     = { git = "https://github.com/luban-os/base.git", rev = "2ad8b2ba1fb936ed017a5ae544cc93c503692e82" }
+luban.xbus        = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }
+openbus.openbus     = { git = "https://github.com/luban-os/base.git", rev = "f271d81179af81d887631957d108695c8603bfc0" }

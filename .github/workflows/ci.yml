@@ -250,6 +250,18 @@ jobs:
       - name: The cases of runs, against the installed package
         run: bash tests/e2e/luban_package_cases.sh package/luban-* out/${{ matrix.arch }}/cli-e2e.oke
 
+      # A run that has a graphics card, which here is one in software: Mesa's lavapipe.
+      - name: A graphics card in a run, by the installed package (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if "$HOME/.xlings/subos/current/bin/xlings" install -y mesa-lavapipe; then break; fi
+            [ "$attempt" = 5 ] && { echo "::error::lavapipe could not be installed"; exit 1; }
+            sleep 30
+          done
+          export VK_DRIVER_FILES=$(find "$HOME/.xlings/data/xpkgs/xim-x-mesa-lavapipe" -name 'lvp_icd*.json' | sort | tail -1)
+          bash tests/e2e/luban_package_card.sh package/luban-* out/x86_64/programs/draws.oke
+
       # And a system made by the package, whose `luban` must start in it. The xlings that makes it is the
       # candidate (tools/ci/xlings_candidate.sh): the released one's launcher cannot make a system.
       - name: The xlings candidate (Linux x86_64)

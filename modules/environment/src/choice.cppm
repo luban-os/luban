@@ -74,6 +74,7 @@ std::optional<RunId> number_of(std::string_view name);
 module :private;
 
 import luban.environment.catalog;
+import luban.environment.devices;
 import luban.home.programs;
 import luban.environment.project;
 import luban.environment.contents;
@@ -401,6 +402,12 @@ private:
                 return !before_.parent || had(before_.parent->environment, {.network = subos::Network::named, .hosts = {h}});
             },
             .package = [&](const std::string& name) { return installed.package(name); },
+            .no_device = [&](const std::string& name) -> std::optional<subos::Problem> {
+                if (e.kernel != subos::Kernel::outer)
+                    return subos::Problem{std::format("devices[{}]", name), "is not given to a Linux of its own yet", "an environment on this system's kernel"};
+                const auto by = provider_of(name, home_.person_home);
+                return by ? std::nullopt : std::optional{by.error()};
+            },
             .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string()};
         auto outfit = complete(e, definition, from.needs, around, wrong_);
         path_ = std::move(outfit.program);

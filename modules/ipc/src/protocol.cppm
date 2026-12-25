@@ -8,12 +8,15 @@ import luban.run.record;
 
 export namespace luban {
 
-// The words luban-init is started with for a run's program: whether hosts are reached by its proxy (`hosts` or `none`),
-// where the program is, and its arguments, its own name first.
+// The words luban-init is started with for a run's program: what its programs have through it (`brought_word`), where the
+// program is, and its arguments, its own name first.
 std::vector<std::string> first_words(const Record& record);
-// The word that says it is a machine's first program; whether hosts are reached by its proxy comes after it.
+// The word that says it is a machine's first program; what its programs have through it comes after it.
 inline constexpr std::string_view kInMachine = "machine";
-std::string hosts_word(const Record& record);
+// `hosts`, reached by its proxy, and the devices of the environment, with commas between them; `none` where there are neither.
+inline constexpr std::string_view kHostsWord = "hosts";
+std::string brought_word(const Record& record);
+std::vector<std::string> brought_in(std::string_view word);
 
 // The names it answers at, beneath those of its run; the size is of a terminal in a machine.
 inline constexpr std::string_view kInsideStart = "inside/start", kInsideWait = "inside/wait", kInsideAsk = "inside/ask-stop",
@@ -45,11 +48,19 @@ std::string in_a_machine(std::string_view path) {
     return std::format("/mnt/{}{}", static_cast<char>(path[0] | 0x20), path.size() == 3 ? std::string_view{} : path.substr(2));
 }
 
-std::string hosts_word(const Record& r) { return by_a_proxy(r.environment) ? "hosts" : "none"; }
+std::string brought_word(const Record& r) {
+    auto all = r.environment.devices;
+    if (by_a_proxy(r.environment)) all.insert(all.begin(), std::string{kHostsWord});
+    return all.empty() ? "none" : all | std::views::join_with(',') | std::ranges::to<std::string>();
+}
+
+std::vector<std::string> brought_in(std::string_view word) {
+    return word | std::views::split(',') | std::views::transform([](auto&& one) { return std::ranges::to<std::string>(one); }) | std::ranges::to<std::vector<std::string>>();
+}
 
 std::vector<std::string> first_words(const Record& r) {
     auto [path, arguments] = started_through(r.through, r.path, r.arguments);
-    std::vector<std::string> words {hosts_word(r), std::move(path)};
+    std::vector<std::string> words {brought_word(r), std::move(path)};
     words.append_range(std::move(arguments));
     return words;
 }
