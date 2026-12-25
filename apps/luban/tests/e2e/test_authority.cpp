@@ -962,6 +962,7 @@ UTest Authority__WhateverIsAskedIsAnsweredWithinItsRights{"Authority.WhateverIsA
     goes.cwd  = app;
     expect(fatal(eq(os::process::run(goes, os::process::bounds{.hard = 60s}).value().status.shell_code(), 0)));
     const auto on = luban.runs(true).rbegin()->first;
+    expect(fatal(eventually([&] { return luban.of(on).state == luban::State::running; }, 60s))) << "its branch is made first";
     for (const auto& [asked, more] : {std::pair{"bring", Json::object()}, std::pair{"decide", Json{{"outcome", "dropped"}}}}) {
         auto of = more;
         of["run"] = on;
