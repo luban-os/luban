@@ -108,7 +108,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           mkdir -p .cache/exe && cd .cache/exe
-          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.9.1/okrun-0.9.1-windows-x86_64.zip
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.9.2/okrun-0.9.2-windows-x86_64.zip
           python=python3; [ "$RUNNER_OS" != Windows ] || python=python
           "$python" -I -m zipfile -e okrun.zip .
           exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")
@@ -166,10 +166,7 @@ jobs:
 
       - name: The package
         run: |
-          # The released loader; for Windows the one built with the images, until a release has what it corrects.
-          loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
-          if [ "$RUNNER_OS" = Windows ]; then loader="out/${{ matrix.arch }}/programs/okrun.exe"; fi
-          bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$loader"
+          bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$HOME/.xlings/data/xpkgs/xim-x-okrun"
 
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
