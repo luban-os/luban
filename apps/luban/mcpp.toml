@@ -1,4 +1,3 @@
-# What it does not do itself it hands to `luban-native` (native/).
 [package]
 namespace   = "luban"
 name        = "cli"
@@ -22,6 +21,7 @@ luban.ipc                  = { path = "../../modules/ipc" }
 luban.provision            = { path = "../../modules/provision" }
 luban.supervisor           = { path = "../../modules/supervisor" }
 luban.changes              = { path = "../../modules/changes" }
+luban.systems              = { path = "../../modules/systems" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true

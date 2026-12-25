@@ -87,6 +87,9 @@ namespace luban {
 
 namespace {
 
+// Who says how runs are in a system of which no environment is written.
+constexpr std::string_view kAsItWasMade = "luban new";
+
 Json to_json(const Asked& a) {
     Json out = Json::object();
     if (a.in) out["in"] = *a.in;
@@ -348,7 +351,7 @@ private:
             Definition out {.environment = *subos::preset("system"), .wants = {}, .base = system, .like = "system"};
             out.environment.name    = system;
             out.environment.network = subos::Network::all;
-            out_.defined            = "luban new";
+            out_.defined            = kAsItWasMade;
             return out;
         }
         wrong_.push_back({"in", std::format("there is no environment `{}`, said by {}", name, out_.from.in.by),
@@ -485,8 +488,9 @@ private:
         if (e.isolation == subos::Isolation::agreed)
             return refuse("base", std::format("is the system {}, and `{}` leaves everything of the host in its place", *name, definition.like), "like = \"confined\", or none");
         if (e.kernel != subos::Kernel::outer) return refuse("base", std::format("is the system {}, which is given to no machine yet", *name), "no `kernel`");
-        if (const auto settled = system->settled(); !settled.empty())
-            return refuse("base", std::format("is the system {}, of which {} is settled, and a run does not hold to that yet", *name, settled), "luban config " + *name);
+        // An environment that is written says how runs are in it, whatever was settled before there were such.
+        if (const auto settled = system->settled(); !settled.empty() && out_.defined == kAsItWasMade)
+            return refuse("base", std::format("is the system {}, of which {} is settled, and a run holds to what an environment says", *name, settled), std::format("luban config {} --write", *name));
         return std::move(*system);
     }
 

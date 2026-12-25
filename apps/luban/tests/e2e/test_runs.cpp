@@ -379,28 +379,21 @@ UTest Run__WhatDecidedIsSaid{"Run.WhatDecidedIsSaid", tag{"run"}, clause{"RUN-DE
     expect(eq(luban({"run", "--explain", "--from", "work.toml"}).status, 0));
 }};
 
-UTest Run__TheCommandsOfASystemStayWhatTheyWere{"Run.TheCommandsOfASystemStayWhatTheyWere", tag{"run"}, clause{"RUN-NATIVE"}, [] {
+UTest Run__ASystemIsNamedBeforeAProgram{"Run.ASystemIsNamedBeforeAProgram", tag{"run"}, clause{"RUN-NAMED"}, [] {
     Luban luban;
-    const auto native = (luban.here / "native").string();
-    luban.more.emplace_back("LUBAN_NATIVE", native);
-    const std::vector<std::string> in_box {"run", "box", "--user", "alice", "--", "sh", "-c", "one two"};
-    for (const auto& words : {in_box, {"stop", "box"}, {"enter", "box"}}) {
-        const auto said = luban(words);
-        expect(eq(said.status, 126) && said.err.contains("luban-native")) << words.front() << ": " << said.err;
-    }
-    expect(luban.runs(true).empty()) << "none of them is a run";
-    // A program that is on the path is meant, or the system of its name where there is one.
     luban.more.emplace_back("XLINGS_HOME", luban::plain((luban.here / "xlings").string()));
+    // Neither a program nor a system.
+    for (const auto& words : std::vector<std::vector<std::string>>{{"run", "box", "--", "sh"}, {"enter", "box"}}) {
+        const auto said = luban(words);
+        expect(eq(said.status, 125) && said.err.contains("the system box is none of yours")) << words.front() << ": " << said.err;
+    }
+    expect(eq(luban({"stop", "box"}).status, 1) && luban.runs(true).empty());
+    // A program that is on the path is meant, or the system of its name where there is one.
     expect(eq(luban({"run", "git", "--version", "--"}).status, 0));
     fs::create_directories(luban.here / "xlings" / "subos" / "git" / "rootfs");
-    expect(eq(luban({"run", "git", "--version", "--"}).status, 126));
+    expect(eq(luban({"run", "git", "--"}).status, 125));
     expect(eq(luban({"run", "--", "git", "--version", "--"}).status, 0));
     expect(eq(luban({"run", "./box", "--", "sh"}).status, 127));
-    if (std::string_view{os::env::system().value_or("")} == "windows") return;
-    std::ofstream{native} << "#!/bin/sh\nprintf '<%s>' \"$@\"\nexit 6\n";
-    static_cast<void>(os::fs::set_executable(native, true));
-    const auto said = luban(in_box);
-    expect(eq(said.status, 6) && eq(said.out, "<run><box><--user><alice><--><sh><-c><one two>")) << said.out << said.err;
 }};
 
 // A file that begins as a program of a system does that is nowhere here.
