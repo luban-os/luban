@@ -9,7 +9,8 @@
 #   lib/<arch>/luban.oke  the program `luban` (apps/luban), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
 #                         services, and luban-service.oke and luban-agent.oke, the services
-#   bin/luban-native      what runs do not do yet (native/tools/luban_release.sh)
+#   bin/luban-native      on macOS and Windows: systems (`luban new`), which are not made there without it yet
+#                         (native/tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #   bin/openhal-gpu       the graphics cards' provider (luban-os/ohal), for the system's C library and drivers; what it has
 #                         besides (Vulkan's loader) in lib/ or beside it, with the licenses in share/. Not on Linux on arm64.
@@ -73,9 +74,14 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# luban-native, from the release payload's build (static on Linux).
-bash "$root/native/tools/luban_release.sh" "$work/release"
-"$python" -I - "$work" <<'PY'
+version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/modules/home/src/version.cppm")
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "modules/home/src/version.cppm says no version"
+native=; locks=()
+if [[ "$plat" != linux-* ]]; then
+    native="$work/luban-native$exe"; locks=("$root/native/mcpp.lock")
+    grep -q "kVersion = \"$version\"" "$root/native/os/service/src/service.cppm" || fail "luban-native says another version than $version"
+    bash "$root/native/tools/luban_release.sh" "$work/release"
+    "$python" -I - "$work" <<'PY'
 import pathlib, sys, tarfile, zipfile
 
 work = pathlib.Path(sys.argv[1])
@@ -86,9 +92,7 @@ name, = [n for n in names if n.rsplit("/", 1)[-1] in ("luban-native", "luban-nat
 data = opened.read(name) if archive.suffix == ".zip" else opened.extractfile(name).read()
 (work / name.rsplit("/", 1)[-1]).write_bytes(data)
 PY
-version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/modules/home/src/version.cppm")
-[[ "$version" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "modules/home/src/version.cppm says no version"
-grep -q "kVersion = \"$version\"" "$root/native/os/service/src/service.cppm" || fail "luban-native says another version than $version"
+fi
 
 ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
@@ -135,10 +139,10 @@ fi
 
 licenses="$work/licenses"
 [[ -z "$exe" ]] || licenses=$(cygpath -m "$licenses")
-"$python" -I "$root/tools/ci/licenses.py" "$licenses" "$root/native/mcpp.lock" "$ohal/mcpp.lock"
+"$python" -I "$root/tools/ci/licenses.py" "$licenses" ${locks[@]+"${locks[@]}"} "$ohal/mcpp.lock"
 cp -R "$(dirname "$image")/licenses/." "$work/licenses/"
 
-"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" "$card" \
+"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$native" "$mvm" "${built[@]}" "$card" \
     "$licenses" "$root/LICENSE" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
@@ -152,7 +156,7 @@ files = [
     *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
     *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent")),
-    (f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes()),
+    *([(f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes())] if native else []),
     (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
 ]
 files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))

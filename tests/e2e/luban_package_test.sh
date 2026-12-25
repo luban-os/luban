@@ -42,9 +42,14 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/luban-native$exe" "bin/openhal-terminal$exe"; do
+for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
+# On Linux luban makes systems itself; elsewhere the program from before does.
+case "$name" in
+    *-linux-*) [[ ! -e "$top/bin/luban-native" ]] || fail "the package has a luban-native, which is of no use on Linux" ;;
+    *) [[ -f "$top/bin/luban-native$exe" ]] || fail "the package has no bin/luban-native$exe" ;;
+esac
 # The loader goes by its own name, and `luban` is a link to it that holds wherever the package is put.
 if [[ -z "$windows" ]]; then
     [[ -f "$top/bin/okrun" && ! -L "$top/bin/okrun" ]] || fail "the package has no bin/okrun"

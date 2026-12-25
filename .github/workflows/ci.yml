@@ -1,7 +1,7 @@
 name: ci
 
 # The images luban consists of (apps/): one of each for each processor, built once on Linux; the same bytes are tested on
-# every system. native/ has workflows of its own; of it only the program the package holds is built here.
+# every system. native/ has workflows of its own; of it only the program the packages for macOS and Windows hold is built here.
 
 on:
   push:
@@ -121,7 +121,7 @@ jobs:
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
-  # record, the images above, luban-native, openhal-terminal and what makes a machine
+  # record, the images above, openhal-terminal, what makes a machine and, but for Linux, luban-native
   # (tools/ci/luban_package.sh). Nothing is published.
   package:
     name: package (${{ matrix.host }})
