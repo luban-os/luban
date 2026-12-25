@@ -34,8 +34,9 @@ inline constexpr std::string_view kMachineReady = "machine/ready", kMachineStrea
 // The name a machine's Linux has for a path of this system: one that begins with a drive lies beneath `/mnt` there, as
 // `C:/work` at `/mnt/c/work`. Every other is the same.
 std::string in_a_machine(std::string_view path);
-// Where a machine has what its first program is given, and where the programs inside find their luban.
-inline constexpr std::string_view kWithinGiven = "/.first", kWithinDirectory = "/dev/shm/luban";
+// Where a machine has what its first program is given, one whose root is a system's as well (openkal-linux, src/first.cpp); and
+// where the programs inside find their luban.
+inline constexpr std::string_view kWithinGiven = "/.first", kGivenInSystem = "/run/.first", kWithinDirectory = "/dev/shm/luban";
 inline constexpr std::string_view kWithinTerminal = "openhal-terminal";    // the maker of terminals, among what is given
 
 }  // namespace luban

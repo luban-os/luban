@@ -55,6 +55,8 @@ private:
 
 // Directories a run has of its own there, empty at its start: what is of the moment.
 inline constexpr std::array<std::string_view, 3> kOwnInSystem {"/run", "/tmp", "/var/tmp"};
+// And those a machine makes, in its memory.
+inline constexpr std::array<std::string_view, 2> kOwnInMachine {"/run", "/tmp"};
 // Where its programs look for others.
 inline constexpr std::array<std::string_view, 4> kFindsInSystem {"/usr/local/sbin", "/usr/local/bin", "/usr/bin", "/bin"};
 

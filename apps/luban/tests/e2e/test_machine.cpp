@@ -17,32 +17,8 @@ namespace {
 using Words = std::vector<std::string>;
 
 // What a definition adds to have a machine of its own.
-constexpr std::string_view kMachine = "[has]\nkernel = \"linux\"\n";
+constexpr std::string_view kMachine = kOnALinux;
 void defines_box(const Luban& me) { write(me.home.environments() / "box.toml", kMachine); }
-
-// Where nothing can make a machine here, what is missing; where something else fails, the case does. It is asked in a home
-// that is no case's: the programs that serve one have the variables of whoever came first.
-void have_machines() {
-    static const std::string without = []() -> std::string {
-        const Luban me;
-        defines_box(me);
-        auto words = agent("exit", {"0"});
-        words.insert(words.begin(), {"run", "--in", "box", "--"});
-        auto how = me.how(words);
-        how.cwd = me.here;
-        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
-        expect(fatal(done.has_value()));
-        if (done->status.success()) return {};
-        for (const std::string_view missing : {"has no Linux kernel", "needs mvm", "needs a processors' provider", "needs a loader", "cannot be given the loader", "cannot be made", "/dev/kvm"})
-            for (const auto& line : lines(done->err))
-                if (line.contains(missing)) return line;
-        expect(fatal(false)) << "a machine does not run here: " << done->err;
-        return done->err;
-    }();
-    if (without.empty()) return;
-    if (std::getenv("LUBAN_E2E_MACHINE")) expect(fatal(false)) << without;
-    else skip(without);
-}
 
 struct Inside : Person {
     Inside() {

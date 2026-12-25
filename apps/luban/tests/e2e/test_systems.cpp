@@ -133,7 +133,6 @@ UTest Systems__WhatCannotBeMeantIsSaid{"Systems.WhatCannotBeMeantIsSaid", tag{"s
     expect(why("[has]\nbase = \"nobody\"\n").contains("luban new nobody"));
     expect(why("[has]\nbase = \"../box\"\n").contains("is no name"));
     expect(why("like = \"direct\"\n[has]\nbase = \"box\"\n").contains("like = \"confined\""));
-    expect(why("[has]\nbase = \"box\"\nkernel = \"linux\"\n").contains("no machine yet"));
     const auto both = why("[has]\nbase = \"box\"\ntools = [\"xim:git\"]\ncopies = [\"~/.npmrc\"]\n");
     expect(both.contains("luban run box -- xlings install") && both.contains("copies")) << both;
     auto o = me.how({"run", "box", "--", "none-such"});
@@ -215,4 +214,31 @@ UTest Systems__NobodyComesIntoOneByAsking{"Systems.NobodyComesIntoOneByAsking", 
     me.defines("like-it", "[has]\nbase = \"box\"\n");
     const auto said = me.does({"--in", "confined"}, {"tries", "run", "--in", "like-it", "--", "tool", "--mtest-child", "does", "read", "/etc/os-release"});
     expect(!(said.out + said.err).contains("NAME=box")) << said.out << said.err;
+}};
+
+// With a kernel of its own the system is the root of its machine: its programs find the same, as the same user, and what is done there
+// is done in the system. What luban and the machine bring lies in none of its directories.
+UTest Systems__OneInAMachineIsItsRoot{"Systems.OneInAMachineIsItsRoot", tag{"system"}, tag{"machine"}, clause{"RUN-SYSTEM"}, clause{"RUN-MACHINE"}, [] {
+    const Owner me;
+    have_machines();
+    const auto defined = [](std::string_view changes) { return std::format("[has]\nbase = \"box\"\nkernel = \"linux\"\n[keeps]\nchanges = \"{}\"\n", changes); };
+    me.defines("booted", defined("keep"));
+    me.defines("a-while", defined("discard"));
+    const auto had = [&] { return fs::directory_iterator{me.root} | std::views::transform([](const auto& e) { return e.path().filename().string(); }) | std::ranges::to<std::set>(); };
+    const Words steps {"where", ";", "variable", "USER", ";", "variable", "HOME", ";", "read", "/etc/os-release", ";", "read", "/usr/share/doc/readme", ";", "read", "file", ";", "list", "/xlings/subos", ";",
+                       "read", (me.itself / "notes/one").string(), ";", "write", "/etc/kept", "stays\n", ";", "write", "/usr/bin/new", "x", ";", "read", "/usr/bin/new", ";", "write", "/tmp/one", "x", ";", "write", "file", "changed\n"};
+    const Words found {luban::plain(me.project.string()), "user", "/home/user", "NAME=box", "read this", "original", "box", "nothing"};
+    const auto said = me.there({"run", "--in", "booted"}, steps);
+    expect(eq(said.status, 0)) << said.err;
+    expect(std::ranges::equal(lines(said.out) | std::views::take(found.size()), found) && !said.out.ends_with("x\n")) << said.out << said.err;
+    expect(eq(read(me.root / "etc/kept"), "stays\n") && eq(read(me.project / "file"), "changed\n") && !fs::exists(me.domain / "subos/box/root/usr/bin/new"));
+    expect(eq(me.of(me.last()).environment.kernel, luban::subos::Kernel::own_linux));
+    for (const auto* own : {"run", "tmp"}) expect(fs::is_empty(me.root / own)) << own;
+    expect(!had().contains(".first") && !had().contains(".okrun") && !had().contains(".system"));
+    // For a while only, nothing of it stays.
+    const auto gone = me.there({"run", "--in", "a-while"}, {"write", "/etc/os-release", "NAME=other\n", ";", "read", "/etc/os-release"});
+    expect(eq(gone.status, 0) && eq(gone.out, "NAME=other\n") && eq(read(me.root / "etc/os-release"), "NAME=box\n")) << gone.out << gone.err;
+    // Its packages are changed from outside of it, and that is said.
+    const auto asked = me.there({"run", "--in", "booted"}, {"xlings", "install", "one"});
+    expect(asked.out.contains("outside of a machine")) << asked.out << asked.err;
 }};

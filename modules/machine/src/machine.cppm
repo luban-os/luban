@@ -170,13 +170,14 @@ std::expected<std::string, Problems> first_of(const Record& record, const Home& 
     std::vector<std::pair<std::string_view, std::string>> rest;
     rest.emplace_back("in", record.work.empty() ? std::string{"/"} : in_a_machine(record.work));
     rest.emplace_back("with PATH=/usr/bin:/bin", "");
-    if (!home.person_home.empty()) rest.emplace_back("with", "HOME=" + in_a_machine(home.person_home));
+    const bool system = !system_in(record.environment).empty();
+    if (!home.person_home.empty() && !system) rest.emplace_back("with", "HOME=" + in_a_machine(home.person_home));
     if (!cache.empty()) rest.emplace_back("with", std::format("{}={}", kLoadersCache, cache));
     for (auto& [key, value] : rest) {
         if (value.empty()) out += std::format("{}\n", key);
         else if (const auto said = say(key, value); !said) return std::unexpected(said.error());
     }
-    for (const auto& word : {std::format("{}/{}", kWithinGiven, kInit), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
+    for (const auto& word : {std::format("{}/{}", system ? kGivenInSystem : kWithinGiven, kInit), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
     return out;
 }
 
@@ -586,15 +587,21 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     auto shared = shares_of(record, places, layers->machine->outer.isolation != subos::Isolation::agreed);
     if (!shared) return std::unexpected(std::move(shared.error()));
     const auto owner = person();
-    std::string cache;
-    if (const auto at = loaders_cache(home.person_home); of.of_a_linux && !at.empty() && std::ranges::contains(*shared, at, &Shared::at)) cache = at;
+    // What the loader keeps, here and as the run's programs are told of it: the loader there keeps it at the same place.
+    std::string cache, cache_there;
+    const auto  told = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with(std::string{kLoadersCache} + "="); });
+    if (of.of_a_linux && told != variables.end()) {
+        cache_there = told->substr(kLoadersCache.size() + 1);
+        if (std::ranges::contains(*shared, cache_there, &Shared::at)) cache = loaders_cache(home.person_home);
+        else cache_there.clear();
+    }
 
     // What the machine starts with: the loader as its first program, and in a share of its own what that one starts.
     const auto first = state->directory / "first";
     std::error_code why;
     fs::create_directories(first, why);
     if (why) return refused(first.string(), "cannot be made");
-    const auto text = first_of(record, home, *shared, owner, cache);
+    const auto text = first_of(record, home, *shared, owner, cache_there);
     if (!text) return std::unexpected(text.error());
     if (const auto written = write_file(first / "first", *text); !written) return refused(first.string(), written.error());
     if (!put(of.image, first / kInit, false)) return refused(of.image, "cannot be given to the machine");

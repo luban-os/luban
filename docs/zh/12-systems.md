@@ -108,15 +108,24 @@ luban rollback box --to relayout -y   # the system as it was before its move
 
 ## 6. 把它当作机器运行
 
-```bash
-xlings install -y qemu-system            # the virtual machine monitor, from the index
-luban enter box --mode machine           # the environment itself, with a kernel of its own
-luban enter box --mode machine --temp    # the same, and nothing it writes stays
-luban config box --mode machine          # from now on, luban enter starts it this way
+用一个环境给系统配上自己的 Linux 内核：
+
+```toml
+# ~/.luban/environments/boxed.toml
+[has]
+base   = "box"
+kernel = "linux"
+[keeps]
+changes = "keep"      # 不写这一行，写进系统的内容随运行消失
 ```
 
-机器启动的是环境本身，不是它的拷贝：它写下的就是环境里的。几秒后你在当前终端得到它的登录 shell。`exit` 时会问
-它是否继续运行；Ctrl-] 再按 `d` 让它继续运行，Ctrl-] 再按 `p` 关机。`luban stop box` 在任何地方都能关掉它。
+```bash
+xlings install linux-kernel-virt          # 内核，装一次
+luban run --in boxed -- sh                # 就是这个系统，跑在自己的内核上
+```
+
+机器用的是系统本身，不是拷贝：在里面写下的就是系统的。它随启动它的那个程序结束；`luban ps`、`luban stop` 和环境写明的限制，
+与每次运行相同。见[另一个内核](10-runs.md#另一个内核)。
 
 ## 7. 桌面
 

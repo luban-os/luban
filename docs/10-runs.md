@@ -189,6 +189,10 @@ two seconds after on Windows. It ends with that program, and starts no runs of i
 system's: the hosts its environment names, and every host where that says `connect = "all"`, are reached by the proxy at
 its own loopback.
 
+With `base = "box"` beside it the system `box` is the root of that machine: its programs, its users and its files, on a kernel of
+their own. What lies in memory is gone with the machine, `/tmp` and `/run` among it; the packages of the system are changed from
+a run of it on this kernel.
+
 On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
 runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
 others. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.

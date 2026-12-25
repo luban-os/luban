@@ -681,6 +681,33 @@ std::vector<std::string> lines(const std::string& text) {
          | std::views::filter([](const auto& l) { return !l.empty(); }) | std::ranges::to<std::vector<std::string>>();
 }
 
+// A Linux of the run's own.
+constexpr std::string_view kOnALinux = "[has]\nkernel = \"linux\"\n";
+
+// Where nothing can make a machine here, what is missing; where something else fails, the case does. It is asked in a home
+// that is no case's: the programs that serve one have the variables of whoever came first.
+void have_machines() {
+    static const std::string without = []() -> std::string {
+        const Luban me;
+        write(me.home.environments() / "machine-here.toml", kOnALinux);
+        auto words = agent("exit", {"0"});
+        words.insert(words.begin(), {"run", "--in", "machine-here", "--"});
+        auto how = me.how(words);
+        how.cwd = me.here;
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        if (done->status.success()) return {};
+        for (const std::string_view missing : {"has no Linux kernel", "needs mvm", "needs a processors' provider", "needs a loader", "cannot be given the loader", "cannot be made", "/dev/kvm"})
+            for (const auto& line : lines(done->err))
+                if (line.contains(missing)) return line;
+        expect(fatal(false)) << "a machine does not run here: " << done->err;
+        return done->err;
+    }();
+    if (without.empty()) return;
+    if (std::getenv("LUBAN_E2E_MACHINE")) expect(fatal(false)) << without;
+    else skip(without);
+}
+
 // A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where nothing
 // holds a program to that.
 struct Person : Luban {

@@ -130,17 +130,25 @@ luban rollback box --to relayout -y   # the system as it was before its move
 
 ## 6. Run it as a machine
 
-```bash
-xlings install -y qemu-system            # the virtual machine monitor, from the index
-luban enter box --mode machine           # the environment itself, with a kernel of its own
-luban enter box --mode machine --temp    # the same, and nothing it writes stays
-luban config box --mode machine          # from now on, luban enter starts it this way
+An environment lays a Linux kernel under the system:
+
+```toml
+# ~/.luban/environments/boxed.toml
+[has]
+base   = "box"
+kernel = "linux"
+[keeps]
+changes = "keep"      # without it, what is written to the system goes with the run
 ```
 
-The machine boots the environment itself, not a copy: what it writes is the
-environment's. You get its login shell in this terminal in a few seconds.
-`exit` asks whether it keeps running; Ctrl-] then `d` leaves it running, Ctrl-]
-then `p` powers it off. `luban stop box` powers it off from anywhere.
+```bash
+xlings install linux-kernel-virt          # the kernel, once
+luban run --in boxed -- sh                # the system itself, on a kernel of its own
+```
+
+The machine is made of the system itself, not of a copy: what is written there is the system's. It ends with the program it was started
+for, and `luban ps`, `luban stop` and the limits of the environment are those of every run. See
+[another kernel](10-runs.md#another-kernel).
 
 ## 7. A desktop
 

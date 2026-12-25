@@ -9,6 +9,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   about 0.2 s. `--temp` lets what is written go. One's own environment is laid over a system by `base = "box"`.
 - In a system one is its user of the same number, made as `user` where there is none, and no longer root; `luban enter box --user
   root` is. `/tmp`, `/run` and the processes are each run's own; a run has this host's name.
+- A system runs on a kernel of its own by `base = "box"` with `kernel = "linux"`: the machine's root is the system itself. It needs
+  the package `linux-kernel-virt`, and no longer `qemu-system`; `luban enter box --mode machine` is the old way until this one has all it had.
 - `proxy = "..."` in an environment names the only way out.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 

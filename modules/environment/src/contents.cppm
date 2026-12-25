@@ -299,8 +299,10 @@ Outfit in_a_system(Completing& now, subos::Environment& e, const Definition& def
         return {};
     }
     for (auto& p : system.places()) now.add(std::move(p));
-    now.own_places(kOwnInSystem | std::ranges::to<std::vector<std::string>>());
-    now.add({.at = std::string{kLubansDoor}, .from = std::string{kLubans} + "door"});
+    // A machine has some of its own already, and luban in it.
+    const bool machine = e.kernel != subos::Kernel::outer;
+    now.own_places(kOwnInSystem | std::views::filter([&](auto at) { return !machine || !std::ranges::contains(kOwnInMachine, at); }) | std::ranges::to<std::vector<std::string>>());
+    if (!machine) now.add({.at = std::string{kLubansDoor}, .from = std::string{kLubans} + "door"});
     if (!around.cache.empty() && around.there(around.cache)) now.add({.at = std::string{kLoadersFiles}, .from = std::string{kHost} + around.cache});
 
     // A program that is named by its place is one of the project, or of another directory that was named, before it is the

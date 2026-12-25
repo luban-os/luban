@@ -19,6 +19,7 @@ module :private;
 
 import luban.ipc.client;
 import luban.ipc.protocol;
+import luban.init.system;
 import luban.provision.hosts;
 import luban.runner.format;
 import luban.ipc.wire;
@@ -137,13 +138,17 @@ public:
     Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::optional<std::uint16_t> proxy)
         : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), proxy_(proxy) {}
 
+    // In a system its programs are its user's, who has a home there.
+    void in_system(User user) { user_ = std::move(user); }
+
     // `number` is the supervisor's, which names the program's streams by it. A program that does not start is answered
     // `{"not_started", "found"}`.
     Answer start(const Json& with) {
         const auto number = with.value("number", std::uint64_t{0});
         const auto words  = with.value("arguments", std::vector<std::string>{});
         const auto path   = with.value("path", std::string{});
-        const auto work   = with.value("work", std::string{});
+        auto       work   = with.value("work", std::string{});
+        if (user_ && work == "/") work = user_->home;    // nothing is meant by the root
         std::vector<std::string> variables;
         {
             const std::scoped_lock held{lock_};
@@ -153,6 +158,7 @@ public:
                 std::erase_if(told_, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
                 told_.push_back(std::format("{}={}", kOutside, dir_.string()));
                 if (proxy_) told_ = led_to(std::move(told_), *proxy_);
+                if (user_) told_ = as_user(*user_, work, std::move(told_));
             }
             variables = told_;
         }
@@ -245,7 +251,7 @@ private:
     Answer on_a_terminal(std::uint64_t number, const std::shared_ptr<One>& one, const std::string& path, const std::vector<std::string>& words,
                          const std::string& work, const std::vector<std::string>& variables, int columns, int rows) {
         one->terminal = std::format("terminal/{}", number);
-        os::process::spawn_options how {.program = std::format("{}/{}", kWithinGiven, kWithinTerminal),
+        os::process::spawn_options how {.program = std::format("{}/{}", user_ ? kGivenInSystem : kWithinGiven, kWithinTerminal),
                                         .args    = {"--bus", (dir_ / "luban.sock").string(), "--as", one->terminal, "--size", std::format("{}x{}", columns, rows)}};
         if (!work.empty()) how.args.append_range(std::vector<std::string>{"--cwd", work});
         how.args.push_back("--");
@@ -305,6 +311,7 @@ private:
     std::shared_ptr<xbus::Node>                   up_, here_;
     fs::path                                      dir_;
     std::optional<std::uint16_t>                  proxy_;
+    std::optional<User>                           user_;
     std::mutex                                    lock_;
     std::condition_variable                       changed_;
     std::vector<std::string>                      told_;
@@ -331,7 +338,8 @@ void refuse_inside(xbus::Node& node) {
 }  // namespace
 
 int within(std::vector<std::string> words) {
-    const bool hosts = !words.empty() && std::ranges::contains(brought_in(words.front()), kHostsWord);
+    const auto brought = brought_in(words.empty() ? "" : words.front());
+    const bool hosts = std::ranges::contains(brought, kHostsWord), system = std::ranges::contains(brought, kSystemWord);
     const fs::path dir {kWithinDirectory};
     std::error_code ignored;
     fs::create_directories(dir, ignored);
@@ -360,6 +368,12 @@ int within(std::vector<std::string> words) {
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
     }
     static Programs programs {*up, *here, dir, proxy};
+    if (system) {
+        programs.in_system(user_here());
+        static_cast<void>(hear_changes([](std::vector<std::string>, Handles) {
+            return Changed{13, "the packages of a system are changed from outside of a machine", "exit, and xlings install in a run of it that has no `kernel`"};
+        }));
+    }
     offer(**up, kWithinStart, [](const Json& with) { return programs.start(with); });
     offer(**up, kWithinWait, [](const Json& with) { return programs.wait(with.value("number", std::uint64_t{0})); });
     offer(**up, kWithinStop, [](const Json& with) { return programs.stop(with.value("number", std::uint64_t{0})); });

@@ -484,7 +484,6 @@ private:
         if (!system) return wrong_.push_back(system.error()), std::nullopt;
         if (e.isolation == subos::Isolation::agreed)
             return refuse("base", std::format("is the system {}, and `{}` leaves everything of the host in its place", *name, definition.like), "like = \"confined\", or none");
-        if (e.kernel != subos::Kernel::outer) return refuse("base", std::format("is the system {}, which is given to no machine yet", *name), "no `kernel`");
         if (const auto settled = system->settled(); !settled.empty())
             return refuse("base", std::format("is the system {}, of which {} is settled, and a run does not hold to that yet", *name, settled), "luban config " + *name);
         return std::move(*system);

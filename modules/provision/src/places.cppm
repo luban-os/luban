@@ -380,8 +380,11 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
         else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
-    // In what is a system's own, a directory that has a place over it is made by the name the run has for it.
+    // In what is a system's own, a directory that has a place over it is made by the name the run has for it. One that lies in what a
+    // machine makes is made there.
+    const bool machine = record.environment.kernel != subos::Kernel::outer;
     for (const auto& p : record.environment.places) {
+        if (machine && std::ranges::any_of(kOwnInMachine, [&](auto own) { return subos::below(p.at, own).has_value(); })) continue;
         const auto* above = around(record.environment.places, p);
         if (!above || !above->from.starts_with(kOfSystem) || !above->write) continue;
         const auto it = std::ranges::find(places->held, above->at, &Places::Held::at);
