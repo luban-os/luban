@@ -95,6 +95,7 @@ Summary summary_of(const Json& changes);
 module :private;
 
 import luban.home.programs;
+import luban.ipc.wire;
 import luban.environment.project;
 import luban.environment.catalog;
 import luban.environment.contents;
@@ -247,12 +248,24 @@ Handle of_a_system(const Home& home, const Record& record, const System& system,
     return place.write && record.environment.changes != subos::Changes::keep ? apart(home, record, directory) : open_directory(directory);
 }
 
-// What its programs ask the host's names of is what the host asks.
+// What its programs ask the names of hosts of is what the host asks. The name is given to a new file: whoever was there before may
+// have had it, or that of the directory, lead anywhere.
 void begin_system(const Record& record, const System& system) {
+    constexpr std::size_t      kMost = 64 * 1024;
+    constexpr std::string_view kNames = "resolv.conf", kNew = "resolv.conf.new";
     if (record.environment.network != subos::Network::all) return;
     const auto names = read_file("/etc/resolv.conf");
-    const auto file  = system.here("/etc/resolv.conf");
-    if (names && *names && read_file(file).value_or(std::nullopt) != *names) static_cast<void>(write_file(file, **names));
+    if (!names || !*names || (*names)->size() > kMost) return;
+    const auto there = end_of(system.here("/"), "etc/resolv.conf", kMost);
+    if (there && there->whole && there->text == **names) return;
+    const auto etc = beneath(open_directory(system.here("/")), "etc");
+    kal_file   file {};
+    if (!etc.valid()) return;
+    const auto at = directory_of(etc);
+    static_cast<void>(kal_fs_remove(at, kNew.data(), kNew.size()));
+    if (xfs::names::open_file(at, kNew, kal::fs::open::write | kal::fs::open::create, &file) != kal_ok) return;
+    const Handle held(static_cast<std::intptr_t>(file.h), kal::kind::file);
+    if (write_all(kal_stream_of(kal_handle{kal::kind::file, file.h}), **names)) static_cast<void>(kal_fs_rename(at, kNew.data(), kNew.size(), at, kNames.data(), kNames.size()));
 }
 
 // One that was not brought.

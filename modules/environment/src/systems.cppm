@@ -84,7 +84,10 @@ std::vector<std::string> domains_of(const std::string& xlings) {
 
 bool a_name(const std::string& name) { return !name.empty() && subos::plain_path(name) && !name.contains('/') && !name.starts_with('.'); }
 
+// Nothing for what is no file: whoever reads a pipe that was left there waits for ever.
 std::string text_of(const fs::path& file) {
+    std::error_code none;
+    if (!fs::is_regular_file(file, none)) return {};
     auto text = read_file(file);
     return text && *text ? std::move(**text) : std::string{};
 }
@@ -214,10 +217,10 @@ std::optional<std::string> System::program(std::string_view called) const {
 
 std::string System::shell() const {
     // Who is in it is said beside its users; else it is root.
-    const auto etc = here("/etc");
-    auto       who = split(text_of(etc + "/luban/login"), '\n').front();
+    const auto text = [&](const char* name) { return text_of(leads_to(name).value_or("")); };
+    auto       who  = split(text("/etc/luban/login"), '\n').front();
     if (who.empty()) who = "root";
-    for (const auto& line : split(text_of(etc + "/passwd"), '\n'))
+    for (const auto& line : split(text("/etc/passwd"), '\n'))
         if (const auto entry = split(line, ':'); entry.size() == 7 && entry.front() == who && program(entry.back()) && entry.back().starts_with('/')) return entry.back();
     return "/bin/sh";
 }

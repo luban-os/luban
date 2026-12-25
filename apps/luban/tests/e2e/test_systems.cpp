@@ -250,3 +250,21 @@ UTest Systems__OneInAMachineIsItsRoot{"Systems.OneInAMachineIsItsRoot", tag{"sys
     const auto asked = me.there({"run", "--in", "booted"}, {"xlings", "install", "one"});
     expect(asked.out.contains("outside of a machine")) << asked.out << asked.err;
 }};
+
+// Whoever is in a system can have its names lead anywhere. Outside of it they lead nowhere: what luban looks up and writes there is the
+// system's own.
+UTest Systems__WhatWasLeftThereLeadsNowhereOutside{"Systems.WhatWasLeftThereLeadsNowhereOutside", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NEVER-MORE"}, [] {
+    const Owner me;
+    if (!fs::exists("/etc/resolv.conf")) skip("nothing says here who knows the names of hosts");
+    const auto outside = me.itself / "outside";
+    write(outside / "resolv.conf", "mine\n");
+    write(outside / "passwd", "root:x:0:0:root:/root:/usr/bin/read-outside\n");
+    write(me.root / "etc/kept", "");
+    fs::create_symlink(outside / "resolv.conf", me.root / "etc/resolv.conf");
+    expect(eq(me.there({"run", "box"}, {"where"}).status, 0));
+    expect(eq(read(outside / "resolv.conf"), "mine\n") && !fs::is_symlink(me.root / "etc/resolv.conf") && eq(read(me.root / "etc/resolv.conf"), read("/etc/resolv.conf")));
+    fs::rename(me.root / "etc", me.root / "was");
+    fs::create_symlink(outside, me.root / "etc");
+    static_cast<void>(me.there({"run", "box"}, {"where"}));
+    expect(eq(read(outside / "resolv.conf"), "mine\n") && eq(std::ranges::distance(fs::directory_iterator{outside}), 2));
+}};
