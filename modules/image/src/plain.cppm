@@ -45,9 +45,11 @@ constexpr int              kDeepest = 8;    // links that lead to directories wi
 
 std::unexpected<Problems> no(const System& of, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::format("the system {}", of.name()), std::move(what), std::move(help)}}); }
 
+// Nothing for what is no file: whoever reads a pipe that was left there waits for ever.
 std::string text_at(const System& system, std::string_view name) {
-    const auto here = system.leads_to(name);
-    const auto text = here ? read_file(*here) : std::expected<std::optional<std::string>, std::string>{std::nullopt};
+    std::error_code none;
+    const auto      here = system.leads_to(name);
+    const auto      text = here && fs::is_regular_file(*here, none) ? read_file(*here) : std::expected<std::optional<std::string>, std::string>{std::nullopt};
     return text && *text ? std::move(**text) : std::string{};
 }
 
@@ -121,7 +123,7 @@ private:
         }
         for (auto& e : found) {
             const auto to = e.kind == Entry::Kind::link ? target(e) : std::string{};
-            if (!to.starts_with(kXlings) || to.starts_with("/xlings/data/xpkgs/") || to.starts_with("/xlings/abi")) {
+            if (!to.starts_with(kXlings) || to.starts_with(system_.store() + "/") || to.starts_with("/xlings/abi")) {
                 files_.insert_or_assign(e.at, std::move(e));
                 continue;
             }
@@ -132,15 +134,18 @@ private:
                 files_.insert_or_assign(e.at, std::move(e));
                 continue;
             }
-            const auto      is = system_.leads_to(to);
+            const auto      real = system_.resolved(to);
             std::error_code none;
             // The programs of xlings's are the xlings of the computer it was made on: there is none in it.
-            if (!is || to.starts_with("/xlings/bin/")) continue;
-            if (fs::is_directory(*is, none)) {
-                if (auto done = tree(*is, e.at, {}, deep + 1); !done) return done;
+            if (!real || to.starts_with("/xlings/bin/")) continue;
+            const fs::path is = system_.here(*real);
+            if (fs::is_directory(is, none)) {
+                // What the whole store lies beneath, copied as it is, would be no part of this system.
+                if (*real == "/" || *real == system_.store() || system_.store().starts_with(*real + "/")) continue;
+                if (auto done = tree(is, e.at, {}, deep + 1); !done) return done;
                 continue;
             }
-            Entry file {.at = e.at, .from = *is, .size = fs::file_size(*is, none), .time = e.time};
+            Entry file {.at = e.at, .from = is, .size = fs::file_size(is, none), .time = e.time};
             if (!none) files_.insert_or_assign(file.at, std::move(file));
         }
         return {};
@@ -148,6 +153,8 @@ private:
 
     // As its first bytes say.
     static std::string machine_of(const fs::path& program) {
+        std::error_code none;
+        if (!fs::is_regular_file(program, none)) return {};
         std::array<char, 20> head {};
         std::ifstream {program, std::ios::binary}.read(head.data(), head.size());
         if (std::string_view{head.data(), 4} != "\x7f" "ELF") return {};

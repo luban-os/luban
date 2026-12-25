@@ -67,10 +67,13 @@ std::optional<std::uint32_t> number_in(std::string_view text) {
     return wrong == std::errc{} && end == text.data() + text.size() && !text.empty() ? std::optional{n} : std::nullopt;
 }
 
-// A file of the root's own; one that leads elsewhere is a package's, and is none to write to.
+// A file of the root's own; one that leads elsewhere is a package's, and is none to write to. A program of the system may have left
+// anything at its name or its directory's: a link is not followed from here, and a pipe would be read for ever.
 std::expected<Lines, std::string> read_lines(const fs::path& file) {
     std::error_code none;
-    if (fs::is_symlink(fs::symlink_status(file, none))) return std::unexpected(std::format("{} is not the system's own file", file.string()));
+    const auto      is = fs::symlink_status(file, none).type();
+    if (fs::is_symlink(fs::symlink_status(file.parent_path(), none)) || is == fs::file_type::symlink || is == fs::file_type::fifo || is == fs::file_type::socket)
+        return std::unexpected(std::format("{} is not the system's own file", file.string()));
     const auto text = read_file(file);
     if (!text) return std::unexpected(std::format("{}: {}", file.string(), text.error()));
     return Lines::of(text->value_or(""));

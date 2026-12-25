@@ -210,7 +210,8 @@ std::expected<Portable, Problems> write_portable(const Systems& systems, const s
 
     std::set<std::string> leads;
     links_in(system->here("/usr"), "/usr", leads);
-    links_in(system->here("/etc"), "/etc", leads);
+    // `/etc` is a directory that its programs can replace: where that is a link, what it leads to is not looked into from here.
+    if (fs::is_directory(fs::symlink_status(root / "etc", none))) links_in(system->here("/etc"), "/etc", leads);
     for (const auto& p : system->places())
         if (p.at.starts_with("/usr/")) leads.insert(beneath(plain(fs::path{system->here(p.at)}.lexically_relative(domain).generic_string()), "/xlings") + "/");
     auto named = standing->packages;

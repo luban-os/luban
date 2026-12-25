@@ -92,6 +92,21 @@ UTest Systems__ItsPlacesAreItsOwnAndNoOthers{"Systems.ItsPlacesAreItsOwnAndNoOth
     for (const auto* its : {"/", "/etc", "/usr", "/usr/local/x", "/xlings/x"}) expect(!s.has_room_at(its)) << its;
 }};
 
+UTest Systems__WhatARunCoversOrHasOfItsOwnLeadsNowhere{"Systems.WhatARunCoversOrHasOfItsOwnLeadsNowhere", tag{"run"}, clause{"RUN-SYSTEM"}, [] {
+    Made made;
+    for (const auto* at : {"/subos/other/rootfs/home/diary", "/config/subos/box/secret", "/logs/a", "/domains/a", "/subos/box/rootfs/tmp/left", "/subos/box/rootfs/run/left", "/subos/box/rootfs/var/tmp/left", "/subos/box/rootfs/dev/left"}) write(made.home + at);
+    made.link("/xlings/subos/other/rootfs", made.box + "/rootfs/etc/peek");
+    if (made.links) skip("no link can be made here");
+    const auto s = made.system();
+    for (const auto* nowhere : {"/xlings/subos", "/xlings/subos/other", "/xlings/subos/other/rootfs/home/diary", "/etc/peek/home/diary", "/xlings/config", "/xlings/config/subos/box/secret", "/xlings/logs/a", "/xlings/domains/a",
+                                "/xlings/data/../subos/other/rootfs", "/tmp", "/tmp/left", "/run/left", "/var/tmp/left", "/dev/left"})
+        expect(!s.leads_to(nowhere).has_value()) << nowhere;
+    // Its own beside the others and its packages are there, and a name that only passes by is followed.
+    const auto passwd = std::optional{made.box + "/rootfs/etc/passwd"};
+    expect(s.leads_to("/xlings/subos/box/rootfs/etc/passwd") == passwd && s.leads_to("/tmp/../etc/passwd") == passwd && s.leads_to("/xlings/subos/other/../box/rootfs/etc/passwd") == std::nullopt);
+    expect(s.resolved("/bin/ash") == std::optional<std::string>{"/xlings/data/xpkgs/xim-x-shell/1/bin/sh"} && eq(s.store(), "/xlings/data/xpkgs"));
+}};
+
 UTest Systems__WhatCannotBeWorkedInIsSaid{"Systems.WhatCannotBeWorkedInIsSaid", tag{"run"}, clause{"RUN-SYSTEM"}, [] {
     const Made made;
     if (made.links) skip("no link can be made here");

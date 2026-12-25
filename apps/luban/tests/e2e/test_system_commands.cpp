@@ -543,6 +543,55 @@ UTest SystemCommands__OthersHaveOneAsOneTree{"SystemCommands.OthersHaveOneAsOneT
     expect(eq(me({"export", "none", (temp_dir() / "a.tar").string()}).status, 1) && eq(me({"export", "box", file.string()}).status, 1));
 }};
 
+// A program in a system makes what links it likes. What is taken out of it is what a run of it finds: nothing of another system, and nothing
+// of this computer.
+UTest SystemCommands__WhatItsLinksSayLeadsNowhereElse{"SystemCommands.WhatItsLinksSayLeadsNowhereElse", tag{"system"}, clause{"SYSTEM-CARRY"}, clause{"SYSTEM-MEDIUM"}, [] {
+    const Owner me;
+    me.makes("box"), me.makes("other"), me.makes("third");
+    write(me.root("other") / "home/diary", "dear diary of the other\n");
+    const auto elsewhere = me.home.root / "private";
+    write(elsewhere / "id", "a key of this computer\n");
+    const auto box = me.root("box");
+    // To another system, by a name a run covers, and to all of it at once.
+    fs::create_symlink("/xlings/subos/other/rootfs/home", box / "etc/peek");
+    fs::create_symlink("/xlings", box / "etc/all");
+    fs::create_symlink("/xlings/data/..", box / "etc/above");
+    // To a directory here, by a store that is none: taken for the one, its packages lead where the program likes.
+    fs::create_directories(box / "z/data/xpkgs/e");
+    fs::create_directories(box / "z/data/xpkgs/xim-x-shell");
+    fs::create_symlink(elsewhere, box / "z/data/xpkgs/e/1");
+    fs::create_symlink("../../../../../../../data/xpkgs/xim-x-shell/1", box / "z/data/xpkgs/xim-x-shell/1");
+    fs::create_symlink("/z/data/xpkgs/e/1/x", box / "etc/zz");
+
+    const auto holds = [](const fs::path& file) {
+        std::string all;
+        auto        reader = luban::TarReader::open(file);
+        expect(fatal(reader.has_value()));
+        for (auto e = reader->next(); e && *e; e = reader->next()) {
+            all += (*e)->at + "\n";
+            if ((*e)->kind == luban::Entry::Kind::file && (*e)->size < 4096) all += reader->text(4096).value_or("");
+        }
+        return all;
+    };
+    for (const auto* name : {"box.tar", "box.luban"}) {
+        const auto file = temp_dir() / name;
+        const auto said = me({"export", "box", file.string()});
+        expect(fatal(eq(said.status, 0))) << name << said.out << said.err;
+        const auto is = holds(file);
+        expect(!is.contains("dear diary of the other") && !is.contains("a key of this computer") && !is.contains("payloads/e/") && !is.contains("xlings/data/xpkgs/e/")) << name;
+        // What was not followed is there as the link it is, or not at all.
+        expect(!is.contains("etc/peek/") && !is.contains("etc/all/") && !is.contains("etc/above/") && !is.contains("subos/other")) << name;
+    }
+    // A directory of its own that it has replaced by a link is not looked into.
+    const auto third = me.root("third");
+    fs::create_directories(elsewhere / "etc");
+    fs::create_symlink("/xlings/data/xpkgs/nothing-x-such/1/file", elsewhere / "etc/leads");
+    fs::rename(third / "etc", third / "etc.was");
+    fs::create_symlink(elsewhere / "etc", third / "etc");
+    const auto said = me({"export", "third", (temp_dir() / "third.luban").string()});
+    expect(eq(said.status, 0)) << said.out << said.err;
+}};
+
 UTest SystemCommands__ADriveIsWrittenOverWhenItIsMeant{"SystemCommands.ADriveIsWrittenOverWhenItIsMeant", tag{"system"}, clause{"SYSTEM-WRITE"}, clause{"SYSTEM-ASK"}, [] {
     const Owner me;
     const auto  image = temp_dir() / "box.img", file = temp_dir() / "drive";

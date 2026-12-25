@@ -25,8 +25,13 @@ public:
     std::vector<subos::Place> places() const;
     // The directory here that is at this name, no link followed.
     std::string here(std::string_view name) const;
-    // The file or directory here a name leads to, through every link as its programs follow them; nothing where it leads nowhere.
+    // The name in it that a name leads to, through every link as its programs follow them; nothing where it leads nowhere. It finds what
+    // a run of it finds and no more: what a run covers with an empty directory, or has of its own, is nothing here.
+    std::optional<std::string> resolved(std::string_view name) const;
+    // The file or directory here at that name.
     std::optional<std::string> leads_to(std::string_view name) const;
+    // Where its packages are by the name its programs have for them: the one store all it stands on is in.
+    std::string store() const { return seen_ + "/data/xpkgs"; }
 
     // Whether a directory of the host's can be at this name: nothing of the system's own is there, or was made for it.
     bool has_room_at(std::string_view name) const;
@@ -44,6 +49,9 @@ public:
 
 private:
     std::string setting(const char* what, std::string otherwise) const;
+    // How a name lies to what a run of it does not find as it is here: at such a place, beneath one, or neither.
+    enum class Hidden : std::uint8_t { no, at, beneath };
+    Hidden hidden(std::string_view name) const;
 
     // Packages lie at one name for its programs and at another here.
     struct Part {
@@ -72,6 +80,12 @@ namespace luban {
 namespace {
 
 namespace fs = std::filesystem;
+
+// What lies beside the packages of a system and is an empty directory for its programs: the other systems, but for its own, and what
+// xlings keeps for itself.
+constexpr std::array<std::string_view, 8> kCovered {"subos", "domains", "config", "logs", "run", "state", "tmp", ".cache"};
+// And what a run has of its own, or has of the kernel.
+constexpr std::array<std::string_view, 6> kOfTheMoment {"/run", "/tmp", "/var/tmp", "/proc", "/sys", "/dev"};
 
 // Beneath a directory of xlings's, each of its domains has a home of its own.
 std::vector<std::string> domains_of(const std::string& xlings) {
@@ -143,9 +157,8 @@ std::vector<subos::Place> System::places() const {
     const auto of = [&](const std::string& at) { return std::format("{}{}{}", kOfSystem, name_, subos::is_root(at) ? "" : at); };
     std::vector<subos::Place> out;
     for (const auto& p : parts_) out.push_back({.at = p.at, .from = of(p.at), .write = p.at == "/"});
-    // Beside its packages lie the other systems, and what xlings keeps for itself.
     std::error_code none;
-    for (const std::string_view other : {"subos", "domains", "config", "logs", "run", "state", "tmp", ".cache"})
+    for (const auto other : kCovered)
         if (const auto at = std::format("{}/{}", seen_, other); fs::is_directory(here(at), none)) out.push_back({.at = at, .from = "empty:" + at});
     const auto own = std::format("{}/subos/{}", seen_, name_);
     out.push_back({.at = own, .from = of(own)});
@@ -160,7 +173,27 @@ std::string System::here(std::string_view name) const {
     return rest.empty() ? innermost->here : std::format("{}/{}", innermost->here, rest);
 }
 
+System::Hidden System::hidden(std::string_view name) const {
+    const auto lies = [&](std::string_view top) -> std::optional<Hidden> {
+        const auto rest = subos::below(name, top);
+        return rest ? std::optional{rest->empty() ? Hidden::at : Hidden::beneath} : std::nullopt;
+    };
+    for (const auto top : kOfTheMoment)
+        if (const auto is = lies(top)) return *is;
+    std::error_code none;
+    for (const auto other : kCovered) {
+        const auto top = std::format("{}/{}", seen_, other);
+        const auto is  = lies(top);
+        if (is && fs::is_directory(here(top), none) && !subos::below(name, std::format("{}/subos/{}", seen_, name_))) return *is;
+    }
+    return Hidden::no;
+}
+
 std::optional<std::string> System::leads_to(std::string_view name) const {
+    return resolved(name).transform([&](const std::string& at) { return here(at); });
+}
+
+std::optional<std::string> System::resolved(std::string_view name) const {
     constexpr int kMostLinks = 40;
     if (!name.starts_with('/')) return std::nullopt;
     std::vector<std::string> done, todo = split(name, '/') | std::views::reverse | std::ranges::to<std::vector>();
@@ -174,6 +207,10 @@ std::optional<std::string> System::leads_to(std::string_view name) const {
             continue;
         }
         done.push_back(part);
+        // Of what a run covers or has of its own nothing here is looked at: it may be passed, as to `..` or to its own beside the others.
+        const auto is_hidden = hidden(path());
+        if (is_hidden == Hidden::beneath) return std::nullopt;
+        if (is_hidden == Hidden::at) continue;
         std::error_code none;
         const auto at = here(path());
         const auto is = fs::symlink_status(at, none).type();
@@ -186,7 +223,7 @@ std::optional<std::string> System::leads_to(std::string_view name) const {
         else done.pop_back();
         todo.append_range(split(to, '/') | std::views::reverse);
     }
-    return here(path());
+    return hidden(path()) == Hidden::no ? std::optional{path()} : std::nullopt;
 }
 
 bool System::has_room_at(std::string_view name) const {

@@ -55,3 +55,15 @@ UTest Accounts__AFileThatLeadsElsewhereIsNotWritten{"Accounts.AFileThatLeadsElse
     expect(!add_account(at, {.name = "ann"}, "/bin/sh", 1000).has_value());
     expect(eq(read(outside), "root:x:0:0:root:/root:/bin/sh\n") && !fs::exists(at / "home/ann"));
 }};
+
+UTest Accounts__ADirectoryThatLeadsElsewhereIsNotRead{"Accounts.ADirectoryThatLeadsElsewhereIsNotRead", tag{"systems"}, clause{"SYSTEM-USER"}, [] {
+    const auto at = root(), outside = temp_dir() / "outside";
+    fs::create_directories(outside);
+    std::ofstream{outside / "passwd", std::ios::binary} << "who:x:1000:1000::/home/who:/bin/sh\n";
+    std::error_code links;
+    fs::rename(at / "etc", at / "etc.was");
+    fs::create_symlink(outside, at / "etc", links);
+    if (links) skip("no link can be made here");
+    // A program of the system replaced its `/etc`: what is at the other end is not of this system.
+    expect(accounts_in(at).empty() && !set_shell(at, "who", "/bin/false") && !add_account(at, {.name = "ann"}, "/bin/sh", 1000));
+}};
