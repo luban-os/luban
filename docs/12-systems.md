@@ -2,43 +2,49 @@
 
 **English** | [简体中文](zh/12-systems.md)
 
-A system is an environment that stays, with packages and users of its own. This
-page is one path through it: making one, work in it, go back a step, an agent's
-workspace, an upgrade, the environment as a machine, a desktop, using it
-offline, and cleaning up. Each step says what you should see. On the host, in
-every system and on every Luban machine `luban` is the same program.
+A system is a Linux of its own that stays: its packages, its users, its
+generations, beside what you have here and seen by nothing else. Whatever runs
+in it is a [run](10-runs.md). This page is one path through it: making one, work
+in it, go back a step, how runs are in it, an upgrade, the system as a machine,
+a desktop, carrying it elsewhere, and cleaning up.
 
 ## 0. Before
 
-```bash
-xlings install luban luban-os    # the luban command and the Luban OS window
-luban status                     # this host: what it can run, and the parts' versions
-```
-
-`luban status` says in one line which versions of xlings, luban, Luban OS and
-the index you have; where they disagree, each with what to do.
-
-## 1. An environment
+[xlings](https://github.com/openxlings/xlings) has the packages a system is made
+of. A system is made and worked in on Linux; on macOS and Windows an environment
+with `kernel = "linux"` ([Runs](10-runs.md#another-kernel)) is what there is.
 
 ```bash
-luban new box                           # Luban Core, the default: shells, editors, git, compilers
-luban new small --edition tiny          # or an edition: nano, tiny, tiny-musl, core, agent-workspace, desktop
-luban new desk --edition desktop --desktop lxqt   # a desktop: xdesk (its own), labwc, compositor, lxqt, kde
-luban new mine --xpkg myindex:myos      # any index's system (02)
-luban search                            # what the index offers: distributions, desktops by what they bring
+luban setup           # once: what this host has to let luban and xlings do
+luban status          # which luban and xlings these are, and whether a system can be made
 ```
 
-One is enough. You see two lines while it runs — `▸ making box (core)  58%
-fetch ✓ · unpack ✓ · configure ● · verify`, and under it the stage's own
-progress, what it is doing and how long it has taken — then `✓ box is ready`,
-what it is (`box  core@… · N packages · generation N`) and the next step
-(`enter  luban enter box`). The first `luban new` on a host may ask for a
-one-time setup first (below). Luban Core is the default: a whole working
-system with compilers and build tools; `tiny` is the small one, `desktop` has a
-desktop. If it stops halfway, `luban new` says what it left (`luban rm box`
-clears it, then make it again); a name being made by another `luban new` is
-said, not taken twice.
-`nano` has no shell: it says so, and its next step is `luban run box -- …`.
+## 1. A system
+
+```bash
+luban new box                           # core, the default: shells, editors, git, compilers
+luban new small --edition tiny          # or tiny, nano, tiny-musl, agent-workspace, desktop
+luban new mine --xpkg myindex:myos      # a system of any index (02)
+luban new box --xpkg xim:jq             # with this package in it; as often as you like
+luban new box --dry-run                 # what it would be made of, and nothing is made
+luban search                            # what there is: systems, and desktops
+```
+
+While it is made one line says what is done and how far that is. Then something
+was started in it, and it says what it is and what comes next:
+
+```
+box  Luban core 2026.10.24.1, 25 packages, generation 26
+  go into it: luban enter box
+```
+
+A system that cannot be made, or in which nothing runs, is not there: what was
+begun of it is gone, and what was fetched for it stays for the next time. `nano`
+has no shell, and nothing is tried in it.
+
+What is not luban's own is shown first, with what it brings, and made once you
+say yes (`--yes` where nobody is asked). The same thing is not asked about again;
+another version or another content of it is.
 
 ## 2. Work in it
 
@@ -56,77 +62,91 @@ says where you are and how to leave:
 luban: in the system box (Luban Core 2026.10.24.1): `exit` leaves it
 ```
 
-The prompt's mark says where you are: `[luban]` a system that shares this
-host's kernel, `<luban>` one with its own (`--mode machine`), `:temp` or
-`:home` when it keeps less than everything (`[luban:temp] user@host:~$`). A
-machine has the system's name as its host name; a run has this host's. A view
-of your host made with `xlings subos` is marked `(name)` instead.
+A system shares no package files with what you have here, and what you are
+called here appears nowhere in it.
 
-A Luban system is its own userland: its xlings manages only it (`/xlings`
-inside), it shares no package files with your host's SubOS, and your user
-name appears nowhere in it. Its users are its own (below).
+Installing software is xlings, as everywhere: `xlings install <package>` in the
+system. It is done by the xlings outside, for that system and no other.
 
-A regular user installs without root. In a machine, their `xlings` uses their
-own `~/.xlings`, with the system's packages (`/xlings`) as the layer below: what
-the system has is used, what they install is theirs alone. In a run, an
-install is done by the xlings of the host, into the system itself.
+### Who is there
 
-Installing software is still xlings: `xlings install <package>` — inside an
-environment it installs into that environment. `exit` leaves it.
-
-### Who logs in
-
-`luban enter` is the system's user whose number is yours, and makes one called
-`user` where there is none. A desktop always has one: `luban new d --edition desktop` asks for a name (`lubanoser`
-by default) and a password, typed hidden (empty: none, it logs in without
-one); `-y` takes the defaults. Any edition can have one:
+A run needs no user made for it: it is the system's user whose number is yours,
+and `user` is written into the system where there is none. One of your own name
+for it is made with the system:
 
 ```bash
-luban new box --edition core --user alice --no-password
-luban enter box --user root   # root this once
+luban new box --user alice                    # asks for a password, typed hidden
+luban new box --user alice --no-password      # logs in without one, and sudo asks for none
+echo "$word" | luban new box --user alice --password-stdin
 ```
 
-The password is stored only as its hash, in the system's own `/etc/shadow`.
-To act as root inside, enter as root: you own the system from your host.
+A password is for `login`, in a machine that starts the system. It is kept as its
+hash alone, in the system's own `/etc/shadow`. There is no password nobody chose:
+where none is given and none is asked for, nobody logs in with one. The user is in
+`wheel`, whose members `sudo` lets act as root.
+
+What is of the system is changed in it, by its own programs: `chsh`, `passwd`,
+`ln -s /usr/share/zoneinfo/… /etc/localtime`.
 
 ## 3. Go back a step
 
 ```bash
-luban history box             # its generations: one per change
-luban rollback box            # back one: cmake is gone again
+luban history box             # its generations: one for each change of its packages
+luban rollback box            # to the one before: cmake is gone again
+luban rollback box --to 3     # to that one
 ```
 
-A generation is the packages as well as the files they make: going back to it
-stays when you enter again.
+A generation is the packages and what the system is made from: both go back. What
+you wrote in it stays. A run that is there already goes on as it was.
 
-## 4. An agent's workspace
+## 4. How runs are in it
+
+Without a word of yours a run in a system is held to nothing but the system: it
+has the host's network, and what it writes stays. Anything else is an environment
+you write, called as the system is:
 
 ```bash
-luban new agent --edition agent-workspace
-luban run agent -- claude
-luban status agent            # what it may do: its policy, network and grants
+luban config box              # how runs are in it now, and which file says so
+luban config box --write      # begins that file, with what holds now
 ```
 
-An agent's workspace is isolated by its policy; its only network can be a proxy
-(`luban config agent --proxy socks5h://127.0.0.1:7897`). See
-[Agent workspace](04-agent-workspace.md).
+```toml
+# ~/.luban/environments/box.toml
+like = "system"
+[has]
+base    = "box"
+connect = ["packages"]                    # these hosts; or proxy = "...", the only way out
+files   = [{ at = "~/notes" }]
+devices = ["gpu"]
+[keeps]
+changes = "discard"
+```
+
+From then on `luban enter box`, `luban run box -- …` and `luban run --in box` are
+as it says ([Environments of one's own](10-runs.md#environments-of-ones-own)). The
+file is yours: no program changes it, and it stays when the system is removed.
+
+What was settled of a system before there were such files (`luban config` with a
+policy, a proxy, mounts, `persist`) is shown by `luban config` in the words of
+one, and `--write` takes it over. Until then nothing starts in such a system,
+since what held it would be left out. The system of an edition with a policy,
+`agent-workspace`, begins so too.
 
 ## 5. Upgrade
 
 ```bash
-luban upgrade box --dry-run   # the plan: the edition, packages added, upgraded and kept
-luban upgrade box             # one new generation; rollback undoes it
+luban upgrade box --dry-run   # what would move, and nothing is moved
+luban upgrade box             # one generation more
+luban upgrade box --to 2026.10.18.1
 ```
 
-`--dry-run` moves nothing: it says `box is up to date`, or lists what would
-move and names `luban upgrade box`. Nothing is upgraded for you: a system
-stays as it was made until you upgrade it, and `luban status box` says when an
-upgrade has something for it. An upgrade that moves a system into its own
-userland keeps what it was before; going back to that is one command:
+Each package the edition brought moves with it; one you installed or moved
+yourself stays yours, and what the edition no longer has stays installed. Then
+something is started in it: where that does not work, the system is on the
+generation it had, and says why. Nothing is upgraded for you.
 
-```bash
-luban rollback box --to relayout -y   # the system as it was before its move
-```
+A system from before systems had packages of their own is not worked in any more:
+export it with the luban that made it, or make another.
 
 ## 6. Run it as a machine
 
@@ -145,15 +165,12 @@ then `p` powers it off. `luban stop box` powers it off from anywhere.
 ## 7. A desktop
 
 ```bash
-luban new desk --edition desktop         # xdesk: workspaces on WuXian, a status bar, a launcher, a terminal
-xlings install luban-os                  # the Luban OS window
-luban enter desk --display window
+luban new desk --edition desktop         # with luban's own desktop, xdesk
+luban new desk --desktop lxqt            # or: labwc, compositor, lxqt, kde
 ```
 
-The window shows the desktop at its own size and holds the keyboard while it
-does: Ctrl+Alt+K lets it go (and takes it back); the Host key (Ctrl+Alt alone)
-opens its menu. Super+m changes how the windows are arranged, Super+/ lists the
-keys. See [The desktop and the Luban OS window](08-desktop.md).
+The desktop is in the system, and `luban enter desk` is its shell. Its screen is
+not shown yet.
 
 ## Offline
 
@@ -174,38 +191,35 @@ luban write box.iso /dev/sdb  # every byte of the drive is replaced; it asks fir
 ## 9. Clean up
 
 ```bash
-luban rm box                  # asks first, and says how much its home holds
+luban rm box                  # says how much is in it, and asks
 xlings remove gcc --older-than 16 --dry-run
 ```
 
-`xlings remove <package> --older-than <version>` removes the versions of a
-package nothing uses any more; `--dry-run` lists them first.
+A system goes with every file in it, and not while something runs there (`luban
+stop box`). `xlings remove <package> --older-than <version>` removes the versions
+of a package nothing uses any more; `--dry-run` lists them first.
+
+## From inside a run
+
+A program in a run gives the same commands, and they are done outside of it. What
+you started yourself does them as you. An agent, and whatever has nothing but
+what it was given (`--in confined`, a system), waits for your word (`luban may`),
+and what you let is that command and no other for the same name. What is not
+luban's own you agree to yourself, outside of every run.
 
 ## The first time on a host
 
 On Ubuntu 23.10 and later, AppArmor keeps programs without a profile from making
-the sandbox an environment runs in. The first `luban new` checks the host before
-anything is downloaded and asks for a one-time setup: a root-owned bwrap and one
-narrow AppArmor profile, for every user of the machine, with one `sudo`.
-
-```bash
-luban setup                   # the same setup, and what runs need, whenever you like
-```
-
-A host with no bwrap at all gets one from the index first, in the same step.
-A session that keeps less than everything (`--temp`, `--persist home`) needs a
-bwrap of 0.10 or later; on a host whose own is older (Ubuntu 24.04 ships 0.9)
-the index's is installed the first time. An agent (`--agent`) is never asked:
-the command exits 2 and names this setup.
+the names a system is worked in by. `luban setup` prepares that, for luban and
+then for xlings, with one question of the administrator's each.
 
 ## More
 
 ```bash
-luban                         # one screen: where you are, the environments, what next
-luban ls                      # the environments
-luban ls b                    # those whose name matches
+luban ls                      # the systems you have; `luban ls b`: those with b in their name
+luban status box --check      # what it is made of and who is there, and whether something runs in it
 luban help --all              # every command
-luban <command> --help        # one command, and the xlings command it is
+luban <command> --help        # one of them; --json with any of them: the same for a program
 ```
 
-[Editions](02-editions.md) · [Environments](03-environments.md) · [Images](05-images.md) · [Desktop](08-desktop.md)
+[Editions](02-editions.md) · [Runs](10-runs.md) · [Images](05-images.md) · [Desktop](08-desktop.md)

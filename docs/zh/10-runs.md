@@ -114,7 +114,7 @@ luban stop box                     # 结束在它里面的每次运行
 
 - **写在那里的会留下**：离开时是什么样，下次还是什么样。项目就是本机上的这一个（`--branch`：它的一个分支）。用 `--temp` 时，两者都随运行消失。
 - **进去的人在那里有身份**：是系统里编号相同的用户。没有这样的用户时，在它的 `/etc/passwd` 里写入一个 `user`，并建好 home；本机上的用户名不会带进去。
-  要在那里做 root：`luban enter box --user root`。
+  无论在那里是谁，系统里的文件都是你的。
 - **项目的路径上系统已经有自己的东西时**，或者没有项目时，运行从那个 home 开始；前一种情况会说明。
 - **`/tmp`、`/var/tmp`、`/run` 和进程是这次运行自己的。** 要让别的程序也看到，就在它旁边启动：`luban run --in 12 -- …`。
 - **软件包在里面装**：`xlings install jq`。存放软件包的地方在那里只读，由本机的 xlings 只为这个系统安装，装好的程序马上就能找到；换了版本的，从下一次运行起生效。
@@ -133,7 +133,8 @@ connect = ["packages"]
 这时 `box` 是每次这样的运行开始时的样子：写入系统的内容随运行消失，除非 `[keeps]` 写明 `changes = "keep"`。工具是那个系统已有的；`tools` 和 `copies` 在这里没有
 意义，会被拒绝。
 
-系统设定过策略、`mode = machine` 或 `persist`（`luban config`）时，以及先显示桌面的系统，仍按以前的方式进入。
+名字与系统相同的那个环境 `environments/box.toml`，决定 `luban enter box` 和 `luban run box` 是怎样的；`luban config box` 显示它，`--write` 写出它的开头
+（[系统](12-systems.md)）。以前为系统定下过策略、`mode = machine` 或 `persist` 的，在有这个文件之前，里面什么也不启动。
 
 ### 唯一的出口
 

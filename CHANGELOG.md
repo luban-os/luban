@@ -7,9 +7,22 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **A system is an environment**: `luban enter box`, `luban run box -- make` and `luban run --in box` are runs, with all that a
   run has (`luban ps`, `luban stop`, limits, `--detach`, `--branch`), and start in the project they are asked for in. They start in
   about 0.2 s. `--temp` lets what is written go. One's own environment is laid over a system by `base = "box"`.
-- In a system one is its user of the same number, made as `user` where there is none, and no longer root; `luban enter box --user
-  root` is. `/tmp`, `/run` and the processes are each run's own; a run has this host's name.
+- In a system one is its user of the same number, made as `user` where there is none, and no longer root. `/tmp`, `/run` and the processes are each run's own; a run has this host's name.
 - `proxy = "..."` in an environment names the only way out.
+- **`luban new`, `ls`, `search`, `status`, `config`, `history`, `upgrade`, `rollback` and `rm` are luban's own commands now**, with one
+  help, `--json` for each of them, and from inside a run by the same rules as everything else: an agent waits for your word. A system
+  that cannot be made, or in which nothing runs, leaves nothing; an upgrade that does not work is undone, and one that is gone back
+  from can be made again.
+- How runs are in a system is an environment you write, `~/.luban/environments/<system>.toml`. `luban config <system>` shows it, and
+  begins it with `--write`; what was settled before is taken over there. `luban config` has no other options: the login shell, the
+  time zone and the users are changed in the system by its own programs.
+- **No password you did not choose**: a user made without one cannot log in with one. `--password-stdin` takes the place of
+  `--password-file`. A desktop is made without a user of its own where none is named.
+- Gone: systems on another carrier (`--carrier`, WSL, ssh), `mode`, `persist`, `on-close`, `enter`, policies and presets as settings of
+  a system, `luban boot`, `display`, `logs` and `interface`, `--as` before a command, `enter --user`, and the window of a desktop. A
+  desktop can still be made, and is entered at its console.
+- luban is no longer put into a system: a run in it is given luban by the one who starts it.
+- A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 
 ## 2026.12.25.1

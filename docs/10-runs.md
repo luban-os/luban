@@ -136,7 +136,8 @@ no other system.
 - **What is written there stays**: the system is as it is left. The project is the one here (`--branch`: a branch of it).
   With `--temp` both go with the run.
 - **Whoever comes is somebody there**: the system's user of the same number. Where it has none, one is written into its
-  `/etc/passwd` as `user`, with a home; what a person is called here is not told. To be root there: `luban enter box --user root`.
+  `/etc/passwd` as `user`, with a home; what a person is called here is not told.
+  The files of the system are yours, whoever you are there.
 - **Where the system has something of its own at the project's path**, or there is no project, the run begins in that home,
   and the first is said.
 - **`/tmp`, `/var/tmp`, `/run` and the processes are the run's own.** What is to be found by another is started beside it:
@@ -158,8 +159,9 @@ connect = ["packages"]
 `box` is then what each such run begins with: what is written to it goes with the run, unless `[keeps]` says `changes =
 "keep"`. The tools are those the system has; `tools` and `copies` have no meaning there, and are refused.
 
-A system for which a policy, `mode = machine` or `persist` is settled (`luban config`), and one whose desktop is shown first,
-is entered as before.
+The one that is called as the system is, `environments/box.toml`, is how `luban enter box` and `luban run box` are; `luban config
+box` shows it, and begins it with `--write` ([Systems](12-systems.md#4-how-runs-are-in-it)). For a system of which a policy, `mode =
+machine` or `persist` was settled before there were such, nothing starts until it is there.
 
 ### One way out
 
@@ -308,7 +310,7 @@ do what are in [Agents](11-agents.md).
 ## This system
 
 `luban setup` says what the system lets luban do, and prepares it once, by an administrator, where that takes one. Where
-xlings is installed it prepares what the systems of `luban new` need as well.
+xlings is installed it has that prepare what it makes the systems of `luban new` with.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
@@ -333,6 +335,6 @@ luban services restart runs        # another in its place
 ## Files
 
 Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`,
-`secrets.toml`; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
+`secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
 made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what
 luban's services write. It is as private as the person's home directory.
