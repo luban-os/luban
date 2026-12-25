@@ -765,7 +765,10 @@ std::pair<std::size_t, std::uintmax_t> Systems::holds(const std::string& name) c
     for (const auto* where : {"home", "root", "opt", "srv", "var"}) {
         if (!system) break;
         std::error_code none;
-        for (fs::recursive_directory_iterator it {fs::path{system->here("/")} / where, fs::directory_options::skip_permission_denied, none}, end; !none && it != end; it.increment(none)) {
+        const auto      top = fs::path{system->here("/")} / where;
+        // Its programs can put a link there: what that leads to is none of this system's, and may be all there is here.
+        if (!fs::is_directory(fs::symlink_status(top, none))) continue;
+        for (fs::recursive_directory_iterator it {top, fs::directory_options::skip_permission_denied, none}, end; !none && it != end; it.increment(none)) {
             std::error_code gone;
             if (it->is_symlink(gone) || !it->is_regular_file(gone)) continue;
             const auto size = it->file_size(gone);

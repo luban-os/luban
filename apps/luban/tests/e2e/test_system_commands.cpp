@@ -335,6 +335,10 @@ UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWh
     const Owner me;
     me.makes("box");
     write(me.root("box") / "home/ann/letter", "to keep\n");
+    // What a program of it put where one of its directories was is not walked: not a home elsewhere, not a whole computer.
+    write(me.home.root / "many/a", "x"), write(me.home.root / "many/b", "y");
+    fs::create_symlink(me.home.root / "many", me.root("box") / "opt");
+    fs::create_symlink(me.home.root / "many", me.root("box") / "srv");
     const auto asks = me({"rm", "box"});
     expect(eq(asks.status, 1) && asks.err.contains("--yes") && fs::exists(me.root("box"))) << asks.err;
     expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains("1 file"));
