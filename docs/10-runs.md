@@ -143,7 +143,7 @@ no other system.
   `luban run --in 12 -- …`.
 - **Packages are installed from inside**: `xlings install jq`. The store is only read there; the xlings of the host does
   it, for that system alone, and the program is found at once. A version that is changed is the next run's. An agent asks
-  its owner first (`system.change`).
+  its owner first (`system.change`). A run whose changes go with it (`--temp`) cannot: a package would stay.
 
 An environment of one's own is laid over a system by `base`:
 

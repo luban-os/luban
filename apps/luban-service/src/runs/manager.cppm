@@ -1084,11 +1084,15 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     // does it as the owner; an agent asks.
     if (asked == "packages") {
         std::string system;
+        bool        stays = false;
         if (from) {
             const std::scoped_lock held{board_.lock};
-            system = system_in(board_.table.find(*from)->environment);
+            const auto& in = board_.table.find(*from)->environment;
+            system = system_in(in), stays = in.changes == subos::Changes::keep;
         }
         if (system.empty()) return refused("the packages", "of a system are changed by a run that is in it");
+        // What such a run writes goes with it, and a package would stay.
+        if (!stays) return refused("the packages", std::format("of the system {} are changed for good, and what this run changes goes with it", system), std::format("luban run {} -- xlings ...", system));
         const auto words = with.value("words", std::vector<std::string>{});
         const auto line  = words | std::views::join_with(' ') | std::ranges::to<std::string>();
         const auto who   = asker(board_, from);

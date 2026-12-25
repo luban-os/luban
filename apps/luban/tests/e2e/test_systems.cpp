@@ -160,6 +160,9 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
         const auto no = me.there({"run", "box"}, steps);
         expect(!no.out.contains("ended with 4") && !no.out.contains(" for box")) << no.out;
     }
+    // Nor for a run whose changes go with it: a package would stay.
+    const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
+    expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
     expect(eq(asked().size(), 1uz));
     // An agent asks for the owner's word, for each system once.
     RunId id = 0;
