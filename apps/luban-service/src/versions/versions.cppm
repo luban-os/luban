@@ -183,7 +183,7 @@ private:
     std::expected<xfs::Version, Problems> began_with(xfs::Scope& scope, RunId run, const std::string& at);
     std::expected<xfs::Version, Problems> recorded(xfs::Scope& scope, RunId run, const std::string& at, std::string label, Json* notes);
     std::expected<std::vector<xfs::Change>, Problems> changed(RunId run, const std::string& at, Json* into);
-    Json repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come);
+    Answer repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come);
     Json        named(const std::string& at, const xfs::WorkingDirectory& work) const;
     Json        of_git(const Question& q);
     std::mutex& one_at_a_time(const std::string& at);
@@ -584,27 +584,39 @@ std::expected<std::vector<xfs::Change>, Problems> Versions::changed(RunId run, c
 
 // The repositories the run's directories held when it began, and of each whether what it says of its commits and
 // branches is another now; and those the run made. `changed`: every name that differs, from the root; `come`: what differs in
-// the project.
-Json Versions::repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come) {
+// the project. What cannot be found out is no answer that there is none: its files would come as any others.
+Answer Versions::repositories(const Question& q, const std::set<std::string>& changed, const std::vector<xfs::Change>& come) {
     Json out = Json::array();
     std::set<std::string> known;
+    // A place as it was when the run began, laid out where a file of it is asked for.
+    const auto laid_out = [&](const std::string& at) -> std::expected<xfs::Directory, Problems> {
+        auto scope = scope_of(at, q.run);
+        if (!scope) return wrong(at, scope.error());
+        const auto from = began_with(*scope, q.run, at);
+        if (!from) return std::unexpected(from.error());
+        auto laid = scope->freeze(*from);
+        if (!laid) return wrong(at, laid.error());
+        return std::move(*laid);
+    };
+    std::map<std::string, std::expected<xfs::Directory, Problems>> laid;
     const auto text_at = [&](const std::string& name) -> std::optional<std::string> {
         for (const auto& p : q.places) {
             const auto rest = subos::below(name, p.at);
             if (!rest) continue;
-            auto       scope = scope_of(p.at, q.run);
-            const auto from  = scope ? scope->kept(branch_of(q.run)) : xfs::Result<std::optional<xfs::Version>>{std::nullopt};
-            const auto laid  = from && *from ? scope->freeze(**from) : xfs::Result<xfs::Directory>{xfs::Directory{}};
-            const auto text  = laid && *laid ? xfs::read_text(laid->get(), *rest) : xfs::Result<std::string>{""};
+            if (!laid.contains(p.at)) laid.emplace(p.at, laid_out(p.at));
+            const auto& in   = laid.at(p.at);
+            const auto  text = in ? xfs::read_text(in->get(), *rest) : xfs::Result<std::string>{""};
             if (text && !text->empty()) return *text;
         }
         return std::nullopt;
     };
     const auto& top   = q.places.front();
     auto        scope = scope_of(top.at, q.run);
-    const auto  from  = scope ? scope->kept(branch_of(q.run)) : xfs::Result<std::optional<xfs::Version>>{std::nullopt};
-    const auto  all   = from && *from ? scope->compare(xfs::Version{}, **from) : xfs::Result<std::vector<xfs::Change>>{};
-    if (!all) return out;
+    if (!scope) return wrong(top.at, scope.error());
+    const auto from = began_with(*scope, q.run, top.at);
+    if (!from) return std::unexpected(from.error());
+    const auto all = scope->compare(xfs::Version{}, *from);
+    if (!all) return wrong(top.at, all.error());
     for (const auto& c : *all) {
         if (c.path != ".git" && !c.path.ends_with("/.git")) continue;
         const auto at  = c.path == ".git" ? top.at : std::format("{}/{}", top.at, c.path.substr(0, c.path.size() - 5));
@@ -626,6 +638,8 @@ Json Versions::repositories(const Question& q, const std::set<std::string>& chan
         constexpr std::string_view kBranch = "ref: refs/heads/";
         if (const auto head = text_at(own + "/HEAD"); head && head->starts_with(kBranch)) out.back()["on"] = head->substr(kBranch.size(), head->find_first_of("\r\n") - kBranch.size());
     }
+    for (const auto& [_, one] : laid)
+        if (!one) return std::unexpected(one.error());
     // One the run made is a directory with a HEAD in it. Where `.git` is a file the repository lies elsewhere, as that of a
     // submodule does: git makes it again from what is committed.
     for (const auto& c : come) {
@@ -652,7 +666,9 @@ Answer Versions::changes(const Question& q, Handles&, Handles&) {
             of_the_project = std::move(*all);
         }
     }
-    out["repositories"] = repositories(q, names, of_the_project);
+    auto of_git = repositories(q, names, of_the_project);
+    if (!of_git) return of_git;
+    out["repositories"] = std::move(*of_git);
     return out;
 }
 
@@ -792,6 +808,8 @@ Answer Versions::meet(const Question& q, Handles&, Handles&) {
         if (!all) return std::unexpected(all.error());
         for (const auto& c : *all) names.insert(p.at + "/" + c.path);
     }
+    auto of_git = repositories(q, names, *come);
+    if (!of_git) return of_git;
     Json left = Json::array();
     for (const auto& r : theirs->refused) left.push_back({{"path", r.path}, {"why", xfs::name_of(r.why)}});
     const auto secrets = hiding_.kept(q.run, at);
@@ -801,7 +819,7 @@ Answer Versions::meet(const Question& q, Handles&, Handles&) {
     const auto links_of = [&](const xfs::Version& v) { return [&] { return links_in(*scope, at, v).value_or(Links{}); }; };
     const auto marks = secrets | std::views::values | std::views::join | std::views::transform(&Secret::mark) | std::ranges::to<std::set<std::string>>();
     return Json{{"notes", of_marks(*scope, secrets, *come, *mine)}, {"marks", marks}, {"at", at}, {"ours", ours->id.text()}, {"theirs", theirs->version.id.text()}, {"come", to_json(*come, at, says, links_of(theirs->version))},
-                {"mine", to_json(*mine, at, says, links_of(*ours))}, {"left", std::move(left)}, {"repositories", repositories(q, names, *come)}};
+                {"mine", to_json(*mine, at, says, links_of(*ours))}, {"left", std::move(left)}, {"repositories", std::move(*of_git)}};
 }
 
 std::expected<xfs::Version, Problems> version_in(xfs::Scope& scope, const std::string& at, const std::string& text) {

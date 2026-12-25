@@ -43,9 +43,13 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
     const auto git = Git::found();
     const auto& place = told->at("places").at(0);
     const auto theirs = theirs_of(run);
-    const Repositories repositories {told->value("repositories", Json::array()), *of, git, theirs, false};
+    const auto found   = Repositories::of_a_run(told->value("repositories", Json::array()), *of, git, theirs, false);
+    if (!found) return std::unexpected(Refused{kNotKnown, found.error()});
+    const auto& repositories = *found;
     const auto changes = read_changes(place.value("changes", Json::array()));
-    const auto ignored = ignored_of(git, repositories, theirs, changes);
+    const auto known   = ignored_of(git, repositories, theirs, changes);
+    if (!known) return std::unexpected(Refused{kNotKnown, known.error()});
+    const auto& ignored = *known;
 
     Diff out {.at = of->at, .repositories = repositories.all.size(), .left = place.value("left", Json::array())};
     auto& shown = out.files;

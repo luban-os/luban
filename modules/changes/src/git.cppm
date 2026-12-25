@@ -101,7 +101,7 @@ struct Uncommitted {
     std::vector<std::string> committed, taken_back, removed;
 };
 // `changed`: what comes of the files of this repository, by the names from its top, and whether it is gone. `joining`: where commits come.
-Uncommitted uncommitted(const Git& git, const Repository& repository, const Theirs& theirs, const Joining* joining, const std::map<std::string, bool>& changed);
+std::expected<Uncommitted, std::string> uncommitted(const Git& git, const Repository& repository, const Theirs& theirs, const Joining* joining, const std::map<std::string, bool>& changed);
 // The branch that is checked out, by its short name; empty where that is a commit.
 std::string checked_out(const Git& git, const std::string& at);
 
@@ -111,8 +111,8 @@ Problems cannot_go_back(const Git& git, const std::vector<Undo::Name>& names);
 Problems go_back(const Git& git, const std::vector<Undo::Name>& names, RunId run);
 
 // Of these paths, from a working tree's top, those its repository ignores: here, or where the run worked, which may have said
-// so itself or made the repository.
-std::set<std::string> ignored_by(const Git& git, const Repository& repository, const Theirs& theirs, const std::vector<std::string>& paths);
+// so itself or made the repository. An answer that did not come is none that nothing is ignored.
+std::expected<std::set<std::string>, std::string> ignored_by(const Git& git, const Repository& repository, const Theirs& theirs, const std::vector<std::string>& paths);
 
 // What a run committed on the branch it was on, and what it put away: a line for each, the newest first. And how many commits the
 // branch had, and has not any more.
@@ -192,11 +192,15 @@ std::string_view short_name(std::string_view name) {
 
 // The files a working tree has otherwise than its HEAD, and those git does not have.
 const std::array<std::vector<std::string>, 2> kNotCommitted {{{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD"}, {"ls-files", "-o", "-z"}}};
+constexpr int kFatal = 128;    // git's own word that it does not say it: there is no commit yet, no such log. Any other is that it was not asked.
 template <class Run>
-std::set<std::string> not_committed(Run&& run) {
+std::expected<std::set<std::string>, std::string> not_committed(Run&& run) {
     std::set<std::string> out;
-    for (const auto& words : kNotCommitted)
-        for (auto& name : parts(run(words).out, '\0')) out.insert(std::move(name));
+    for (const auto& words : kNotCommitted) {
+        const auto said = run(words);
+        if (!said.ok() && said.status != kFatal) return std::unexpected(said.why());
+        for (auto& name : parts(said.out, '\0')) out.insert(std::move(name));
+    }
     return out;
 }
 
@@ -204,11 +208,11 @@ const std::vector<std::string> kIgnored {"check-ignore", "-z", "--stdin"};
 
 // What was put away, the last first: git keeps all but that one in a log alone.
 const std::vector<std::string> kStashes {"log", "-g", "--no-show-signature", "--no-color", "--format=%H %gs", "refs/stash", "--"};
-std::vector<Stash> stashes_in(const Git::Ran& ran) {
+std::expected<std::vector<Stash>, std::string> stashes_in(const Git::Ran& ran) {
     std::vector<Stash> out;
-    if (ran.ok())    // there may be no log of it
-        for (const auto& line : parts(ran.out, '\n'))
-            if (const auto space = line.find(' '); space != line.npos) out.push_back({line.substr(0, space), line.substr(space + 1)});
+    if (!ran.ok() && ran.status != kFatal) return std::unexpected(ran.why());
+    for (const auto& line : parts(ran.out, '\n'))
+        if (const auto space = line.find(' '); space != line.npos && !std::ranges::contains(out, line.substr(0, space), &Stash::commit)) out.push_back({line.substr(0, space), line.substr(space + 1)});
     return out;
 }
 
@@ -316,12 +320,15 @@ std::expected<Refs, std::string> began_of(const Git& git, const Repository& r, c
 }
 
 // What the run put away and whoever takes has not: the newest first.
-std::vector<Stash> stashed_by(const Git& git, const Repository& r, const Refs& began, const Refs& now, const Theirs& theirs) {
-    if (r.anew || now.stash.empty() || now.stash == began.stash) return {};
-    auto out = stashes_in(Git::run(r.here, theirs(When::now, r.at, kStashes)));
-    const auto known = [&](const std::vector<Stash>& those) { std::erase_if(out, [&](const Stash& s) { return std::ranges::contains(those, s.commit, &Stash::commit); }); };
-    if (!began.stash.empty()) known(stashes_in(Git::run(r.here, theirs(When::began, r.at, kStashes))));
-    known(stashes_in(git.asked(r.here, kStashes)));
+std::expected<std::vector<Stash>, std::string> stashed_by(const Git& git, const Repository& r, const Refs& began, const Refs& now, const Theirs& theirs) {
+    if (r.anew || now.stash.empty() || now.stash == began.stash) return std::vector<Stash>{};
+    auto       out   = stashes_in(Git::run(r.here, theirs(When::now, r.at, kStashes)));
+    const auto had   = began.stash.empty() ? std::expected<std::vector<Stash>, std::string>{std::vector<Stash>{}} : stashes_in(Git::run(r.here, theirs(When::began, r.at, kStashes)));
+    const auto known = stashes_in(git.asked(r.here, kStashes));
+    for (const auto* those : {&had, &known}) {
+        if (!*those) return std::unexpected(those->error());
+        if (out) std::erase_if(*out, [&](const Stash& s) { return std::ranges::contains(**those, s.commit, &Stash::commit); });
+    }
     return out;
 }
 
@@ -428,7 +435,9 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
     fetch.append_range(through(theirs, When::now, r));
     fetch.append_range(std::vector<std::string>{r.here, std::format("+refs/heads/*:{}heads/*", prefix), std::format("+refs/tags/*:{}tags/*", prefix)});
     if (now->branch.empty() && !now->head.empty()) fetch.push_back(std::format("+HEAD:{}HEAD", prefix));
-    out.stashes = stashed_by(git, r, *began, *now, theirs);
+    auto stashes = stashed_by(git, r, *began, *now, theirs);
+    if (!stashes) return refuse(std::format("what the run put away cannot be read: {}", stashes.error()));
+    out.stashes = std::move(*stashes);
     std::ranges::reverse(out.stashes);
     for (const auto& s : out.stashes) fetch.push_back(std::format("+{}:{}stash/{}", s.commit, prefix, s.commit));
     if (const auto done = git.asked(r.here, std::move(fetch)); !done.ok()) return refuse(std::format("the run's commits did not come: {}", done.why()));
@@ -519,16 +528,18 @@ std::expected<Joining, Problems> join(const Git& git, const Repository& r, RunId
             return parts(git(r.here, {"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", a.empty() ? none() : a, b.empty() ? none() : b}).out, '\0');
         };
         const auto written = not_committed([&](std::vector<std::string> words) { return Git::run(r.here, theirs(When::now, r.at, std::move(words))); });
+        if (!written) return clear_away(git, out, run), refuse(std::format("what the run wrote beside its commits is not known: {}", written.error()));
         std::set<std::string> files;
         files.insert_range(committed(began->head, now->head));
         if (aside) {
             for (const auto& f : files)
-                if (!written.contains(f)) out.ours.push_back(f);
+                if (!written->contains(f)) out.ours.push_back(f);
         } else {
             files.insert_range(committed(mine->head, out.head));
             const auto own = not_committed([&](std::vector<std::string> words) { return git(r.here, std::move(words)); });
+            if (!own) return clear_away(git, out, run), refuse(std::format("what is not committed here is not known: {}", own.error()));
             for (const auto& f : files)
-                if (!written.contains(f) && !own.contains(f)) out.made.push_back(f);
+                if (!written->contains(f) && !own->contains(f)) out.made.push_back(f);
         }
     }
 
@@ -702,7 +713,7 @@ Problems go_back(const Git& git, const std::vector<Undo::Name>& all, RunId run) 
         if (const auto is = commit_at(git, at, "HEAD"); is != was)
             if (const auto done = index_from(git, at, as_it_was ? std::string{} : was, as_it_was ? staged->from : is, as_it_was); !done) return wrong(done.error());
         for (const auto& n : names | std::views::filter([](const auto& n) { return n.name == kStash; })) {
-            const auto there = stashes_in(git.asked(at, kStashes));
+            const auto there = stashes_in(git.asked(at, kStashes)).value_or(std::vector<Stash>{});
             const auto it    = std::ranges::find(there, n.to, &Stash::commit);
             if (it == there.end()) continue;    // whoever had it has used it
             if (const auto done = git(at, {"stash", "drop", "-q", std::format("stash@{{{}}}", it - there.begin())}); !done.ok()) return wrong(done);
@@ -753,7 +764,7 @@ std::set<std::string> changed_by(const Git& git, const Coming& coming) {
 
 std::vector<std::string> changed_by_commits(const Git& git, const Joining& j) { return changed_by(git, coming_by(git, j)) | std::ranges::to<std::vector>(); }
 
-Uncommitted uncommitted(const Git& git, const Repository& r, const Theirs& theirs, const Joining* j, const std::map<std::string, bool>& changed) {
+std::expected<Uncommitted, std::string> uncommitted(const Git& git, const Repository& r, const Theirs& theirs, const Joining* j, const std::map<std::string, bool>& changed) {
     Uncommitted out;
     if (r.anew) return out;
     const auto committed = j ? changed_by(git, coming_by(git, *j, false)) : std::set<std::string>{};
@@ -767,11 +778,12 @@ Uncommitted uncommitted(const Git& git, const Repository& r, const Theirs& their
     std::erase_if(own, [&](const std::string& f) { return !committed.contains(f) && !changed.contains(f); });
     if (own.empty()) return out;
     const auto written = not_committed([&](std::vector<std::string> words) { return Git::run(r.here, theirs(When::now, r.at, std::move(words))); });
+    if (!written) return std::unexpected(written.error());
     for (const auto& f : own) {
         const auto it = changed.find(f);
         if (committed.contains(f)) out.committed.push_back(f);
         else if (it->second && !tracked.contains(f)) out.removed.push_back(f);
-        else if (!it->second && !written.contains(f)) out.taken_back.push_back(f);
+        else if (!it->second && !written->contains(f)) out.taken_back.push_back(f);
     }
     return out;
 }
@@ -812,13 +824,26 @@ Said committed_with(const Git& git, const Joining& j, const std::vector<std::str
     return {files | std::ranges::to<std::vector>(), messages | std::ranges::to<std::vector>()};
 }
 
-std::set<std::string> ignored_by(const Git& git, const Repository& r, const Theirs& theirs, const std::vector<std::string>& paths) {
+std::expected<std::set<std::string>, std::string> ignored_by(const Git& git, const Repository& r, const Theirs& theirs, const std::vector<std::string>& paths) {
+    // Of a path in a submodule git says nothing, and nothing of those asked with it either: they are asked by halves then, until that one
+    // is alone. Of a repository it cannot read at all it says nothing ever.
+    constexpr int kMostAsked = 200;
     std::set<std::string> out;
-    if (paths.empty()) return out;
-    std::string asked;
-    for (const auto& p : paths) asked += p + '\0';
-    if (!r.anew) out.insert_range(parts(git.asked(r.here, kIgnored, asked).out, '\0'));
-    out.insert_range(parts(Git::run(started_in(r), theirs(When::now, r.at, kIgnored), asked).out, '\0'));
+    int                   times = 0;
+    const auto ask = [&](this auto&& self, std::span<const std::string> some, const std::function<Git::Ran(std::string_view)>& git_says) -> std::expected<void, std::string> {
+        if (some.empty()) return {};
+        std::string all;
+        for (const auto& p : some) all += p + '\0';
+        const auto said = git_says(all);
+        if (said.status == 0 || said.status == 1) return out.insert_range(parts(said.out, '\0')), std::expected<void, std::string>{};
+        if (said.status != kFatal || ++times > kMostAsked) return std::unexpected(said.why());
+        if (some.size() == 1) return {};
+        if (auto half = self(some.first(some.size() / 2), git_says); !half) return half;
+        return self(some.subspan(some.size() / 2), git_says);
+    };
+    if (!r.anew)
+        if (auto here = ask(paths, [&](std::string_view all) { return git.asked(r.here, kIgnored, all); }); !here) return std::unexpected(here.error());
+    if (auto there = ask(paths, [&](std::string_view all) { return Git::run(started_in(r), theirs(When::now, r.at, kIgnored), all); }); !there) return std::unexpected(there.error());
     return out;
 }
 
@@ -827,7 +852,9 @@ std::expected<Committed, std::string> commits_of(const Repository& r, const Thei
     if (!began) return std::unexpected(began.error());
     if (!now) return std::unexpected(now.error());
     Committed out;
-    for (const auto& s : stashed_by(git, r, *began, *now, theirs)) out.stashes.push_back(s.says);
+    const auto stashes = stashed_by(git, r, *began, *now, theirs);
+    if (!stashes) return std::unexpected(stashes.error());
+    for (const auto& s : *stashes) out.stashes.push_back(s.says);
     if (now->head.empty() || now->head == began->head) return out;
     const auto without = [&](const std::string& one, const std::string& other) {
         auto words = kLog;

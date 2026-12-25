@@ -211,3 +211,25 @@ UTest TakingOwn__NoDirectoryOfTheProjectSaysWhatIsWritten{"TakingOwn.NoDirectory
     const auto taken = decide(luban, "take", run);
     expect(eq(taken.status, 0) && !fs::exists(p.at / "Makefile") && eq(p.text("made"), "new\n") && eq(p.text(".xfs-writing-y/old-0"), "all:\n")) << taken.err;
 }};
+
+// A file the run closed to everybody was not removed by it. What cannot be read of the branch is told, and what the project has of it stays.
+UTest TakingOwn__WhatCannotBeReadIsNotRemoved{"TakingOwn.WhatCannotBeReadIsNotRemoved", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-DIFF"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    if (!os::env::find_executable("chmod") || !os::env::find_executable("sh")) skip("nothing here keeps a file from this program");
+    write(p.at / "closed/in-it", "mine\n");
+    auto how = luban.how({"run", "--branch", "--", "sh", "-c", "echo new > made; echo hidden > shut; chmod 000 src/other shut closed"});
+    how.cwd = p.at;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
+    const auto run  = luban.runs(true).rbegin()->first;
+    const auto said = luban({"diff", std::to_string(run)}).out;
+    if (said.contains("shut") && !said.contains("cannot be read")) skip("a file cannot be kept from this program here");
+    expect(said.contains("src/other") && said.contains("cannot be read") && !said.contains("- src/other")) << said;
+    // What was written into them would go with the branch.
+    const auto refused = decide(luban, "take", run);
+    expect(eq(refused.status, 1) && refused.err.contains("shut") && refused.err.contains("src/other") && refused.err.contains("--mine") && !fs::exists(p.at / "made")) << refused.err;
+    const auto taken = decide(luban, "take", run, {"--yes", "--mine"});
+    expect(eq(taken.status, 0) && taken.out.contains("src/other") && taken.out.contains("shut") && taken.out.contains("closed")) << taken.out << taken.err;
+    expect(eq(p.text("src/other"), "other\n") && eq(p.text("closed/in-it"), "mine\n") && eq(p.text("made"), "new\n") && !fs::exists(p.at / "shut"));
+}};

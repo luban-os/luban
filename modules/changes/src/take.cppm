@@ -118,7 +118,9 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     const auto git    = Git::found();
     const auto theirs = theirs_of(run);
     const auto come   = read_changes(met->value("come", Json::array()));
-    const Repositories repositories {met->value("repositories", Json::array()), *of, git, theirs, how.ignored};
+    const auto found  = Repositories::of_a_run(met->value("repositories", Json::array()), *of, git, theirs, how.ignored);
+    if (!found) return no(kNothing, found.error());
+    const auto& repositories = *found;
 
     // What git brings is found out first: it may not join.
     const Room room(outside.home() ? outside.home()->taking(run) : os::dirs::temp() / "luban-taking");
@@ -177,7 +179,20 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     std::vector<std::string> ours, made, elsewhere;
     for (const auto& r : repositories.all)
         if (!r.anew) ours.push_back(repositories.from_top(r, ".git"));
-    const auto ignored = how.ignored ? std::vector<std::string>{} : ignored_of(git, repositories, theirs, come);
+    // What cannot be read on the branch may be what was written there, and goes with it.
+    std::vector<std::string> shut;
+    auto                     asked = come;
+    for (const auto& l : met->value("left", Json::array()))
+        if (l.value("why", std::string{}) == "unreadable") asked.push_back({.path = shut.emplace_back(l.value("path", std::string{})), .what = "changed", .link = {}, .text = {}});
+    const auto known = how.ignored ? std::expected<std::vector<std::string>, Problems>{std::vector<std::string>{}} : ignored_of(git, repositories, theirs, asked);
+    if (!known) return clear(), no(kNothing, known.error());
+    const auto& ignored = *known;
+    for (const auto& path : shut)
+        if (!how.mine && !among(path, ignored)) why.push_back({path, "cannot be read on the run's branch: the run closed it, or another program has it open", {}});
+    if (!why.empty()) {
+        why.back().help = "--mine keeps these as they are here, and takes the rest; or take it again once they can be read";
+        return clear(), no(kNothing, why);
+    }
     for (const auto& c : come) {
         if (c.path != ".git" && !c.path.ends_with("/.git")) continue;
         ours.push_back(c.path);
@@ -239,7 +254,9 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
             for (auto& n : names) n = repositories.from_top(r, n);
             if (!names.empty()) offer.notes.push_back(std::format("{}: {}", some_of(names), what));
         };
-        const auto [committed, taken_back, removed] = uncommitted(*git, r, theirs, joining == joinings.end() ? nullptr : &*joining, files == by_repository.end() ? std::map<std::string, bool>{} : files->second);
+        const auto open = uncommitted(*git, r, theirs, joining == joinings.end() ? nullptr : &*joining, files == by_repository.end() ? std::map<std::string, bool>{} : files->second);
+        if (!open) return clear(), no(kNothing, {{r.at, std::format("what is in no commit is not known: {}", open.error()), {}}});
+        const auto& [committed, taken_back, removed] = *open;
         told(committed, "what was not committed here is in the run's commits");
         told(taken_back, "what was not committed here was taken back by the run");
         told(removed, removed.size() == 1 ? "is in no commit, and the run removed it" : "are in no commit, and the run removed them");

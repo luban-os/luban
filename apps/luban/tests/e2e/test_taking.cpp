@@ -128,11 +128,14 @@ UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"bra
         const auto before = p.files();
         ended_in_it(luban, run, round % 3, std::chrono::milliseconds{random() % 160});
         write(p.at / "between", "written between\n");
-        if (outcome(luban, run) == "undecided") {
-            const auto again = decide(luban, "take", run);
+        const auto left = outcome(luban, run);
+        Said again;
+        if (left == "undecided") {
+            again = decide(luban, "take", run);
             expect(eq(again.status, 0)) << round << ": " << again.err;
         }
-        expect(eq(p.said({"log", "-1", "--format=%s"}), "the run's") && fs::exists(p.at / "deep/11")) << round;
+        expect(eq(p.said({"log", "-1", "--format=%s"}), "the run's")) << round << ": it was " << left << "; " << again.out << again.err << luban.how_it_stands();
+        expect(fs::exists(p.at / "deep/11")) << round << ": it was " << left << "; " << again.out << again.err << luban.how_it_stands();
         const auto back = decide(luban, "take", run, {"--yes", "--undo"});
         expect(eq(back.status, 0)) << round << ": " << back.err;
         expect(eq(p.text("between"), "written between\n")) << round;

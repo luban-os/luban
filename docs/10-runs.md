@@ -210,6 +210,7 @@ What of a run's changes comes, and what does not:
 | `.git` itself | is never copied, so hooks and settings of a run do not come, by whatever spelling of that name (`.Git`, `git~1`). A repository the run made comes by git, into one that git makes here; where there is one by then, only its files come (`--files`) |
 | a branch the run gave another history | comes, and that is said: the commits it had stay at `refs/luban/before-run-<run>/` |
 | a commit that changes what was only to be read | is not taken, and with it none: `--files` brings the files |
+| a file that cannot be read on the branch | was not removed by the run, and what is here of it stays. Nothing is taken until it can be read, or `--mine` takes the rest |
 | who may read a file | is as git has it: the right to be executed comes, and what the run changed of a file only you may read is readable as a new file is |
 
 Commits do not come while you are in the middle of a merge, a rebase or a cherry-pick, nor where something is staged that is in no file and that
