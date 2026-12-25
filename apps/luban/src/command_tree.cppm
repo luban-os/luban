@@ -114,6 +114,8 @@ All made() {
         {"history", {"system.history", {{"system", "Its name", true}}, {}, Level::More}},
         {"rollback", {"system.rollback", {{"system", "Its name", true}}, {{"--to <NUMBER>", "To this generation; else to the one before"}}, Level::More}},
         {"config", {"system.config", {{"system", "Its name", true}}, {{"--write", "Write what holds now into a file of yours, where there is none"}}, Level::More}},
+        {"export", {"system.export", {{"system", "Its name", true}, {"file", "`box.luban`, which `luban import` makes it again from", true}}, {}, Level::More}},
+        {"import", {"system.import", {{"file", "That `luban export` wrote", true}}, {{"--name <NAME>", "The name it has here; else the one it had"}, {"-y, --yes", "Trust its programs, without being asked"}}, Level::More}},
         {"ps", {"run.list", {}, {{"--all", "What has ended too"}}}},
         {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
         {"stop", {"run.stop", {{"run", "Its number; or the name of a system, for all that runs there", false}}, {{"--now", "Without asking first"}, {"--all", "Everything that runs"}}}},

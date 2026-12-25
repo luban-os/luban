@@ -1,0 +1,261 @@
+// luban.image.portable: a system as one file, `box.luban`, which another luban makes the same system from without a network. In it are what
+// it is made from, the files of whoever worked in it, the packages it stands on and the index that names them. It is a `tar`:
+//
+//   manifest.json     what it is
+//   state/...         `/etc`, `/root`, `/home`, `/var`, `/opt` and `/srv`, as they are
+//   payloads/...      each package, `xim-x-glibc/2.44.3`
+//   index/...         the indexes
+//
+// Not in it is who the system is: the number of its machine is made anew.
+export module luban.image.portable;
+
+import std;
+export import luban.systems;
+export import luban.image.listing;
+
+export namespace luban {
+
+// The files of a system that are its own, and no package's.
+inline constexpr std::array<std::string_view, 6> kState {"etc", "root", "home", "var", "opt", "srv"};
+
+struct Portable {
+    std::string              name;
+    Lineage                  lineage;
+    std::vector<std::string> packages;    // all that are in it, by their whole names
+    std::size_t              files { 0 };
+    // One that was written before there were environments a person writes: what was settled of it.
+    Json                     settings = Json::object(), policy = Json::object();
+};
+
+// Writes the system of that name. Whether the file is there is seen to by whoever asks.
+std::expected<Portable, Problems> write_portable(const Systems& systems, const std::string& name, const std::filesystem::path& to, const Sink& tell, std::stop_token over);
+// What a file says it is, and that all of it reads.
+std::expected<Portable, Problems> read_portable(const std::filesystem::path& file, std::stop_token over = {});
+Portable                          read_manifest(const Json& manifest);
+// Makes the system it is under this name. `beside`: a directory of the person's with room for what is in it.
+std::expected<Standing, Problems> make_from(const Systems& systems, const Portable& what, const std::filesystem::path& file, const std::string& name, const std::filesystem::path& beside, const Tried& tried, const Sink& tell,
+                                            std::stop_token over);
+
+}  // namespace luban
+
+module :private;
+
+import luban.home;
+import luban.image.carried;
+import luban.image.tar;
+import mcpplibs.os.fs;
+
+namespace luban {
+
+namespace os = mcpplibs::os;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr std::string_view kFormat = "luban-environment";
+constexpr int              kNow = 2;    // the second says what it is made of; the first is read as well
+constexpr std::size_t      kMostManifest = 64 << 20;
+
+std::unexpected<Problems> no(std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); }
+
+Json json_in(const fs::path& file) {
+    const auto text = read_file(file);
+    auto       json = text && *text ? read_json(**text) : Json::object();
+    return json.is_object() ? json : Json::object();
+}
+
+std::string word(const Json& of, std::string_view name) {
+    const auto it = of.is_object() ? of.find(name) : of.end();
+    return it != of.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
+
+std::vector<std::string> words(const Json& of, std::string_view name) {
+    std::vector<std::string> out;
+    if (const auto it = of.is_object() ? of.find(name) : of.end(); it != of.end() && it->is_array())
+        for (const auto& one : *it)
+            if (one.is_string()) out.push_back(one.get<std::string>());
+    return out;
+}
+
+// The indexes beside the packages of a system: the usual ones, and those its home names.
+std::vector<std::pair<std::string, fs::path>> indexes_of(const fs::path& domain) {
+    std::set<std::string> names {"xim-pkgindex", "xim-index-repos"};
+    const auto repos = json_in(domain / ".xlings.json").value("index_repos", Json::array());
+    if (repos.is_array())
+        for (const auto& r : repos)
+            if (const auto name = word(r, "name"); !name.empty() && name != "xim" && stays_beneath(name) && !name.contains('/')) names.insert(name);
+    std::vector<std::pair<std::string, fs::path>> out;
+    std::error_code none;
+    for (const auto& name : names)
+        // One may be a link to where it is kept.
+        if (auto at = fs::canonical(domain / "data" / name, none); !none && fs::is_directory(at, none)) out.emplace_back(name, std::move(at));
+    return out;
+}
+
+// As the first form says which packages are in it: each program, its versions, and which package brings which.
+std::vector<std::string> packages_said_before(const Json& manifest) {
+    std::set<std::string> out;
+    const auto providers = manifest.value("providers", Json::object());
+    const auto all       = manifest.value("packages", Json::object());
+    if (!all.is_object()) return {};
+    for (const auto& [program, is] : all.get<Json::object_t>()) {
+        std::vector<std::string> versions = is.is_string() ? std::vector{is.get<std::string>()} : words(is, "installed");
+        if (const auto active = word(is, "active"); !active.empty() && !std::ranges::contains(versions, active)) versions.push_back(active);
+        for (const auto& version : versions) {
+            const auto of = providers.is_object() ? providers.find(program) : providers.end();
+            if (const auto spec = of != providers.end() ? word(*of, version) : std::string{}; !spec.empty()) out.insert(spec);
+            else if (const auto colon = version.find(':'); colon != version.npos) out.insert(std::format("{}:{}@{}", version.substr(0, colon), program, version.substr(colon + 1)));
+        }
+    }
+    return {out.begin(), out.end()};
+}
+
+}  // namespace
+
+Portable read_manifest(const Json& m) {
+    Portable   out {.name = word(m, "name")};
+    const auto edition = m.value("edition", Json::object());
+    if (const auto layers = m.find("lineage"); layers != m.end() && layers->is_object()) out.lineage = read_lineage(*layers);
+    else if (const auto ref = word(edition, "ref"); !ref.empty()) {
+        out.lineage.layers.push_back({ref, word(edition, "index"), Json::object()});
+        const auto chain = words(edition, "chain"), from = words(edition, "chain_index");
+        for (std::size_t i = 0; i < chain.size(); ++i) out.lineage.layers.push_back({chain[i], i < from.size() ? from[i] : std::string{}, Json::object()});
+    }
+    out.packages = m.contains("lineage") ? words(m, "packages") : packages_said_before(m);
+    if (const auto it = m.find("settings"); it != m.end() && it->is_object()) out.settings = *it;
+    if (const auto it = m.find("policy"); it != m.end() && it->is_object()) out.policy = *it;
+    return out;
+}
+
+std::expected<Portable, Problems> write_portable(const Systems& systems, const std::string& name, const fs::path& to, const Sink& tell, std::stop_token over) {
+    const auto system = System::named(systems.xlings().directory(), name);
+    if (!system) return std::unexpected(Problems{system.error()});
+    const auto standing = systems.standing(name);
+    if (!standing) return std::unexpected(Problems{standing.error()});
+    const auto instance = Systems::instance_of(*system), domain = instance.parent_path().parent_path();
+    const auto edition  = Systems::owners_file(*system).value("edition", Json::object());
+
+    Portable out {.name = name, .packages = standing->packages};
+    const auto manifest = json_in(instance / ".xlings.json");
+    out.lineage.layers.push_back({word(edition, "ref"), word(edition, "index"), Json{{"luban", manifest.value("luban", Json::object())}, {"packages", words(manifest, "packages")}, {"policy", word(manifest, "policy")}}});
+    const auto from = words(edition, "chain_index");
+    for (std::size_t i = 0; i < standing->chain.size(); ++i) out.lineage.layers.push_back({standing->chain[i], i < from.size() ? from[i] : std::string{}, Json::object()});
+
+    if (tell) tell({.kind = Progress::Kind::step, .text = std::format("reading {}", name)});
+    Listing all;
+    const auto add = [&](const fs::path& directory, const std::string& at, const Adding& how = {}) {
+        all.push_back({.kind = Entry::Kind::directory, .at = at, .from = directory, .mode = 0755});
+        return add_tree(all, directory, at, how);
+    };
+    std::error_code none;
+    const fs::path  root {system->here("/")};
+    // What is of the moment, or of this computer, is not the system's.
+    const Adding own {.without = {"state/etc/machine-id", "state/etc/resolv.conf", "state/var/tmp", "state/var/cache"}, .never = {}};
+    for (const auto part : kState)
+        if (fs::is_directory(fs::symlink_status(root / part, none)))
+            if (auto done = add(root / part, std::format("state/{}", part), own); !done) return no(std::format("the system {}", name), done.error());
+
+    std::set<std::string> leads;
+    links_in(system->here("/usr"), "/usr", leads);
+    links_in(system->here("/etc"), "/etc", leads);
+    for (const auto& p : system->places())
+        if (p.at.starts_with("/usr/")) leads.insert(beneath(plain(fs::path{system->here(p.at)}.lexically_relative(domain).generic_string()), "/xlings") + "/");
+    auto named = standing->packages;
+    named.append_range(standing->chain);
+    named.push_back(standing->edition);
+    const auto packages = packages_of(*system, leads, named);
+    if (!packages) return std::unexpected(Problems{packages.error()});
+    for (const auto& p : *packages)
+        if (auto done = add(p.here, "payloads/" + p.name); !done) return no(p.name, done.error());
+    for (const auto& [index, at] : indexes_of(domain))
+        if (auto done = add(at, "index/" + index, {.without = {}, .never = ".git"}); !done) return no(std::format("the index {}", index), done.error());
+    if (auto done = read_modes(all, over); !done) return no(std::format("the system {}", name), done.error());
+
+    Json lineage {{"layers", Json::array()}};
+    for (const auto& l : out.lineage.layers) lineage["layers"].push_back({{"ref", l.ref}, {"index", l.index}, {"manifest", l.manifest}});
+    const Json says {{"format", kFormat}, {"version", kNow}, {"name", name}, {"edition", edition}, {"lineage", std::move(lineage)}, {"packages", out.packages}};
+    if (tell) tell({.kind = Progress::Kind::step, .text = std::format("writing {}", to.string())});
+    std::ofstream file {to, std::ios::binary | std::ios::trunc};
+    if (!file) return no(to.string(), "cannot be written");
+    TarWriter writer {file};
+    auto      done = writer.add({.at = "manifest.json", .text = says.dump(1) + "\n"});
+    for (std::size_t i = 0; done && i < all.size(); ++i) {
+        if (over.stop_requested()) return no(to.string(), std::string{kNoMore});
+        if (tell && i % 64 == 0) tell({.text = all[i].at, .part = static_cast<double>(i) / static_cast<double>(all.size())});
+        done = writer.add(all[i]);
+    }
+    if (done) done = writer.end();
+    if (!done) return no(to.string(), done.error());
+    out.files = all.size();
+    return out;
+}
+
+std::expected<Portable, Problems> read_portable(const fs::path& file, std::stop_token over) {
+    const auto where  = plain(file.string());
+    auto       reader = TarReader::open(file);
+    if (!reader) return no(where, reader.error());
+    std::optional<Portable> out;
+    std::size_t             files = 0;
+    for (;;) {
+        if (over.stop_requested()) return no(where, std::string{kNoMore});
+        const auto e = reader->next();
+        if (!e) return no(where, e.error());
+        if (!*e) break;
+        if ((*e)->at != "manifest.json") {
+            ++files;
+            continue;
+        }
+        const auto text = reader->text(kMostManifest);
+        const auto json = text ? read_json(*text) : Json{};
+        if (!text || !json.is_object() || word(json, "format") != kFormat) return no(where, "is no system that was exported");
+        if (const auto version = json.value("version", 0); version > kNow) return no(where, "was written by a newer luban", "xlings update luban");
+        if (out) return no(where, "says twice what it is");
+        out = read_manifest(json);
+    }
+    if (!out) return no(where, "does not say what it is, and is no system that was exported");
+    if (out->lineage.layers.empty() || !out->lineage.base()) return no(where, "is made from none of luban's editions");
+    out->files = files;
+    return std::move(*out);
+}
+
+std::expected<Standing, Problems> make_from(const Systems& systems, const Portable& what, const fs::path& file, const std::string& name, const fs::path& beside, const Tried& tried, const Sink& tell, std::stop_token over) {
+    if (const auto can = Systems::can_be_made(); !can) return std::unexpected(Problems{can.error()});
+    if (const auto can = Systems::can_be_called(name); !can) return std::unexpected(Problems{can.error()});
+    const auto where = plain(file.string());
+    // Gone with this, whatever becomes of it.
+    struct Room {
+        fs::path at;
+        ~Room() { static_cast<void>(os::fs::remove_tree(at)); }
+    } const room {beside / std::format("carried-{}-{:08x}", name, std::random_device{}())};
+    std::error_code none;
+    if (const auto space = fs::space(beside, none); !none && space.available < 2 * fs::file_size(file, none)) return no(beside.string(), "has too little room for what is in it", std::format("{} MB are free", space.available >> 20));
+
+    if (tell) tell({.kind = Progress::Kind::step, .text = std::format("unpacking what {} carries", where)});
+    const auto told = [&](Entry& e) {
+        if (tell) tell({.text = e.at});
+        return true;
+    };
+    for (const auto* part : {"payloads", "index"})
+        if (auto done = unpack(file, part, room.at / part, told, over); !done) return no(where, done.error());
+
+    Plan plan {.name = name, .from = what.lineage.layers.front().ref, .lineage = what.lineage, .key = {}, .agreed = true};
+    const auto edition = words(what.lineage.layers.front().manifest, "packages");
+    for (const auto& p : what.packages)
+        if (!std::ranges::contains(edition, p)) plan.extras.push_back({p, {}, false});
+    return systems.make(plan, std::nullopt, tried, room.at.string(), [&](const System& system) -> std::expected<void, Problems> {
+        if (tell) tell({.kind = Progress::Kind::step, .text = "putting its files back"});
+        const auto own = [&](Entry& e) {
+            const auto top = e.at.substr(0, e.at.find('/'));
+            // Of this computer, or in another place than its own; nobody becomes somebody else by a file of theirs.
+            if (!std::ranges::contains(kState, top) || e.at == "etc/machine-id" || e.at == "etc/resolv.conf") return false;
+            e.mode &= 01777;
+            // Beside its root it is found by its name, and that may be another now.
+            if (const auto was = std::format("/xlings/subos/{}/", what.name); e.kind == Entry::Kind::link && e.text.starts_with(was)) e.text = std::format("/xlings/subos/{}/{}", name, e.text.substr(was.size()));
+            return true;
+        };
+        if (auto done = unpack(file, "state", system.here("/"), own, over); !done) return no(where, done.error());
+        return {};
+    });
+}
+
+}  // namespace luban

@@ -34,6 +34,7 @@ import luban.cli.changes;
 import luban.cli.git_there;
 import luban.cli.packages;
 import luban.cli.setup;
+import luban.cli.images;
 import luban.cli.systems;
 import luban.cli.output;
 import luban.ipc.terminal;
@@ -675,6 +676,7 @@ int luban(std::vector<std::string> words) {
     if (t->has("--help")) return std::print("{}", luban::help(&*t, true)), 0;
     if (t->command == "skill run") return run_skill(*t);
     if (const auto status = of_the_system(*t)) return *status;
+    if (const auto status = of_the_images(*t)) return *status;
     if (const auto status = of_the_systems(*t)) return *status;
     if (t->command == "run") return run(*t);
     if (name == "ps") return ps(*t);
