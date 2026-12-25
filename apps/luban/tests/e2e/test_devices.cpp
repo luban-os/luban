@@ -116,7 +116,7 @@ UTest Devices__WhatIsNotNamedIsNotGiven{"Devices.WhatIsNotNamedIsNotGiven", tag{
     Words beneath {"luban", "run", "--in", file, "--"};
     beneath.append_range(agent("draws", {"x"}));
     const auto refused = me.does({"--in", "confined"}, beneath);
-    expect(ne(refused.status, 0) && refused.err.contains("devices")) << refused.out << refused.err;
+    expect(ne(refused.status, 0) && refused.err.contains("device gpu is not in the environment outside")) << refused.out << refused.err;
     expect(!fs::exists(me.there));
     // Beneath one that has it, it is there.
     const auto passed = me.does({"--in", "draws"}, beneath);

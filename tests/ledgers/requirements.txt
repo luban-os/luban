@@ -73,6 +73,10 @@ RUN-HISTORIES
 # settings and hooks and a person's secrets are never taken, whoever made the repository
 RUN-TAKE
 
+# what was taken into a person's directory goes back for as long as it is said, with what was changed there since left as it is;
+# one that was ended on its way goes back whole
+RUN-TAKE-UNDONE
+
 # what does not join is said, all of it, and nothing is written until it is decided
 RUN-CONFLICT
 
@@ -203,3 +207,7 @@ RUN-SKILLS
 # puts them back; ordinary code, digests and identifiers stay as they are. A file is given as it is unless whoever starts
 # the run names it: then a branch has marks in it, what is taken has the secrets again, and what is asked for has no more
 RUN-SECRETS
+
+# luban goes from a system when a person says so: they are told what of theirs goes with it, nothing goes while something
+# runs, and what is not luban's stays
+RUN-GONE

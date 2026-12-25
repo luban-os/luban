@@ -717,3 +717,32 @@ UTest Run__ARunThatIsOverLeavesNothingOnTheBus{"Run.ARunThatIsOverLeavesNothingO
     static_cast<void>(works.wait());
     expect(eventually([&] { return offered("run/**") == 0; })) << offered("run/**");
 }};
+
+// A word that luban would not follow is no command, and nothing is started by it.
+UTest Run__AnOptionBeforeTheCommandIsNotPassedOver{"Run.AnOptionBeforeTheCommandIsNotPassedOver", tag{"run"}, clause{"RUN-HELP"}, [] {
+    const Luban luban;
+    write(luban.here / "file", "original\n");
+    for (const auto* option : {"--branch", "--in", "--agent"}) {
+        auto words = agent("does", {"write", "file", "changed\n"});
+        words.insert_range(words.begin(), std::vector<std::string>{option, "run", "--"});
+        const auto said = luban(words);
+        expect(ne(said.status, 0) && said.err.contains(option) && eq(read(luban.here / "file"), "original\n")) << option << ": " << said.out << said.err;
+    }
+    expect(luban.runs(true).empty());
+}};
+
+// What luban keeps is for its person alone, and who asked for a run is told in words.
+UTest Run__WhatIsKeptIsForItsPersonAlone{"Run.WhatIsKeptIsForItsPersonAlone", tag{"run"}, clause{"RUN-HISTORIES"}, [] {
+    const Luban luban;
+    fs::remove_all(luban.home.root);
+    auto words = agent("exit", {"0"});
+    words.insert_range(words.begin(), std::vector<std::string>{"run", "--"});
+    expect(eq(luban(words).status, 0));
+    const auto listed = luban({"ps", "--all"}).out;
+    expect(listed.contains("person ") && !listed.contains("program")) << listed;
+    const auto shown = luban({"show", "1"}).out;
+    expect(shown.contains(", for person ") && !shown.contains("via=")) << shown;
+    if (std::string_view{os::env::system().value_or("")} == "windows") return;    // a directory there is whose the one above it is
+    const auto mode = program("ls", luban.home.root.parent_path(), {"-ld", luban.home.root.string()});
+    expect(mode.out.starts_with("drwx------")) << mode.out;
+}};

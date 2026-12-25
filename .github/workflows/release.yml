@@ -1,0 +1,27 @@
+name: release
+
+# A tag `v<version>` of a commit: all that ci.yml asks of it is asked again, and the packages it built become a release that is
+# a draft and a preview. Whoever publishes it reads it first.
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'luban-package-*', path: release, merge-multiple: true }
+      - run: bash tools/ci/release.sh release "$GITHUB_REF_NAME"
+      - name: The draft
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cd release
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --prerelease --title "Luban OS ${GITHUB_REF_NAME#v}" --notes-file notes.md luban-* SHA256SUMS

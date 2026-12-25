@@ -39,8 +39,9 @@ void        table(std::vector<std::vector<std::string>> rows);
 std::string since(std::int64_t from, std::int64_t to);
 std::string count(std::size_t n, std::string_view one);    // `1 file`, `2 files`
 std::string how(const Ending& ending);
-// Who does it, without for whom: `agent dev`.
+// Who does it, without for whom: `agent dev`. A program is whoever's it is that started it.
 std::string who_of(std::string_view actor);
+std::string who_for_whom(std::string_view actor);    // `program make, for agent dev, for person me`
 // What would run, as it was told (luban.provision.explained), and by what each part was decided; the status says whether it can.
 int show_explained(const Record& record, const Json& told);
 // One answer from whoever is at the terminal; nothing where nobody is.
@@ -99,12 +100,13 @@ Steps next_of(const Record& r) {
         out.push_back({"take that into the project", {"luban", "take", id}});
         out.push_back({"forget it", {"luban", "drop", id}});
     }
+    if (r.can_be_undone(now())) out.push_back({"take back what was taken", {"luban", "take", "--undo", id}});
     return out;
 }
 
 int misunderstood(std::string_view what, std::string_view command) {
     std::println(std::cerr, "luban: {}", legible(what));
-    if (!command.empty()) std::println(std::cerr, "  luban {} --help", command);
+    std::println(std::cerr, "  luban {}", command.empty() ? std::string{"help"} : std::format("{} --help", command));
     return kNo;
 }
 
@@ -169,8 +171,17 @@ std::string how(const Ending& e) {
 std::string who_of(std::string_view text) {
     const auto actor = openas::parse(text);
     if (!actor) return std::string{text};
+    if (actor->kind == openas::Kind::program && !actor->via.empty()) return who_of(actor->via.back());
     const auto kind = std::string{openas::name(actor->kind)};
-    return actor->name.empty() || actor->kind == openas::Kind::program ? kind : std::format("{} {}", kind, actor->name);
+    return actor->name.empty() ? kind : std::format("{} {}", kind, actor->name);
+}
+
+std::string who_for_whom(std::string_view text) {
+    const auto actor = openas::parse(text);
+    if (!actor) return std::string{text};
+    std::string out = std::format("{} {}", openas::name(actor->kind), actor->name);
+    for (const auto& one : actor->via | std::views::reverse) out += ", for " + who_of(one);
+    return out;
 }
 
 int show_explained(const Record& record, const Json& told) {

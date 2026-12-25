@@ -101,7 +101,8 @@ All made() {
         {"attach", {"run.attach", {run}}},
         {"diff", {"run.diff", {run}, {{"--names", "The files without their text"}}}},
         {"take", {"run.take", {run},
-                  {{"--yes", "Without asking"}, more("--mine", "Where both sides changed the same, as it is here"), more("--theirs", "... as the run has it"),
+                  {{"--yes", "Without asking"}, {"--undo", "What was taken goes back, and what was changed since stays"},
+                   more("--mine", "Where both sides changed the same, as it is here"), more("--theirs", "... as the run has it"),
                    more("--files", "The files alone, and not the commits"), more("--ignored", "Also files git ignores"), more("--marks", "Also commits that hold marks in place of secrets")}}},
         {"drop", {"run.drop", {run}, {{"--yes", "Without asking"}}}},
         {"may", {"may.list", {{"question", "One of them, by its number"}}, {{"--wait", "Until it is answered"}}}},
@@ -136,10 +137,10 @@ All made() {
                     {"rm", {"skill.remove", {name}, {{"--shared", "The system's"}}}}}}},
         {"sessions", {"sessions", {{"file", "One of them, whose end is shown"}}, {}, Level::More}},
         {"services", {"service.list", {}, {}, Level::More, {{"restart", {"service.restart", {name}}}}}},
-        {"setup", {"setup", {}, {{"--check", "Only say it"}, {"-y, --yes", "Without asking"}}, Level::More}},
+        {"setup", {"setup", {}, {{"--check", "Only say it"}, {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}, Level::More}},
     };
     All all {.tree = {.name = "luban", .description = "Programs and agents: what runs, for whom, and what it may do",
-                      .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}}},
+                      .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}, {"--version", "Which luban this is"}}},
              .verbs = {}};
     for (const auto& [word, command] : commands) all.tree.children.push_back(spec_of(all, word, command));
     return all;
@@ -193,7 +194,7 @@ std::expected<Typed, Misread> read_line(std::span<const std::string> words) {
     const auto before   = static_cast<std::size_t>(trailing - command->arguments.begin());    // words that are not the program's
     const bool begins   = trailing != command->arguments.end();
     auto known = command->options;
-    known.append_range(tree().options);
+    known.append_range(tree().options | std::views::filter([](const spec::OptionSpec& o) { return o.syntax != "--version"; }));    // luban's own
     for (; i < words.size(); ++i) {
         std::string word = words[i];
         if (word == "--") {

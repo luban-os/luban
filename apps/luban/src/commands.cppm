@@ -1,5 +1,5 @@
-// luban.cli.commands: what a person types. The commands of runs are answered here; every other one is
-// `luban-native`'s and is handed to it as it was typed, with this program's streams and its status.
+// luban.cli.commands: what a person types. The commands of runs are answered here; those for systems are
+// `luban-native`'s and are handed to it as they were typed, with this program's streams and its status.
 export module luban.cli.commands;
 
 import std;
@@ -25,10 +25,12 @@ import luban.ipc.streams;
 import luban.environment.packages;
 import luban.provision.places;
 import luban.home.programs;
+import luban.home.version;
 import luban.run.record;
 import luban.cli.system;
 import luban.cli.changes;
 import luban.cli.git_there;
+import luban.cli.setup;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
@@ -427,7 +429,7 @@ int show(const Typed& t) {
     if (t.json()) return give(*shown, next);
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_of(*r)}, {"file", r->path},
-        {"directory", r->work}, {"who", r->actor}, {"in", r->environment.name}};
+        {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"in", r->environment.name}};
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
@@ -438,8 +440,10 @@ int show(const Typed& t) {
     if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
     if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
-        rows.push_back({"changes", r->waits() ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
-                                              : std::string{name_of(r->decided_already().value_or(r->outcome))}});
+        rows.push_back({"changes", r->half_taken() ? std::format("taken in part: luban take {0} does the rest, luban take --undo {0} takes it back", r->id)
+                                   : r->waits()    ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
+                                              : std::string{name_of(r->decided_already().value_or(r->outcome))}
+                                                    + (r->can_be_undone(now()) ? std::format(": luban take --undo {}, for {} more", r->id, since(now(), r->undo->until)) : "")});
     if (r->ending) rows.push_back({"ending", how(*r->ending)});
     if (!r->terminal) rows.push_back({"output", "goes to where it was started, and is not kept"});
     if (r->started) rows.push_back({"for", since(r->started, r->over ? r->over : now())});
@@ -470,7 +474,8 @@ int changes(const Typed& t) {
     const Told told {.yes = t.has("--yes"), .json = t.json()};
     if (t.command == "diff") return tell_diff(*outside, *id, t.has("--names"), t.json());
     if (t.command == "drop") return do_drop(*outside, *id, told);
-    return do_take(*outside, *id, {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")}, told);
+    if (t.has("--undo") && (t.has("--ignored") || t.has("--marks"))) return misunderstood("with --undo there is a choice of --files, --mine and --theirs", t.command);
+    return (t.has("--undo") ? do_undo : do_take)(*outside, *id, {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")}, told);
 }
 
 int come_to(const Typed& t) {
@@ -495,74 +500,6 @@ int act(const Typed& t) {
     if (t.json()) std::println("{}", body_of(done));
     else if (all) std::println("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
     return 0;
-}
-
-// ── this system ──────────────────────────────────────────────────────
-
-struct Can {
-    std::string_view what;
-    bool             yes;
-    std::string_view otherwise;
-};
-
-bool say_abilities() {
-    const auto a = subos::abilities();
-    const bool confined = a.names && a.confines && a.holds_off_programs && a.own_network;
-    const Can all[] = {
-        {"a branch is found at the project's own path", a.names, "a run works on it at another path"},
-        {"a run has nothing but what it is given", confined, "a run that asks for it is refused; agents work on a branch"},
-        {"images are started like the system's own programs", a.images, "luban run starts them"},
-        {"all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it"},
-        {"a run can be paused", a.pauses, {}},
-        {"a run is held to its memory", a.memory != subos::Held::no, {}}};
-    for (const auto& c : all) std::println("{}  {}{}{}", c.yes ? "yes" : "no ", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise);
-    return a.names;
-}
-
-std::optional<std::string> native();
-int                        hand_on(const std::vector<std::string>& words);
-
-// The loader of this image prepares its system, where that asks an administrator for it (`okrun --prepare`); it
-// says itself where nothing has to be done.
-int prepare_for_runs() {
-    if (subos::abilities().names) return static_cast<void>(say_abilities()), 0;
-    const auto loader = os::env::loader();
-    if (!loader) return say("nothing was prepared", {{"the loader of this program", "is not known", {}}}), kFailed;
-    // Whoever is no administrator learns first whether one is needed.
-    constexpr int kNotAdministrator = 77;
-    const std::vector<std::string> prepare {plain(loader->string()), "--prepare"};
-    const auto tried = os::process::run({.program = prepare.front(), .args = {prepare.back()}}, os::process::bounds{.hard = std::chrono::minutes{1}});
-    if (!tried) return say("nothing was prepared", {{prepare.front(), tried.error().message(), {}}}), kFailed;
-    const auto at_this_terminal = [](std::vector<std::string> words) {
-        os::process::spawn_options how {.program = words.front(), .args = {words.begin() + 1, words.end()}};
-        how.in = how.out = how.err = os::process::stdio::inherit;
-        auto       started = os::process::process::spawn(how);
-        const auto ended   = started ? started->wait() : std::unexpected(started.error());
-        return ended ? ended->shell_code() : kFailed;
-    };
-    int status = tried->status.shell_code();
-    if (status != kNotAdministrator) std::print("{}", tried->out), std::print(std::cerr, "{}", tried->err);
-    else {
-        const auto sudo = os::env::find_executable("sudo");
-        if (!sudo) return say("this is an administrator's to do", {{"run as one", std::format("{} --prepare", prepare.front()), {}}}), kFailed;
-        std::println("An administrator does this once: it installs the program that starts others with the names luban gives them, "
-                     "and a rule that lets it. Nothing else of the system changes.");
-        std::fflush(nullptr);
-        status = at_this_terminal({plain(sudo->string()), prepare.front(), prepare.back()});
-    }
-    // What can be done is found by a program that starts now.
-    if (status == 0) static_cast<void>(at_this_terminal(command_of(Part::luban, {"setup", "--check"})));
-    return status;
-}
-
-int setup(const Typed& t) {
-    if (t.has("--check")) return say_abilities() ? 0 : 1;
-    if (const int status = prepare_for_runs(); status != 0) return status;
-    // The systems of `luban new` are luban-native's, and stand in what xlings prepares: for whoever has that.
-    if (!native() || !os::env::find_executable("xlings")) return 0;
-    std::println("\nSystems (luban new):");
-    std::fflush(nullptr);
-    return hand_on(t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"});
 }
 
 // ── what is not of runs ──────────────────────────────────────────────
@@ -608,13 +545,40 @@ int hand_on(const std::vector<std::string>& words) {
     return ended ? ended->shell_code() : kFailed;
 }
 
-// Of luban's own commands, and then of those that are luban-native's.
+int prepare(const Typed& t) {
+    if (t.has("--check")) return say_abilities() ? 0 : 1;
+    if (const int status = prepare_for_runs(); status != 0) return status;
+    // The systems of `luban new` are luban-native's, and stand in what xlings prepares: for whoever has that.
+    if (!native() || !os::env::find_executable("xlings")) return 0;
+    std::println("\nSystems (luban new):");
+    std::fflush(nullptr);
+    return hand_on(t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"});
+}
+
+// The commands for systems, a Linux of one's own with its packages (docs/12-systems.md), which are luban-native's.
+constexpr std::array<std::string_view, 17> kOfSystems {"new", "enter", "ls", "search", "status", "config", "history", "upgrade", "rollback",
+                                                       "export", "import", "write", "rm", "boot", "logs", "display", "interface"};
+bool is_of_systems(std::string_view word) { return std::ranges::contains(kOfSystems, word); }
+
 int help(const Typed& t) {
     if (t.json()) return give(description());
     std::print("{}", luban::help(nullptr, t.has("--all")));
-    std::println("");
-    std::fflush(nullptr);
-    return hand_on({"--help"});
+    if (native()) std::println("\nsystems, a Linux of your own with its packages: luban help systems");
+    return 0;
+}
+
+// What a person who types `luban` alone is after: what it does, in the words that do it.
+int begin() {
+    std::println("Luban OS {}\n", kVersion);
+    for (const auto& [words, does] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+             {"luban run --branch -- <program>", "on a branch of the project here, which stays as it is"},
+             {"luban run --in confined -- <program>", "with that branch, and nothing else of yours"},
+             {"luban ps --all", "what runs, and what has ended and waits to be taken"},
+             {"luban me", "who this is, what it may do, and what waits for a word"},
+             {"luban setup --check", "what can be done on this system"},
+             {"luban help", "every command"}})
+        std::println("  {:<38}{}", words, does);
+    return 0;
 }
 
 // Of the commands both have, whether this is the other's: `luban stop <name>` ends the sessions of a system, where
@@ -642,7 +606,8 @@ int luban(std::vector<std::string> words) {
         before.push_back(words[at]);
         at += words[at] == "--as" ? 2 : 1;
     }
-    // `luban help diff` is `luban diff --help`.
+    // `luban help diff` is `luban diff --help`, and `luban help systems` tells of the commands for these.
+    if (at + 1 < words.size() && words[at] == "help" && words[at + 1] == "systems") return hand_on({"--help"});
     if (at + 1 < words.size() && words[at] == "help" && !words[at + 1].starts_with('-')) {
         words.erase(words.begin() + static_cast<std::ptrdiff_t>(at));
         words.push_back("--help");
@@ -654,9 +619,19 @@ int luban(std::vector<std::string> words) {
             if (said(option)) t.options.emplace_back(option, "");
         return help(t);
     }
-    if (at >= words.size()) return hand_on(words);
+    if (at >= words.size()) {
+        if (said("--version")) return said("--json") ? give(Json{{"client", "luban"}, {"version", kVersion}}) : (std::println("luban {}", kVersion), 0);
+        if (said("--json")) return give(description());
+        if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
+            return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
+        return begin();
+    }
     const auto name = words[at];
-    if (!is_command(name) || of_a_system(name, std::span{words}.subspan(at + 1))) return hand_on(words);
+    if (is_of_systems(name) || (is_command(name) && of_a_system(name, std::span{words}.subspan(at + 1)))) return hand_on(words);
+
+    // Of a word before the command that is not looked at nobody would know.
+    if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
+        return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
 
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
@@ -669,7 +644,7 @@ int luban(std::vector<std::string> words) {
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "setup") return setup(*t);
+    if (name == "setup") return t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     return act(*t);
 }

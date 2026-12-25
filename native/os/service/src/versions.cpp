@@ -35,8 +35,6 @@ Versions versions(const Context& c) {
                                                        old.found.size(), old.found.size() == 1 ? " is" : "es are",
                                                        old.found.size() == 1 ? "its" : "their"),
                                 "quit it from that icon's menu"});
-    if (!v.xlings.empty() && v.xlings != v.luban)
-        v.mismatches.push_back({"luban", std::format("luban {} with xlings {}", v.luban, v.xlings), "xlings update luban"});
     if (!v.app.empty() && v.app != v.luban)
         v.mismatches.push_back({"luban-os", std::format("luban-os {} with luban {}", v.app, v.luban),
                                 "xlings update luban luban-os"});

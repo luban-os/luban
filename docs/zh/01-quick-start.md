@@ -8,7 +8,7 @@
 ## 1. 准备
 
 ```bash
-xlings install luban      # 从第一个带“运行”的发行版起；在那之前，用 CI 为每次改动构建的归档
+xlings install luban      # 或者把发行版的归档解压到任何地方，把其中的 `bin/luban` 链接到 PATH 里
 luban setup               # 这个系统让 luban 做什么；需要管理员的地方，它会说明并询问
 ```
 
@@ -29,8 +29,8 @@ luban ps --all
 ```
 
 ```
-RUN  STATE       WHO     IN      SINCE  PROGRAMS  MEMORY  COMMAND
-1    returned 0  person  direct  0s                       make test
+RUN  STATE       WHO         IN      SINCE  PROGRAMS  MEMORY  COMMAND
+1    returned 0  person ada  direct  0s                       make test
 ```
 
 输出和状态码都是命令自己的。`luban run --detach -- <命令>` 不占终端继续运行，`luban attach <运行>` 接上它，
@@ -43,6 +43,7 @@ luban run --branch -- sh -c 'echo again >> hello.txt; echo new > notes.txt'
 git status --short        # 没有输出：项目和原来一样
 luban diff 2
 luban take 2              # 取进项目；`luban drop 2` 则丢弃
+luban take --undo 2       # 再从项目里撤回
 ```
 
 ```
@@ -93,7 +94,8 @@ luban agent new dev --purpose "写测试" -- omp
 luban run --as dev                              # 有名字的 agent：从上次停下的地方继续
 ```
 
-agent 在分支上工作；系统能保证时还会受限，只有自己的登录信息和模型所在的主机。它用同样的命令要求自己的运行，这些运行
+agent 在分支上工作。上面这几个是 luban 认识的，系统能保证时还会受限，只有自己的登录信息和模型所在的主机；其他的用 `--in confined`
+同样可以限制。它用同样的命令要求自己的运行，这些运行
 得到的都不会比它多。`luban diff` 和 `luban take` 的用法和命令一样。
 
 ## 6. 一个问题
@@ -123,7 +125,11 @@ luban stop --all          # 正在运行的一切
 luban drop 3              # 没人取走的改动
 ```
 
-luban 写的东西都在 `~/.luban` 下面。
+luban 写的东西都在 `~/.luban` 下面，另外只有 `luban setup` 请管理员安装的那一点。
+
+```bash
+luban setup --undo        # 两者都会去掉；先说明会丢掉什么，等你同意。luban 本身用 `xlings remove luban` 去掉
+```
 
 ## 接着读
 

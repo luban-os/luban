@@ -68,7 +68,7 @@ constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal
 constexpr std::size_t kHosts = 1000;    // that one run asked for and are written down; of more it is said that there are
 
 // What can be said of a taking, as `luban take` names it.
-constexpr std::array<std::string_view, 5> kHow = {"files", "ignored", "mine", "theirs", "marks"};
+constexpr std::array<std::string_view, 6> kHow = {"files", "ignored", "mine", "theirs", "marks", "undo"};
 
 // The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
 // is a place of its own beneath the run, like the ways `kHow` names.
@@ -1124,10 +1124,12 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     // What is somebody's to ask is judged.
     const auto called = std::format("run {}", id);
     const auto word   = with.value("outcome", std::string{});
-    const bool taken  = asked == "decide" && word == name_of(Outcome::taken);
+    // What was taken goes back by the same parts, the last of which says that it waits for a word again.
+    const bool back   = asked == "decide" ? word == name_of(Outcome::undecided) : with.value(asked == "bring" ? "undo" : "back", false);
+    const bool taken  = asked == "decide" && (back || word == name_of(Outcome::taken));
     // That there was nothing is found, and nobody's to say.
     if (asked == "decide" && !taken && word != name_of(Outcome::dropped))
-        return refused(called, std::format("is decided as `taken` or `dropped`, and `{}` is neither", word));
+        return refused(called, std::format("is decided as `taken`, `dropped` or, taken back, `undecided`, and `{}` is none of them", word));
     const auto* does  = asked == "git" ? &verb("run.diff") : verb_of(asked == "decide" ? (taken ? "merge" : "drop") : asked);
     if (!does) return refused("the question", std::format("`{}` is not one of luban's", asked));
     if (from && id == *from && std::ranges::contains(kTaking, asked)) return refused(called, "cannot decide about its own changes: whoever asked for it does");
@@ -1139,7 +1141,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!of->own && !desk_.sees(from, std::format("{}/{}", at::runs, id))) return refused(called, std::string{kNotThere});
         if (part && !(of->own && files_.in_its_hands(*from, id)))
             return refused(called, "is taken by luban, for whoever has not both sides in their own hands", std::format("luban take {}", id));
-        if (const auto over = files_.can_be_decided(id); !over && !is_so) return std::unexpected(over.error());
+        if (const auto over = back ? files_.can_be_undone(id) : files_.can_be_decided(id); !over && !is_so) return std::unexpected(over.error());
     }
     if (is_so) return nothing();
     std::string line;
@@ -1269,16 +1271,21 @@ std::expected<void, std::string> Manager::run(Over& over) {
             if (const auto already = record.decided_already()) becomes(id, *already);    // another manager did not come to it
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
-            if (!record.active() && !record.undecided()) ended.push_back(id);
+            if (!record.active() && !record.undecided() && !record.undo && !record.going) ended.push_back(id);
         for (std::size_t i = 0; i + kEnded < ended.size(); ++i) board_.table.forget(ended[i]);
     }
     offer("runs/", std::nullopt);
     // The supervisors of what runs tell each manager what they hold.
     board_.node->publish(std::string{kAnother}, "{}");
+    Clock::time_point swept {};
     do {
         open_doors();
         look();
         watch_the_room();
+        if (const auto now = Clock::now(); now >= swept) {
+            swept = now + 1min;
+            later([this] { files_.tidy(); });
+        }
     } while (!over.within(kTick) && !idle());
     // What is asked from now on is asked of the next one. What was asked before the names went is answered, but for what
     // takes longer than whoever ends this one waits.

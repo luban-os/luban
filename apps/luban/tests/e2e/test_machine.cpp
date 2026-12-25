@@ -76,7 +76,7 @@ struct Anywhere : Luban {
         auto o = how(words);
         o.cwd  = project;
         const auto done = os::process::run(o, os::process::bounds{.hard = 120s}, input);
-        expect(fatal(done.has_value() && !done->timed_out)) << (done ? done->err : done.error().message());
+        expect(fatal(done.has_value() && !done->timed_out)) << (done ? done->err : done.error().message()) << how_it_stands();
         return {done->status.shell_code(), done->out, done->err};
     }
     Said there(Words words, std::string_view input = {}) const {
@@ -280,8 +280,9 @@ UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsLis
         words.insert(words.begin(), {"run", "--in", std::to_string(id), "--"});
         const auto told = me(words, "in\n");
         expect(eq(told.status, 5) && eq(lines(told.out), (Words{std::format("[{}]", in), "given in a run", "<in>"}))) << told.out << told.err;
-        const auto said = me.does(beside, {"read", "made", ";", "asks", lines(last.out).front(), ";", "say", "enough"});
+        const auto said = me.does(beside, {"read", "made", ";", "asks", lines(last.out).front()});
         expect(eq(said.status, 0) && eq(lines(said.out), (Words{"by it", "served"}))) << said.out << said.err;
+        static_cast<void>(me.does(beside, {"say", "enough"}));    // it ends the run by that, and may be ended with it
         expect(eq(first.wait()->shell_code(), 0));
 
         RunId counting = 0;

@@ -55,6 +55,23 @@ enum class Outcome : std::uint8_t {
     dropped
 };
 
+// How what was taken into a person's directory goes back: where names of git's were before it, and where it put them. What the
+// directory held before and after is kept with its history, beneath names of the run's (luban.service.versions).
+struct Undo {
+    // A branch, a tag or `HEAD`, which is at a commit or at the name of a branch; `refs/stash`, of which `to` is one of many;
+    // `.git`, where the run made the repository. `from` empty: it was not there.
+    struct Name {
+        std::string at;    // the repository's working tree, as whoever took finds it
+        std::string name, from, to;
+        bool operator==(const Name&) const = default;
+    };
+    std::vector<Name> names;
+    std::int64_t      until { 0 };    // milliseconds since 1970; 0: what was written is not all of it yet
+    // With what a second taking moves, where the first was ended on its way: what that had moved goes back to where it was before
+    // both, and what its person moved between the two to where they had it.
+    void add(const std::vector<Name>& more);
+};
+
 // One that starts another program: the run's, or the one before it. Or a kernel the environment has to have for that; that is
 // asked for, and of a run that is there its environment says it.
 struct Through {
@@ -99,6 +116,8 @@ struct Record {
     std::map<std::string, std::string> elsewhere;
     bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
     Outcome                  outcome { Outcome::undecided };
+    std::optional<Undo>      undo;                  // of what was taken into a person's directory
+    bool                     going { false };       // they were decided about, and are still to go
 
     State                    state { State::preparing };
     State                    before { State::preparing };    // of a lost one: what it was
@@ -112,6 +131,9 @@ struct Record {
     // Whether something is still to become of its branches; and whether that is somebody's to say.
     bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
     bool waits() const { return undecided() && !decided_already(); }
+    // A taking of it was ended on its way, or failed there: some of it may be written.
+    bool half_taken() const { return outcome == Outcome::undecided && undo; }
+    bool can_be_undone(std::int64_t now) const { return half_taken() || (outcome == Outcome::taken && undo && undo->until > now); }
     // What becomes of them where nobody has to say so: none could be made, or all of them were to be forgotten.
     std::optional<Outcome> decided_already() const;
     // Changes the state, and says whether that may happen to it now.
@@ -143,6 +165,9 @@ std::expected<Record, std::string> read_record(const Json& json);
 
 Json                 to_json(std::span<const Through> through);
 std::vector<Through> read_through(const Json& json);
+
+Json                    to_json(const std::vector<Undo::Name>& names);
+std::vector<Undo::Name> read_names(const Json& json);
 
 Json     to_json(const Problems& problems);
 Problems read_problems(const Json& json);
@@ -219,6 +244,24 @@ private:
 };
 
 }  // namespace
+
+void Undo::add(const std::vector<Name>& more) {
+    const auto known = [&](const Name& one) {
+        return std::ranges::find_if(names, [&](const Name& n) { return n.at == one.at && n.name == one.name && (n.name != "refs/stash" || n.to == one.to); });
+    };
+    // Where the first one moved nothing, what was staged then is not what goes back either.
+    std::set<std::string> begun;
+    for (const auto& one : more)
+        if (const auto was = known(one); was != names.end() && !was->to.empty() && was->to == one.from) begun.insert(one.at);
+    for (const auto& one : more) {
+        const auto was = known(one);
+        if (was == names.end()) names.push_back(one);
+        else {
+            if (one.name.starts_with("refs/") || one.name == "HEAD" ? was->to != one.from : !begun.contains(one.at)) was->from = one.from;
+            was->to = one.to;
+        }
+    }
+}
 
 Started started_through(std::span<const Through> through, const std::string& path, const std::vector<std::string>& arguments) {
     if (through.empty()) return {path, arguments};
@@ -320,6 +363,27 @@ std::vector<Through> read_through(const Json& json) {
             r.take("command", t.command);
             r.take("kernel", t.kernel);
             if (t.command.empty() != t.kernel.empty()) out.push_back(std::move(t));
+        }
+    return out;
+}
+
+Json to_json(const std::vector<Undo::Name>& names) {
+    Json out = Json::array();
+    for (const auto& n : names) out.push_back({{"at", n.at}, {"name", n.name}, {"from", n.from}, {"to", n.to}});
+    return out;
+}
+
+std::vector<Undo::Name> read_names(const Json& json) {
+    std::vector<Undo::Name> out;
+    if (json.is_array())
+        for (const auto& one : json) {
+            Undo::Name n;
+            Reading r {one};
+            r.take("at", n.at);
+            r.take("name", n.name);
+            r.take("from", n.from);
+            r.take("to", n.to);
+            if (!n.at.empty() && !n.name.empty()) out.push_back(std::move(n));
         }
     return out;
 }
@@ -437,6 +501,8 @@ Json to_json(const Record& r) {
         out["branches"] = std::move(branches);
         out["outcome"]  = word(kOutcomes, r.outcome);
     }
+    if (r.undo) out["undo"] = {{"names", to_json(r.undo->names)}, {"until", r.undo->until}};
+    if (r.going) out["going"] = true;
     if (r.ending) {
         Json ending {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
         if (!r.ending->why.empty()) ending["why"] = to_json(r.ending->why);
@@ -490,6 +556,14 @@ std::expected<Record, std::string> read_record(const Json& json) {
             if (!of.wrong().empty()) r.wrong("branches");
             out.branches.push_back(std::move(b));
         }
+    r.take("going", out.going);
+    if (const auto* undo = r.at("undo")) {
+        out.undo.emplace();
+        Reading of {*undo};
+        of.take("until", out.undo->until);
+        if (const auto* names = of.at("names")) out.undo->names = read_names(*names);
+        if (!of.wrong().empty()) r.wrong("undo");
+    }
     if (const auto* notes = r.at("notes")) out.notes = read_problems(*notes);
     if (const auto* environment = r.at("environment")) {
         auto read = read_environment(*environment);

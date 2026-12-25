@@ -6,8 +6,8 @@ its changes; systems and machines made from the same.
 Four programs and the modules they share, in C++23 over [openkal](https://github.com/openkal-org/openkal): the same
 bytes run on Linux, macOS and Windows.
 
-> **Status: in development.** Linux comes first; where macOS and Windows hold less, luban says so. No release has runs
-> yet: `xlings install luban` gives the program before them, whose code is in [native/](native/README.md).
+> **Status: a preview.** Linux comes first; where macOS and Windows hold less, luban says so. What it writes on the disk
+> may change until the first release that is no preview ([changes](CHANGELOG.md)).
 
 ```bash
 luban setup                        # what this system lets luban do, and what an administrator does once for it

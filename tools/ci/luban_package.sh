@@ -20,7 +20,8 @@
 #                         whichever C library the build of its processor takes, on macOS signed for the hypervisor
 #   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals
 #                         (tools/ci/machine.sh), taken from beside <luban.oke>
-# The Linux itself is a package of its own, linux-kernel-virt.
+# The Linux itself is a package of its own, linux-kernel-virt. LICENSE is luban's; share/licenses/ has those of all that is
+# linked into the programs (tools/ci/licenses.py).
 #
 #   tools/ci/luban_package.sh <out-dir> <luban.oke> <loader>
 #
@@ -84,9 +85,10 @@ names = opened.namelist() if archive.suffix == ".zip" else opened.getnames()
 name, = [n for n in names if n.rsplit("/", 1)[-1] in ("luban-native", "luban-native.exe")]
 data = opened.read(name) if archive.suffix == ".zip" else opened.extractfile(name).read()
 (work / name.rsplit("/", 1)[-1]).write_bytes(data)
-(work / "version").write_text(archive.name.split("-")[1])
 PY
-version=$(cat "$work/version")
+version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/modules/home/src/version.cppm")
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "modules/home/src/version.cppm says no version"
+grep -q "kVersion = \"$version\"" "$root/native/os/service/src/service.cppm" || fail "luban-native says another version than $version"
 
 ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
@@ -131,10 +133,16 @@ if [[ "$plat" != linux-aarch64 ]]; then
     (cd "$ohal" && mcpp pack -p gpu openhal-gpu --mode vendored --pkg-format tar --profile dist -o "$card") || fail "mcpp pack -p gpu failed"
 fi
 
-"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" "$card" <<'PY'
+licenses="$work/licenses"
+[[ -z "$exe" ]] || licenses=$(cygpath -m "$licenses")
+"$python" -I "$root/tools/ci/licenses.py" "$licenses" "$root/native/mcpp.lock" "$ohal/mcpp.lock"
+cp -R "$(dirname "$image")/licenses/." "$work/licenses/"
+
+"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" "$card" \
+    "$licenses" "$root/LICENSE" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
-outdir, top, arch, exe, loader, image, native, mvm, terminal, provider, card = sys.argv[1:]
+outdir, top, arch, exe, loader, image, native, mvm, terminal, provider, card, licenses, license = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 loader = pathlib.Path(loader).read_bytes()
 # Windows gives an ordinary user no link: there the name is a copy of the loader.
@@ -158,6 +166,12 @@ if card:
                 name = "bin/" + name
             if member.isfile() and name.startswith(("bin/", "lib/", "share/licenses/")):
                 files.append((name, 0o755 if name.startswith("bin/") else 0o644, t.extractfile(member).read()))
+have = {name for name, _, _ in files}
+files.append(("LICENSE", 0o644, pathlib.Path(license).read_bytes()))
+for file in sorted(pathlib.Path(licenses).rglob("*")):
+    name = "share/licenses/" + file.relative_to(licenses).as_posix()
+    if file.is_file() and name not in have:
+        files.append((name, 0o644, file.read_bytes()))
 if "-linux-" not in top:
     files += [(f"lib/{arch}/machine/{name}", 0o755, pathlib.Path(image).parent.joinpath("machine", name).read_bytes()) for name in ("okrun", "openhal-terminal")]
 if exe:

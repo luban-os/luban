@@ -8,9 +8,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:    # a release's (release.yml)
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -249,6 +250,22 @@ jobs:
         run: bash tools/ci/tools.sh okrun
       - name: The cases of runs, against the installed package
         run: bash tests/e2e/luban_package_cases.sh package/luban-* out/${{ matrix.arch }}/cli-e2e.oke
+
+      # What a person does with it all day, by the runner's own compilers.
+      - name: A day of development, by the installed package (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb
+          REQUIRE_TOOLS=1 bash tests/e2e/luban_package_day.sh package/luban-*
+      # A home that has been the last release's, and is it again.
+      - name: In the place of the last release, and back (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          last=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+          [ -n "$last" ] || { echo "nothing was released yet"; exit 0; }
+          gh release download "$last" -R "$GITHUB_REPOSITORY" -p '*-linux-x86_64.tar.gz' -D last
+          bash tests/e2e/luban_package_upgrade.sh last/luban-* package/luban-*
 
       # A run that has a graphics card, which here is one in software: Mesa's lavapipe.
       - name: A graphics card in a run, by the installed package (Linux x86_64)

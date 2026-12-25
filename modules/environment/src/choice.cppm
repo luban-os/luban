@@ -244,7 +244,14 @@ public:
         if (held_within() && wrong_.empty() && !in_anothers_ && out_.record.environment.isolation == subos::Isolation::agreed)
             wrong_.push_back({"in", std::format("is `{}`, said by {}, which is weaker: run {} is held to what it is given", from.in.value, from.in.by, before_.parent->id), "--in confined, or no --in"});
         if (before_.parent && wrong_.empty() && !in_anothers_) {
-            for (auto& p : more_than(before_.parent->environment, out_.record.environment)) wrong_.push_back(std::move(p));
+            for (auto& p : more_than(before_.parent->environment, out_.record.environment)) {
+                // As whoever asked knows it: they named a directory, a host or a tool, and no part of a description.
+                if (const auto open = p.where.find('['), end = p.where.rfind(']'); end != p.where.npos && open < end && !p.where.contains("]."))
+                    p.where = std::format("{}{}{}", p.where.starts_with("places") ? "" : p.where.substr(0, open - 1) + " ", p.where.substr(open + 1, end - open - 1), p.where.substr(end + 1));
+                wrong_.push_back(std::move(p));
+            }
+            if (!wrong_.empty() && wrong_.back().help.empty())
+                wrong_.back().help = std::format("run {} is held to what it is given: ask for no more than it has, or with --beside, which its owner is asked about", before_.parent->id);
         }
         if (!wrong_.empty()) return std::unexpected(std::move(wrong_));
 
