@@ -43,6 +43,7 @@ inline constexpr Verb kVerbs[] = {
     {"system.remove",   openas::Effect::irreversible, "Remove a system, with every file in it"},
     {"system.export",   openas::Effect::external,     "Write a system into a file, to have it elsewhere or start a computer from"},
     {"system.import",   openas::Effect::external,     "Make a system from a file that another luban exported"},
+    {"system.write",    openas::Effect::irreversible, "Write a system, or an image of one, over a drive, which a computer then starts from", true},
     {"system.change",   openas::Effect::reversible,   "Install, remove or choose packages of the system this run is in"},
     {"may.list",        openas::Effect::read,         "What waits for a word, and what was let"},
     {"may.allow",       openas::Effect::reversible,   "Let what a question asks for be done: once, for a time, or always", true},

@@ -33,7 +33,8 @@ public:
 
     int run() {
         if (t_.command == "export") return carry_out();
-        return bring_in();
+        if (t_.command == "import") return bring_in();
+        return onto_a_drive();
     }
 
 private:
@@ -49,19 +50,11 @@ private:
         const auto at = plain(to.string());
         const auto refused = [&](std::string where, std::string what, std::string help = {}) { return no("nothing was written", {{std::move(where), std::move(what), std::move(help)}}); };
         if (!form) return refused(at, "does not say what it is to be", ".luban for another luban; .tar, .tar.gz, .tar.xz, .tar.zst or a directory/ for others; .img, .qcow2, .iso or .ext4 to start a computer from");
-        Medium medium {.to = to, .form = *form, .kernel = {}, .size = 0};
-        if (const auto kernel = t_.value("--kernel")) {
-            if (!starts(*form) || *form == Form::files) return refused("--kernel", "is for .img, .qcow2 and .iso, which a computer starts from");
-            medium.kernel = fs::absolute(*kernel, none);
-        }
-        if (const auto size = t_.value("--size")) {
-            const auto bytes = bytes_said(*size);
-            if (!bytes || !starts(*form) || *form == Form::disc) return refused("--size", bytes ? "is for .img, .qcow2 and .ext4, whose files can become more" : "is a size as in 8G");
-            medium.size = *bytes;
-        }
+        const auto medium = asked_for(to, *form);
+        if (!medium) return no("nothing was written", medium.error());
         if (fs::exists(fs::symlink_status(to, none))) return refused(at, "is there, and stays as it is");
         if (!fs::is_directory(to.parent_path(), none)) return refused(plain(to.parent_path().string()), "is no directory");
-        const auto written = *form == Form::portable ? carried_whole(name, to) : made_plain(name, medium);
+        const auto written = *form == Form::portable ? carried_whole(name, to) : made_plain(name, *medium);
         if (!written) return no("nothing was written", written.error());
 
         const auto  file = to.filename().string();
@@ -75,6 +68,22 @@ private:
         std::println("{} is in {}: {}{}", name, at, count(*written, "file"), directory ? "" : ", " + bytes(size));
         for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
         return 0;
+    }
+
+    std::expected<Medium, Problems> asked_for(const fs::path& to, Form form) const {
+        const auto refused = [](std::string where, std::string what) { return std::unexpected(Problems{{std::move(where), std::move(what), {}}}); };
+        Medium     out {.to = to, .form = form, .kernel = {}, .size = 0};
+        if (const auto kernel = t_.value("--kernel")) {
+            std::error_code none;
+            if (!starts(form) || form == Form::files) return refused("--kernel", "is for .img, .qcow2 and .iso, which a computer starts from");
+            out.kernel = fs::absolute(*kernel, none);
+        }
+        if (const auto size = t_.value("--size")) {
+            const auto bytes = bytes_said(*size);
+            if (!bytes || !starts(form) || form == Form::disc) return refused("--size", bytes ? "is for .img, .qcow2 and .ext4, whose files can become more" : "is a size as in 8G");
+            out.size = *bytes;
+        }
+        return out;
     }
 
     std::expected<std::size_t, Problems> carried_whole(const std::string& name, const fs::path& to) const {
@@ -131,6 +140,62 @@ private:
         if (t_.json()) return give(to_json(*made), next);
         std::println("{}  {}, {}, generation {}", made->name, made->title, count(made->packages.size(), "package"), made->generation);
         for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
+        return 0;
+    }
+
+    // ── a drive ───────────────────────────────────────────────────────
+
+    // Whether the person means that drive, whose content nobody has again: they write its name, or say its serial number beforehand.
+    std::expected<bool, Problems> meant(const Drive& drive, const std::string& loses) const {
+        const auto given = t_.value("--serial");
+        if (given && *given != drive.serial) return std::unexpected(Problems{{drive.device, std::format("has the serial number {}, and not {}", drive.serial, *given), "lsblk -o NAME,MODEL,SERIAL"}});
+        if (t_.has("--yes") && given) return true;
+        const auto say_it = std::format("luban write {} {} --yes --serial {}", t_.words[0], t_.words[1], drive.serial);
+        if (t_.has("--yes") || t_.json()) return std::unexpected(Problems{{drive.device, loses + ", and --yes alone does not say that this drive is meant", say_it}});
+        std::println("{} {}.", drive.device, loses);
+        const auto answer = asked_here(std::format("Its name ({}), to go on:", drive.name));
+        if (!answer) return std::unexpected(Problems{{drive.device, loses + ", and there is nobody at this terminal to agree to it", say_it}});
+        return *answer == drive.name;
+    }
+
+    int onto_a_drive() {
+        const auto  refused = [&](const Problems& why) { return no("nothing was written", why); };
+        const auto& source  = t_.words[0];
+        const auto  drive   = drive_at(t_.words[1]);
+        if (!drive) return refused({drive.error()});
+        std::error_code none;
+        const auto file  = fs::absolute(source, none).lexically_normal();
+        const bool image = fs::is_regular_file(file, none);
+        const auto form  = image ? form_of(source) : std::optional{Form::disk};
+        if (form != Form::disk && form != Form::disc) return refused({{plain(file.string()), "is not written to a drive as it is", "luban export <system> <name>.img"}});
+        if (!image && !System::there(systems_.xlings().directory(), source)) return refused({{source, "is no file and none of your systems", "luban ls"}});
+        const auto larger = [&](std::uint64_t size) { return Problems{{drive->device, std::format("has {}, and {} is {}", bytes(drive->bytes), source, bytes(size)), {}}}; };
+        if (image && fs::file_size(file, none) > drive->bytes) return refused(larger(fs::file_size(file, none)));
+        const auto agreed = meant(*drive, std::format("({}, {}, serial number {}) loses all that is on it", drive->model.empty() ? "a drive" : drive->model, bytes(drive->bytes), drive->serial));
+        if (!agreed) return refused(agreed.error());
+        if (!*agreed) return kNo;
+
+        fs::path from = file;
+        struct Made {
+            fs::path at;
+            ~Made() {
+                std::error_code none;
+                if (!at.empty()) fs::remove(at, none);
+            }
+        } made;
+        if (!image) {
+            fs::create_directories(home_.systems(), none);
+            from = made.at = home_.systems() / std::format("for-a-drive-{:08x}.img", std::random_device{}());
+            const auto medium  = asked_for(from, Form::disk);
+            const auto written = medium ? made_plain(source, *medium) : std::unexpected(medium.error());
+            if (!written) return refused(written.error());
+            if (const auto size = fs::file_size(from, none); size > drive->bytes) return refused(larger(size));
+            // Making it takes a while, and somebody may have mounted the drive meanwhile.
+            if (const auto still = drive_at(drive->device); !still || still->serial != drive->serial) return refused({still ? subos::Problem{drive->device, "is another drive now", {}} : still.error()});
+        }
+        if (const auto done = put_onto(drive->device, from, std::ref(telling_)); !done) return no("it is not written whole, and nothing starts from it", done.error());
+        if (t_.json()) return give(Json{{"written", source}, {"device", drive->device}, {"serial", drive->serial}});
+        std::println("{} is on {}: a computer starts from it", source, drive->device);
         return 0;
     }
 
