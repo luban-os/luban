@@ -1,5 +1,5 @@
-// luban.cli.commands: what a person types. The commands of runs are answered here; every other one is
-// `luban-native`'s and is handed to it as it was typed, with this program's streams and its status.
+// luban.cli.commands: what a person types. The commands of runs are answered here; those for systems are
+// `luban-native`'s and are handed to it as they were typed, with this program's streams and its status.
 export module luban.cli.commands;
 
 import std;
@@ -25,6 +25,7 @@ import luban.ipc.streams;
 import luban.environment.packages;
 import luban.provision.places;
 import luban.home.programs;
+import luban.home.version;
 import luban.run.record;
 import luban.cli.system;
 import luban.cli.changes;
@@ -608,13 +609,30 @@ int hand_on(const std::vector<std::string>& words) {
     return ended ? ended->shell_code() : kFailed;
 }
 
-// Of luban's own commands, and then of those that are luban-native's.
+// The commands for systems, a Linux of one's own with its packages (docs/12-systems.md), which are luban-native's.
+constexpr std::array<std::string_view, 17> kOfSystems {"new", "enter", "ls", "search", "status", "config", "history", "upgrade", "rollback",
+                                                       "export", "import", "write", "rm", "boot", "logs", "display", "interface"};
+bool is_of_systems(std::string_view word) { return std::ranges::contains(kOfSystems, word); }
+
 int help(const Typed& t) {
     if (t.json()) return give(description());
     std::print("{}", luban::help(nullptr, t.has("--all")));
-    std::println("");
-    std::fflush(nullptr);
-    return hand_on({"--help"});
+    if (native()) std::println("\nsystems, a Linux of your own with its packages: luban help systems");
+    return 0;
+}
+
+// What a person who types `luban` alone is after: what it does, in the words that do it.
+int begin() {
+    std::println("Luban OS {}\n", kVersion);
+    for (const auto& [words, does] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+             {"luban run --branch -- <program>", "on a branch of the project here, which stays as it is"},
+             {"luban run --in confined -- <program>", "with that branch, and nothing else of yours"},
+             {"luban ps --all", "what runs, and what has ended and waits to be taken"},
+             {"luban me", "who this is, what it may do, and what waits for a word"},
+             {"luban setup --check", "what can be done on this system"},
+             {"luban help", "every command"}})
+        std::println("  {:<38}{}", words, does);
+    return 0;
 }
 
 // Of the commands both have, whether this is the other's: `luban stop <name>` ends the sessions of a system, where
@@ -642,7 +660,8 @@ int luban(std::vector<std::string> words) {
         before.push_back(words[at]);
         at += words[at] == "--as" ? 2 : 1;
     }
-    // `luban help diff` is `luban diff --help`.
+    // `luban help diff` is `luban diff --help`, and `luban help systems` tells of the commands for these.
+    if (at + 1 < words.size() && words[at] == "help" && words[at + 1] == "systems") return hand_on({"--help"});
     if (at + 1 < words.size() && words[at] == "help" && !words[at + 1].starts_with('-')) {
         words.erase(words.begin() + static_cast<std::ptrdiff_t>(at));
         words.push_back("--help");
@@ -654,9 +673,19 @@ int luban(std::vector<std::string> words) {
             if (said(option)) t.options.emplace_back(option, "");
         return help(t);
     }
-    if (at >= words.size()) return hand_on(words);
+    if (at >= words.size()) {
+        if (said("--version")) return said("--json") ? give(Json{{"client", "luban"}, {"version", kVersion}}) : (std::println("luban {}", kVersion), 0);
+        if (said("--json")) return give(description());
+        if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
+            return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
+        return begin();
+    }
     const auto name = words[at];
-    if (!is_command(name) || of_a_system(name, std::span{words}.subspan(at + 1))) return hand_on(words);
+    if (is_of_systems(name) || (is_command(name) && of_a_system(name, std::span{words}.subspan(at + 1)))) return hand_on(words);
+
+    // Of a word before the command that is not looked at nobody would know.
+    if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
+        return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
 
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");

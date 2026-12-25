@@ -84,9 +84,10 @@ names = opened.namelist() if archive.suffix == ".zip" else opened.getnames()
 name, = [n for n in names if n.rsplit("/", 1)[-1] in ("luban-native", "luban-native.exe")]
 data = opened.read(name) if archive.suffix == ".zip" else opened.extractfile(name).read()
 (work / name.rsplit("/", 1)[-1]).write_bytes(data)
-(work / "version").write_text(archive.name.split("-")[1])
 PY
-version=$(cat "$work/version")
+version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/modules/home/src/version.cppm")
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "modules/home/src/version.cppm says no version"
+grep -q "kVersion = \"$version\"" "$root/native/os/service/src/service.cppm" || fail "luban-native says another version than $version"
 
 ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then

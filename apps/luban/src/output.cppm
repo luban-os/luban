@@ -104,7 +104,7 @@ Steps next_of(const Record& r) {
 
 int misunderstood(std::string_view what, std::string_view command) {
     std::println(std::cerr, "luban: {}", legible(what));
-    if (!command.empty()) std::println(std::cerr, "  luban {} --help", command);
+    std::println(std::cerr, "  luban {}", command.empty() ? std::string{"help"} : std::format("{} --help", command));
     return kNo;
 }
 

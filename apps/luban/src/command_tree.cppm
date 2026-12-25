@@ -139,7 +139,7 @@ All made() {
         {"setup", {"setup", {}, {{"--check", "Only say it"}, {"-y, --yes", "Without asking"}}, Level::More}},
     };
     All all {.tree = {.name = "luban", .description = "Programs and agents: what runs, for whom, and what it may do",
-                      .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}}},
+                      .options = {{"--json", "Machine-readable output", true}, {"-h, --help", "This help"}, {"--version", "Which luban this is"}}},
              .verbs = {}};
     for (const auto& [word, command] : commands) all.tree.children.push_back(spec_of(all, word, command));
     return all;
@@ -193,7 +193,7 @@ std::expected<Typed, Misread> read_line(std::span<const std::string> words) {
     const auto before   = static_cast<std::size_t>(trailing - command->arguments.begin());    // words that are not the program's
     const bool begins   = trailing != command->arguments.end();
     auto known = command->options;
-    known.append_range(tree().options);
+    known.append_range(tree().options | std::views::filter([](const spec::OptionSpec& o) { return o.syntax != "--version"; }));    // luban's own
     for (; i < words.size(); ++i) {
         std::string word = words[i];
         if (word == "--") {
