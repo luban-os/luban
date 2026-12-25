@@ -74,6 +74,7 @@ files     = [{ at = "~/notes" },               # 可读；写 `write = true` 才
              { at = "project", hide = ["keys"], read_only = ["docs"] }]
 connect   = ["packages", "api.example.org"]    # 主机、`models`、`packages`，或 "all"
 tools     = ["xim:git", "xim:gcc@16.1.0"]      # xlings 已安装的包，在 PATH 的最前面
+devices   = ["gpu"]                            # 显卡
 variables = ["DEPLOY_TOKEN"]                   # 看起来像密钥，仍然传入
 copies    = ["~/.npmrc"]                       # 自己的 home 开始时有的文件
 base      = "host"                             # `none`：没有系统的目录，只有 `tools`
@@ -95,6 +96,14 @@ time   = "2h"
 
 交给 `--in` 的文件不能顶用别的环境的名字：与某个预设同名，或与 `~/.luban/environments/` 里内容不同的文件同名，都会被拒绝。在这样的环境里
 启动运行的问题会写明定义是提问者自己写的，以及它比所依照的预设多给了什么。
+
+### 显卡
+
+`devices = ["gpu"]` 让这次运行能用这个系统的显卡。它的程序看不到系统驱动的文件，也不需要：`OPENHAL_GPU` 写明程序连到哪里，
+[mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的 Vulkan，在 ok 镜像里和在本机程序里都一样。每个程序有自己的提供者，即
+[ohal](https://github.com/luban-os/ohal) 的 `openhal-gpu`：驱动在它那里，它在运行之外，随那个程序结束。luban 在 `PATH`、加载器旁边，或服务启动时
+`OPENHAL_GPU` 写明的位置找它；找不到时什么也不启动，并说明原因。显存和提供者占用的内存不计入 `[bounds]`。环境没有写这个设备的运行得不到它，
+它再要求的运行也得不到。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。自己有一个 Linux 的运行目前还得不到显卡。
 
 ### 另一个内核
 

@@ -1,4 +1,4 @@
-// luban.init.machine: the luban that is a machine's first program (`luban-init machine hosts|none`). Its way to the luban
+// luban.init.machine: the luban that is a machine's first program (`luban-init machine <what it brings>`). Its way to the luban
 // outside is the machine's control port, which carries one connection of the bus. It keeps a bus of its own as well,
 // which the programs inside reach and which refuses what cannot be asked from there yet. It starts the programs the
 // supervisor asks for, with their streams as streams of the bus and a terminal made here for one who is at a terminal, and
@@ -9,7 +9,7 @@ import std;
 
 export namespace luban {
 
-// The first word says whether hosts are reached by a proxy here (`hosts` or `none`). It does not return while the machine is
+// The first word says what its programs have through it (luban.ipc.protocol). It does not return while the machine is
 // to run.
 int within(std::vector<std::string> words);
 
@@ -331,7 +331,7 @@ void refuse_inside(xbus::Node& node) {
 }  // namespace
 
 int within(std::vector<std::string> words) {
-    const bool hosts = !words.empty() && words.front() == "hosts";
+    const bool hosts = !words.empty() && std::ranges::contains(brought_in(words.front()), kHostsWord);
     const fs::path dir {kWithinDirectory};
     std::error_code ignored;
     fs::create_directories(dir, ignored);

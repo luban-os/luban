@@ -7,6 +7,7 @@ chose is made here.
 |---|---|
 | `places.cppm` | the directories of a run, as handles with the names the run knows them by; its branches, asked of the service `versions` |
 | `hosts.cppm` | a proxy at the loopback of the environment, for the hosts it names |
+| `devices.cppm` | a name in the environment for a device it has: whoever connects there is given a provider |
 | `proxy.cppm` | what a program asks of an HTTP proxy, as data |
 | `variables.cppm` | what a program is told by its variables |
 | `explained.cppm` | what would run and what decided each part of it, without running it |

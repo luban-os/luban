@@ -418,9 +418,13 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
     }
     auto screen = me.at({81, 25}, {"attach", id});
     expect(screen.shows("<one> 70x20")) << screen.shown();
-    std::this_thread::sleep_for(500ms);    // the size goes to the supervisor, and from it into the machine
-    screen.types("two\r");
-    expect(screen.shows("<two> 81x25")) << screen.shown();
+    // The size goes to the supervisor, and from it into the machine, while what is typed goes there: it is known soon.
+    bool follows = false;
+    for (int i = 0; i < 30 && !follows; ++i) {
+        screen.types("two\r");
+        follows = screen.shows("<two> 81x25", 500ms);
+    }
+    expect(follows) << screen.shown();
     // Another program, at a terminal of its own beside it.
     {
         auto more_words = agent("talks", {});

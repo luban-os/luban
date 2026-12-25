@@ -61,6 +61,8 @@ case "$(uname -s)" in
     Darwin) parts=(bin/openhal-cpu "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
     *)      parts=(bin/openhal-cpu.exe "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
 esac
+# What gives a run the graphics cards; Linux on arm64 has none yet.
+[[ "$name" == *-linux-aarch64 ]] || parts+=("bin/openhal-gpu$exe")
 for file in bin/mvm.oke "${parts[@]}"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done

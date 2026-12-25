@@ -176,7 +176,7 @@ std::expected<std::string, Problems> first_of(const Record& record, const Home& 
         if (value.empty()) out += std::format("{}\n", key);
         else if (const auto said = say(key, value); !said) return std::unexpected(said.error());
     }
-    for (const auto& word : {std::format("{}/{}", kWithinGiven, kInit), std::string{kInMachine}, hosts_word(record)}) out += std::format("run {}\n", word);
+    for (const auto& word : {std::format("{}/{}", kWithinGiven, kInit), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
     return out;
 }
 

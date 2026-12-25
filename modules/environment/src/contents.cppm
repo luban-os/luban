@@ -42,6 +42,7 @@ struct Around {
     std::function<bool(const std::vector<subos::Place>&)> given;
     std::function<bool(const std::string&)>        reached;
     std::function<std::expected<Package, subos::Problem>(const std::string&)> package;
+    std::function<std::optional<subos::Problem>(const std::string&)> no_device {};    // why a device cannot be given
     std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
 };
 
@@ -270,7 +271,11 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     const bool only_named = environment.isolation != subos::Isolation::agreed;
     for (const auto& p : definition.wants.places) now.place(p, Completing::kOfTheDefinition);
     environment.tools.append_range(definition.wants.tools);
-    environment.devices.append_range(definition.wants.devices);
+    const auto devices = [&](const std::vector<std::string>& named) {
+        for (const auto& one : named)
+            if (!std::ranges::contains(environment.devices, one)) environment.devices.push_back(one);
+    };
+    devices(definition.wants.devices);
     now.hosts(definition.wants, true);
     if (only_named)
         for (const auto& t : needs.tools)
@@ -298,7 +303,9 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
 
     for (const auto& p : needs.places) now.place(p, Completing::kOfTheProgram);
     if (environment.network != subos::Network::all) now.hosts(needs, false);
-    environment.devices.append_range(needs.devices);
+    devices(needs.devices);
+    for (const auto& one : environment.devices)
+        if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
     if (definition.system) {
         now.known_places(known().system, kHost, false);
         now.known_places(known().tools, kHost, false);

@@ -132,6 +132,7 @@ void say(std::string_view what, const Problems& problems);
 
 module :private;
 
+import luban.home.finding;
 import luban.home.programs;
 import luban.home.services;
 import luban.xbus.raw;
@@ -156,6 +157,7 @@ constexpr auto kSettling = kPatience;    // what met the bus again says one afte
 constexpr std::string_view kKept[] = {
     "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
     "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", kPrograms,
+    kCardAt, "VK_DRIVER_FILES",    // the graphics cards' provider, and where that looks for their drivers
     "USERNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir",
     "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles"};
 

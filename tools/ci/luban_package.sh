@@ -11,6 +11,8 @@
 #                         services, and luban-service.oke and luban-agent.oke, the services
 #   bin/luban-native      what runs do not do yet (native/tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
+#   bin/openhal-gpu       the graphics cards' provider (luban-os/ohal), for the system's C library and drivers; what it has
+#                         besides (Vulkan's loader) in lib/ or beside it, with the licenses in share/. Not on Linux on arm64.
 #
 # A run whose environment is another kernel's needs, beside the loader (modules/machine/src/kit.cppm):
 #   bin/mvm.oke           the machine's program (tools/ci/mvm.sh), taken from beside <luban.oke>
@@ -121,11 +123,18 @@ else
     ohal_program cpu ""
 fi
 [[ "$plat" != macosx-* ]] || bash "$ohal/tools/sign-macos.sh" "${built[1]}"
+# A card's driver is a library of the system: its provider is no static program, and is packed with what is not the system's.
+card=
+if [[ "$plat" != linux-aarch64 ]]; then
+    card="$work/openhal-gpu.tar.gz"
+    [[ -z "$exe" ]] || card=$(cygpath -m "$card")
+    (cd "$ohal" && mcpp pack -p gpu openhal-gpu --mode vendored --pkg-format tar --profile dist -o "$card") || fail "mcpp pack -p gpu failed"
+fi
 
-"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" <<'PY'
+"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$work/luban-native$exe" "$mvm" "${built[@]}" "$card" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
-outdir, top, arch, exe, loader, image, native, mvm, terminal, provider = sys.argv[1:]
+outdir, top, arch, exe, loader, image, native, mvm, terminal, provider, card = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 loader = pathlib.Path(loader).read_bytes()
 # Windows gives an ordinary user no link: there the name is a copy of the loader.
@@ -140,6 +149,15 @@ files = [
 ]
 files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))
 files.append((f"bin/{pathlib.Path(provider).name}", 0o755, pathlib.Path(provider).read_bytes()))
+if card:
+    with tarfile.open(card) as t:
+        for member in t.getmembers():
+            name = member.name.split("/", 1)[-1]
+            # A program of Windows lies at the top of its archive, and what it loads beside it.
+            if "/" not in name and name.lower().endswith((".exe", ".dll")):
+                name = "bin/" + name
+            if member.isfile() and name.startswith(("bin/", "lib/", "share/licenses/")):
+                files.append((name, 0o755 if name.startswith("bin/") else 0o644, t.extractfile(member).read()))
 if "-linux-" not in top:
     files += [(f"lib/{arch}/machine/{name}", 0o755, pathlib.Path(image).parent.joinpath("machine", name).read_bytes()) for name in ("okrun", "openhal-terminal")]
 if exe:

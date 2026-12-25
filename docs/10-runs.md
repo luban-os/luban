@@ -88,6 +88,7 @@ files     = [{ at = "~/notes" },               # read; `write = true` to write i
              { at = "project", hide = ["keys"], read_only = ["docs"] }]
 connect   = ["packages", "api.example.org"]    # hosts, `models`, `packages`, or "all"
 tools     = ["xim:git", "xim:gcc@16.1.0"]      # packages xlings has installed, first on the path
+devices   = ["gpu"]                            # the graphics cards
 variables = ["DEPLOY_TOKEN"]                   # passed although it looks like a key
 copies    = ["~/.npmrc"]                       # files the run's own home begins with
 base      = "host"                             # `none`: without the directories of the system, only `tools`
@@ -115,6 +116,17 @@ the words of a program among them, is not taken; a run has room for 60 directori
 A file given to `--in` does not take the name of another environment: it is refused where it is called as a preset is, or
 as a file of `~/.luban/environments/` that says something else. A question about a run in it says that whoever asks has
 written it, and what it gives beyond the preset it is like.
+
+### A graphics card
+
+`devices = ["gpu"]` gives the run the graphics cards of this system. Its programs find no file of the system's driver and need
+none: `OPENHAL_GPU` says where a program connects, and [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that does,
+in an ok image as in a program of the system. Each program has a provider of its own, `openhal-gpu` of
+[ohal](https://github.com/luban-os/ohal), which has the driver, is outside of the run and ends with the program. It is found on
+`PATH`, beside the loader, or where `OPENHAL_GPU` says when luban's services start; where there is none, nothing is started and
+that is said. The memory of a card, and what its provider uses, are not counted against `[bounds]`. A run of an environment
+that does not name the device cannot have it, nor can what it asks for. An environment like `direct` or `branch` has the
+devices of the system as every program has. A Linux of the run's own is not given one yet.
 
 ### Another kernel
 

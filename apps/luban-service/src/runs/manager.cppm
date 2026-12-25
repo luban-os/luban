@@ -21,6 +21,7 @@ std::expected<void, std::string> manage(const Home& home, Over& over);
 module :private;
 
 import luban.service.runs.admission;
+import luban.service.runs.devices;
 import luban.ipc.client;
 import luban.service.runs.live_runs;
 import luban.environment.choice;
@@ -872,8 +873,8 @@ std::expected<void, Problems> Manager::judge(std::string_view name, const std::s
         if (may.error().front().what == kNotThere) may.error().front().where = std::move(named);
         return may;
     }
-    // A host its environment names is part of that: to reach it is no act of its own.
-    if (const auto agent = name_of_agent(who); !agent.empty() && verb(name).effect != openas::Effect::read && name != "connect")
+    // A host or a device its environment names is part of that: to reach it is no act of its own.
+    if (const auto agent = name_of_agent(who); !agent.empty() && verb(name).effect != openas::Effect::read && name != "connect" && name != "device.use")
         board_.node->publish(std::string{kActs}, Json{{"agent", agent}, {"verb", name}, {"place", place}, {"own", own}}.dump(-1, ' ', false, Json::error_handler_t::replace));
     return may;
 }
@@ -1072,6 +1073,12 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!names_a_host(host)) return refused("what was asked for", "is no name of a host");
         if (const auto yes = judge("connect", host, true, host, std::format("connect to {}", host), from); !yes) return std::unexpected(yes.error());
         return connect(*from, with, out);
+    }
+    if (asked == "device") {
+        if (!from) return refused("a device", "is a person's own to use");
+        const auto device = with.value("device", std::string{});
+        if (const auto yes = judge("device.use", std::format("device/{}", device), true, device, std::format("use the device {}", device), from); !yes) return std::unexpected(yes.error());
+        return give_device(board_, *from, device, call.take_handles());
     }
     if (asked == "not-started" && from) {
         const std::scoped_lock held{board_.lock};

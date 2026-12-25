@@ -41,6 +41,7 @@ struct Held {
     Proxies                    proxies;      // the person's, for a run that reaches hosts by luban's
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it asked for that are written down, each once
+    std::shared_ptr<std::atomic<std::size_t>> users { std::make_shared<std::atomic<std::size_t>>(0) };    // its programs that have a device now
     std::uint64_t              looks { 0 };  // the bytes of its memory limit that a look at its files has
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
     std::optional<bool>        nothing;      // whether its supervisor, which looked, found nothing changed on its branches

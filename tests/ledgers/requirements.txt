@@ -92,6 +92,10 @@ RUN-KNOWN
 # way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
 RUN-CONFINED
 
+# a device is there for a run whose environment names it and for no other: each program that uses it has a provider of its
+# own outside of the run, which ends with it; what nobody gives is said before anything starts
+RUN-DEVICES
+
 # an environment is written by a person as a file; every word is understood or refused, and all that is wrong is said at
 # once with its line
 RUN-DEFINITION

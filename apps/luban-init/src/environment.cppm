@@ -9,16 +9,18 @@ import std;
 
 export namespace luban {
 
-// The first word says whether hosts are named (`hosts` or `none`), the next where the program is, and the rest are its
-// arguments, its own name first.
+// The first word says what the programs have through this one (luban.ipc.protocol), the next where the program is, and the
+// rest are its arguments, its own name first.
 int inside(std::vector<std::string> words);
 
 }  // namespace luban
 
 module :private;
 
+import luban.home.finding;
 import luban.ipc.client;
 import luban.ipc.protocol;
+import luban.provision.devices;
 import luban.provision.hosts;
 import luban.init.machine;
 import luban.xbus.node;
@@ -53,6 +55,16 @@ std::expected<Side, std::pair<int, std::string>> asked_outside(Outside& outside,
     if (kal_conn_adopt(kal_stream{static_cast<std::uintptr_t>(brought.front().release())}, 0, &link) != kal_ok)
         return std::unexpected(std::pair{502, std::string{"the connection did not come whole"}});
     return side_of(std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(link.h)));
+}
+
+// ── the devices ──────────────────────────────────────────────────────
+
+// A program's connection to its provider, which luban outside has it started for.
+std::expected<void, std::string> given_outside(Outside& outside, std::string_view device, Handle connection) {
+    Handles with;
+    with.push_back(std::move(connection));
+    const auto said = outside.ask("device", {{"device", device}}, std::move(with));
+    return said ? std::expected<void, std::string>{} : std::unexpected(text_of(said.error()));
 }
 
 // ── the programs ─────────────────────────────────────────────────────
@@ -158,7 +170,7 @@ int inside(std::vector<std::string> words) {
     // A machine's first program is one of another kind.
     if (!words.empty() && words.front() == kInMachine) return within({words.begin() + 1, words.end()});
     if (words.size() < 2) return 2;
-    const bool hosts = words[0] == "hosts";
+    const auto brought = brought_in(words[0]);
     // What is asked at the terminal is asked of the program there as well, and is its to hear; what is asked of the
     // run comes by the bus.
     static_cast<void>(os::interrupt::token());
@@ -168,9 +180,13 @@ int inside(std::vector<std::string> words) {
     static std::optional<Outside> outside;
     if (auto met = Outside::of_this_run(); met && *met) outside.emplace(std::move(**met));
     else std::println(std::cerr, "luban: no luban answers outside of this environment: no host is reached, and nothing more can be started in it");
-    if (hosts && outside) {
+    if (outside && std::ranges::contains(brought, kHostsWord)) {
         if (const auto port = hear_hosts([](const Wanted_host& wanted) { return asked_outside(*outside, wanted); })) variables = led_to(std::move(variables), *port);
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
+    }
+    if (outside && std::ranges::contains(brought, "gpu")) {
+        if (const auto at = hear_device("gpu", [](Handle connection) { return given_outside(*outside, "gpu", std::move(connection)); })) variables.push_back(std::format("{}={}", kCardAt, *at));
+        else std::println(std::cerr, "luban: no graphics card is given: {}", at.error());
     }
 
     os::process::spawn_options how {.program = words[1], .args = {}};

@@ -45,7 +45,7 @@ std::string as_text(std::string_view written);
 
 module :private;
 
-import mcpplibs.os.env;
+import luban.home.finding;
 
 namespace luban {
 
@@ -57,25 +57,19 @@ using namespace std::chrono_literals;
 constexpr std::string_view kMaker = "openhal-terminal", kReady = "ready\n";
 constexpr auto             kPatience = 15s;    // it waits for a bus itself, and says when there is none
 
-// Beside the loader of this program, as a package of luban has it, or on the path.
-std::optional<std::filesystem::path> maker() {
-    std::vector<std::filesystem::path> in;
-    if (const auto loader = os::env::loader()) in.push_back(loader->parent_path());
-    in.append_range(os::env::search_path());
-    return os::env::find_executable(kMaker, os::env::join_list(in));
-}
+std::string maker() { return Finding{}.program(kMaker, {kMaker, "openhal-terminal.exe"}); }
 
 }  // namespace
 
 std::string terminal_of(RunId run) { return std::format("device/terminal/{}", run); }
 
-std::string no_terminals() { return maker() ? "" : std::format("{} is not here, which makes terminals", kMaker); }
+std::string no_terminals() { return !maker().empty() ? "" : std::format("{} is not here, which makes terminals", kMaker); }
 
 std::expected<os::process::process, std::string>
 start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::vector<std::string>& command) {
     const auto program = maker();
-    if (!program) return std::unexpected(no_terminals());
-    os::process::spawn_options how {.program = *program,
+    if (program.empty()) return std::unexpected(no_terminals());
+    os::process::spawn_options how {.program = program,
                                     .args    = {"--bus", stream_in(home.bus()).where, "--as", terminal_of(run), "--size",
                                                 std::format("{}x{}", size.columns, size.rows), "--"}};
     how.args.append_range(command);
@@ -83,7 +77,7 @@ start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::v
     how.in       = os::process::stdio::null;
     how.own_unit = true;
     auto started = os::process::process::spawn(how);
-    if (!started) return std::unexpected(std::format("{} cannot be started: {}", program->string(), started.error().message()));
+    if (!started) return std::unexpected(std::format("{} cannot be started: {}", program, started.error().message()));
     std::string said;
     for (const auto until = std::chrono::steady_clock::now() + kPatience; !said.ends_with(kReady);) {
         const auto piece = started->read_output_for(200ms);

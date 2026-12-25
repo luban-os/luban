@@ -30,6 +30,7 @@ inline constexpr Verb kVerbs[] = {
     {"run.take",        openas::Effect::irreversible, "Take what a run changed into the project: its commits by git, the rest by file"},
     {"run.drop",        openas::Effect::irreversible, "Forget what a run changed on its branch"},
     {"connect",         openas::Effect::external,     "Reach a host the run's environment names"},
+    {"device.use",      openas::Effect::external,     "Use a device the run's environment names"},
     {"may.list",        openas::Effect::read,         "What waits for a word, and what was let"},
     {"may.allow",       openas::Effect::reversible,   "Let what a question asks for be done: once, for a time, or always", true},
     {"may.deny",        openas::Effect::reversible,   "Say no to a question, or take back one of your own, or what was let", true},
@@ -89,7 +90,7 @@ namespace {
 constexpr std::string_view kAgents = "agents";
 constexpr Ask kAsks[] = {
     {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
-    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"},         {"connect", "connect"},
+    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"},         {"connect", "connect"},  {"device", "device.use"},
     {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"}, {"bring", "run.take"},
     {"drop", "run.drop"},     {"may", "may.list"},          {"allow", "may.allow"},       {"deny", "may.deny"},
     {"services", "service.list"},     {"service-restart", "service.restart"},     {"events", "events"},
