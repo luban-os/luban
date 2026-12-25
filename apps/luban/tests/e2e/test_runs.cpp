@@ -275,6 +275,19 @@ UTest Run__ARunAskedForInARunIsBeneathIt{"Run.ARunAskedForInARunIsBeneathIt", ta
     expect(luban.runs(false).empty());
 }};
 
+// A run that is in the environment of another has its places, and what it writes there stays as it stays for that one: it cannot be for a
+// moment only, and is not started as though it were.
+UTest Run__ForAMomentIsNotAskedInAnothersEnvironment{"Run.ForAMomentIsNotAskedInAnothersEnvironment", tag{"run"}, clause{"RUN-DROP"}, clause{"RUN-PARENT"}, [] {
+    const Luban luban;
+    auto words = agent("tell", {"inside"});
+    words.insert(words.begin(), {"run", "--temp", "--"});
+    auto outer = agent("ask", words);
+    outer.insert(outer.begin(), {"run", "--"});
+    const auto said = luban(outer, "x\n");
+    expect(said.status != 0 && said.err.contains("temp") && said.err.contains("is in the environment of run 1") && said.err.contains("--in confined") && !said.out.contains("[inside]")) << said.out << said.err;
+    expect(eq(luban.runs(true).size(), 1uz));
+}};
+
 UTest Run__NobodyPassesForAnother{"Run.NobodyPassesForAnother", tag{"run"}, clause{"RUN-IDENTITY"}, [] {
     const Luban luban;
     const auto counter = luban.here / "counter";

@@ -219,6 +219,10 @@ public:
         // What is asked for in one that is held to what it is given is held as well, where nobody names an environment.
         if (held_within() && (from.of_files || from.in.by == kOfAgents || from.in.by == kOfThisAgent || from.in.by == kKnown)) from.in.value = "confined";
         if (const auto* owner = shared()) {
+            // What is written there stays as it does for that one, whatever is asked here.
+            if (from.temp.value)
+                wrong_.push_back({"temp", std::format("is asked by {}, and the run is in the environment of run {}, where what is written stays as it does for that one", from.temp.by, owner->id),
+                                  "without --temp; or with --in confined, or --in <system>, which is an environment of its own"});
             in_anothers_            = true;
             out_.record.environment = owner->environment;
             // The way to luban is its own.
