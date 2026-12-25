@@ -313,3 +313,22 @@ UTest Taking__NothingIsKeptOfAProjectThatIsGone{"Taking.NothingIsKeptOfAProjectT
     expect(eq(decide(luban, "take", works(luban, there.at, {"write", "made", "new\n"})).status, 0));
     expect(eventually([&] { return kept() < (1uz << 20); }, 60s)) << kept();
 }};
+
+// Of several who take the same at the same moment one does, and the others are told so: none finds the half of another's.
+UTest Taking__OneOfManyTakes{"Taking.OneOfManyTakes", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    for (int round = 0; round < 3; ++round) {
+        const auto file = std::format("of-{}", round);
+        const auto run  = works(luban, p.at, {"add", "src/lines", file + "\n", ";", "write", file, file});
+        std::array<Said, 4> said;
+        {
+            std::vector<std::jthread> all;
+            for (auto& one : said) all.emplace_back([&] { one = decide(luban, "take", run); });
+        }
+        for (const auto& one : said) expect(eq(one.status, 0) || one.err.contains("another taking of it began") || one.err.contains("were taken") || one.err.contains("not kept")) << one.err;
+        expect(eq(std::ranges::count(said, 0, &Said::status) > 0, true) && eq(outcome(luban, run), "taken"));
+        const auto text = p.text("src/lines");
+        expect(eq(p.text(file), file) && text.ends_with(file + "\n") && text.find(file + "\n") == text.rfind(file + "\n")) << text;
+    }
+}};

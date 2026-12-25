@@ -160,7 +160,9 @@ private:
     mutable std::mutex lock_;       // of the maps
     std::shared_mutex using_;    // of the store: every question shares it, and collecting has it alone
     std::mutex opening_;    // a branch is opened once
-    Turns      turns_;      // of the runs whose branches are made
+    // Of the runs whose branches are made, taken or dropped: whoever asked for a part of that may have ended, and the next one begins
+    // while it is still done.
+    Turns      turns_;
     std::map<std::string, std::mutex>                 looking_;
     Shared_look<xfs::Result<xfs::Recorded>>           looks_;     // at the directories persons have
     std::map<std::pair<RunId, std::string>, Working>  open_;
@@ -691,6 +693,7 @@ std::unexpected<Problems> no_taking(RunId run) {
 // takes, which is a person's or the branch of the run that asks (`of`). To take it back the same is asked the other way round: what
 // the directory held before it is brought there, against what it held after.
 Answer Versions::meet(const Question& q, Handles&, Handles&) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
     const auto& at = q.places.front().at;
     auto scope = scope_of(at, q.run);
     if (!scope) return wrong(at, scope.error());
@@ -753,6 +756,7 @@ std::expected<xfs::Version, Problems> version_in(xfs::Scope& scope, const std::s
 
 // One version of the two: by file, but for the names whoever takes has settled otherwise.
 Answer Versions::merge(const Question& q, Handles& brought, Handles&) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
     const auto& at = q.places.front().at;
     auto scope = scope_of(at, q.run);
     if (!scope) return wrong(at, scope.error());
@@ -810,6 +814,7 @@ Answer Versions::merge(const Question& q, Handles& brought, Handles&) {
 }
 
 Answer Versions::write(const Question& q, Handles&, Handles&) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
     const auto& at = q.places.front().at;
     auto scope = scope_of(at, q.run);
     if (!scope) return wrong(at, scope.error());
@@ -866,6 +871,7 @@ xfs::Result<void> Versions::keep_what_undoes(xfs::Scope& scope, RunId run, const
 
 // The run's branches go, and what they hold is kept as versions, which take the room of what the run changed.
 Answer Versions::rest(const Question& q, Handles&, Handles&) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
     for (const auto& p : q.places) {
         auto scope = scope_of(p.at, q.run);
         if (!scope) return wrong(p.at, scope.error());
@@ -927,6 +933,7 @@ void Versions::over_with(xfs::Scope& scope, RunId run) {
 
 // Nothing of a run's branches is left, but for what else has the same contents.
 Answer Versions::drop(const Question& q, Handles&, Handles&) {
+    const Turns::Turn turn{turns_, std::to_string(q.run)};
     for (const auto& p : q.places) {
         auto scope = scope_of(p.at, q.run);
         if (!scope) return wrong(p.at, scope.error());
