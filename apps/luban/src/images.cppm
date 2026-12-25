@@ -175,9 +175,11 @@ private:
     // Whether the person means that drive, whose content nobody has again: they write its name, or say its serial number beforehand.
     std::expected<bool, Problems> meant(const Drive& drive, const std::string& loses) const {
         const auto given = t_.value("--serial");
-        if (given && *given != drive.serial) return std::unexpected(Problems{{drive.device, std::format("has the serial number {}, and not {}", drive.serial, *given), "lsblk -o NAME,MODEL,SERIAL"}});
+        if (given)
+            if (const auto not_it = not_by_serial(drive, *given)) return std::unexpected(Problems{*not_it});
         if (t_.has("--yes") && given) return true;
-        const auto say_it = std::format("luban write {} {} --yes --serial {}", t_.words[0], t_.words[1], drive.serial);
+        const auto say_it = drive.serial.empty() ? std::format("at a terminal, without --yes: luban write {} {}", t_.words[0], t_.words[1])
+                                                 : std::format("luban write {} {} --yes --serial {}", t_.words[0], t_.words[1], drive.serial);
         if (t_.has("--yes") || t_.json()) return std::unexpected(Problems{{drive.device, loses + ", and --yes alone does not say that this drive is meant", say_it}});
         std::println("{} {}.", drive.device, loses);
         const auto answer = asked_here(std::format("Its name ({}), to go on:", drive.name));
@@ -202,7 +204,8 @@ private:
             if (image && t_.has(of_a_system)) return refused({{of_a_system, std::format("is for a system, and {} is an image already", source), {}}});
         const auto larger = [&](std::uint64_t size) { return Problems{{drive->device, std::format("has {}, and {} is {}", bytes(drive->bytes), source, bytes(size)), {}}}; };
         if (image && fs::file_size(file, none) > drive->bytes) return refused(larger(fs::file_size(file, none)));
-        const auto agreed = meant(*drive, std::format("({}, {}, serial number {}) loses all that is on it", drive->model.empty() ? "a drive" : drive->model, bytes(drive->bytes), drive->serial));
+        const auto agreed = meant(*drive, std::format("({}, {}, {}) loses all that is on it", drive->model.empty() ? "a drive" : drive->model, bytes(drive->bytes),
+                                                      drive->serial.empty() ? std::string{"no serial number"} : "serial number " + drive->serial));
         if (!agreed) return refused(agreed.error());
         if (!*agreed) return kNo;
 
@@ -221,10 +224,11 @@ private:
             const auto written = medium ? made_plain(source, *medium) : std::unexpected(medium.error());
             if (!written) return refused(written.error());
             if (const auto size = fs::file_size(from, none); size > drive->bytes) return refused(larger(size));
-            // Making it takes a while, and somebody may have mounted the drive meanwhile.
-            if (const auto still = drive_at(drive->device); !still || still->serial != drive->serial) return refused({still ? subos::Problem{drive->device, "is another drive now", {}} : still.error()});
         }
-        if (const auto done = put_onto(drive->device, from, std::ref(telling_)); !done) return no("it is not written whole, and nothing starts from it", done.error());
+        // Making an image takes a while, so does a password: it is asked last whether that is still the drive, and nothing uses it.
+        bool       begun = false;
+        const auto done  = put_onto(drive->device, from, std::ref(telling_), [&] { return still_is(*drive).transform([&] { begun = true; }); });
+        if (!done) return no(begun ? "it is not written whole, and nothing starts from it" : "nothing was written", done.error());
         if (t_.json()) return give(Json{{"written", source}, {"device", drive->device}, {"serial", drive->serial}});
         std::println("{} is on {}: a computer starts from it", source, drive->device);
         return 0;

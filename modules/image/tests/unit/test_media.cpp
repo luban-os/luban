@@ -209,7 +209,7 @@ UTest Media__AFileSystemIsToldWhatIsInIt{"Media.AFileSystemIsToldWhatIsInIt", ta
 
 UTest Media__OnlyAWholeDriveNothingUsesIsWrittenOver{"Media.OnlyAWholeDriveNothingUsesIsWrittenOver", tag{"image"}, clause{"SYSTEM-WRITE"}, [] {
     const auto   at = fs::canonical(temp_dir());
-    const Drives those {.devices = at / "dev", .blocks = at / "block", .mounts = at / "mounts", .swaps = at / "swaps"};
+    const Drives those {.devices = at / "dev", .blocks = at / "block", .mounts = at / "mounts", .swaps = at / "swaps", .btrfs = at / "btrfs", .udev = at / "udev"};
     for (const auto* name : {"sda", "sda1", "sdb", "sdb1", "sdc", "sdc1", "sdd", "sde", "sdf"}) write(at / "dev" / name, "");
     for (const auto* name : {"sda", "sdb", "sdc", "sdd", "sde", "sdf"}) write(at / "block" / name / "size", std::string_view{name} == "sdd" ? "0\n" : "2048\n");
     for (const auto* name : {"sda", "sdb", "sdc"}) write(at / "block" / name / (name + std::string{"1"}) / "partition", "1\n"), write(at / "block" / (name + std::string{"1"}) / "partition", "1\n");
@@ -234,6 +234,38 @@ UTest Media__OnlyAWholeDriveNothingUsesIsWrittenOver{"Media.OnlyAWholeDriveNothi
     expect(eq(good->name, "sde") && eq(good->model, "A Drive") && eq(good->serial, "S1") && eq(good->bytes, 1048576u));
     // By a link to it it is itself.
     if (os::fs::create_link("sda1", at / "dev/by-name", false)) expect(why("by-name").contains("part of a drive"));
+    // A file system of several drives is mounted by one of them, and is on each.
+    for (const auto* name : {"sdg", "sdg1"}) write(at / "dev" / name, "");
+    write(at / "block/sdg/size", "2048\n"), write(at / "block/sdg/sdg1/partition", "1\n"), write(at / "block/sdg1/partition", "1\n");
+    expect(eq(why("sdg"), ""));
+    write(at / "btrfs/0f3a/devices/sdg1", "");
+    expect(why("sdg").contains("btrfs"));
+
+    // The serial number is the one udev found, by the numbers of the drive; else the kernel's own; else there is none.
+    const auto serial = [&] { return drive_at((at / "dev/sde").string(), those).value_or(Drive{}).serial; };
+    write(at / "block/sde/dev", "8:64\n");
+    write(at / "udev/b8:64", "S:disk/by-id/x\nE:ID_SERIAL=Model_SHORT123\nE:ID_SERIAL_SHORT=SHORT123\n");
+    expect(eq(serial(), "SHORT123"));
+    write(at / "udev/b8:64", "E:ID_SERIAL=Model_SHORT123\n");
+    expect(eq(serial(), "Model_SHORT123"));
+    write(at / "udev/b8:64", "E:ID_BUS=usb\n");
+    expect(eq(serial(), "S1"));
+
+    // Asked again right before it is written, it is the same one: by its number and its size, and as free as it was.
+    expect(still_is(*good, those).has_value());
+    write(at / "block/sde/size", "4096\n");
+    expect(still_is(*good, those).error().what.contains("another drive"));
+    write(at / "block/sde/size", "2048\n"), write(at / "udev/b8:64", "E:ID_SERIAL_SHORT=other\n");
+    expect(still_is(*good, those).error().what.contains("another drive"));
+    write(at / "udev/b8:64", ""), write(at / "mounts", std::format("{} /x ext4 rw 0 0\n", (at / "dev/sde").string()));
+    expect(still_is(*good, those).error().what.contains("is mounted"));
+
+    // A number said beforehand means a drive that has it, and none means one that has none.
+    expect(!not_by_serial(*good, "S1") && not_by_serial(*good, "S2")->what.contains("and not S2"));
+    write(at / "mounts", ""), write(at / "block/sde/device/serial", "");
+    const auto none = drive_at((at / "dev/sde").string(), those);
+    expect(fatal(none.has_value()));
+    expect(eq(none->serial, "") && not_by_serial(*none, "sde")->what.contains("has no serial number") && not_by_serial(*none, "")->what.contains("has no serial number"));
 }};
 
 UTest Media__WhatIsPutOntoOneIsReadBack{"Media.WhatIsPutOntoOneIsReadBack", tag{"image"}, clause{"SYSTEM-WRITE"}, [] {
@@ -248,4 +280,16 @@ UTest Media__WhatIsPutOntoOneIsReadBack{"Media.WhatIsPutOntoOneIsReadBack", tag{
     const auto now = read(drive);
     expect(eq(now.size(), 6'000'000uz) && now.starts_with(std::string(5'000'000, 'i')) && now.ends_with(std::string(1'000'000, 'd')) && eq(told.size(), 2uz));
     expect(!put_onto(drive.string(), temp_dir() / "none", {}));
+
+    // Where the kernel says that something holds it, or whoever is asked last says no, nothing is written.
+    const auto held = temp_dir() / "blockdev";
+    write(held, "#!/bin/sh\necho 'blockdev: ioctl error on BLKRRPART: Device or resource busy' >&2\nexit 1\n");
+    static_cast<void>(os::fs::set_executable(held, true));
+    write(drive, std::string(6'000'000, 'd'));
+    const auto busy = put_onto(drive.string(), image, {}, {}, held.string());
+    expect(!busy && busy.error().front().what.contains("something holds it"));
+    const auto no = put_onto(drive.string(), image, {}, [] { return std::expected<void, subos::Problem>{std::unexpected(subos::Problem{"it", "is another now", {}})}; });
+    expect(!no && no.error().front().what == "is another now");
+    expect(!put_onto(drive.string(), image, {}, {}, (temp_dir() / "no-such-program").string()));
+    expect(read(drive) == std::string(6'000'000, 'd'));
 }};
