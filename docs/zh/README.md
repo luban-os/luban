@@ -22,5 +22,4 @@ Luban OS 运行程序和 agent，每个都在一个环境里；环境说明它�
 | [91 —— 架构](91-architecture.md) | 给开发者：程序、模块、服务，以及谁和谁接在一起 |
 
 每条命令都会说明自己：`luban help`、`luban <命令> --help`；给程序看的是 `luban help --json`。编写 edition：索引的
-[Luban 包](https://github.com/openxlings/xim-pkgindex/blob/main/docs/zh/12-luban-packages.md)。macOS 和 Windows 上，系统仍由安装包里较早的程序建立：
-[native/](../../native/README.md)。
+[Luban 包](https://github.com/openxlings/xim-pkgindex/blob/main/docs/zh/12-luban-packages.md)。

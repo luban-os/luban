@@ -15,8 +15,7 @@
 #   systems       the systems of a person: making one, upgrading it, going back
 #   image         a system carried elsewhere: one file, a root for others, media a computer starts from
 #
-# A module is luban.<directory>.<file>; the one that gives a directory its name is luban.<directory>. native/ is a workspace
-# of its own and no member of this one: nothing here builds it (native/README.md).
+# A module is luban.<directory>.<file>; the one that gives a directory its name is luban.<directory>.
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",

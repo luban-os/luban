@@ -17,7 +17,8 @@ luban take 1
 | `packages.cppm` | `luban __packages`: xlings for a system, asked for by a run in it |
 | `attach.cppm` | a person at the terminal of a run that goes on by itself |
 | `output.cppm` | the answers: lines for a person, JSON of the same content for a program, and what can be done next |
-| `native.cppm` | on macOS and Windows: what is of systems goes to the package's `luban-native`, until [native/](../../native/README.md) is removed |
+| `shared_linux.cppm` | where this system is no Linux: the one the person's systems are in, whose luban does the commands about them |
+| `beside.cppm` | a program beside the one of a run that goes on, with this program's streams |
 | `git_there.cppm` | `luban __git`: git where a run worked |
 
 - It holds no state: the services do, and they are started when a command needs them.

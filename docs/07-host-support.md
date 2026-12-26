@@ -12,7 +12,7 @@ What there is on each system, what has to be there, and what to do when somethin
 | `confined`: nothing but what is named | yes | not yet: refused where a person asks for it | not yet, as on macOS |
 | a kernel of its own (`kernel = "linux"`) | with KVM | Apple silicon, macOS 15; never tried on a real Mac yet | x86_64, with the Windows Hypervisor Platform |
 | a graphics card for a run (`devices = ["gpu"]`) | yes | yes | yes |
-| systems (`luban new`) | yes | by the older `luban-native` of the package | by the older `luban-native` of the package |
+| systems (`luban new`) | yes | in a Linux of their own, where a kernel of its own can be had | the same as on macOS |
 
 Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Windows. The same programs run on each of them.
 

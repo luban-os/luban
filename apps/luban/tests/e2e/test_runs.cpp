@@ -407,10 +407,6 @@ UTest Run__WhatDecidedIsSaid{"Run.WhatDecidedIsSaid", tag{"run"}, clause{"RUN-DE
 }};
 
 UTest Run__ASystemIsNamedBeforeAProgram{"Run.ASystemIsNamedBeforeAProgram", tag{"run"}, clause{"RUN-NAMED"}, [] {
-    // In a package for macOS or Windows another luban is beside this one, which systems are asked of.
-    for (const auto& word : luban_command())
-        for (auto at = fs::path{word}; at.has_relative_path(); at = at.parent_path())
-            if (fs::exists(at / "bin/luban-native") || fs::exists(at / "bin/luban-native.exe")) skip("systems are another luban's in this package");
     Luban luban;
     luban.more.emplace_back("XLINGS_HOME", luban::plain((luban.here / "xlings").string()));
     // Neither a program nor a system.
@@ -432,23 +428,6 @@ UTest Run__ASystemIsNamedBeforeAProgram{"Run.ASystemIsNamedBeforeAProgram", tag{
     expect(eq(luban({"run", "git", "--"}).status, 125));
     expect(eq(luban({"run", "--", "git", "--version", "--"}).status, 0));
     expect(eq(luban({"run", "./box", "--", "sh"}).status, 127));
-}};
-
-// Where a system is not made by this luban its package brings another that does: that has what is of systems as it was typed.
-UTest Run__WhereAnotherLubanMakesSystemsItIsAsked{"Run.WhereAnotherLubanMakesSystemsItIsAsked", tag{"run"}, clause{"RUN-NAMED"}, [] {
-    if (std::string_view{os::env::system().value_or("")} == "windows") skip("the other one is a script here");
-    Luban luban;
-    const auto native = (luban.here / "native").string();
-    luban.more = {{"LUBAN_NATIVE", native}, {"XLINGS_HOME", luban::plain((luban.here / "xlings").string())}};
-    write(native, "#!/bin/sh\nprintf '<%s>' \"$@\"\nexit 6\n");
-    static_cast<void>(os::fs::set_executable(native, true));
-    for (const auto& words : std::vector<std::vector<std::string>>{{"run", "box", "--user", "alice", "--", "sh", "-c", "one two"}, {"enter", "box"}, {"stop", "box"}, {"new", "box", "--yes"}, {"ls"}}) {
-        const auto said = luban(words);
-        std::string as_typed;
-        for (const auto& w : words) as_typed += std::format("<{}>", w);
-        expect(eq(said.status, 6) && eq(said.out, as_typed)) << said.out << said.err;
-    }
-    expect(eq(luban({"run", "--", "git", "--version"}).status, 0) && eq(luban({"ps", "--all"}).status, 0) && eq(luban({"run", "--help"}).status, 0));
 }};
 
 // A file that begins as a program of a system does that is nowhere here.

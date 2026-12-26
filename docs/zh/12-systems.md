@@ -7,13 +7,25 @@
 
 ## 0. 开始之前
 
-系统由 [xlings](https://github.com/openxlings/xlings) 的包组成。系统在 Linux 上创建和使用；在 macOS 和 Windows 上，可用的是带
-`kernel = "linux"` 的环境（[运行](10-runs.md)）。
+系统由 [xlings](https://github.com/openxlings/xlings) 的包组成。各个系统上的命令相同；这个系统不是 Linux 时，由一台机器运行一个供所有系统使用的
+Linux，它的内核是一个包：`xlings install linux-kernel-virt`。
 
 ```bash
 luban setup           # once: what this host has to let luban and xlings do
 luban status          # which luban and xlings these are, and whether a system can be made
 ```
+
+### 这个系统不是 Linux 时
+
+在 macOS 和 Windows 上，你的系统都在同一个 Linux 里（[有自己磁盘的 Linux](03-environments.md#有自己磁盘的-linux)）：它是怎样的写在
+`~/.luban/environments/linux.toml`，文件都在一块磁盘 `~/.luban/disks/linux.qcow2` 上。第一条需要它的命令启动它，要几秒；最后一条结束一分钟后它
+结束。建立第一个系统之前，它准备一次。
+
+- **你所在的项目**在里面位于 `/given/<项目名>`，在那里改动就是改动这里的项目。大项目放在系统里更快。
+- **给 `luban export` 和 `luban import` 的文件名**是这台计算机上的文件。
+- **在系统里运行的**是里面那个 luban 的运行：`luban run --in linux -- luban ps` 列出它们。在这边只有一次运行，就是那个 Linux；`luban stop linux`
+  结束它和里面的一切。
+- **运行里的程序还不能在那里建立或进入系统**：由它的所有者来做。
 
 ## 1. 一个系统
 

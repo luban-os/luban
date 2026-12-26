@@ -42,6 +42,7 @@ tar -xzf "$work/xlings.tar.gz" -C "$to/xlings" --strip-components=1
 find "$to/xlings/libexec/xlings" -mindepth 1 -maxdepth 1 ! -name "linux-$arch" -exec rm -r {} +
 find "$to/xlings/lib" -mindepth 1 -maxdepth 1 ! -name "$arch" -exec rm -r {} +
 install -m755 "$to/xlings/libexec/xlings/linux-$arch/xlings-door" "$to/xlings/bin/xlings"
+rm -f "$to/xlings/bin/xlings.exe"
 
 fetch source.tar.bz2 faeeb244c35a348a334f4a59e44626ee870fb07b6884d68c10ae8bc19f83a694 "https://busybox.net/downloads/busybox-$busybox.tar.bz2"
 mkdir -p "$to/licenses"

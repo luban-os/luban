@@ -24,4 +24,3 @@ its changes. Begin with the first two pages.
 
 Every command says of itself what it does: `luban help`, `luban <command> --help`, and `luban help --json` for a program. Writing an
 edition: the index's [Luban packages](https://github.com/openxlings/xim-pkgindex/blob/main/docs/12-luban-packages.md).
-On macOS and Windows systems are still made by the older program of the package: [native/](../native/README.md).

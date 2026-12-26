@@ -1,7 +1,7 @@
 name: ci
 
 # The images luban consists of (apps/): one of each for each processor, built once on Linux; the same bytes are tested on
-# every system. native/ has workflows of its own; of it only the program the packages for macOS and Windows hold is built here.
+# every system.
 
 on:
   push:
@@ -84,7 +84,7 @@ jobs:
       - run: bash tools/ci/tools.sh mcpp
       - run: bash tools/ci/images.sh out
       - uses: actions/upload-artifact@v4
-        with: { name: run-images, path: out/, retention-days: 7 }
+        with: { name: run-images, path: out/, retention-days: 7, include-hidden-files: true }
 
   run:
     name: run (${{ matrix.host }})
@@ -121,7 +121,7 @@ jobs:
       - run: bash tools/ci/run.sh out/${{ matrix.arch }}
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
-  # record, the images above, openhal-terminal, what makes a machine and, but for Linux, luban-native
+  # record, the images above, openhal-terminal, and what makes a machine
   # (tools/ci/luban_package.sh). Nothing is published.
   package:
     name: package (${{ matrix.host }})
@@ -159,7 +159,7 @@ jobs:
             sleep 60
           done
           mcpp --version
-          # As native/tools/ci/xlings_setup.sh does, and why.
+          # A package that was released a moment ago is in the index as it is now.
           mcpp index update
 
       - name: The loader (okrun)
@@ -167,7 +167,10 @@ jobs:
 
       - name: The package
         run: |
-          bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$HOME/.xlings/data/xpkgs/xim-x-okrun"
+          loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
+          # On a Linux it is the first program of a machine as well, and that one is the branch's (tools/ci/okrun.sh).
+          if [ "$RUNNER_OS" = Linux ]; then loader=out/${{ matrix.arch }}/programs/machine/okrun; chmod +x "$loader"; fi
+          bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$loader"
 
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
@@ -248,6 +251,14 @@ jobs:
         with: { name: run-images, path: out }
       - name: The loader (okrun) of the test image
         run: bash tools/ci/tools.sh okrun
+      # What a Linux with a disk of its own begins with is in the packages for the other systems; here it is what those have. What
+      # carried it here keeps no permissions.
+      - name: What a Linux with a disk begins with (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          begins="$PWD/out/x86_64/programs/machine"
+          chmod +x "$begins/busybox" "$begins/xlings/bin/xlings" "$begins"/xlings/libexec/xlings/*/*
+          echo "LUBAN_MACHINE=$begins" >> "$GITHUB_ENV"
       - name: The cases of runs, against the installed package
         run: bash tests/e2e/luban_package_cases.sh package/luban-* out/${{ matrix.arch }}/cli-e2e.oke
 

@@ -1,4 +1,3 @@
-apart native
 
 # What the programs of luban and the modules they share may import and depend on (tools/lint.py, the rule of luban-os/subos,
 # xfs and mvm): the standards and general libraries, base's services, and what an environment is (subos). Never openhal, ohal

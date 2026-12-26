@@ -610,7 +610,7 @@ public:
         spawn_options o {.program = command.front(), .args = {command.begin() + 1, command.end()}};
         o.args.append_range(words);
         o.cwd = here;
-        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_NATIVE", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
+        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_SYSTEMS", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
         for (const auto& [name, value] : of_nobody()) o.env.emplace_back(name, value);
         for (const auto& [name, value] : more) o.env.emplace_back(name, value);
         return o;

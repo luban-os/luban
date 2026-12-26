@@ -54,7 +54,7 @@ fi
 export MCPP_BIN_LUBAN RUN_TEST_LOADER LUBAN_LOADER
 # The test image is started by the runner's okrun, not by the one the package holds.
 runner=$(command -v okrun) || fail "no okrun on the path"
-unset LUBAN_HOME LUBAN_NATIVE LUBAN_OUTSIDE
+unset LUBAN_HOME LUBAN_SYSTEMS LUBAN_OUTSIDE
 # The package's programs on the path, as a person who installed it has them: the cases make the
 # person's own terminal themselves, with the package's openhal-terminal.
 export PATH="$top/bin:$PATH"
@@ -83,6 +83,7 @@ if [[ -n "${LUBAN_E2E_MACHINE:-}" ]]; then
     for one in IsTheSameOnEverySystem ReachesEveryHostWhereItMay AProgramForLinuxRunsHere ATerminalProgramWorksInIt OneThatIsEndedOutrightIsOver; do
         grep -qE "^ *ok +Machine\.$one" "$root/cases.log" || fail "Machine.$one did not pass"
     done
+    grep -qE "^ *ok +Disk\.IsOneLinuxForWhoeverWorksThere" "$root/cases.log" || fail "a Linux with a disk of its own did not work"
 fi
 ((status == 0)) || fail "the cases ended with $status"
 log "PASS: $name"

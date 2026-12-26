@@ -71,7 +71,7 @@ in one place, which `tools/allowed.txt` names and the lint holds to:
 
 `docs/` is for who uses luban, `tests/` holds the checks of the installed package and the requirements every case answers for,
 `tools/` the lint and what CI makes a release with. The cases that run luban for real lie with the program they start,
-`apps/luban/tests/e2e`. [native/](../native/README.md) is what was before runs, a workspace of its own: on macOS and Windows systems are still made by it.
+`apps/luban/tests/e2e`.
 
 ### The services
 
@@ -131,6 +131,11 @@ so the way from a file to the kernel is the shortest chain of runners that ends 
 (`luban.runner`); a kernel in a machine is one of them. For `kernel = "linux"` the supervisor starts `mvm` in a confined
 environment that holds the shared directories, with `luban-init` as the machine's first program (`luban.machine`,
 `luban.init.machine`). The run remains the program's, and `luban run --explain` names the way.
+
+A machine whose environment has a disk (`luban.init.disk`) is a Linux with a luban of its own, the same bytes. It is one run here,
+whose program does nothing and ends when nobody else is there; whatever is started in it is started beside that one. Where this
+system is no Linux, `luban.cli.shared_linux` has the commands about systems done by the luban there, so there is one way to
+make, enter and upgrade a system.
 
 ## Decisions
 

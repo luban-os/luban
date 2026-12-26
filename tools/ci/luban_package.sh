@@ -9,8 +9,6 @@
 #   lib/<arch>/luban.oke  the program `luban` (apps/luban), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
 #                         services, and luban-service.oke and luban-agent.oke, the services
-#   bin/luban-native      on macOS and Windows: systems (`luban new`), which are not made there without it yet
-#                         (native/tools/luban_release.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #   bin/openhal-gpu       the graphics cards' provider (luban-os/ohal), for the system's C library and drivers; what it has
 #                         besides (Vulkan's loader) in lib/ or beside it, with the licenses in share/. Not on Linux on arm64.
@@ -19,8 +17,8 @@
 #   bin/mvm.oke           the machine's program (tools/ci/mvm.sh), taken from beside <luban.oke>
 #   bin/openhal-cpu       the processors' provider (luban-os/ohal), over this system's hypervisor: on Linux static and by
 #                         whichever C library the build of its processor takes, on macOS signed for the hypervisor
-#   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals
-#                         (tools/ci/machine.sh), taken from beside <luban.oke>
+#   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals, and what the Linux
+#                         that systems are in begins with (tools/ci/machine.sh), taken from beside <luban.oke>
 # The Linux itself is a package of its own, linux-kernel-virt. LICENSE is luban's; share/licenses/ has those of all that is
 # linked into the programs (tools/ci/licenses.py).
 #
@@ -66,7 +64,7 @@ case "$(uname -s)" in
 esac
 python=python3; [[ -z "$exe" ]] || python=python
 if [[ -z "$target" ]]; then
-    for program in okrun openhal-terminal; do
+    for program in okrun openhal-terminal linux.qcow2 busybox ca-certificates.crt xlings/bin/xlings; do
         [[ -f "$(dirname "$image")/machine/$program" ]] || fail "no machine/$program beside $image"
     done
 fi
@@ -76,23 +74,6 @@ trap 'rm -rf "$work"' EXIT
 
 version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/modules/home/src/version.cppm")
 [[ "$version" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "modules/home/src/version.cppm says no version"
-native=; locks=()
-if [[ "$plat" != linux-* ]]; then
-    native="$work/luban-native$exe"; locks=("$root/native/mcpp.lock")
-    grep -q "kVersion = \"$version\"" "$root/native/os/service/src/service.cppm" || fail "luban-native says another version than $version"
-    bash "$root/native/tools/luban_release.sh" "$work/release"
-    "$python" -I - "$work" <<'PY'
-import pathlib, sys, tarfile, zipfile
-
-work = pathlib.Path(sys.argv[1])
-archive, = (work / "release").iterdir()
-opened = zipfile.ZipFile(archive) if archive.suffix == ".zip" else tarfile.open(archive)
-names = opened.namelist() if archive.suffix == ".zip" else opened.getnames()
-name, = [n for n in names if n.rsplit("/", 1)[-1] in ("luban-native", "luban-native.exe")]
-data = opened.read(name) if archive.suffix == ".zip" else opened.extractfile(name).read()
-(work / name.rsplit("/", 1)[-1]).write_bytes(data)
-PY
-fi
 
 ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
@@ -139,16 +120,20 @@ fi
 
 licenses="$work/licenses"
 [[ -z "$exe" ]] || licenses=$(cygpath -m "$licenses")
-"$python" -I "$root/tools/ci/licenses.py" "$licenses" ${locks[@]+"${locks[@]}"} "$ohal/mcpp.lock"
+"$python" -I "$root/tools/ci/licenses.py" "$licenses" "$ohal/mcpp.lock"
 cp -R "$(dirname "$image")/licenses/." "$work/licenses/"
 
-"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$native" "$mvm" "${built[@]}" "$card" \
+"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$mvm" "${built[@]}" "$card" \
     "$licenses" "$root/LICENSE" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
-outdir, top, arch, exe, loader, image, native, mvm, terminal, provider, card, licenses, license = sys.argv[1:]
+outdir, top, arch, exe, loader, image, mvm, terminal, provider, card, licenses, license = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 loader = pathlib.Path(loader).read_bytes()
+# A program for a Linux, which Windows does not say of a file.
+def runs(file):
+    with file.open("rb") as f:
+        return f.read(4) == b"\x7fELF" or file.suffix == ".sh"
 # Windows gives an ordinary user no link: there the name is a copy of the loader.
 links = [] if exe else [("bin/luban", "okrun")]
 files = [
@@ -156,7 +141,6 @@ files = [
     *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
     *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent")),
-    *([(f"bin/luban-native{exe}", 0o755, pathlib.Path(native).read_bytes())] if native else []),
     (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
 ]
 files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))
@@ -177,7 +161,11 @@ for file in sorted(pathlib.Path(licenses).rglob("*")):
     if file.is_file() and name not in have:
         files.append((name, 0o644, file.read_bytes()))
 if "-linux-" not in top:
-    files += [(f"lib/{arch}/machine/{name}", 0o755, pathlib.Path(image).parent.joinpath("machine", name).read_bytes()) for name in ("okrun", "openhal-terminal")]
+    beside = pathlib.Path(image).with_name("machine")
+    for file in sorted(beside.rglob("*")):
+        name = file.relative_to(beside).as_posix()
+        if file.is_file() and not file.is_symlink():
+            files.append((f"share/{name}" if name.startswith("licenses/") else f"lib/{arch}/machine/{name}", 0o755 if runs(file) else 0o644, file.read_bytes()))
 if exe:
     out = pathlib.Path(outdir) / f"{top}.zip"
     with zipfile.ZipFile(out, "w") as z:

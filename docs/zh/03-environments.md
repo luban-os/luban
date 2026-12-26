@@ -114,6 +114,33 @@ luban 在这边连上；没有点名的主机被拒绝，并记录下来。数�
 在 macOS 和 Windows 上，同一份定义给出同一个 Linux。这个系统自己的程序不属于那个 Linux：它运行镜像（`.oke`）和不需要别的文件的 Linux
 程序，只传入环境写明的变量。以盘符开头的路径在里面位于 `/mnt` 之下：`C:/work` 就是 `/mnt/c/work`。
 
+### 有自己磁盘的 Linux
+
+在 `kernel = "linux"` 旁边写 `disk = true`，这个 Linux 就有自己的文件，并且一直留着：一块磁盘，在这个系统上是一个文件
+`~/.luban/disks/<名字>.qcow2`，最多能放 1 TB，实际占用的是写进去的那些。
+
+```toml
+# ~/.luban/environments/lab.toml
+[has]
+kernel  = "linux"
+disk    = true
+connect = "all"
+[bounds]
+memory = "8G"          # 不写时是这台计算机的一半，最多这么多
+```
+
+```bash
+luban run --in lab -- sh       # 启动它；已经在运行时就加入，在旁边启动
+luban stop lab                 # 写入的内容都到磁盘上以后，结束它
+```
+
+在里面工作的所有程序共用一台机器；最后一个程序结束一分钟后，机器结束。`luban ps` 把它列为一次运行。它的文件不是这个系统的：`files`、`tools`、
+`copies`、`base` 不能和它一起写。程序从哪个项目启动，那个项目就在运行期间给它，位置是 `/given/<项目名>`，在那里写入就是写入这里的项目。第一个程序
+启动之前，磁盘准备一次：常用的小工具、证书和 xlings，从网上取得。用户在里面有自己的目录 `/home/user`，也有自己的 luban：`luban run --in lab --
+luban ps`。同一时间只有一台机器能用这块磁盘；被强行结束的机器留下的磁盘仍然可用，和断电的计算机一样。没有程序在里面时删除这个文件，就是从头开始。
+
+在 macOS 和 Windows 上，`luban new` 的系统就在这样一个 Linux 里，名字是 `linux`（[系统](12-systems.md#这个系统不是-linux-时)）。
+
 ## 程序需要什么
 
 `~/.luban/programs/<名字>.toml` 写明每次运行这个名字的程序时成立的事；`--from <文件>` 只对一次运行写明同样的事。命令行最先，其次是文件，

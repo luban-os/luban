@@ -12,7 +12,7 @@
 | `confined`：只有写明的东西 | 有 | 还没有：人要求时会拒绝 | 还没有，与 macOS 相同 |
 | 自己的内核（`kernel = "linux"`） | 需要 KVM | Apple 芯片，macOS 15；还没有在真正的 Mac 上试过 | x86_64，需要 Windows Hypervisor Platform |
 | 运行使用显卡（`devices = ["gpu"]`） | 有 | 有 | 有 |
-| 系统（`luban new`） | 有 | 由安装包里较早的 `luban-native` 提供 | 由安装包里较早的 `luban-native` 提供 |
+| 系统（`luban new`） | 有 | 在一个共用的 Linux 里，条件与“自己的内核”相同 | 与 macOS 相同 |
 
 Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_64。各个系统上运行的是同一批程序。
 

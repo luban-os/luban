@@ -141,6 +141,35 @@ On macOS and Windows the same definition gives the same Linux. This system's own
 runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
 others. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.
 
+### A Linux with a disk of its own
+
+`disk = true` beside `kernel = "linux"` gives that Linux files of its own, which stay: a disk, one file of this system's,
+`~/.luban/disks/<name>.qcow2`, with room for 1 TB that takes what was written on it.
+
+```toml
+# ~/.luban/environments/lab.toml
+[has]
+kernel  = "linux"
+disk    = true
+connect = "all"
+[bounds]
+memory = "8G"          # half of this computer's and at most this, where nothing is said
+```
+
+```bash
+luban run --in lab -- sh       # starts it, or joins whoever is there; a second is beside the first
+luban stop lab                 # ends it, once what was written is on the disk
+```
+
+It is one machine for whoever works in it, and ends a minute after the last program did. `luban ps` has it as one run. Its files
+are none of this system's: no `files`, `tools`, `copies` or `base` go with it. The project a program is started from is given to
+it while it runs, at `/given/<its name>`, and what is written there is written here. Before the first program the disk is prepared, once: the
+usual small tools, certificates and xlings, from the web. Its user has a home there, `/home/user`, and a luban of their own: `luban run
+--in lab -- luban ps`. A second machine cannot have the disk meanwhile, and one that is ended outright leaves it usable, as a
+computer that lost its power does. `rm` of the file with nobody there is all there is to beginning anew.
+
+On macOS and Windows the systems of `luban new` are in such a Linux, `linux` ([Systems](12-systems.md#where-this-system-is-no-linux)).
+
 ## What a program needs
 
 `~/.luban/programs/<name>.toml` says what holds each time a program of that name runs; `--from <file>` says the same

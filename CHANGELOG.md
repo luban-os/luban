@@ -32,8 +32,14 @@ What a person who has luban finds changed, the newest first. A release has the s
   a system, `luban boot`, `display`, `logs` and `interface`, `--as` before a command, `enter --user`, `config --mode`, and the window of a desktop. A
   desktop can still be made, and is entered at its console.
 - luban is no longer put into a system: a run in it is given luban by the one who starts it.
-- All this of systems is so on Linux. On macOS and Windows no system is made by luban itself yet: there these commands are the older
-  program's of the package as before, and are gone with it once a system runs in a machine of luban's own.
+- **On macOS and Windows systems are luban's own as well**: they are in one Linux, a machine of luban's, whose files are on a disk of
+  its own ([docs/12-systems.md](docs/12-systems.md#where-this-system-is-no-linux)). Those of the older program are not taken over, and
+  that program is gone from the package: export them with the luban that has it. It needs the package `linux-kernel-virt`.
+- `disk = true` beside `kernel = "linux"` in an environment gives that Linux files of its own, which stay; whoever works in it is in
+  one machine.
+- **A machine has a network card**: any program in it connects, `ssh`, `git` and those that know no proxy among them, and luban makes
+  each connection by the name of its host. It has the graphics cards where the environment names them.
+- A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those.
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 

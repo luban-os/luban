@@ -11,13 +11,26 @@ a desktop, carrying it elsewhere, and cleaning up.
 ## 0. Before
 
 [xlings](https://github.com/openxlings/xlings) has the packages a system is made
-of. A system is made and worked in on Linux; on macOS and Windows an environment
-with `kernel = "linux"` ([Environments](03-environments.md#another-kernel)) is what there is.
+of. The commands are the same on every system; where that is no Linux, a machine
+runs one for all of them, and its kernel is a package: `xlings install linux-kernel-virt`.
 
 ```bash
 luban setup           # once: what this host has to let luban and xlings do
 luban status          # which luban and xlings these are, and whether a system can be made
 ```
+
+### Where this system is no Linux
+
+On macOS and Windows your systems are in one Linux of their own ([a Linux with a disk](03-environments.md#a-linux-with-a-disk-of-its-own)):
+`~/.luban/environments/linux.toml` says how it is, and its files are on one disk, `~/.luban/disks/linux.qcow2`. The first command
+that needs it starts it, in a few seconds, and it ends a minute after the last. Before the first system it is prepared, once.
+
+- **The project** you are in is at `/given/<its name>` there, and what is changed in it is changed here. A large one is faster
+  in the system itself.
+- **A file you name** to `luban export` and `luban import` is one of this computer's.
+- **What runs in a system** is a run of the luban there: `luban run --in linux -- luban ps` lists it. Here there is one run, the
+  Linux; `luban stop linux` ends it with all that is in it.
+- **A run cannot make a system or work in one there yet**: its owner does.
 
 ## 1. A system
 

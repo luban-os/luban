@@ -66,7 +66,7 @@
 | [agentsys](https://github.com/luban-os/agentsys) | 一个系统里的 agent | `luban-agent` |
 
 `docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本。真正启动 luban
-的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。[native/](../../native/README.md) 是有“运行”以前的程序，自成一个工作空间：macOS 和 Windows 上的系统仍由它建立。
+的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。
 
 ### 服务
 
@@ -119,6 +119,10 @@
 内核的路，就是最短的一串运行器，终点是系统自己能启动的格式（`luban.runner`）；机器里的内核也是其中一种。`kernel = "linux"` 时，
 守护者在持有共享目录的受限环境里启动 `mvm`，`luban-init` 是机器的第一个程序（`luban.machine`、`luban.init.machine`）。运行仍然是
 那个程序的，`luban run --explain` 会写出这条路。
+
+环境里有磁盘的机器（`luban.init.disk`）是一个 Linux，有自己的 luban，用的是同样的字节。在这边它是一次运行，它的程序什么也不做，没有别的程序在时就结束；
+在里面启动的一切都在它旁边启动。这个系统不是 Linux 时，关于系统的命令由 `luban.cli.shared_linux` 交给里面的 luban 去做，所以建立、进入和升级系统
+只有一种做法。
 
 ## 决定
 
