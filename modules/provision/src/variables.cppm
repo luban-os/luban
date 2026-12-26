@@ -16,6 +16,7 @@ module :private;
 
 import luban.environment.contents;
 import luban.home;
+import luban.home.devices;
 import luban.home.finding;
 import luban.provision.proxy;
 import mcpplibs.os.env;
@@ -67,7 +68,8 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
     if (record.environment.network != subos::Network::all || asks_for_hosts(record.environment)) variables = without_proxies(std::move(variables));
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('='));
-        if (std::ranges::contains(std::initializer_list<std::string_view>{"TMPDIR", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "DBUS_SESSION_BUS_ADDRESS", kCardAt}, name)) return true;
+        if (std::ranges::contains(std::initializer_list<std::string_view>{"TMPDIR", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "DBUS_SESSION_BUS_ADDRESS"}, name)
+            || std::ranges::contains(kDevices, name, &Device::variable)) return true;
         if (!holds_a_key(v) || std::ranges::contains(record.keys, name)) return false;
         kept_back.push_back(name);
         return true;

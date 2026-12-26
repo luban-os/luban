@@ -7,9 +7,6 @@ import std;
 
 export namespace luban {
 
-// The variable that names the provider of graphics cards: its file, or `local:` and where one is given (openhal, chapter 11).
-inline constexpr std::string_view kCardAt = "OPENHAL_GPU";
-
 bool there(const std::filesystem::path& file);
 std::vector<std::filesystem::path> entries(const std::filesystem::path& directory);
 

@@ -17,6 +17,7 @@ int inside(std::vector<std::string> words);
 
 module :private;
 
+import luban.home.devices;
 import luban.home.finding;
 import luban.home.programs;
 import luban.ipc.client;
@@ -190,9 +191,9 @@ int inside(std::vector<std::string> words) {
         if (const auto port = hear_hosts([](const Wanted_host& wanted) { return asked_outside(*outside, wanted); })) variables = led_to(std::move(variables), *port);
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
     }
-    if (outside && std::ranges::contains(brought, "gpu")) {
-        if (const auto at = hear_device("gpu", [](Handle connection) { return given_outside(*outside, "gpu", std::move(connection)); })) variables.push_back(std::format("{}={}", kCardAt, *at));
-        else std::println(std::cerr, "luban: no graphics card is given: {}", at.error());
+    for (const auto* one : outside ? by_provider(brought) : std::vector<const Device*>{}) {
+        if (const auto at = hear_device(one->name, [one](Handle connection) { return given_outside(*outside, one->name, std::move(connection)); })) variables.push_back(std::format("{}={}", one->variable, *at));
+        else std::println(std::cerr, "luban: {} are not given: {}", one->name, at.error());
     }
 
     os::process::spawn_options how {.program = words[1], .args = {}};

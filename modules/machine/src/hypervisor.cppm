@@ -25,6 +25,7 @@ struct Machinery {
     std::string        command_line;
     std::string        owner;    // `<uid>:<gid>`: whom the files of the shares are said to be
     std::optional<kal_handle> card;    // the machine has a graphics card, and this is a connection to a provider of it (openhal §11)
+    std::optional<kal_handle> display, sound;    // it has a screen with what is typed and pointed with, and a sound card: the same of theirs (§6, §5)
     bool               network { false };    // it has a network card, whose connections are asked for (`Asked`)
 };
 
@@ -319,6 +320,14 @@ std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
     if (m.card) {
         body.add("card", "1");
         handles.push_back(*m.card);
+    }
+    if (m.display) {
+        body.add("display", "1");
+        handles.push_back(*m.display);
+    }
+    if (m.sound) {
+        body.add("sound", "1");
+        handles.push_back(*m.sound);
     }
     if (m.network) body.add("network", "1");
     return s.call("machine/start", body, handles);

@@ -43,12 +43,19 @@ depend luban.xfs
 in apps/luban-service
 import luban.xfs*
 depend luban.xfs
+import osal.*
+import openhal.client.displays
+depend osal.*
 in mcpp.toml
+depend osal.*
 depend luban.mvm
 depend luban.agentsys
 depend luban.xfs
-# The cases read what the agents' service answers.
+# The cases read what the agents' service answers, and one of them is a program with windows.
 in apps/luban/tests
 import luban.agentsys*
+import osal.*
+import opensal*
 in apps/luban/mcpp.toml
 depend luban.agentsys
+depend osal.client

@@ -52,6 +52,7 @@ import luban.machine.door;
 import luban.machine.hypervisor;
 import luban.ipc.protocol;
 import luban.machine.kit;
+import luban.home.devices;
 import luban.home.programs;
 import luban.ipc.terminal;
 import luban.ipc.wire;
@@ -395,7 +396,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     }
 
     // What the machine asks for while it runs, asked of the manager as any program of the run may.
-    std::expected<kal_handle, std::string> given(const Asked& asked) const { return asked.host.empty() ? card() : connection(asked); }
+    std::expected<kal_handle, std::string> given(const Asked& asked) const { return asked.host.empty() ? provided("gpu") : connection(asked); }
 
     // A connection to a host.
     std::expected<kal_handle, std::string> connection(const Asked& to) const {
@@ -411,13 +412,13 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         return std::unexpected(why);
     }
 
-    // A connection to a provider of the graphics cards, which luban outside starts for a program of the machine's alone.
-    std::expected<kal_handle, std::string> card() const {
+    // A connection to a provider of a device, which luban outside starts for the machine, or for one program of it, alone.
+    std::expected<kal_handle, std::string> provided(std::string_view device) const {
         kal_conn mine {}, theirs {};
         if (kal_conn_pair(kal::conn::messages_with_handles.bits, &mine, &theirs) != kal_ok) return std::unexpected("no connection can be made");
         Handles with;
         with.emplace_back(static_cast<std::intptr_t>(theirs.h), kal::kind::conn);
-        auto       said   = node->call_with(at("outside/device"), Json{{"device", "gpu"}}.dump(), std::move(with), 30s);
+        auto       said   = node->call_with(at("outside/device"), Json{{"device", device}}.dump(), std::move(with), 30s);
         const auto answer = said ? joined(*said, nullptr) : Answer{refused("the luban outside", said.error().message)};
         if (answer) return kal_handle{kal::kind::conn, mine.h};
         kal_close(kal_handle{kal::kind::conn, mine.h});
@@ -865,12 +866,14 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     made_of.owner = owner;
     made_of.network = record.environment.network != subos::Network::none;
     std::expected<void, std::string> made;
-    if (std::ranges::contains(record.environment.devices, "gpu")) {
-        if (const auto card = state->card()) made_of.card = *card;
-        else made = std::unexpected(card.error());
+    std::vector<kal_handle> given_away;
+    for (const auto* one : by_provider(record.environment.devices)) {
+        const auto provider = state->provided(one->name);
+        if (!provider) made = std::unexpected(provider.error());
+        else given_away.push_back(*provider), (one->provider == "openhal-gpu" ? made_of.card : one->provider == "openhal-display" ? made_of.display : made_of.sound) = *provider;
     }
     if (made) made = state->hypervisor->start(made_of);
-    if (made_of.card) kal_close(*made_of.card);
+    for (const auto& one : given_away) kal_close(one);
     kal_close(kal_handle{kal::kind::conn, providers.h});
     fs::remove(state->directory / "initrd", why);
     auto machine = std::unique_ptr<Machine>(new Machine(state));

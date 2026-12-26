@@ -105,6 +105,11 @@ RUN-SYSTEM
 # own outside of the run, which ends with it; what nobody gives is said before anything starts
 RUN-DEVICES
 
+# the windows of a run that has them in memory are on nobody's screen: whoever started it sees them as pictures and uses them by words,
+# answers which file its programs may have, and is told what cannot be done; no other run finds them, and the title says where a program
+# is held
+RUN-WINDOWS
+
 # an environment is written by a person as a file; every word is understood or refused, and all that is wrong is said at
 # once with its line
 RUN-DEFINITION

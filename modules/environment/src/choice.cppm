@@ -75,6 +75,7 @@ module :private;
 
 import luban.environment.catalog;
 import luban.environment.devices;
+import luban.home.devices;
 import luban.home.programs;
 import luban.environment.project;
 import luban.environment.contents;
@@ -193,6 +194,7 @@ std::vector<std::string> luban_files() {
 Problems more_than(const subos::Environment& outer, subos::Environment inner) {
     const auto own = inner.places | std::views::filter(made_for_the_run) | std::views::transform(&subos::Place::at) | std::ranges::to<std::vector>();
     std::erase_if(inner.places, made_for_the_run);
+    std::erase(inner.devices, kVirtualWindows);    // windows nobody sees
     return subos::wider(outer, inner, own);
 }
 

@@ -31,6 +31,7 @@ import luban.provision.explained;
 import luban.ipc.protocol;
 import luban.service.runs.files;
 import luban.provision.places;
+import luban.home.devices;
 import luban.home.programs;
 import luban.provision.proxy;
 import luban.run.record;
@@ -527,6 +528,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
     if (unit) h.unit = std::move(unit);
     if (const auto p = with.find("proxies"); p != with.end())
         h.proxies = {p->value("https", std::string{}), p->value("http", std::string{}), p->value("all", std::string{}), p->value("none", std::string{})};
+    if (with.contains("desktop")) h.desktop = with.value("desktop", std::vector<std::string>{});
     if (first) board_.note(luban::journal::Kind::Lifecycle, "started", *board_.table.find(id));
     // Held for a moment by a manager that ended before it let go.
     if (board_.table.find(id)->still && !files_.holds_still(id)) {
@@ -1079,10 +1081,26 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         return connect(*from, with, out);
     }
     if (asked == "device") {
-        if (!from) return refused("a device", "is a person's own to use");
+        // Of a run that is held to nothing its supervisor asks: it has no luban of its own in it.
+        const auto id = from ? *from : with.value("run", RunId{0});
+        if (const std::scoped_lock held{board_.lock}; !board_.table.find(id)) return refused("a device", "is a person's own to use");
         const auto device = with.value("device", std::string{});
         if (const auto yes = judge("device.use", std::format("device/{}", device), true, device, std::format("use the device {}", device), from); !yes) return std::unexpected(yes.error());
-        return give_device(board_, *from, device, call.take_handles());
+        return give_device(board_, id, device, call.take_handles());
+    }
+    if (asked == "pick") {
+        if (!from) return refused("a file", "is chosen by a person's own programs themselves");
+        const bool in_memory = [&] {
+            const std::scoped_lock held{board_.lock};
+            return std::ranges::contains(board_.table.find(*from)->environment.devices, kVirtualWindows);
+        }();
+        const auto device = in_memory ? kVirtualWindows : kWindows;
+        if (const std::scoped_lock held{board_.lock}; !std::ranges::contains(board_.table.find(*from)->environment.devices, device))
+            return refused("a file", std::format("is chosen in windows, which run {} has none of", *from), "windows = true, or \"virtual\", in the environment");
+        if (const auto yes = judge("device.use", std::format("device/{}", device), true, std::string{device}, "have a person choose a file for it", from); !yes) return std::unexpected(yes.error());
+        auto question = with;
+        question["run"] = *from, question["virtual"] = in_memory;
+        return board_.ask_service("windows", "pick", question, {}, &out);
     }
     // Systems, and what they are made of, are changed outside of every run.
     if (asked == "packages" || asked.starts_with("system-")) {
@@ -1198,6 +1216,11 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (const std::scoped_lock held{board_.lock}; shown && from) (*shown)["here"] = board_.table.find(*from)->elsewhere;
         return shown;
     }
+    if (asked == "windows") {
+        if (const std::scoped_lock held{board_.lock}; !std::ranges::contains(board_.table.find(id)->environment.devices, kVirtualWindows))
+            return refused(called, "has no windows in memory", "windows = \"virtual\" in its environment");
+        return board_.ask_service("windows", "use", with, call.take_handles());
+    }
     if (asked == "pause") return pause(id, true);
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);
@@ -1251,6 +1274,12 @@ void Manager::offer(const std::string& prefix, From from) {
     for (const auto& ask : asks())
         if (!from || !ask.persons) add(ask.asked);
     for (const auto asked : everybody) add(asked);
+    // By the name a program knows that knows nothing of luban (docs/93-desktop-pick.md).
+    if (from) {
+        const auto name = std::format("run/{}/desktop/pick", *from);
+        static_cast<void>(board_.node->offer(name, {}, [this, from](xbus::Call c) { attend(std::move(c), "pick", from); }));
+        names.push_back(name);
+    }
     if (!from)
         for (const auto asked : persons) add(asked);
     add("hello");    // last: who hears this may ask for the rest

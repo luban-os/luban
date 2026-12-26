@@ -12,9 +12,12 @@
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #   bin/openhal-gpu       the graphics cards' provider (luban-os/ohal), for the system's C library and drivers; what it has
 #                         besides (Vulkan's loader) in lib/ or beside it, with the licenses in share/. Not on Linux on arm64.
+#   bin/openhal-display   windows of this desktop, its keyboard, pointer and clipboard, in the same way
+#   bin/openhal-audio     its sound; on Linux one file that needs no library
+#   bin/osal.oke          the windows of a run, by those (tools/ci/programs.sh), taken from beside <luban.oke>
 #
 # A run whose environment is another kernel's needs, beside the loader (modules/machine/src/kit.cppm):
-#   bin/mvm.oke           the machine's program (tools/ci/mvm.sh), taken from beside <luban.oke>
+#   bin/mvm.oke           the machine's program (tools/ci/programs.sh), taken from beside <luban.oke>
 #   bin/openhal-cpu       the processors' provider (luban-os/ohal), over this system's hypervisor: on Linux static and by
 #                         whichever C library the build of its processor takes, on macOS signed for the hypervisor
 #   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals, and what the Linux
@@ -35,9 +38,7 @@ loader=${3:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 
 fail() { echo "[luban-package] $*" >&2; exit 1; }
 [[ -f "$image" ]] || fail "no image at $image"
-for other in luban-init luban-service luban-agent; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
-mvm="$(dirname "$image")/mvm.oke"
-[[ -f "$mvm" ]] || fail "no mvm.oke beside $image"
+for other in luban-init luban-service luban-agent mvm osal; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
 # A packed okrun holds the program as bin/okrun (bin/okrun.exe, or okrun.exe alone on Windows), with a
 # launcher script beside bin/ that is not the loader.
 if [[ -d "$loader" ]]; then
@@ -50,7 +51,6 @@ fi
 [[ "$(head -c 2 "$loader")" != "#!" ]] || fail "$loader is a script, not the loader"
 absolute() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 image=$(absolute "$image"); loader=$(absolute "$loader")
-mvm=$(absolute "$mvm")
 mkdir -p "$outdir"; outdir=$(cd "$outdir" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -102,32 +102,38 @@ ohal_program() {    # package, the target's directory under target/, mcpp's opti
     fi
     built+=("$file")
 }
+# What asks for libraries of the system is no static program, and is packed with what is not the system's. On Linux it is built upon a C
+# library that is as old as the compiler's own runtime can have: it runs where there is glibc 2.38.
+packed=()
+ohal_packed() {    # package, mcpp's options for it
+    local package=$1 to="$work/openhal-$1.tar.gz"; shift
+    [[ -z "$exe" ]] || to=$(cygpath -m "$to")
+    (cd "$ohal" && MCPP_SYSROOT=${target:+xim:glibc@2.39} mcpp pack -p "$package" "openhal-$package" --mode vendored --pkg-format tar --profile dist -o "$to" "$@") || fail "mcpp pack -p $package failed"
+    packed+=("$to")
+}
 if [[ -n "$target" ]]; then
     ohal_program terminal "$target" --target "$target"
     ohal_program cpu "" --static    # by whichever C library the build of this processor takes
+    ohal_program audio "$target" --target "$target"
 else
     ohal_program terminal ""
     ohal_program cpu ""
+    ohal_packed audio --features sdl
 fi
 [[ "$plat" != macosx-* ]] || bash "$ohal/tools/sign-macos.sh" "${built[1]}"
-# A card's driver is a library of the system: its provider is no static program, and is packed with what is not the system's.
-card=
-if [[ "$plat" != linux-aarch64 ]]; then
-    card="$work/openhal-gpu.tar.gz"
-    [[ -z "$exe" ]] || card=$(cygpath -m "$card")
-    (cd "$ohal" && mcpp pack -p gpu openhal-gpu --mode vendored --pkg-format tar --profile dist -o "$card") || fail "mcpp pack -p gpu failed"
-fi
+[[ "$plat" == linux-aarch64 ]] || ohal_packed gpu    # the index has no Vulkan loader for it yet
+# On arm64 the index's gcc makes static programs of musl, which load no library.
+if [[ "$plat" == linux-aarch64 ]]; then MCPP_TOOLCHAIN=llvm@23.1.3 ohal_packed display; else ohal_packed display; fi
 
 licenses="$work/licenses"
 [[ -z "$exe" ]] || licenses=$(cygpath -m "$licenses")
 "$python" -I "$root/tools/ci/licenses.py" "$licenses" "$ohal/mcpp.lock"
 cp -R "$(dirname "$image")/licenses/." "$work/licenses/"
 
-"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$mvm" "${built[@]}" "$card" \
-    "$licenses" "$root/LICENSE" <<'PY'
+"$python" -I - "$outdir" "luban-$version-$plat" "$arch" "$exe" "$loader" "$image" "$licenses" "$root/LICENSE" "${built[@]}" "${packed[@]}" <<'PY'
 import gzip, io, pathlib, sys, tarfile, zipfile
 
-outdir, top, arch, exe, loader, image, mvm, terminal, provider, card, licenses, license = sys.argv[1:]
+outdir, top, arch, exe, loader, image, licenses, license, *programs = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 loader = pathlib.Path(loader).read_bytes()
 # A program for a Linux, which Windows does not say of a file.
@@ -141,20 +147,26 @@ files = [
     *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
     *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent")),
-    (f"bin/openhal-terminal{exe}", 0o755, pathlib.Path(terminal).read_bytes()),
+    *((f"bin/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("mvm", "osal")),
 ]
-files.append(("bin/mvm.oke", 0o755, pathlib.Path(mvm).read_bytes()))
-files.append((f"bin/{pathlib.Path(provider).name}", 0o755, pathlib.Path(provider).read_bytes()))
-if card:
-    with tarfile.open(card) as t:
+have = {}
+for program in map(pathlib.Path, programs):
+    if not program.name.endswith(".tar.gz"):
+        files.append((f"bin/{program.name}", 0o755, program.read_bytes()))
+        continue
+    with tarfile.open(program) as t:
         for member in t.getmembers():
             name = member.name.split("/", 1)[-1]
             # A program of Windows lies at the top of its archive, and what it loads beside it.
             if "/" not in name and name.lower().endswith((".exe", ".dll")):
                 name = "bin/" + name
-            if member.isfile() and name.startswith(("bin/", "lib/", "share/licenses/")):
-                files.append((name, 0o755 if name.startswith("bin/") else 0o644, t.extractfile(member).read()))
-have = {name for name, _, _ in files}
+            if not member.isfile() or not name.startswith(("bin/", "lib/", "share/licenses/")):
+                continue
+            data = t.extractfile(member).read()
+            if have.setdefault(name, data) is data:
+                files.append((name, 0o755 if name.startswith("bin/") else 0o644, data))
+            elif have[name] != data:    # one library that two of them have is one file
+                sys.exit(f"[luban-package] {program.name} has another {name} than what came before it")
 files.append(("LICENSE", 0o644, pathlib.Path(license).read_bytes()))
 for file in sorted(pathlib.Path(licenses).rglob("*")):
     name = "share/licenses/" + file.relative_to(licenses).as_posix()

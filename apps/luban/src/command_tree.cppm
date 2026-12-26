@@ -128,6 +128,8 @@ All made() {
         {"pause", {"run.pause", {run}, {}, Level::More}},
         {"resume", {"run.resume", {run}, {}, Level::More}},
         {"attach", {"run.attach", {run}}},
+        {"windows", {"run.windows", {run, {"act", "see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; none lists them", false, true, true}},
+                     {{"--window <NUMBER>", "Which of them; else the one that came last"}, {"--button <NAME>", "left (default), right or middle"}, {"--times <NUMBER>", "2 for a double click"}}, Level::More}},
         {"diff", {"run.diff", {run}, {{"--names", "The files without their text"}}}},
         {"take", {"run.take", {run},
                   {{"--yes", "Without asking"}, {"--undo", "What was taken goes back, and what was changed since stays"},

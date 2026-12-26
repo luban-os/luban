@@ -43,7 +43,7 @@ struct Definition {
     std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
 };
 
-// `files`, `connect`, `tools`, `devices`, `variables` and `copies` of a table.
+// `files`, `connect`, `tools`, `devices`, `windows`, `variables` and `copies` of a table.
 Wants read_wants(Written& table);
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name);
 
@@ -55,6 +55,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
 
 module :private;
 
+import luban.home.devices;
 import luban.subos.core.path;
 import luban.subos.core.preset;
 
@@ -111,6 +112,9 @@ Wants read_wants(Written& table) {
     }
     out.tools     = table.words("tools").value_or(std::vector<std::string>{});
     out.devices   = table.words("devices").value_or(std::vector<std::string>{});
+    // Its programs' windows: on the desktop of whoever is at this computer, or in memory.
+    if (table.is("windows", "virtual")) out.devices.emplace_back(kVirtualWindows);
+    else if (table.yes("windows").value_or(false)) out.devices.emplace_back(kWindows);
     out.variables = table.words("variables").value_or(std::vector<std::string>{});
     out.copies    = table.words("copies").value_or(std::vector<std::string>{});
     return out;

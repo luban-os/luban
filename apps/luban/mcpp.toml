@@ -34,6 +34,7 @@ luban.subos-core.workspace = true
 [dev-dependencies]
 luban.test-support       = { path = "tests/support" }
 luban.agentsys.workspace = true
+osal.client.workspace    = true
 mcpplibs.mtest.workspace = true
 
 [test]

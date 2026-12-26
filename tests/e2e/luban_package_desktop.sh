@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Windows on this system's own desktop, by the installed package alone: a program that is an ok image has them by the package's osal and
+# openhal-display, in the person's own environment and, on Linux, held to what it is given, where nothing of the desktop is but
+# those. On Linux an X server without a monitor is made. The program opens two, draws them, and ends well when they were shown.
+#
+#   tests/e2e/luban_package_desktop.sh <luban-<version>-<platform>.tar.gz | .zip> <letter.oke>
+set -euo pipefail
+
+fail() { echo "[luban-package-desktop] FAIL: $*" >&2; exit 1; }
+archive=${1:?usage: luban_package_desktop.sh <archive> <letter.oke>}
+letter=${2:?usage: luban_package_desktop.sh <archive> <letter.oke>}
+[[ -f "$archive" && -f "$letter" ]] || fail "no archive at $archive, or no image at $letter"
+name=$(basename "$archive"); name=${name%.tar.gz}; name=${name%.zip}
+
+windows=; exe=
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe ;; esac
+# A short path: sockets are beneath the home, and a socket's name has a small limit.
+if [[ -z "$windows" ]]; then root=$(mktemp -d /tmp/lpd.XXXXXX); else root=$(mktemp -d); fi
+server=
+cleanup() {
+    [[ -z "$server" ]] || kill "$server" 2>/dev/null || true
+    [[ -n "$windows" ]] || pkill -f "$root" 2>/dev/null || true
+    rm -rf "$root" 2>/dev/null || true
+}
+trap cleanup EXIT
+mkdir -p "$root/install" "$root/home/.luban/environments" "$root/runtime" "$root/work"
+chmod 700 "$root/runtime"
+if [[ -n "$windows" ]]; then
+    python -I -m zipfile -e "$(cygpath -w "$archive")" "$(cygpath -w "$root/install")"
+else
+    tar -xzf "$archive" -C "$root/install"
+fi
+top="$root/install/$name"
+cp "$letter" "$root/work/letter.oke"; chmod +x "$root/work/letter.oke"
+
+if [[ "$(uname -s)" == Linux ]]; then
+    Xvfb -displayfd 5 -screen 0 1280x800x24 5>"$root/display" >/dev/null 2>&1 & server=$!
+    for _ in $(seq 100); do [[ -s "$root/display" ]] && break; sleep 0.1; done
+    [[ -s "$root/display" ]] || fail "no X server was made"
+    display=":$(tr -d '[:space:]' < "$root/display")"
+fi
+
+# The package's programs are on the path of a person who installed it.
+as_person() {
+    if [[ -n "$windows" ]]; then
+        (cd "$root/work" && PATH="$top/bin:$PATH" HOME="$root/home" USERPROFILE="$(cygpath -w "$root/home")" \
+            LOCALAPPDATA="$(cygpath -w "$root/home")" APPDATA="$(cygpath -w "$root/home")" "$top/bin/luban$exe" "$@" 2>&1)
+    else
+        (cd "$root/work" && env -i PATH="$top/bin:/usr/bin:/bin" HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" LANG=C.UTF-8 \
+            ${display:+DISPLAY="$display"} "$top/bin/luban" "$@" 2>&1)
+    fi
+}
+printf 'like = "direct"\n[has]\nwindows = true\n' > "$root/home/.luban/environments/open.toml"
+printf 'like = "confined"\n[has]\nwindows = true\n' > "$root/home/.luban/environments/held.toml"
+in=(open); [[ "$(uname -s)" != Linux ]] || in+=(held)
+for each in "${in[@]}"; do
+    said=$(as_person run --in "$each" -- ./letter.oke --check) || { echo "$said"; fail "in $each, a program has no windows"; }
+    grep -q 'all was seen' <<<"$said" || { echo "$said"; fail "in $each, what it drew was not shown"; }
+    echo "in $each: $said"
+done
+# An environment that names no windows gives none, whatever is on this desktop.
+if [[ "$(uname -s)" == Linux ]]; then
+    said=$(as_person run --in confined -- ./letter.oke --check) && fail "an environment that names no windows has some: $said"
+fi
+echo "[luban-package-desktop] PASS: $name"

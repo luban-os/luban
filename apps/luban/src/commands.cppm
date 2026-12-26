@@ -38,6 +38,7 @@ import luban.cli.packages;
 import luban.cli.setup;
 import luban.cli.images;
 import luban.cli.systems;
+import luban.cli.windows;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
@@ -656,6 +657,10 @@ int luban(std::vector<std::string> words) {
     if (name == "attach") return come_to(*t);
     if (name == "setup") return t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
+    if (name == "windows") {
+        const auto run = number(t->words.front());
+        return run ? windows(*t, *run) : (misunderstood("`luban windows <run>`: its number, as `luban ps` lists it", "windows"), kNo);
+    }
     return act(*t);
 }
 

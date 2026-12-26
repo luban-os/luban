@@ -61,6 +61,8 @@ parts=("bin/openhal-cpu$exe")
 if [[ "$name" != *-linux-* ]]; then
     for file in okrun openhal-terminal linux.qcow2 busybox ca-certificates.crt xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/$image/machine/$file"); done
 fi
+# What gives a run its windows, a screen and sound.
+parts+=(bin/osal.oke "bin/openhal-display$exe" "bin/openhal-audio$exe")
 # What gives a run the graphics cards; Linux on arm64 has none yet.
 [[ "$name" == *-linux-aarch64 ]] || parts+=("bin/openhal-gpu$exe")
 for file in bin/mvm.oke "${parts[@]}"; do

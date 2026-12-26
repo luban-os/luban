@@ -157,7 +157,9 @@ constexpr auto kSettling = kPatience;    // what met the bus again says one afte
 constexpr std::string_view kKept[] = {
     "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
     "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", kPrograms,
-    kCardAt, "VK_DRIVER_FILES",    // the graphics cards' provider, and where that looks for their drivers
+    // The providers of devices (luban.home.devices), and what they find this person's cards, desktop and sound by.
+    "OPENHAL_GPU", "OPENHAL_DISPLAY", "OPENHAL_AUDIO", "OPENSAL", "VK_DRIVER_FILES", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP", "PULSE_SERVER", "PULSE_COOKIE", "SDL_VIDEO_DRIVER",
     // How this person reaches other hosts: packages a run asks for are fetched outside of it.
     "https_proxy", "http_proxy", "all_proxy", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
     "USERNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir",

@@ -14,6 +14,8 @@ mcpp index update
 curl -fsSL --retry 5 -o "$work/unreleased.py" "https://raw.githubusercontent.com/openkal-org/openkal/$branch/tools/unreleased.py"
 python3 -I "$work/unreleased.py" "$branch"
 git clone -q --depth 1 --branch "$branch" https://github.com/openkal-org/openkal-image.git "$work/image"
+# Its own workspace pins the tools it is built with, which the platform names in the version before.
+rm "$work/image/mcpp.toml"
 for arch in "$@"; do
   (cd "$work/image/tools" && mcpp pack okrun --target "$arch-linux-musl" --mode static --platform openkal-platform@0.33.14 --no-strip --pkg-format zip -o okrun.zip)
   mkdir -p "$out/$arch"

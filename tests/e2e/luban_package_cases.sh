@@ -78,6 +78,8 @@ if [[ "$(uname -s)" == Linux ]]; then
     [[ -z "$skipped" ]] || fail "a case of confinement was skipped on Linux: $skipped"
     grep -qF 'Confined.' "$root/cases.log" || fail "no case of confinement was run"
 fi
+# Windows that nobody sees are there on every system.
+grep -qE '^ *ok +Windows\.AreSeenAndUsedByWhoeverStartedTheRun' "$root/cases.log" || fail "a run has no windows of its own"
 # Where a machine can be made, those of one run; they that compare it with a confined run need a system that holds one.
 if [[ -n "${LUBAN_E2E_MACHINE:-}" ]]; then
     for one in IsTheSameOnEverySystem ReachesEveryHostWhereItMay AProgramForLinuxRunsHere ATerminalProgramWorksInIt OneThatIsEndedOutrightIsOver; do

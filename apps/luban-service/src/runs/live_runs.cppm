@@ -39,6 +39,7 @@ struct Held {
     std::chrono::steady_clock::time_point patience { std::chrono::steady_clock::now() + kUnspoken };    // until its supervisor is missed
     std::vector<std::string>   variables;    // of one whose supervisor was started here, until its program has started
     Proxies                    proxies;      // the person's, for a run that reaches hosts by luban's
+    std::vector<std::string>   desktop;      // what their desktop is found by (luban.home.devices), for one that has devices of it
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it asked for that are written down, each once
     std::shared_ptr<std::atomic<std::size_t>> users { std::make_shared<std::atomic<std::size_t>>(0) };    // its programs that have a device now

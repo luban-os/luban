@@ -2,7 +2,6 @@
 // outside of the run. Here the provider is this test program again; what it and a driver say to each other is openhal's.
 import std;
 import luban.test;
-import luban.home.finding;
 import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
@@ -43,8 +42,9 @@ const child kProvides{"provides", [](Words a) {
     return 0;
 }};
 // A program that draws: it says what its provider said, and what was carried out. With a second word it goes away in the middle.
+// A third is the variable by which it finds that.
 const child kDraws{"draws", [](Words a) {
-    const auto at = os::env::get(luban::kCardAt).value_or("");
+    const auto at = os::env::get(a.size() > 2 ? a.at(2) : "OPENHAL_GPU").value_or("");
     if (!at.starts_with("local:")) return std::println("no card: {}", at.empty() ? "unset" : at), 1;
     const auto path = at.substr(6);
     const auto cut  = path.rfind('/');
@@ -71,7 +71,7 @@ struct Owner : Person {
         for (const auto& word : child_command("provides", Words{there.string()})) line += std::format(" '{}'", word);
         write(provider, line + "\n");
         static_cast<void>(os::fs::set_executable(provider, true));
-        more.emplace_back(luban::kCardAt, provider.string());
+        more.emplace_back("OPENHAL_GPU", provider.string());
         defines("draws", "like = \"confined\"\n[has]\ndevices = [\"gpu\"]\n");
     }
     // So many began, and as many ended.
@@ -125,9 +125,9 @@ UTest Devices__WhatIsNotNamedIsNotGiven{"Devices.WhatIsNotNamedIsNotGiven", tag{
 
 UTest Devices__WhatNobodyGivesIsSaidBeforeAnythingStarts{"Devices.WhatNobodyGivesIsSaidBeforeAnythingStarts", tag{"confined"}, clause{"RUN-DEVICES"}, [] {
     Owner me;
-    me.defines("hears", "like = \"confined\"\n[has]\ndevices = [\"microphone\"]\n");
+    me.defines("hears", "like = \"confined\"\n[has]\ndevices = [\"camera\"]\n");
     const auto unknown = me.runs_({"--in", "hears"}, agent("exit", {"0"}));
-    expect(ne(unknown.status, 0) && unknown.err.contains("devices[microphone]") && unknown.err.contains("is no device luban gives")) << unknown.err;
+    expect(ne(unknown.status, 0) && unknown.err.contains("devices[camera]") && unknown.err.contains("is no device luban gives")) << unknown.err;
     // The provider has been taken away: this is looked at for each run, and for one with a Linux of its own as well.
     fs::remove(me.provider);
     me.defines("far", "like = \"confined\"\n[has]\ndevices = [\"gpu\"]\nkernel = \"linux\"\n");
@@ -135,4 +135,17 @@ UTest Devices__WhatNobodyGivesIsSaidBeforeAnythingStarts{"Devices.WhatNobodyGive
         const auto none = me.runs_({"--in", in}, agent("exit", {"0"}));
         expect(ne(none.status, 0) && none.err.contains("devices[gpu]") && none.err.contains("openhal-gpu")) << none.err;
     }
+}};
+
+// Several devices of one provider are parts of what one connection gives, and what is not named is not among them.
+UTest Devices__OneProviderGivesThePartsThatAreNamed{"Devices.OneProviderGivesThePartsThatAreNamed", tag{"confined"}, clause{"RUN-DEVICES"}, [] {
+    Owner me;
+    const auto told = me.itself / "told";
+    write(me.itself / "sounds", std::format("#!/bin/sh\necho \"$@\" >> {}\n", told.string()));
+    static_cast<void>(os::fs::set_executable(me.itself / "sounds", true));
+    me.more.emplace_back("OPENHAL_AUDIO", (me.itself / "sounds").string());
+    me.defines("plays", "like = \"confined\"\n[has]\ndevices = [\"audio\"]\n");
+    me.defines("talks", "like = \"confined\"\n[has]\ndevices = [\"audio\", \"microphone\"]\n");
+    for (const std::string in : {"plays", "talks"}) static_cast<void>(me.runs_({"--in", in}, agent("draws", {"x", "goes", "OPENHAL_AUDIO"})));
+    expect(eventually([&] { return lines(read(told)).size() == 2; }) && eq(lines(read(told)), (Words{"--parts=play", "--parts=play,record"}))) << read(told);
 }};

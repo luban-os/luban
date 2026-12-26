@@ -7,7 +7,7 @@ set -euo pipefail
 work="$(mktemp -d)"
 kernel=6.12.112-r3
 
-bash tools/ci/mvm.sh "$work/images" x86_64
+bash tools/ci/programs.sh "$work/images" mvm x86_64
 
 bash tools/ci/terminal.sh "$work/ohal"
 (cd "$work/ohal" && mcpp build -p cpu --profile dist)
