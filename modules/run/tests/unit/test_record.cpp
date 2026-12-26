@@ -20,7 +20,7 @@ Record full() {
               .notes = {{"unit", "may be incomplete", ""}},
               .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .shares = 2, .copies = {".gitconfig"},
               .keys = {"KEY"}, .tools = "/usr/bin", .elsewhere = {{"/work", "/kept/run-7/files"}}, .still = true, .outcome = Outcome::dropped,
-              .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40}, .going = true,
+              .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40}, .going = true, .uncounted = true,
               .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
               .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};
@@ -51,7 +51,7 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
     expect(eq(to_json(*back), json));
     expect(eq(back->environment.limits.time->count(), 7200));
     expect(eq(back->environment.places.front().hidden, (std::vector<std::string>{".env"})));
-    expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still);
+    expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still && back->uncounted);
     expect(back->environment == full().environment && back->terminal && back->detached);
     expect(eq(back->copies, full().copies) && eq(back->keys, full().keys) && back->elsewhere == full().elsewhere && eq(back->tools, full().tools));
 }};

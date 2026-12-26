@@ -369,7 +369,7 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
         const auto file = luban.home.root / "at-once.toml";
         write(file, std::format("program = {}\n", Json(agent("does", {"await", (luban.here / name).string(), ";", "write", name, "x"})).dump()));
         const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", luban::plain(file.string()), ";", "say", (luban.here / name).string()}) - 1;
-        expect(ended(luban, run) && ended(luban, run + 1) && eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out;
+        expect(ended(luban, run) && ended(luban, run + 1) && eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out << read(luban.home.journal());
         expect(eq(outcome(luban, run), "undecided") && eq(changed(luban, run), Words{"added " + name}));
     }
     // And where nothing had changed, nothing waits.
@@ -378,6 +378,56 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
     goes_on("other");
     expect(eventually([&] { return outcome(luban, other) == "none"; })) << luban({"show", std::to_string(other)}).out;
     expect(!luban({"ps"}).out.contains(std::format("run {},", other)) && !luban({"ps"}).out.contains(std::format("run {};", other)));
+}};
+
+// Whoever was about to look at what is left on it may end, and whoever keeps the versions may not answer at that moment: it is
+// found out all the same.
+UTest Branch__WhatIsLeftOnItIsFoundOutAtLast{"Branch.WhatIsLeftOnItIsFoundOutAtLast", tag{"branch"}, clause{"RUN-DROP"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    // One that has started another there, which waits for a file of that name to write what it writes.
+    const auto left = [&](std::string_view name) {
+        const auto file = luban.home.root / std::format("{}.toml", name);
+        write(file, std::format("program = {}\n", Json(agent("does", {"await", (luban.here / name).string(), ";", "write", std::string{name}, "x\n"})).dump()));
+        const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", luban::plain(file.string())}) - 1;
+        expect(fatal(ended(luban, run) && eq(luban.of(run + 1).state, State::running)));
+        return run;
+    };
+    const auto is_known = [&](RunId run) {
+        expect(eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out << read(luban.home.journal());
+        expect(eventually([&] { return luban({"events"}).out.contains(std::format("waits for a decision: luban diff {}", run)); })) << luban({"events"}).out;
+    };
+    const auto one = left("one");
+    {
+        const Still keeper{luban.service("versions")};
+        write(luban.here / "one", "");
+        expect(ended(luban, one + 1));
+        luban.end("runs");
+    }
+    is_known(one);
+
+    const auto two = left("two");
+    std::atomic<int> asked { 0 };
+    {
+        auto node = luban::xbus::Node::connect({.name = "refuses", .router = luban::name_in(luban.home.bus()), .telemetry = false});
+        expect(fatal(node.has_value())) << (node ? "" : node.error());
+        // In the place of the one that keeps them, once that is gone and before luban-init has started another.
+        bool there = false;
+        for (int i = 0; i < 3 && !there; ++i) {
+            luban.end("versions");
+            there = eventually([&] {
+                return (*node)->offer("versions/changes", {}, [&](luban::xbus::Call call) {
+                    ++asked;
+                    luban::answer_call(call, luban::refused("the branch", "is held"));
+                }).has_value();
+            }, 500ms);
+        }
+        expect(fatal(there)) << luban({"services"}).out;
+        write(luban.here / "two", "");
+        expect(ended(luban, two + 1));
+        expect(eventually([&] { return asked > 0; })) << luban({"show", std::to_string(two)}).out << read(luban.home.journal());
+    }
+    is_known(two);
 }};
 
 // One that ended before it had any files, or whose supervisor did not live to look at them, keeps nobody waiting.

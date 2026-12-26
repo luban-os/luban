@@ -121,6 +121,7 @@ struct Record {
     Outcome                  outcome { Outcome::undecided };
     std::optional<Undo>      undo;                  // of what was taken into a person's directory
     bool                     going { false };       // they were decided about, and are still to go
+    bool                     uncounted { false };   // what is on them is still to be looked at, whoever was about to
 
     State                    state { State::preparing };
     State                    before { State::preparing };    // of a lost one: what it was
@@ -536,6 +537,7 @@ Json to_json(const Record& r) {
     }
     if (r.undo) out["undo"] = {{"names", to_json(r.undo->names)}, {"until", r.undo->until}};
     if (r.going) out["going"] = true;
+    if (r.uncounted) out["uncounted"] = true;
     if (r.ending) {
         Json ending {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
         if (!r.ending->why.empty()) ending["why"] = to_json(r.ending->why);
@@ -593,6 +595,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
             out.branches.push_back(std::move(b));
         }
     r.take("going", out.going);
+    r.take("uncounted", out.uncounted);
     if (const auto* undo = r.at("undo")) {
         out.undo.emplace();
         Reading of {*undo};

@@ -216,7 +216,10 @@ void Manager::finish(RunId id, const Ending& ending) {
         const auto already = nothing.value_or(false) ? std::optional{Outcome::none} : whose->decided_already();
         if (!last) board_.change(owner, [](Record& r) { for (auto& b : r.branches) b.changed.reset(); });    // more of it may
         else if (already) becomes(owner, *already);
-        else if (!nothing) later([this, owner] { look_at_its_changes(owner); });
+        else if (!nothing) {
+            board_.change(owner, [](Record& r) { r.uncounted = true; });
+            later([this, owner] { look_at_its_changes(owner); });
+        }
         else to_decide = std::format("; what it changed waits for a decision: luban diff {}", id);
     }
     const bool well = r.ending->how == How::returned && r.ending->status == 0;
@@ -265,16 +268,32 @@ void Manager::becomes(RunId id, Outcome outcome) {
     later([this, id, word = name_of(outcome)] { static_cast<void>(files_.decide(id, {{"outcome", word}})); });
 }
 
+// Its branch may be in the hands of a program that is about to be gone, or what keeps the versions be ending: it is asked again
+// then. A manager that ends meanwhile leaves it to the next.
 void Manager::look_at_its_changes(RunId id) {
-    const auto found = files_.about("changes", id, Json::object(), {}, {});
-    if (!found) return;    // whoever asks for them is told why
-    const auto told = summary_of(*found);
-    if (told.files == 0 && !told.commits) return static_cast<void>(files_.decide(id, {{"outcome", name_of(Outcome::none)}}));
+    const auto waits = [&] {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        return r && r->uncounted && r->waits();
+    };
+    auto found = files_.about("changes", id, Json::object(), {}, {});
+    for (const auto wait : {100ms, 1000ms, 5000ms}) {
+        if (found || !waits()) break;
+        std::this_thread::sleep_for(wait);
+        found = files_.about("changes", id, Json::object(), {}, {});
+    }
+    const auto told = found ? summary_of(*found) : Summary{};
+    if (found && told.files == 0 && !told.commits && waits()) static_cast<void>(files_.decide(id, {{"outcome", name_of(Outcome::none)}}));
     const std::scoped_lock held{board_.lock};
     const auto* r = board_.table.find(id);
-    if (!r || !r->waits()) return;
-    if (told.files != 0) board_.change(id, [&](Record& r) { r.branches.front().changed = told.files; });
-    happened(Weight::later, "changes wait", std::format("{}/{}", at::runs, id), std::format("what run {} ({}) changed waits for a decision: luban diff {}", id, line_of(*r), id));
+    if (!r || !r->uncounted) return;
+    board_.change(id, [&](Record& r) {
+        r.uncounted = false;
+        if (r.waits() && told.files != 0) r.branches.front().changed = told.files;
+    });
+    if (!r->waits()) return;
+    if (found) happened(Weight::later, "changes wait", std::format("{}/{}", at::runs, id), std::format("what run {} ({}) changed waits for a decision: luban diff {}", id, line_of(*r), id));
+    else board_.note(luban::journal::Kind::Ops, "not looked at", *r, {{"why", text_of(found.error())}});    // whoever asks for them is told why
 }
 
 void Manager::later(std::function<void()> what) {
@@ -590,7 +609,8 @@ Answer Manager::over(RunId id, const Json& with) {
     {
         const std::scoped_lock held{board_.lock};
         if (const auto nothing = with.find("nothing"); nothing != with.end() && board_.table.find(id)->active()) board_.held[id].nothing = nothing->get<bool>();
-        if (const auto changed = with.value("changed", std::vector<std::uint64_t>{}); !changed.empty())
+        // Of one that is over already more is known than its supervisor saw.
+        if (const auto changed = with.value("changed", std::vector<std::uint64_t>{}); !changed.empty() && board_.table.find(id)->active())
             board_.change(id, [&](Record& r) {
                 for (std::size_t i = 0; i < r.branches.size() && i < changed.size(); ++i) r.branches[i].changed = changed[i];
             });
@@ -1338,7 +1358,9 @@ std::expected<void, std::string> Manager::run(Over& over) {
         // Those that ended long ago are not told of any more, unless something of them waits for a decision.
         const std::scoped_lock held{board_.lock};
         for (const auto& [id, record] : board_.table.all())
-            if (const auto already = record.decided_already()) becomes(id, *already);    // another manager did not come to it
+            // Another manager did not come to it.
+            if (const auto already = record.decided_already()) becomes(id, *already);
+            else if (record.uncounted && record.waits()) later([this, id] { look_at_its_changes(id); });
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
             if (!record.active() && !record.undecided() && !record.undo && !record.going) ended.push_back(id);

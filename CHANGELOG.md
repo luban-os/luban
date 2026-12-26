@@ -57,6 +57,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - The name of an environment is one that a file can have: no `/`, `\` or `:` in it.
 - A bus that stands still holds up no command: that is said within seconds, and another takes its place. No run is taken for lost
   meanwhile, as it was on macOS.
+- What is left on a branch is found out though a service ended at that moment, or the branch was held still: nobody was told of it before,
+  and `luban show` had no number of files.
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 - What a run closes behind it, as Go does with the modules it fetches, goes with the run. Its files stayed in `~/.luban` for ever before.
