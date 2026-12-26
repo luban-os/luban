@@ -45,6 +45,17 @@ const child kWindow{"window", [](Words) {
     return 6;
 }};
 
+// Has windows as often as it can.
+const child kMany{"many", [](Words) {
+    std::vector<std::shared_ptr<osal::client::Surfaces>> all;
+    while (all.size() < 40) {
+        const auto one = osal::client::Surfaces::open();
+        if (!one) return std::println("{} times, and then: {}", all.size(), one.error()), 0;
+        all.push_back(*one);
+    }
+    return 1;
+}};
+
 // Has a person choose, by the name of docs/93 alone, and uses what comes back: it can reach nothing of it by a name.
 const child kPicks{"picks", [](Words a) {
     auto outside = luban::Outside::of_this_run();
@@ -157,6 +168,13 @@ UTest Windows__AreNobodyElses{"Windows.AreNobodyElses", tag{"confined"}, clause{
     // One that has none says so before anything starts, and one that looks for them is told.
     const auto none = me.runs_in("confined", agent("window", {}));
     expect(ne(none.status, 0) && none.out.contains("no windows")) << none.out << none.err;
+}};
+
+// They are held outside of what a run's memory is bound to.
+UTest Windows__AreSoManyAtATime{"Windows.AreSoManyAtATime", clause{"RUN-WINDOWS"}, [] {
+    AtWork<Person> person;
+    const auto     said = person.runs_in("branch-windows", agent("many", {}));
+    expect(eq(said.status, 0) && said.out.contains("16 times") && said.err.contains("which is the most")) << said.out << said.err;
 }};
 
 UTest Windows__AFileIsChosenForAProgramThatAsks{"Windows.AFileIsChosenForAProgramThatAsks", tag{"confined"}, clause{"RUN-WINDOWS"}, [] {

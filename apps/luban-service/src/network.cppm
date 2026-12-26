@@ -119,8 +119,9 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
         auto       to   = host;
         if (with.value("elsewhere", false)) {
             const auto address = Socket::resolve_address(host.c_str());
+            if (address.empty() && proxy.empty()) return refuse(std::format("{} has no address", host));
             if (!address.empty() && own(address)) return refuse(std::format("{} is this computer, which is reached where `connect` names it", host));
-            if (!address.empty() && proxy.empty()) to = written(address);    // what was looked at, and no other of its addresses
+            if (proxy.empty()) to = written(address);    // what was looked at, and no other of its addresses
         }
         const auto far = connected(to, with.value("port", std::uint16_t{0}), proxy);
         if (!far) return refuse(std::format("{} {}", host, far.error()));

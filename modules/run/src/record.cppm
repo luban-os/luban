@@ -158,6 +158,9 @@ inline constexpr std::string_view kOfSystem = "system:";
 // The system that is the root of an environment; empty where it is none.
 std::string system_in(const subos::Environment& environment);
 
+// Whether an environment or a system may be called so: files here have its name too, and a person reads it in one line.
+bool may_be_a_name(std::string_view name);
+
 // Its beginning in at most so many bytes, cut between letters; and in one line, with what says that there is more.
 std::string_view begin_of(std::string_view text, std::size_t most);
 std::string      in_short(std::string_view text, std::size_t most);
@@ -302,6 +305,12 @@ std::string_view begin_of(std::string_view text, std::size_t most) {
     if (text.size() <= most) return text;
     while (most > 0 && (static_cast<unsigned char>(text[most]) & 0xc0) == 0x80) --most;
     return text.substr(0, most);
+}
+
+bool may_be_a_name(std::string_view name) {
+    constexpr std::size_t kLongest = 100;
+    return !name.empty() && name.size() <= kLongest && is_text(name) && !name.starts_with('.') && !name.starts_with('-')
+        && std::ranges::none_of(name, [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '/' || c == '\\' || c == ':'; });
 }
 
 std::string in_short(std::string_view text, std::size_t most) {

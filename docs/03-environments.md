@@ -99,7 +99,8 @@ machine` or `persist` was settled before there were such, nothing starts until i
 
 `proxy = "socks5h://127.0.0.1:1080"` beneath `[has]` names the only way a run reaches hosts: every connection goes through
 that proxy, by the run's own loopback as with `connect`, and there is no other network. `connect` beside it says which hosts;
-without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other.
+without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other; asked for in a
+run without one whose hosts are named, it can name none, for a proxy is an address as well.
 
 ### Windows
 

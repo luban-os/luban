@@ -467,7 +467,11 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
         // One beside whoever asks is not theirs to give variables to: one of them can be a program.
         const bool beside = from && !begun->record.parent;
         const std::scoped_lock held{board_.lock};
-        board_.held[id].variables = beside ? os::env::variables() : with.value("variables", std::vector<std::string>{});
+        auto variables = beside ? os::env::variables() : with.value("variables", std::vector<std::string>{});
+        // Hosts are reached for it as for the one it is asked for in: a proxy is an address, which that one may not name.
+        if (begun->record.parent && asks_for_hosts(board_.table.find(*begun->record.parent)->environment))
+            variables = with_proxies(std::move(variables), board_.held[*begun->record.parent].proxies);
+        board_.held[id].variables = std::move(variables);
     }
     const std::vector<std::string> supervisor {"__supervise", std::to_string(id)};
     std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
@@ -1090,16 +1094,17 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     }
     if (asked == "pick") {
         if (!from) return refused("a file", "is chosen by a person's own programs themselves");
-        const bool in_memory = [&] {
+        const auto environment = [&] {
             const std::scoped_lock held{board_.lock};
-            return std::ranges::contains(board_.table.find(*from)->environment.devices, kVirtualWindows);
+            return board_.table.find(*from)->environment;
         }();
+        const bool in_memory = std::ranges::contains(environment.devices, kVirtualWindows);
         const auto device = in_memory ? kVirtualWindows : kWindows;
-        if (const std::scoped_lock held{board_.lock}; !std::ranges::contains(board_.table.find(*from)->environment.devices, device))
+        if (!std::ranges::contains(environment.devices, device))
             return refused("a file", std::format("is chosen in windows, which run {} has none of", *from), "windows = true, or \"virtual\", in the environment");
         if (const auto yes = judge("device.use", std::format("device/{}", device), true, std::string{device}, "have a person choose a file for it", from); !yes) return std::unexpected(yes.error());
         auto question = with;
-        question["run"] = *from, question["virtual"] = in_memory;
+        question["run"] = *from, question["environment"] = environment.name, question["virtual"] = in_memory;
         return board_.ask_service("windows", "pick", question, {}, &out);
     }
     // Systems, and what they are made of, are changed outside of every run.

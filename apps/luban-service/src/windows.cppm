@@ -36,11 +36,15 @@ namespace link = openhal::link;
 
 constexpr auto kIdle = 5s;
 constexpr auto kChoosing = 30min;
+// What is drawn is held here, and so outside of what a run's own memory is limited to: this many programs of one run, with 64 MiB of
+// pictures each, and as many questions for a file.
+constexpr std::size_t   kPrograms = 16, kQuestions = 16;
+constexpr std::uint64_t kMostPixels = 1u << 24;
 
 // The windows of one program, until it has gone.
 struct Program {
     RunId                                  run { 0 };
-    osal::Headless                         at;
+    osal::Headless                         at { { .most_pixels = kMostPixels } };
     std::map<std::uint32_t, std::uint32_t> numbers;    // of its surfaces, as they are told: each window of a run has one of its own
 };
 
@@ -84,6 +88,8 @@ public:
         one->run = with.value("run", RunId{0});
         {
             const std::scoped_lock held{lock_};
+            if (std::ranges::count(programs_, one->run, &Program::run) >= std::ptrdiff_t{kPrograms})
+                return refused("windows", std::format("are had by {} programs of run {}, which is the most", kPrograms, one->run));
             programs_.push_back(one);
         }
         std::thread([this, one, confined = with.value("confined", std::string{}), end = std::make_shared<link::End>(static_cast<std::uintptr_t>(connection.front().release()))] {
@@ -186,6 +192,8 @@ private:
     Answer wait_for_a_choice(const Json& with, const std::function<bool()>& gone, Handles& out) {
         const auto one = std::make_shared<Asking>(Asking{.run = with.value("run", RunId{0}), .asked = with});
         std::unique_lock held{lock_};
+        if (std::ranges::count(asking_ | std::views::values, one->run, &Asking::run) >= std::ptrdiff_t{kQuestions})
+            return refused("a file", std::format("is asked for {} times by run {}, which is the most", kQuestions, one->run));
         const auto number = ++asks_;
         asking_.emplace(number, one);
         for (const auto until = Clock::now() + kChoosing; !one->answered && !gone() && Clock::now() < until;) changed_.wait_for(held, 200ms);
@@ -194,7 +202,8 @@ private:
         return Json{{"names", one->names}};
     }
 
-    // A provider of this system's desktop has it alone, for this question.
+    // A provider of this system's desktop has it alone, for this question. The person is told first who asks: the rest is the program's
+    // words, and a name it proposes is no place.
     Answer by_the_systems_own(const Json& with, const std::function<bool()>& gone, Handles& out) {
         const auto provider = provider_of("display", home_.person_home);
         if (!provider) return std::unexpected(Problems{provider.error()});
@@ -202,9 +211,12 @@ private:
         const auto to = link::reach("OPENHAL_DISPLAY", "openhal-display", words, *provider).and_then([](link::Provider p) { return openhal::client::Displays::at(std::move(p)); });
         if (!to) return refused("the chooser", to.error());
         const auto what = with.value("what", std::string{"file"});
+        const auto whose = std::format("{}, run {}", with.value("environment", std::string{}), with.value("run", RunId{0}));
+        const auto title = with.value("title", std::string{});
+        const auto name  = with.value("name", std::string{});
         constexpr std::uint64_t kThis = 1;
         (*to)->say(display::Pick{.number = kThis, .display = 0, .what = what == "files" ? display::What::files : what == "directory" ? display::What::directory : what == "save" ? display::What::save : display::What::file,
-                                 .title = with.value("title", std::string{}), .name = with.value("name", std::string{}), .endings = with.value("endings", std::vector<std::string>{})});
+                                 .title = title.empty() ? whose : std::format("{}: {}", whose, in_short(title, 200)), .name = name.substr(name.find_last_of("/\\") + 1), .endings = with.value("endings", std::vector<std::string>{})});
         std::vector<std::string> names;
         for (const auto until = Clock::now() + kChoosing; !gone() && Clock::now() < until;) {
             std::vector<link::Held> handles;

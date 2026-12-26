@@ -103,8 +103,6 @@ std::vector<std::string> domains_of(const std::string& xlings) {
     return out;
 }
 
-bool a_name(const std::string& name) { return !name.empty() && subos::plain_path(name) && !name.contains('/') && !name.starts_with('.'); }
-
 // Nothing for what is no file: whoever reads a pipe that was left there waits for ever.
 std::string text_of(const fs::path& file) {
     std::error_code none;
@@ -130,7 +128,7 @@ fs::path making_of(const fs::path& kept, std::string_view name) { return kept / 
 
 bool not_finished(const fs::path& kept, std::string_view name) {
     std::error_code none;
-    if (!a_name(std::string{name}) || !fs::exists(making_of(kept, name), none)) return false;
+    if (!may_be_a_name(name) || !fs::exists(making_of(kept, name), none)) return false;
     // Whoever makes it holds the lock from before this is written until after it is gone.
     return mcpplibs::os::fs::lock::acquire(kept / (std::string{name} + ".lock"), mcpplibs::os::fs::lock::kind::shared, false).has_value();
 }
@@ -139,7 +137,7 @@ subos::Problem unfinished(std::string_view name) { return {std::format("the syst
 
 bool System::there(const std::string& xlings, const std::string& name) {
     std::error_code none;
-    if (!a_name(name)) return false;
+    if (!may_be_a_name(name)) return false;
     const auto is = [&](const std::string& home) { return fs::is_directory(std::format("{}/subos/{}/rootfs", home, name), none); };
     return is(xlings) || std::ranges::any_of(domains_of(xlings), is);
 }

@@ -131,6 +131,7 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
     else file.say("like", std::format("is `{}`, which is no environment to begin with", out.like), "confined, branch, direct, system, machine");
     auto& e = out.environment;
     e.name  = file.word("name").value_or(std::string{name});
+    if (!may_be_a_name(e.name)) file.say("name", std::format("is `{}`, which is no name", in_short(e.name, 64)), "up to 100 letters, without `/`, `\\` or `:`");
     {
         auto has = file.table("has");
         out.wants = read_wants(has);
@@ -145,7 +146,7 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
             for (const auto name : {"base", "files", "tools", "copies"})
                 if (has.has(name)) has.say(name, "is stated together with `disk`, on which the machine has all its own files", {});
         if (auto base = has.word("base")) {
-            if (base->empty() || !plain_path(*base) || base->contains('/')) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
+            if (!may_be_a_name(*base)) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
             else out.base = std::move(*base);
         }
     }

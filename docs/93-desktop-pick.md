@@ -13,8 +13,8 @@ A program calls `desktop/pick` at its run's door, the name in `LUBAN_OUTSIDE`. T
 | Field | Is | Without it |
 |---|---|---|
 | `what` | `file`, `files`, `directory`, or `save` | `file` |
-| `title` | what the person reads: why it is asked | nothing |
-| `name` | with `save`: the name that is proposed | nothing |
+| `title` | what the person reads: why it is asked. This system's chooser has the environment and the run before it, `tool, run 12: Open a letter` | nothing |
+| `name` | with `save`: the name that is proposed, of which the last part is taken: where it is saved is the person's to say | nothing |
 | `endings` | those the person is shown first, `["txt", "md"]` | all |
 
 ## Answered
@@ -24,7 +24,7 @@ The handle of a file is open for reading, that of `save` for writing, that of a 
 person chose none**, which is no error.
 
 The answer comes when they have chosen, which may be long; a call that is taken back ends the question. One that is not answered
-in 30 minutes is as one where none was chosen.
+in 30 minutes is as one where none was chosen. A run with virtual windows has at most 16 questions open.
 
 An error says why nobody was asked: the environment of the run has no `windows`, or there is no provider of displays here.
 

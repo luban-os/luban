@@ -50,7 +50,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
         --*users;
         return refused(name, std::move(why));
     };
-    // Those in memory are a service's, which has them for as long as the program is there.
+    // Those in memory are a service's, which has them for as long as the program is there, and counts them.
     if (one->name == kVirtualWindows) {
         auto given = board.ask_service("windows", "give", {{"run", id}, {"confined", environment.isolation == subos::Isolation::agreed ? std::string{} : environment.name}}, std::move(connection));
         --*users;

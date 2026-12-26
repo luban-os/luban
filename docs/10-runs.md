@@ -85,7 +85,8 @@ what runs such programs here ([programs of another system](03-environments.md#a-
 
 A run on a branch works on the project as it is at that moment, uncommitted changes included, and the project stays as
 it is. A file luban may not read is left out of the branch, and that is said. When its program has ended luban looks at what changed, which takes its time in a large project: Ctrl-C and
-`luban stop` do not wait for that. The changes wait for a word:
+`luban stop` do not wait for that. Where the computer lost its power meanwhile, files of the last seconds may be short or empty on a branch, also those
+a program had flushed: look at them before they are taken. The changes wait for a word:
 
 - `luban diff <run>` shows them: commits, then files. A link is shown as one, and one that leads out of the project is said.
 - `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what
@@ -173,7 +174,8 @@ luban windows 12 choose letter.txt          # the file it asked for
 `scroll`, `resize`, `copy`, `paste` and `close` are the rest; `--window` says which window, `--button` and `--times` how it is pressed.
 Places are in the window's own units, from its upper left corner, as `luban windows` gives the size. Text comes as from an input
 method, in any script; keys are those of a common keyboard. The clipboard is the run's own. A picture is taken once nothing more is
-drawn for a moment, so `see` after `click` shows what that changed.
+drawn for a moment, so `see` after `click` shows what that changed. The windows are held outside of the run's own memory: 16 programs of
+a run have some at a time, of up to 64 MiB for each.
 
 ## Agents
 

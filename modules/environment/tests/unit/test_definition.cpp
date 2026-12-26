@@ -99,6 +99,17 @@ changes = "drop"
     expect(fatal(!read_definition("a = ", "x").has_value()));
 }};
 
+// Its name is that of files of its own as well, as its disk's.
+UTest Definition__ItsNameIsAName{"Definition.ItsNameIsAName", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    for (const std::string_view name : {"../../etc/x", "a/b", "..", ".x", "-x", "c:x", "a\\\\b", "", "a\\u001b[2Jb", "a\\nb"}) {
+        const auto d = read_definition(std::format("name = \"{}\"\n", name), "x");
+        expect(fatal(!d.has_value())) << name;
+        expect(where(d.error()).front().contains("name")) << name;
+    }
+    expect(!read_definition("", "a/b").has_value() && !read_definition("", std::string(101, 'x')).has_value());
+    for (const std::string_view name : {"box", "my box", "箱子", "a.b", "x-1"}) expect(read_definition(std::format("name = \"{}\"\n", name), "x").has_value()) << name;
+}};
+
 // A disk is of a machine, and all its files are on it.
 UTest Definition__ALinuxMayHaveADisk{"Definition.ALinuxMayHaveADisk", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
     const auto d = read_definition("[has]\nkernel = \"linux\"\ndisk = true\nconnect = \"all\"\n", "linux");

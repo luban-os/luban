@@ -163,10 +163,9 @@ void name_the_file(Problems& wrong, std::string_view file, Problems found) {
     for (auto& p : found) wrong.push_back({std::format("{}: {}", file, p.where), std::move(p.what), std::move(p.help)});
 }
 
-// One file of a person's directory of such files; nothing where there is none. A system named as one, `system:box`, has none: and not
-// every system takes `:` for a part of a file's name.
+// One file of a person's directory of such files; nothing where there is none, as for a system named as one, `system:box`.
 std::expected<std::optional<std::string>, subos::Problem> written(const std::filesystem::path& directory, std::string_view name) {
-    if (!subos::plain_path(name) || name.contains('/') || name.starts_with(kOfSystem)) return std::nullopt;
+    if (!may_be_a_name(name)) return std::nullopt;
     const auto file = directory / (std::string{name} + ".toml");
     const auto text = read_file(file);
     if (!text) return std::unexpected(subos::Problem{file.string(), text.error(), {}});
@@ -292,10 +291,11 @@ public:
         if (!wrong_.empty()) return std::unexpected(std::move(wrong_));
 
         auto& r     = out_.record;
-        // Whoever reaches hosts by one way alone gives no other to what they ask for.
-        if (before_.parent && !before_.parent->proxy.empty()) {
+        // Whoever reaches hosts by luban's word gives what they ask for their own way there, and no other: a proxy is an address as well.
+        if (before_.parent && (!before_.parent->proxy.empty() || asks_for_hosts(before_.parent->environment))) {
             if (r.proxy.empty()) r.proxy = before_.parent->proxy;
-            if (r.proxy != before_.parent->proxy) return std::unexpected(Problems{{"proxy", std::format("is another than that of the environment outside, {}", before_.parent->proxy), {}}});
+            if (r.proxy != before_.parent->proxy)
+                return std::unexpected(Problems{{"proxy", std::format("is another than that of the environment outside, {}", before_.parent->proxy.empty() ? "which names none" : before_.parent->proxy), "without `proxy`: hosts are reached as outside"}});
         }
         r.id        = before_.id;
         r.parent    = before_.parent ? std::optional{before_.parent->id} : std::nullopt;
