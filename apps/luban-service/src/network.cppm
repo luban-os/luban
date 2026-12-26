@@ -109,7 +109,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t kAll = 128;    // the sockets a program has with openkal-musl, until 0.32.2
+    static constexpr std::size_t kAll = 128;    // the sockets an image has, until its C library is of openkal-musl 0.32.2
     std::mutex                   lock_;
     std::map<RunId, std::size_t> of_;
     std::size_t                  all_ { 0 };

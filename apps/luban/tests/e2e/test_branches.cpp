@@ -688,7 +688,7 @@ UTest Branch__AProgramOfTheProjectStartsOnIt{"Branch.AProgramOfTheProjectStartsO
     if (const auto command = luban_command(); command.size() == 2 && os::env::system().value_or("") == "linux") {    // elsewhere the branch has its own name
         const auto version = os::process::run({.program = command.front(), .args = {"--version"}});
         const auto first = version ? version->out.substr(0, version->out.find_first_of("\r\n")) : std::string{};
-        if (std::ranges::contains(Words{"okrun 0.10.0", "okrun 0.10.1", "okrun 0.10.2"}, first)) skip("this loader looks for an image where it lies, and not where it is shown: okrun 0.10.3 does");
+        if (std::ranges::contains(Words{"okrun 0.10.0", "okrun 0.10.1", "okrun 0.10.2", "okrun 0.10.3"}, first)) skip("this loader looks for an image where it lies, and not where it is shown: okrun 0.10.4 does");
     }
     words.front() = "./built.oke";
     words.insert_range(words.begin(), Words{"run", "--branch", "--"});
