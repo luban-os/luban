@@ -219,8 +219,11 @@ UTest Machine__AHostIsReachedByItsNameFromIt{"Machine.AHostIsReachedByItsNameFro
 // An ok image is a program there like any other: also for one that knows nothing of images.
 UTest Machine__AShellStartsAnImage{"Machine.AShellStartsAnImage", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-RUNNER"}, [] {
     const Anywhere me;
-    const auto     image = agent("exit", {"7"});
+    auto           image = agent("exit", {"7"});
     if (!image.front().ends_with(".oke")) skip("these cases are no image here");
+    if (os::env::system().value_or("") != "linux") skip("a machine finds this system's shell where this system is a Linux");
+    fs::copy_file(image.front(), me.project / "tool.oke");
+    image.front() = "./tool.oke";
     Words words {"/bin/sh", "-c", "\"$@\"; echo it ended with $?", "sh"};
     words.append_range(image);
     const auto said = me.there(std::move(words));
