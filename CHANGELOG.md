@@ -47,6 +47,9 @@ What a person who has luban finds changed, the newest first. A release has the s
 - A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those. When a run
   on a branch ends, only what it changed is looked at, where the system tells (Linux).
 - A file that takes the place of another when a run is taken is read and written by whoever could use that one (Linux, macOS, Windows).
+- After an upgrade the services are those of the new luban from its first command on, and what runs goes on. The older ones answered
+  until nothing was asked of them.
+- What a project holds that is an ok image starts on a branch of it: `luban run --branch -- ./tool.oke` (Linux).
 - A project that an editor or `git gc` is writing is waited for, up to ten seconds, where a run on a branch was refused.
 - A run asked for in one whose hosts are named reaches them as that one does: its variables and its environment name no other proxy.
 - A run has as many connections to hosts at a time as are left for others, and waits for at most 256 answers of luban's: one that

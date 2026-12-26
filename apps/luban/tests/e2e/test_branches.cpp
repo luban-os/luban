@@ -678,6 +678,27 @@ UTest Branch__AProjectThatIsBeingWrittenIsWaitedFor{"Branch.AProjectThatIsBeingW
     expect(std::ranges::contains(changed(luban, run), "added made"));
 }};
 
+// What was built in a project is tried on a branch of it: it is found where the branch is shown.
+UTest Branch__AProgramOfTheProjectStartsOnIt{"Branch.AProgramOfTheProjectStartsOnIt", tag{"branch"}, clause{"RUN-BRANCH"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    auto words = agent("does", {"write", "made", "new\n", ";", "where"});
+    const auto built = p.at / "built.oke";
+    fs::copy_file(words.front(), built);
+    if (const auto loader = os::env::loader()) {
+        const auto version = os::process::run({.program = loader->string(), .args = {"--version"}});
+        const auto first = version ? version->out.substr(0, version->out.find_first_of("\r\n")) : std::string{};
+        if (std::ranges::contains(Words{"okrun 0.10.0", "okrun 0.10.1", "okrun 0.10.2"}, first)) skip("this loader looks for an image where it lies, and not where it is shown: okrun 0.10.3 does");
+    }
+    words.front() = "./built.oke";
+    words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd  = p.at;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->out + done->err : "it was not started");
+    expect(eq(changed(luban, luban.runs(true).rbegin()->first), Words{"added made"}) && !fs::exists(p.at / "made"));
+}};
+
 // Ended anywhere, asking again does the rest: of whoever keeps the versions, and of the command itself.
 UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
     const Luban luban;

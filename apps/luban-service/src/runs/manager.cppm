@@ -36,6 +36,7 @@ import luban.home.programs;
 import luban.provision.proxy;
 import luban.run.record;
 import luban.home.services;
+import luban.home.version;
 import luban.environment.contents;
 import luban.run.table;
 import luban.ipc.terminal;
@@ -1070,7 +1071,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         const std::scoped_lock held{board_.lock};
         if (!board_.table.find(*from)) return refused(std::format("run {}", *from), "is not there");
     }
-    if (asked == "hello") return Json{{"protocol", kProtocol}};
+    if (asked == "hello") return Json{{"protocol", kProtocol}, {"version", kVersion}};
     if (const auto* ask = ask_of(asked); ask && ask->service != "runs") return hand_on(*ask, with, from);
     if (std::ranges::contains(of_all, asked)) return of_the_system(asked, with, from, call, later);
     if (std::ranges::contains(of_services_, asked)) return of_services(asked, with, from);

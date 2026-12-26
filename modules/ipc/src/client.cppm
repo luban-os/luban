@@ -13,7 +13,8 @@ export import luban.xbus.node;
 
 export namespace luban {
 
-// The questions and their answers change together with this number: services with a smaller one are replaced.
+// Services of an older luban than the command that asks are replaced, as after an upgrade. Those of a newer one answer an older
+// command for as long as this number is the same: it changes where a question or an answer is no longer what it was.
 inline constexpr int kProtocol = 1;
 // What a manager says once it answers: whoever holds a run tells it of that.
 inline constexpr std::string_view kAnother = "runs/another";
@@ -135,6 +136,7 @@ module :private;
 import luban.home.finding;
 import luban.home.programs;
 import luban.home.services;
+import luban.home.version;
 import luban.xbus.raw;
 import openbus;
 import mcpplibs.os.env;
@@ -378,7 +380,7 @@ std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOp
     const int protocol = hello->value("protocol", 0);
     if (protocol > kProtocol)
         return refused("the manager", "is of a newer luban than this one", "start the newer one, or end every run and try again");
-    if (protocol < kProtocol) {
+    if (protocol < kProtocol || is_before(hello->value("version", std::string{}), kVersion)) {
         // What runs goes on without them; the next ones find it.
         static_cast<void>(out.node_->call("init/leave", "{}", 10s));
         for (const auto until = Clock::now() + kPatience; xbus::RawConnection::connect(name_in(home.bus())) && Clock::now() < until;) std::this_thread::sleep_for(10ms);
