@@ -506,7 +506,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             ending = std::thread([&, ask_to_end]() mutable {
                 static_cast<void>(ask_to_end());
                 std::unique_lock held{lock};
-                if (!changed.wait_for(held, kGrace, [&] { return ended; })) static_cast<void>(unit->stop());
+                if (!changed.wait_for(held, record.disk ? kOntoADisk : kGrace, [&] { return ended; })) static_cast<void>(unit->stop());
             });
         }};
         return unit->wait();

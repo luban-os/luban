@@ -2,7 +2,7 @@
 // outside is the machine's control port, which carries one connection of the bus. It keeps a bus of its own as well,
 // which the programs inside reach and which refuses what cannot be asked from there yet. It starts the programs the
 // supervisor asks for, with their streams as streams of the bus and a terminal made here for one who is at a terminal, and
-// the machine ends with it.
+// the machine ends with it. In a machine that has a disk they are programs of a Linux of its own (luban.init.disk).
 export module luban.init.machine;
 
 import std;
@@ -19,6 +19,7 @@ module :private;
 
 import luban.ipc.client;
 import luban.ipc.protocol;
+import luban.init.disk;
 import luban.init.system;
 import luban.runner.format;
 import luban.ipc.wire;
@@ -124,28 +125,32 @@ public:
 
     // In a system its programs are its user's, who has a home there.
     void in_system(User user) { user_ = std::move(user); }
+    // On a disk of the machine's own as well, whose luban is no part of this run.
+    void on_a_disk(User user) { user_ = std::move(user), disk_ = true; }
 
     // `number` is the supervisor's, which names the program's streams by it. A program that does not start is answered
     // `{"not_started", "found"}`.
     Answer start(const Json& with) {
         const auto number = with.value("number", std::uint64_t{0});
-        const auto words  = with.value("arguments", std::vector<std::string>{});
-        const auto path   = with.value("path", std::string{});
+        auto       words  = with.value("arguments", std::vector<std::string>{});
+        auto       path   = with.value("path", std::string{});
         auto       work   = with.value("work", std::string{});
         if (user_ && work == "/") work = user_->home;    // nothing is meant by the root
         std::vector<std::string> variables;
         {
             const std::scoped_lock held{lock_};
-            // The first says what all of them are told.
+            // The first says what all of them are told; on a disk each says it for itself.
             if (with.contains("variables")) {
                 told_ = with["variables"].get<std::vector<std::string>>();
                 std::erase_if(told_, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
-                told_.push_back(std::format("{}={}", kOutside, dir_.string()));
+                if (disk_) told_.push_back("PATH=" + finds_on_the_disk(*user_));
+                else told_.push_back(std::format("{}={}", kOutside, dir_.string()));
                 told_.append_range(beside_);
                 if (user_) told_ = as_user(*user_, work, std::move(told_));
             }
             variables = told_;
         }
+        if (disk_) std::tie(path, words) = on_the_disk(*user_, path, std::move(words));
         auto one = std::make_shared<One>();
         if (const auto terminal = with.find("terminal"); terminal != with.end())
             return on_a_terminal(number, one, path, words, work, variables, terminal->value("columns", 80), terminal->value("rows", 24));
@@ -295,6 +300,7 @@ private:
     std::shared_ptr<xbus::Node>                   up_, here_;
     fs::path                                      dir_;
     std::optional<User>                           user_;
+    bool                                          disk_ { false };
     std::vector<std::string>                      beside_;
     std::mutex                                    lock_;
     std::condition_variable                       changed_;
@@ -324,7 +330,7 @@ void refuse_inside(xbus::Node& node) {
 int within(std::vector<std::string> words) {
     const auto brought = brought_in(words.empty() ? "" : words.front());
     const auto is      = [&](std::string_view word) { return std::ranges::contains(brought, word); };
-    const bool system = is(kSystemWord);
+    const bool system = is(kSystemWord), disk = is(kDiskWord);
     const fs::path dir {kWithinDirectory};
     std::error_code ignored;
     fs::create_directories(dir, ignored);
@@ -359,6 +365,7 @@ int within(std::vector<std::string> words) {
             return Changed{13, "the packages of a system are changed from outside of a machine", "exit, and xlings install in a run of it that has no `kernel`"};
         }));
     }
+    if (disk) programs.on_a_disk(user_here());
     offer(**up, kWithinStart, [](const Json& with) { return programs.start(with); });
     offer(**up, kWithinWait, [](const Json& with) { return programs.wait(with.value("number", std::uint64_t{0})); });
     offer(**up, kWithinStop, [](const Json& with) { return programs.stop(with.value("number", std::uint64_t{0})); });

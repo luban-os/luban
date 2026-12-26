@@ -113,6 +113,7 @@ struct Record {
     std::vector<std::string> keys;         // variables that hold a key and are passed all the same
     std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
     bool                     root { false };    // its programs are root in the machine it has, where its files stay the person's
+    bool                     disk { false };    // its machine has a disk for its files, by the environment's name (Home::disks)
     std::string              tools;        // where its environment's tools are started by their names; empty where it names none
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
     std::map<std::string, std::string> elsewhere;
@@ -141,6 +142,9 @@ struct Record {
     // Changes the state, and says whether that may happen to it now.
     bool happen(Happened what);
 };
+
+// What a machine that has a disk is given to end once it was asked to: what its programs wrote goes there first.
+inline constexpr std::chrono::milliseconds kOntoADisk = std::chrono::minutes{2};
 
 // Whether luban makes each connection to a host for its programs: where hosts are named, and in a machine, which has no
 // network of this system's.
@@ -506,6 +510,7 @@ Json to_json(const Record& r) {
     if (!r.keys.empty()) out["keys"] = r.keys;
     if (!r.proxy.empty()) out["proxy"] = r.proxy;
     if (r.root) out["root"] = true;
+    if (r.disk) out["disk"] = true;
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
@@ -562,6 +567,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("keys", out.keys);
     r.take("proxy", out.proxy);
     r.take("root", out.root);
+    r.take("disk", out.disk);
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);

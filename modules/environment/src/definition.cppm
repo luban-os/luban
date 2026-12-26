@@ -36,6 +36,8 @@ struct Definition {
     std::string        base { kBaseHost };
     std::string        like;                  // the preset it begins with
     bool               root { false };        // its programs are root, on the kernel of their own
+    // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
+    bool               disk { false };
 
     // The system it is laid over, where it is one.
     std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
@@ -133,6 +135,11 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         static constexpr std::string_view users[] = {"person", "root"};
         out.root = has.one_of("user", users) == 1u;
         if (out.root && e.kernel == Kernel::outer) has.say("user", "is `root`, which a run is on no kernel but its own", "kernel = \"linux\"");
+        out.disk = has.yes("disk").value_or(false);
+        if (out.disk && e.kernel == Kernel::outer) has.say("disk", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
+        if (out.disk)
+            for (const auto name : {"base", "files", "tools", "copies"})
+                if (has.has(name)) has.say(name, "is stated together with `disk`, on which the machine has all its own files", {});
         if (auto base = has.word("base")) {
             if (base->empty() || !plain_path(*base) || base->contains('/')) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
             else out.base = std::move(*base);
@@ -183,6 +190,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     say("has the tools", w.tools);
     say("has the devices", w.devices);
     if (d.root) say("is", {"root in its machine"});
+    if (d.disk) say("is in", {"the Linux on its disk, with whoever else works there"});
     return out;
 }
 

@@ -22,6 +22,7 @@ struct Typed {
     std::optional<std::string> value(std::string_view name) const;
     bool                       json() const { return has("--json"); }
     std::string_view           verb() const;    // which verb it is, `system.new`
+    std::vector<std::string>   again() const;   // the words again, options before the rest
 };
 // The words after the program's name, or why they do not read and of which command. Options stand before the word where
 // a program begins, and anywhere where none does.
@@ -208,6 +209,15 @@ std::optional<std::string> Typed::value(std::string_view name) const {
     return std::nullopt;
 }
 
+std::vector<std::string> Typed::again() const {
+    std::vector<std::string> out {command};
+    for (const auto& [option, value] : options) {
+        out.push_back(option);
+        if (!value.empty()) out.push_back(value);
+    }
+    out.append_range(words);
+    return out;
+}
 std::string_view Typed::verb() const {
     const auto it = all().verbs.find(command);
     return it == all().verbs.end() ? std::string_view{} : std::string_view{it->second};

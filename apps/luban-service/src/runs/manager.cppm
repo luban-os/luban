@@ -662,6 +662,7 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
             if (r->state == State::paused) still.insert(one);
             if (r->state == State::lost) lost.insert(one);
             family.push_back(one);
+            if (r->disk && grace > 0ms) grace = std::max(grace, kOntoADisk);
             board_.change(one, [](Record& r) { r.happen(Happened::stop_asked); r.stopped = true; });
             board_.note(luban::journal::Kind::Lifecycle, "stopping", *r);
         }

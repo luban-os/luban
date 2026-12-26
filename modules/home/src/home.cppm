@@ -48,12 +48,14 @@ struct Home {
     std::filesystem::path runners() const { return root / "runners"; }
     // What luban knows of the systems of this person's beside their files: what was agreed to, which edition each generation was made from.
     std::filesystem::path systems() const { return root / "systems"; }
+    // The disks of the environments that have one (`disk = true`), each by the environment's name.
+    std::filesystem::path disks() const { return root / "disks"; }
     // While it is there, the service of that name has something to see to, and is started with the others.
     std::filesystem::path stays(std::string_view service) const { return bus() / (std::string{service} + ".stays"); }
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 20> kInHome {"agents", "authority.json", "bus", "empty", "environments", "journal.ndjson", "log", "may.toml", "memory.json", "notices.json",
+inline constexpr std::array<std::string_view, 21> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "log", "may.toml", "memory.json", "notices.json",
                                                           "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "systems", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one

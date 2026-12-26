@@ -16,6 +16,7 @@ module :private;
 
 import luban.image;
 import luban.cli.output;
+import luban.cli.shared_linux;
 import luban.cli.systems;
 import luban.cli.telling;
 import luban.ipc.client;
@@ -117,7 +118,11 @@ private:
         if (const auto done = permit({partial}, "600"); !done) return not_done(partial, done.error());
         const auto written = write_portable(systems_, name, partial, std::ref(telling_), os::interrupt::token());
         if (!written) return std::unexpected(written.error());
-        if (const auto put = os::fs::rename(partial, to, false); !put) return not_done(to, put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
+        auto put = os::fs::rename(partial, to, false);
+        // A volume that has no such renaming, as one shared with a machine: nothing is there a moment before.
+        std::error_code none;
+        if (!put && put.error().code == os::errc::not_supported && !fs::exists(fs::symlink_status(to, none))) put = os::fs::rename(partial, to, true);
+        if (!put) return not_done(to, put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
         unfinished.at.clear();
         return written->files;
     }
@@ -248,6 +253,13 @@ std::optional<int> of_the_images(const Typed& t) {
     if (Outside::of_this_run()) return refuse("nothing was done", {{std::format("luban {}", t.command), "names files of your owner's computer, and is not done for a run", "your owner gives it, outside of every run"}}, t.json());
     const auto home = Home::of_this_person();
     if (!home) return refuse("nothing was done", {{"luban's directory", home.error(), {}}}, t.json());
+    // A drive is this computer's, and so is an image that is written to one.
+    if (systems_are_elsewhere() && t.verb() != "system.write") {
+        const auto words = t.again();
+        Files      files {words.size() - (t.verb() == "system.export" ? 1 : t.words.size())};
+        if (const auto kernel = std::ranges::find(words, "--kernel"); kernel != words.end()) files.push_back(static_cast<std::size_t>(kernel - words.begin()) + 1);
+        if (const auto status = in_their_linux(*home, words, t.verb() == "system.import" ? Needs::nothing : Needs::systems, t.json(), files)) return *status;
+    }
     return Command{t, *home}.run();
 }
 

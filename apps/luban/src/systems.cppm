@@ -1,5 +1,6 @@
 // luban.cli.systems: the commands of the systems a person has. Outside of every run they are done here; inside one they are asked of
 // the luban outside, which judges them and starts this program there again (`luban __systems`), with the streams of whoever asked.
+// Where this system is no Linux they are done in the Linux the systems are in (luban.cli.shared_linux).
 export module luban.cli.systems;
 
 import std;
@@ -28,6 +29,7 @@ import luban.home;
 import luban.home.programs;
 import luban.home.version;
 import luban.cli.output;
+import luban.cli.shared_linux;
 import luban.cli.telling;
 import luban.ipc.client;
 import luban.ipc.streams;
@@ -226,10 +228,11 @@ private:
 
     int here() const {
         const auto version = systems_.xlings().version();
-        const auto can     = Systems::can_be_made();
-        const auto names   = systems_.names();
+        const bool elsewhere = systems_are_elsewhere();
+        const auto can       = elsewhere ? can_have_them(home_) : Systems::can_be_made().transform_error([](const subos::Problem& p) { return Problems{p}; });
+        const auto names     = systems_.names();
         if (t_.json()) return give(Json{{"luban", kVersion}, {"xlings", version}, {"xlings_at", systems_.xlings().program()}, {"can_make", can.has_value()}, {"systems", names}});
-        table({{"luban", std::string{kVersion}}, {"xlings", version.empty() ? "is not here" : version}, {"systems", names.empty() ? "none" : joined(names)}, {"makes systems", can ? "yes" : "no: " + can.error().help}});
+        table({{"luban", std::string{kVersion}}, {"xlings", version.empty() ? "is not here" : version}, {"systems", elsewhere ? "in a Linux of their own: luban ls" : names.empty() ? "none" : joined(names)}, {"makes systems", can ? "yes" : "no: " + (elsewhere ? line_of(can.error().front()) : can.error().front().help)}});
         return 0;
     }
 
@@ -373,6 +376,11 @@ private:
 int done_here(const Typed& t, For whom) {
     const auto home = Home::of_this_person();
     if (!home) return refuse("nothing was done", {{"luban's directory", home.error(), {}}}, t.json());
+    if (systems_are_elsewhere() && (t.command != "status" || !t.words.empty())) {
+        auto words = t.again();
+        if (whom != For::person) words.insert_range(words.begin(), std::vector<std::string>{"__systems", std::string{t.verb()}, t.words.empty() ? std::string{} : t.words.front(), std::string{kFor[static_cast<std::size_t>(whom)]}});
+        if (const auto status = in_their_linux(*home, std::move(words), t.command == "new" ? Needs::nothing : Needs::systems, t.json())) return *status;
+    }
     return Command{t, *home, whom}.run();
 }
 
@@ -380,17 +388,6 @@ int done_here(const Typed& t, For whom) {
 std::string asked_as(std::string_view verb) {
     std::string out {verb};
     std::ranges::replace(out, '.', '-');
-    return out;
-}
-
-// The words again, options before the rest.
-std::vector<std::string> words_of(const Typed& t) {
-    std::vector<std::string> out {t.command};
-    for (const auto& [option, value] : t.options) {
-        out.push_back(option);
-        if (!value.empty()) out.push_back(value);
-    }
-    out.append_range(t.words);
     return out;
 }
 
@@ -415,7 +412,7 @@ std::optional<int> of_the_systems(const Typed& t) {
     if (!*outside) return refuse("nothing was done", outside->error(), t.json());
     const auto name = t.words.empty() || verb == "system.list" || verb == "system.search" ? std::string{} : t.words.front();
     Lent       streams;
-    const auto said = (*outside)->ask(asked_as(verb), {{"name", name}, {"words", words_of(t)}}, streams.handles(), nullptr, kLong);
+    const auto said = (*outside)->ask(asked_as(verb), {{"name", name}, {"words", t.again()}}, streams.handles(), nullptr, kLong);
     streams.over();
     if (!said) return refuse("nothing was done", said.error(), t.json());
     return said->value("status", kFailed);

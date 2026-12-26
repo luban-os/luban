@@ -15,6 +15,7 @@ module :private;
 
 import luban.ipc.client;
 import luban.cli.attach;
+import luban.cli.beside;
 import luban.environment.choice;
 import luban.environment.request;
 import luban.provision.explained;
@@ -32,7 +33,7 @@ import luban.run.record;
 import luban.cli.system;
 import luban.cli.changes;
 import luban.cli.git_there;
-import luban.cli.native;
+import luban.cli.shared_linux;
 import luban.cli.packages;
 import luban.cli.setup;
 import luban.cli.images;
@@ -245,7 +246,6 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     const auto shown  = manager.ask("show", {{"run", *run}});
     const auto record = shown ? read_record(*shown) : std::unexpected(std::string{});
     if (!record || !record->active() || record->environment.isolation == subos::Isolation::agreed) return std::nullopt;
-    const auto at = [&](std::string_view name) { return std::format("run/{}/{}", *run, name); };
     const auto direct = started_through(w.request.through, w.request.path, w.request.arguments);
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
     // In a system a program is that system's, which is found by its name there; and a directory it does not have is none to start in.
@@ -253,66 +253,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
         if (!direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
         if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = "";
     }
-    // A program in a machine has its streams carried to it: at a terminal it is given one of its own there, and what is
-    // typed goes to it as it is.
-    const bool in_a_machine = record->environment.kernel != subos::Kernel::outer;
-    auto size = in_a_machine && os::terminal::interactive(os::terminal::stream::in) && os::terminal::interactive(os::terminal::stream::out)
-                    ? os::terminal::size()
-                    : std::nullopt;
-    std::optional<Passing> passing;
-    if (size) {
-        with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
-        if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
-    }
-    Lent streams {{.piped = in_a_machine}};
-    // The terminal is as it was before anything is said there.
-    const auto gives = [&](std::string_view what, const Problems& why, int status) {
-        streams.over();
-        passing.reset();
-        return refuse(what, why, json), status;
-    };
-    auto&      node = *manager.node();
-    const auto what = with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    const auto ask_it = [&] { return node.call_with(at(kInsideStart), what, streams.handles(), std::chrono::seconds{30}); };
-    auto said = ask_it();
-    // The luban there answers a moment after its run has begun.
-    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{5}; !said && said.error().code == openbus::ErrorCode::not_found && std::chrono::steady_clock::now() < until; said = ask_it()) {
-        const auto now = manager.ask("show", {{"run", *run}});
-        if (!now || now->value("state", std::string{}) == name_of(State::ended)) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds{20});
-    }
-    if (!said) return gives("nothing was started", {{std::format("run {}", *run), "has no luban in its environment that answers", {}}}, kFailed);
-    const auto started = joined(*said, nullptr);
-    if (!started) return gives("nothing was started", started.error(), kNotStarted);
-    const auto which = started->dump();
-    std::jthread asking;
-    const std::stop_callback ask {os::interrupt::token(), [&] { asking = std::jthread([&] { static_cast<void>(node.call(at(kInsideAsk), which)); }); }};
-    std::jthread resizing;
-    if (size)
-        resizing = std::jthread([&, number = started->value("number", std::uint64_t{0})](std::stop_token over) {
-            while (!over.stop_requested()) {
-                std::this_thread::sleep_for(std::chrono::milliseconds{100});
-                const auto now = os::terminal::size();
-                if (!now || (now->columns == size->columns && now->rows == size->rows)) continue;
-                size = now;
-                static_cast<void>(node.call(at(kInsideResize), Json{{"number", number}, {"columns", now->columns}, {"rows", now->rows}}.dump()));
-            }
-        });
-    const auto went = [&] { return gives("the program was ended", {{std::format("run {}", *run), "has ended, and what was started beside its program with it", {}}}, kWentWithTheRun); };
-    for (;;) {
-        auto told = node.call_with(at(kInsideWait), which, {}, std::chrono::seconds{30});
-        if (!told) {
-            // The run has ended, or whoever carries this between the two has, and comes again.
-            const auto now = manager.ask("show", {{"run", *run}});
-            if (!now || now->value("state", std::string{}) == name_of(State::ended)) return went();
-            std::this_thread::sleep_for(std::chrono::milliseconds{100});
-            continue;
-        }
-        const auto ended = joined(*told, nullptr);
-        if (!ended) return gives("how it ended is not known", ended.error(), kFailed);
-        if (ended->contains("status")) return streams.over(), (*ended)["status"].get<int>();
-        if (ended->contains("went")) return went();
-    }
+    return start_beside(manager, *record, std::move(with), json);
 }
 
 int run(const Typed& t);
@@ -339,7 +280,13 @@ void greet(const Home& home, const Record& record) {
                  record.environment.changes == subos::Changes::keep ? "" : ", for this time only");
 }
 
+// Whether a run is asked for in an environment and nothing else is said of it.
+bool only_in(const Typed& t) { return std::ranges::all_of(t.options, [](const auto& o) { return o.first == "--in" || o.first == "--json"; }); }
+
 int run(const Typed& t) {
+    if (const auto in = t.value("--in"); in && only_in(t) && !t.words.empty() && !Outside::of_this_run())
+        if (const auto home = Home::of_this_person())
+            if (const auto status = run_on_its_disk(*home, *in, t.words, t.json())) return *status;
     const auto w = wanted(t);
     if (!w) return w.error();
     if (auto outside = Outside::of_this_run()) {
@@ -541,7 +488,13 @@ int act(const Typed& t) {
 int prepare(const Typed& t) {
     if (t.has("--check")) return say_abilities() ? 0 : 1;
     if (const int status = prepare_for_runs(); status != 0) return status;
-    if (const auto status = handed_on("setup", true, t.has("--yes") ? std::vector<std::string>{"setup", "-y"} : std::vector<std::string>{"setup"})) return *status;
+    if (systems_are_elsewhere()) {
+        const auto home = Home::of_this_person();
+        const auto can  = home ? can_have_them(*home) : std::unexpected(Problems{{"luban's directory", home.error(), {}}});
+        std::println("\nSystems (luban new): {}", can ? "in a Linux of their own, which is prepared when the first is made" : "not here yet");
+        for (const auto& p : can ? Problems{} : can.error()) std::println("  {}", line_of(p));
+        return can ? 0 : 1;
+    }
     // Systems are made by xlings, in an environment of its own, which it prepares itself.
     const auto home   = Home::of_this_person();
     const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
@@ -607,6 +560,17 @@ std::vector<std::string> in_a_system(std::span<const std::string> rest) {
     return words;
 }
 
+// Such a command where the systems are in a Linux of their own; nothing where it is answered as well here.
+std::optional<int> in_their_own(const std::vector<std::string>& rest) {
+    const auto home = Home::of_this_person();
+    const bool json = std::ranges::contains(rest | std::views::take_while([](const auto& w) { return w != "--"; }), "--json");
+    if (!home || Outside::of_this_run()) return std::nullopt;
+    if (rest.front() == "stop")
+        if (const auto name = std::ranges::find_if(rest.begin() + 1, rest.end(), [](const auto& w) { return !w.starts_with('-'); }); name != rest.end())
+            if (const auto status = stop_on_its_disk(*home, *name, std::ranges::contains(rest, "--now"), json)) return status;
+    return systems_are_elsewhere() ? in_their_linux(*home, rest, rest.front() == "stop" ? Needs::it_runs : Needs::systems, json) : std::nullopt;
+}
+
 // `luban stop <name>`: every run there, with all it asked for.
 int stop_in(std::span<const std::string> rest) {
     const auto name = std::ranges::find_if(rest.subspan(1), [](const auto& w) { return !w.starts_with('-'); });
@@ -667,7 +631,6 @@ int luban(std::vector<std::string> words) {
     }
     const auto name = words[at];
     const bool help_asked = std::ranges::contains(words | std::views::take_while([](const auto& w) { return w != "--"; }), "--help");
-    if (const auto status = handed_on(name, !help_asked && of_a_system(name, std::span{words}.subspan(at + 1)), words)) return *status;
     // Of a word before the command that is not looked at nobody would know.
     if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
         return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
@@ -676,6 +639,7 @@ int luban(std::vector<std::string> words) {
     const bool of_one = is_command(name) && !help_asked && of_a_system(name, std::span{rest}.subspan(1));
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
     if (of_one) {
+        if (const auto status = in_their_own(rest)) return *status;
         if (name == "stop") return stop_in(rest);
         rest = in_a_system(rest);
     }

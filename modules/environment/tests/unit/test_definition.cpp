@@ -99,6 +99,20 @@ changes = "drop"
     expect(fatal(!read_definition("a = ", "x").has_value()));
 }};
 
+// A disk is of a machine, and all its files are on it.
+UTest Definition__ALinuxMayHaveADisk{"Definition.ALinuxMayHaveADisk", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    const auto d = read_definition("[has]\nkernel = \"linux\"\ndisk = true\nconnect = \"all\"\n", "linux");
+    expect(fatal(d.has_value()));
+    expect(d->disk && !d->system() && std::ranges::contains(beyond(*d) | std::views::keys, "is in"));
+    expect(!read_definition("[has]\nkernel = \"linux\"\n", "l")->disk);
+    const auto none = read_definition("[has]\ndisk = true\n", "x");
+    expect(fatal(!none.has_value()));
+    expect(where(none.error()).front().contains("disk"));
+    const auto more = read_definition("[has]\nkernel = \"linux\"\ndisk = true\nbase = \"none\"\ntools = [\"git\"]\n[[has.files]]\nat = \"~\"\n", "x");
+    expect(fatal(!more.has_value()));
+    expect(eq(more.error().size(), 3uz));
+}};
+
 UTest Definition__NeedsAddUp{"Definition.NeedsAddUp", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
     Wants to {.places = {{.at = "/a", .write = true}}, .hosts = {"x"}, .tools = {"t"}};
     add(to, {.places = {{.at = "/a"}, {.at = "/b"}}, .hosts = {"x", "y"}, .every_host = true, .tools = {"t"}, .copies = {"~/c"}});

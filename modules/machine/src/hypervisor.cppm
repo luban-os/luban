@@ -12,12 +12,14 @@ struct Share {
     std::string tag;
     bool        write { false };
     kal_handle  directory {};
+    bool        several { false };    // it has no directory itself: each in it is given while the machine runs (`give`)
 };
 
 // What a machine is made of. The handles stay the caller's.
 struct Machinery {
     kal_handle         kernel {}, files {}, processors {};    // two files, and a connection to a processors' provider
     std::vector<Share> shares;
+    std::optional<kal_handle> disk;    // a file in the form of qcow2, which the machine writes
     std::uint64_t      memory { 0 };
     std::uint32_t      cpus { 1 };
     std::string        command_line;
@@ -54,6 +56,8 @@ public:
     std::expected<void, std::string> start(const Machinery& made_of);
     // To the guest's control port, waiting for room; false where the machine is gone.
     bool tell(std::string_view bytes);
+    // A directory for a share that has several, by a name of its own there. The handle stays the caller's.
+    std::expected<void, std::string> give(const std::string& share, const std::string& name, kal_handle directory);
     std::expected<void, std::string> pause();    // when it returns, no processor of the guest runs
     std::expected<void, std::string> resume();
     bool        over() const;
@@ -304,8 +308,12 @@ std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
     body.add("initial-files", "1").add("owner", m.owner).add("provider", "1");
     std::vector<kal_handle> handles {m.kernel, m.files};
     for (const auto& share : m.shares) {
-        body.add("share", share.write ? share.tag : share.tag + ":ro");
-        handles.push_back(share.directory);
+        body.add("share", share.several ? share.tag + ":several" : share.write ? share.tag : share.tag + ":ro");
+        if (!share.several) handles.push_back(share.directory);
+    }
+    if (m.disk) {
+        body.add("disks", "rw:qcow2");
+        handles.push_back(*m.disk);
     }
     handles.push_back(m.processors);
     if (m.card) {
@@ -314,6 +322,12 @@ std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
     }
     if (m.network) body.add("network", "1");
     return s.call("machine/start", body, handles);
+}
+
+std::expected<void, std::string> Hypervisor::give(const std::string& share, const std::string& name, kal_handle directory) {
+    Fields body;
+    body.add("share", share).add("name", name);
+    return state_->call("machine/give", body, std::span{&directory, 1});
 }
 
 bool Hypervisor::tell(std::string_view bytes) {

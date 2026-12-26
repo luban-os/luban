@@ -232,6 +232,8 @@ public:
             // In a system, packages are asked for at a socket in `/run`, which the two have alike, and the one who hears
             // there asks with the other's rights: this one has a place of its own there, where its own first program hears.
             if (!system_in(owner->environment).empty()) out_.record.environment.places.push_back({.at = "/run/xlings", .from = std::string{kLubans} + "broker", .write = true});
+            // What is started where a disk has all files is found there, and by whoever is there already.
+            if (owner->disk) wrong_.push_back({"in", std::format("is run {}, whose machine has its own files: what is started there is started beside its program", owner->id), "without --detach, --branch, --agent and --as"});
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
             out_.record.root   = owner->root;
@@ -391,6 +393,7 @@ private:
         auto& from = out_.from;
         auto& e    = out_.record.environment = definition.environment;
         if (from.temp.value) e.changes = subos::Changes::discard;
+        if (definition.disk) return on_its_disk(definition);
         const auto installed = Installed::of(home_.person_home);
         const auto system    = laid_over(definition, installed);
         if (definition.system() && !system) return;
@@ -488,6 +491,39 @@ private:
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
+    }
+
+    // A machine whose disk has all its files: the program is one of those, by the name it has there, and nothing of this system's
+    // is in it but what is given to it while it runs.
+    void on_its_disk(const Definition& definition) {
+        auto& from = out_.from;
+        auto& e    = out_.record.environment;
+        const auto refuse = [&](std::string where, std::string_view by) {
+            wrong_.push_back({std::move(where), std::format("is said by {}, and the files of `{}` are on a disk of its own", by, e.name), "luban run --in confined"});
+        };
+        if (from.files.value == "branch") refuse("files", from.files.by);
+        if (from.temp.value) refuse("temp", from.temp.by);
+        if (from.as) refuse("as", from.as->by);
+        if (held_within()) wrong_.push_back({"in", std::format("is `{}`, which is one Linux for whoever works in it, and run {} is held to what it is given", e.name, before_.parent->id), "--beside"});
+        from.files.value = "original";
+        e.changes        = subos::Changes::keep;
+        for (const auto& one : definition.wants.devices)
+            if (auto why = none_for(one, e.kernel)) wrong_.push_back(std::move(*why));
+            else if (const auto by = provider_of(one, home_.person_home); !by) wrong_.push_back(by.error());
+            else e.devices.push_back(one);
+        for (const auto& one : definition.wants.hosts) {
+            const auto group = known().hosts.find(one);
+            e.hosts.append_range(group == known().hosts.end() ? std::vector{one} : group->second);
+        }
+        if (definition.wants.every_host) e.network = subos::Network::all, e.hosts.clear();
+        else if (!e.hosts.empty()) e.network = subos::Network::named;
+        e.places = {{.at = home_.door(before_.id).string(), .from = std::string{kLubans} + "door"}};
+        path_    = typed();
+        work_    = "/";
+        programs_.clear();
+        out_.record.proxy = definition.wants.proxy;
+        out_.record.root  = definition.root;
+        out_.record.disk  = true;
     }
 
     // The system a definition names, where a run can be in it.
