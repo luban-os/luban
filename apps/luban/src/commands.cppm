@@ -30,6 +30,7 @@ import luban.provision.places;
 import luban.home.programs;
 import luban.home.version;
 import luban.run.record;
+import luban.run.table;
 import luban.cli.system;
 import luban.cli.changes;
 import luban.cli.git_there;
@@ -178,14 +179,22 @@ int not_started(const Problems& why, const Wanted& w, bool json) {
     return status == kAsked ? kAsked : nowhere ? kNotFound : kFailed;
 }
 
+// The way to the manager, for the supervisor of a run. Where there is none, why is written down for whoever asks after the run.
+std::expected<Post, int> post_of(const Home& home, RunId id) {
+    auto post = Post::open(home);
+    if (post) return std::move(*post);
+    say("this supervisor found no manager", post.error());
+    static_cast<void>(write_ending(home, id, {{How::refused, kFailed, post.error()}, now(), false}));
+    return std::unexpected(kFailed);
+}
+
 // This program is the supervisor of a run it asked for in another: what it was told, and where that luban is at home.
 int supervisor_here(const Json& told) {
     const Home home {.root = told.at("home").at("root").get<std::string>(), .person_home = told.at("home").at("person").get<std::string>()};
     const auto record = read_record(told);
     if (!record) return misunderstood(record.error()), kFailed;
-    auto post = Post::open(home);
-    if (!post) return say("this supervisor found no manager", post.error()), kFailed;
-    return supervise(home, *post, *record, variables());
+    auto post = post_of(home, record->id);
+    return post ? supervise(home, *post, *record, variables()) : post.error();
 }
 
 // A run asked for inside another, or one that goes on by itself: the manager starts its supervisor. At a terminal that
@@ -205,6 +214,12 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (w.detached) {
         if (json) std::println("{}", started->dump());
         else std::println("{}", id);
+        std::cout.flush();
+        // It is told whether it runs: what comes to nothing is no run that goes on.
+        const auto now = outside.wait("wait", {{"run", id}, {"until", "started"}});
+        if (!now) return refuse(std::format("whether run {} has started is not known", id), now.error(), json), kFailed;
+        const auto record = read_record(*now);
+        if (record && record->ending && record->ending->how == How::refused) return say("nothing was started", record->ending->why), status_of(*record->ending);
         if (!json && os::terminal::interactive(os::terminal::stream::err)) std::println(std::cerr, "luban: run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
         return 0;
     }
@@ -313,10 +328,10 @@ int run(const Typed& t) {
 int supervisor_of(const std::string& number) {
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
-    auto post = Post::open(*home);
-    if (!post) return say("this supervisor found no manager", post.error()), kFailed;
     RunId id = 0;
     std::from_chars(number.data(), number.data() + number.size(), id);
+    auto post = post_of(*home, id);
+    if (!post) return post.error();
     const auto taken = post->manager().ask("take", {{"run", id}});
     if (!taken) return say(std::format("run {} is not there", number), taken.error()), kFailed;
     const auto record = read_record(*taken);

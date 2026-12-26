@@ -373,6 +373,19 @@ UTest Run__ADetachedRunGoesOnByItself{"Run.ADetachedRunGoesOnByItself", tag{"run
     expect(ended(luban, 1) && eq(luban.of(1).ending->status, 0));
 }};
 
+// Whoever starts it is told at once: a script that goes on does not take for running what is not.
+UTest Run__WhatGoesOnByItselfHasStartedOrIsSaidNotTo{"Run.WhatGoesOnByItselfHasStartedOrIsSaidNotTo", tag{"run"}, clause{"RUN-DETACHED"}, [] {
+    const Luban luban;
+    const auto  notes = (luban.here / "notes").string();
+    write(notes, "no program\n");
+    const auto said = luban({"run", "--detach", "--", notes});
+    expect(eq(said.status, 126) && eq(said.out, "1\n") && said.err.contains("notes")) << said.status << said.out << said.err;
+    expect(eq(luban.of(1).state, State::ended) && eq(luban.of(1).ending->how, How::refused));
+    auto words = agent("exit", {"3"});
+    words.insert(words.begin(), {"run", "--detach", "--"});
+    expect(eq(luban(words).status, 0) && ended(luban, 2) && eq(luban.of(2).ending->status, 3)) << "how it ends later is its own";
+}};
+
 // Nobody was there when it failed: what it said is there for whoever asks why, as text, and without the keys in it.
 UTest Run__WhatItWroteLastIsThereAfterIt{"Run.WhatItWroteLastIsThereAfterIt", tag{"run"}, clause{"RUN-DETACHED"}, [] {
     const Luban luban;

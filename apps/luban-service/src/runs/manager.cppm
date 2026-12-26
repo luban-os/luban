@@ -66,6 +66,7 @@ constexpr auto kTick    = 500ms;    // between looks at the runs whose superviso
 constexpr auto kIdle    = 5s;       // without a run and without a question
 constexpr auto kBack    = 5s;       // for a supervisor to meet a bus that is new: it tries at least every two seconds
 constexpr auto kGoing   = 8s;       // for the last answers; luban-init waits a little longer
+constexpr auto kStarting = 2s;      // a run has a place among those that are started for so long
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
 constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
 constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal of its own last
@@ -96,6 +97,7 @@ private:
     Answer answer(std::string_view verb, const Json& with, From from, xbus::Call& call, bool& later, Handles& out);
 
     std::expected<Admitted, Problems> begin(const Json& with, From from, bool by_luban = false);
+    void theirs_to_start(RunId id);
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
     bool   held_to_nothing(RunId id);    // but by agreement: its programs do all that the person's do
     void        watch_the_room();
@@ -164,8 +166,12 @@ private:
     bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     int                     looked_ { 0 };                // and that the runs were looked at on it
-    std::mutex               offering_;
-    std::map<From, std::vector<std::string>> offered_;    // by whom it is for: a run, or whoever is in none
+    Gate gate_ { std::clamp(std::thread::hardware_concurrency(), 4u, 64u) };    // of those that are started
+    // The names by which something is asked, by whom they are for: a run, or whoever is in none. Each name is an answer of
+    // the bus that is waited for, so those of one run keep nobody else waiting.
+    struct Names { std::mutex lock; std::vector<std::string> all; };
+    std::mutex                              offering_;    // of the table
+    std::map<From, std::shared_ptr<Names>>  offered_;
     std::atomic<int>        attending_ { 0 };
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
 };
@@ -256,10 +262,11 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     const auto told = body_of(to_json(r));
     if (const auto it = board_.held.find(id); it != board_.held.end()) {
-        for (auto& call : it->second.waiting) {
-            call.reply(told);
-            call.end();
-        }
+        for (auto* those : {&it->second.starting, &it->second.waiting})
+            for (auto& call : *those) {
+                call.reply(told);
+                call.end();
+            }
         board_.held.erase(it);
     }
 }
@@ -400,9 +407,10 @@ void Manager::look() {
         for (const auto& [id, record] : board_.table.all()) {
             if (!record.active()) continue;
             auto& h   = board_.held[id];
+            if (h.place && Clock::now() >= h.place_until) h.place.reset();
             h.supervised = supervisors.contains(std::format("{}/{}", board_.node->root(), supervisor_of(id)));
             if (h.supervised) h.patience = Clock::now() + 2s;    // one that goes is given a moment to come back
-            else if (Clock::now() >= h.patience) unsupervised.push_back(id);
+            else if (!(h.begun && *h.begun) && Clock::now() >= h.patience) unsupervised.push_back(id);
         }
     }
     for (const auto id : unsupervised) settle(id);
@@ -425,6 +433,11 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
     auto admitted = luban::admitted(board_, authority_, *request, from, by_luban);
     if (!admitted || admitted->again) return admitted;
     const auto& record = admitted->record;
+    {
+        auto place = gate_.enter();
+        const std::scoped_lock held{board_.lock};
+        if (const auto it = board_.held.find(record.id); it != board_.held.end()) it->second.place = std::move(place), it->second.place_until = Clock::now() + kStarting;
+    }
     if (from && record.environment.limits.memory_bytes)
         if (const auto shared = board_.share_out(*from); !shared) {
             const std::scoped_lock held{board_.lock};
@@ -433,6 +446,15 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
         }
     open_door(record.id);
     return admitted;
+}
+
+// Its supervisor is started by whoever asked, and is given a time until it speaks: it may never come.
+void Manager::theirs_to_start(RunId id) {
+    const std::scoped_lock held{board_.lock};
+    const auto it = board_.held.find(id);
+    if (it == board_.held.end()) return;
+    it->second.begun.reset();
+    it->second.patience = Clock::now() + kUnspoken;
 }
 
 Answer Manager::explain(const Json& with, From from) {
@@ -496,6 +518,7 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
     const auto begun = begin(with, from, by_luban);
     if (!begun) return std::unexpected(begun.error());
     if (theirs) {
+        theirs_to_start(begun->record.id);
         // With where this luban is at home: by the variables of whoever asks it could be elsewhere.
         auto given = to_json(begun->record);
         given["home"] = {{"root", board_.home.root.string()}, {"person", board_.home.person_home}};
@@ -503,6 +526,7 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
     }
     if (begun->again) return to_json(begun->record);
     const auto id = begun->record.id;
+    std::shared_ptr<std::atomic<bool>> there;
     {
         // One beside whoever asks is not theirs to give variables to: one of them can be a program.
         const bool beside = from && !begun->record.parent;
@@ -512,6 +536,7 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
         if (begun->record.parent && asks_for_hosts(board_.table.find(*begun->record.parent)->environment))
             variables = with_proxies(std::move(variables), board_.held[*begun->record.parent].proxies);
         board_.held[id].variables = std::move(variables);
+        there = board_.held[id].begun;
     }
     const std::vector<std::string> supervisor {"__supervise", std::to_string(id)};
     std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
@@ -541,7 +566,10 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
         return refused("its supervisor", std::format("cannot be started: {}", started.error()));
     }
     // Waited for so that nothing of it is left; what it has to say it says itself.
-    std::thread([p = std::move(*started)]() mutable { static_cast<void>(p.wait()); }).detach();
+    std::thread([there, p = std::move(*started)]() mutable {
+        static_cast<void>(p.wait());
+        if (there) *there = false;
+    }).detach();
     const std::scoped_lock held{board_.lock};
     return to_json(*board_.table.find(id));
 }
@@ -568,12 +596,14 @@ Answer Manager::hold(const Json& with, Handles brought) {
     });
     auto& h   = board_.held[id];
     h.supervised = true;
+    h.place.reset();
     h.variables.clear();
     if (unit) h.unit = std::move(unit);
     if (const auto p = with.find("proxies"); p != with.end())
         h.proxies = {p->value("https", std::string{}), p->value("http", std::string{}), p->value("all", std::string{}), p->value("none", std::string{})};
     if (with.contains("desktop")) h.desktop = with.value("desktop", std::vector<std::string>{});
     if (first) board_.note(luban::journal::Kind::Lifecycle, "started", *board_.table.find(id));
+    for (auto& call : std::exchange(h.starting, {})) answer_call(call, to_json(*board_.table.find(id)));
     // Held for a moment by a manager that ended before it let go.
     if (board_.table.find(id)->still && !files_.holds_still(id)) {
         board_.change(id, [](Record& r) { r.still = false; });
@@ -1115,7 +1145,11 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (const auto* ask = ask_of(asked); ask && ask->service != "runs") return hand_on(*ask, with, from);
     if (std::ranges::contains(of_all, asked)) return of_the_system(asked, with, from, call, later);
     if (std::ranges::contains(of_services_, asked)) return of_services(asked, with, from);
-    if (asked == "begin") return begin(with, from).transform([](const Admitted& a) { return to_json(a.record); });
+    if (asked == "begin")
+        return begin(with, from).transform([this](const Admitted& a) {
+            if (!a.again) theirs_to_start(a.record.id);
+            return to_json(a.record);
+        });
     if (asked == "explain") return explain(with, from);
     if (asked == "start") return start(with, from, call.take_handles(), !from && with.value("by_itself", false));
     if (asked == "connect") {
@@ -1273,8 +1307,10 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "wait") {
         const std::scoped_lock held{board_.lock};
         const auto* r = board_.table.find(id);
-        if (!r->active()) return to_json(*r);
-        board_.held[id].waiting.push_back(call);
+        const bool started = with.value("until", std::string{}) == "started";
+        if (!r->active() || (started && r->state != State::preparing)) return to_json(*r);
+        auto& whose = board_.held[id];
+        (started ? whose.starting : whose.waiting).push_back(call);
         later = true;
         return nothing();
     }
@@ -1310,14 +1346,24 @@ void Manager::offer(const std::string& prefix, From from) {
     constexpr std::string_view everybody[] = {"decide", "git", "not-started"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened"};
-    const std::scoped_lock held{offering_};
+    const auto of = [&] {
+        const std::scoped_lock held{offering_};
+        auto& there = offered_[from];
+        if (!there) there = std::make_shared<Names>();
+        return there;
+    }();
+    const std::scoped_lock held{of->lock};
     // One that is over has no way any more: its names are withdrawn, or are about to be.
     if (from) {
         const std::scoped_lock table{board_.lock};
         const auto* record = board_.table.find(*from);
-        if (!record || !record->active()) return;
+        if (!record || !record->active()) {
+            const std::scoped_lock table_of_names{offering_};
+            if (const auto it = offered_.find(from); it != offered_.end() && it->second == of) offered_.erase(it);
+            return;
+        }
     }
-    auto& names = offered_[from];
+    auto& names = of->all;
     names.clear();
     const auto add = [&](std::string_view asked) {
         const auto name = prefix + std::string{asked};
@@ -1342,11 +1388,14 @@ void Manager::offer(const std::string& prefix, From from) {
 }
 
 void Manager::withdraw(From of) {
-    const std::scoped_lock held{offering_};
-    const auto it = offered_.find(of);
-    if (it == offered_.end()) return;
-    for (const auto& name : it->second | std::views::reverse) board_.node->withdraw(name);
-    offered_.erase(it);
+    std::shared_ptr<Names> gone;
+    {
+        const std::scoped_lock held{offering_};
+        if (const auto it = offered_.find(of); it != offered_.end()) gone = std::move(it->second), offered_.erase(it);
+    }
+    if (!gone) return;
+    const std::scoped_lock held{gone->lock};    // while they are offered they are not withdrawn: whoever offers them sees that it is over, or this comes after
+    for (const auto& name : gone->all | std::views::reverse) board_.node->withdraw(name);
 }
 
 std::expected<void, std::string> Manager::run(Over& over) {

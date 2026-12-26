@@ -63,6 +63,9 @@ What a person who has luban finds changed, the newest first. A release has the s
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 - What a run closes behind it, as Go does with the modules it fetches, goes with the run. Its files stayed in `~/.luban` for ever before.
+- **Many runs begin at once**: as many are started together as there are processors, and the others wait for their turn; 500 at once
+  all run, where some were given up after ten seconds. `luban run --detach` returns once the program runs, and says with its status where
+  nothing was started.
 
 ## 2026.12.25.1
 
