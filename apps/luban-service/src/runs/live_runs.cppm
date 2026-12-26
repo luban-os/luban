@@ -37,6 +37,8 @@ struct Taking {
 struct Held {
     std::optional<subos::Unit> unit;       // where a unit can be given to another program, its supervisor gave it
     bool                       supervised { false };
+    bool                       running { false };    // the run's own program has started, and not luban's in front of it alone
+    std::chrono::steady_clock::time_point since {};  // that its supervisor holds it
     // Its supervisor is this program's to start, or was started here and has not ended: it speaks when its turn comes, which
     // among many that begin at once is late. Nothing where whoever asked starts it.
     std::shared_ptr<std::atomic<bool>> begun;

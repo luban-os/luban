@@ -225,6 +225,7 @@ int inside(std::vector<std::string> words) {
         if (outside) static_cast<void>(outside->ask("not-started", {{"why", started.error().message()}, {"found", started.error().code != os::errc::not_found}}));
         return started.error().code == os::errc::not_found ? kNotFound : kNotStarted;
     }
+    if (outside) static_cast<void>(outside->ask("started"));    // whoever asked for a run that goes on by itself waits for that
     static auto program = std::move(*started);
     static std::optional<Beside> beside;
     if (outside) {

@@ -28,8 +28,8 @@ public:
                                                                    Problems& notes);
     ~Machine();
     subos::Unit unit() const;
-    // The run's program is started, with the streams of this one, once the luban inside answers.
-    void run();
+    // The run's program is started, with the streams of this one, once the luban inside answers; `runs` is called when it has.
+    void run(std::function<void()> runs = {});
     // Asks the program to end; false where there is none to ask.
     bool ask_stop();
     std::expected<void, std::string> pause();    // when it returns, no processor of the machine runs
@@ -507,7 +507,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     }
 
     // The run's program: started once the luban inside answers, and the machine ends with it.
-    void drive() {
+    void drive(const std::function<void()>& runs) {
         {
             std::unique_lock held{lock};
             changed.wait_for(held, kBoot, [&] { return ready || over || asked; });
@@ -546,6 +546,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
                 stop = asked;
                 changed.notify_all();
             }
+            if (runs) runs();
             if (stop) static_cast<void>(ask(kWithinStop, {{"number", 1}}));
             std::thread resizing;
             if (one->terminal)
@@ -898,8 +899,8 @@ Machine::~Machine() {
 
 subos::Unit Machine::unit() const { return *state_->unit; }
 
-void Machine::run() {
-    state_->driving = std::thread([s = state_] { s->drive(); });
+void Machine::run(std::function<void()> runs) {
+    state_->driving = std::thread([s = state_, runs = std::move(runs)] { s->drive(runs); });
 }
 
 bool Machine::ask_stop() {

@@ -37,6 +37,18 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
 }};
 
 // An environment of xlings has a home and a `/tmp` of its own beneath the directory the tools are in.
+// The luban in front of the program has started long before that is known.
+UTest Confined__WhatGoesOnByItselfHasStartedOrIsSaidNotTo{"Confined.WhatGoesOnByItselfHasStartedOrIsSaidNotTo", tag{"confined"}, clause{"RUN-DETACHED"}, [] {
+    const Person me;
+    write(me.project / "notes", "no program\n");
+    const auto none = me({"run", "--in", "confined", "--detach", "--", (me.project / "notes").string()});
+    expect(eq(none.status, 126) && none.err.contains("notes")) << none.status << none.err;
+    auto       words = agent("exit", {"0"});
+    const auto began = std::chrono::steady_clock::now();
+    words.insert_range(words.begin(), Words{"run", "--in", "confined", "--detach", "--"});
+    expect(eq(me(words).status, 0) && std::chrono::steady_clock::now() - began < 5s) << "it is told at once";
+}};
+
 UTest Confined__TheHomeOfAnotherEnvironmentIsNotThere{"Confined.TheHomeOfAnotherEnvironmentIsNotThere", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     Person     me;
     const auto box = me.itself / ".xlings/subos/box", other = me.itself / ".xlings/subos/other", current = me.itself / ".xlings/subos/current";

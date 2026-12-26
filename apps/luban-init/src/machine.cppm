@@ -318,7 +318,7 @@ void offer(xbus::Node& node, std::string_view name, std::function<Answer(const J
 void refuse_inside(xbus::Node& node) {
     offer(node, "outside/hello", [](const Json&) -> Answer { return Json{{"protocol", kProtocol}}; });
     for (const std::string_view verb : {"start", "list", "show", "pause", "resume", "stop", "wait", "changes", "texts", "meet", "merge", "write",
-                                        "decide", "git", "connect", "not-started"})
+                                        "decide", "git", "connect", "started", "not-started"})
         offer(node, std::format("outside/{}", verb), [verb](const Json&) -> Answer {
             return refused("a run in a machine", verb == "start" ? std::string{"starts no further run yet"} : std::format("cannot ask for `{}` from inside yet", verb),
                            "ask from outside it");

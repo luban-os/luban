@@ -451,6 +451,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     const Json holds = [&] {
         Json out = which;
         out["started"]   = now();
+        out["running"]   = !machine && !only_named(record);    // else its first program is luban's, and the run's is said to have started later
         out["belonging"] = unit->belonging() == subos::Belonging::held ? "held" : given ? "kept" : "grouped";
         out["notes"]     = to_json(notes);
         out["elsewhere"] = elsewhere;
@@ -513,7 +514,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     if (by_the_bus->to_end()) static_cast<void>(unit->stop());    // said while it was started
     hold();
     post.on_another(hold);
-    if (machine) machine->run();
+    if (machine) machine->run([&manager, which] { static_cast<void>(manager.ask("started", which)); });
 
     // A request to end this program is one to end the run: asked, and ended when it takes too long.
     std::mutex              lock;
