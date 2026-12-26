@@ -589,7 +589,8 @@ UTest Run__ABusThatStandsStillIsReplaced{"Run.ABusThatStandsStillIsReplaced", ta
         expect(eventually([&] { return luban({"ps"}).status == 0; }, 60s));
     }
     const auto now = luban.service("bus");
-    expect(now != 0 && now != before) << before << " " << now << "\n" << luban({"services"}).out << read(luban.home.journal());
+    const auto listed = luban({"services"});
+    expect(now != 0 && now != before) << before << " " << now << "\n" << listed.out << listed.err << read(luban.home.journal());
     expect(eventually([&] { return luban.of(id).state == State::running; })) << luban({"ps", "--all"}).out << read(luban.home.journal());
     // Of a bus that does not answer nothing is concluded about the runs.
     expect(!read(luban.home.journal()).contains("\"lost\"")) << read(luban.home.journal());
