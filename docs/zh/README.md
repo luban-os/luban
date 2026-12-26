@@ -20,6 +20,8 @@ Luban OS 运行程序和 agent，每个都在一个环境里；环境说明它�
 | [02 —— Edition](02-editions.md)、[05 —— 镜像](05-images.md) | 系统由什么建立；系统成为一个文件、一块驱动器或容器的根 |
 | [07 —— 宿主支持](07-host-support.md) | 什么在哪里运行、一次性设置、出问题时怎么办 |
 | [91 —— 架构](91-architecture.md) | 给开发者：程序、模块、服务，以及谁和谁接在一起 |
+| [92 —— 文件格式](92-file-formats.md) | 给开发者：Luban 各仓库定义的文件、各在哪里说明，以及对所有格式都成立的约定 |
+| [93 —— 选择文件](93-desktop-pick.md) | 给开发者：程序怎样请人为它选择文件（`desktop/pick`） |
 
 每条命令都会说明自己：`luban help`、`luban <命令> --help`；给程序看的是 `luban help --json`。编写 edition：索引的
 [Luban 包](https://github.com/openxlings/xim-pkgindex/blob/main/docs/zh/12-luban-packages.md)。

@@ -30,13 +30,13 @@ for somebody, and there is one place that knows all runs and decides who may wha
 ```
  apps/        luban             luban-init          luban-service <name>        luban-agent
               command, and      first program;      bus, runs, versions,        the service agents
-              supervisor        starts services     network
+              supervisor        starts services     network, windows
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision              do something
               secrets  ipc
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
- joined       subos        xfs         mvm with ohal's devices       agentsys
+ joined       subos        xfs         mvm with ohal's devices       agentsys       osal
  ─────────────────────────────────────────────────────────────────────────────────────────────
  below        openkal: what a program asks of a kernel          Linux, macOS, Windows
 ```
@@ -68,6 +68,8 @@ in one place, which `tools/allowed.txt` names and the lint holds to:
 | [xfs](https://github.com/luban-os/xfs) | the versions of a directory | `provision`, and the service `versions` |
 | [mvm](https://github.com/luban-os/mvm), with [ohal](https://github.com/luban-os/ohal)'s devices | a machine for a kernel | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | the agents of a system | `luban-agent` |
+| [osal](https://github.com/luban-os/osal) | windows, in memory | the service `windows`; on a desktop its program `osal` gives them, a provider like those of devices |
+| [ohal](https://github.com/luban-os/ohal)'s `disk` | how a disk lies in a file | `image` |
 
 `docs/` is for who uses luban, `tests/` holds the checks of the installed package and the requirements every case answers for,
 `tools/` the lint and what CI makes a release with. The cases that run luban for real lie with the program they start,
@@ -81,9 +83,10 @@ two alone.
 | Service | Answers at | Holds | There |
 |---|---|---|---|
 | `bus` | `doors/` | the bus (openbus): who is met by which name, and a door for each run | first, and as long as another is |
-| `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the supervisor of a run asked for elsewhere, and for each program that uses a device of its environment the provider of that | while there is a run |
+| `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the supervisor of a run asked for elsewhere, and for each program that uses a device of its environment (`luban.home.devices`) the provider of that | while there is a run |
 | `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 30 s after the last question |
 | `network` | `network/` | connections to the hosts an environment names | while they are used |
+| `windows` | `windows/` | the windows of runs that have them in memory, and files that are chosen for programs ([93](93-desktop-pick.md)) | while a program has one |
 | `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
 `luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it.

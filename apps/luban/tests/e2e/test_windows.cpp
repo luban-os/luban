@@ -3,6 +3,7 @@
 import std;
 import luban.test;
 import mcpplibs.mtest;
+import openkal.fs;
 import openkal.stream;
 import openkal.types;
 import opensal;
@@ -42,6 +43,33 @@ const child kWindow{"window", [](Words) {
         }
     }
     return 6;
+}};
+
+// Has a person choose, by the name of docs/93 alone, and uses what comes back: it can reach nothing of it by a name.
+const child kPicks{"picks", [](Words a) {
+    auto outside = luban::Outside::of_this_run();
+    if (!outside || !*outside) return 99;
+    auto said = (*outside)->node()->call_with("desktop/pick", std::format(R"({{"what":"{}","title":"which one","name":"new.txt"}})", a.at(1)), {}, 30s);
+    if (!said) return std::println("not answered: {}", said.error().message), 98;
+    luban::Handles handles;
+    const auto     answer = luban::joined(*said, &handles);
+    if (!answer) return std::println("{}", luban::text_of(answer.error())), 1;
+    const auto names = answer->value("names", Words{});
+    std::println("{} chosen", names.size());
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        const auto        number = static_cast<std::uintptr_t>(handles[i].value());
+        kal_file          file {number};
+        std::array<char, 64> text {};
+        if (handles[i].kind() == kal::kind::dir) {
+            const std::string_view beneath = "one.txt", new_one = "made.txt";
+            if (kal_fs_open(kal_dir{number}, new_one.data(), new_one.size(), (kal::fs::open::write | kal::fs::open::create).bits, &file) == kal_ok) std::println("a directory it can write");
+            if (kal_fs_open(kal_dir{number}, beneath.data(), beneath.size(), kal::fs::open::read.bits, &file) != kal_ok) return 3;
+        }
+        if (a.at(1) == "save") {
+            if (kal_fs_write_at(file, "written by it", 13, 0) != 13) return 4;
+        } else if (const auto n = kal_fs_read_at(file, text.data(), text.size(), 0); n > 0) std::print("{}: {}", names.at(i), std::string_view{text.data(), static_cast<std::size_t>(n)});
+    }
+    return 0;
 }};
 
 // The colour in the middle of a picture as `luban windows <run> see` writes it: rows that are not packed, eight bits for each of three.
@@ -133,16 +161,29 @@ UTest Windows__AreNobodyElses{"Windows.AreNobodyElses", tag{"confined"}, clause{
 
 UTest Windows__AFileIsChosenForAProgramThatAsks{"Windows.AFileIsChosenForAProgramThatAsks", tag{"confined"}, clause{"RUN-WINDOWS"}, [] {
     AtWork<Person> me;
-    write(me.itself / "letters/one.txt", "dear reader\n");
-    RunId id = 0;
-    auto  asks = me.start({"--in", "confined-windows"}, agent("raw", {"pick", R"({"what":"file","title":"which one"})"}), id, me.here);
-    const auto number = std::to_string(id);
-    expect(fatal(eventually([&] { return me({"windows", number}).out.contains("which one"); }, 20s))) << me.how_it_stands();
-    const auto chosen = me({"windows", number, "choose", (me.itself / "letters/one.txt").string()});
-    expect(eq(chosen.status, 0)) << chosen.err;
-    const auto ended = asks.wait();
-    expect(ended && eq(ended->shell_code(), 0));
+    const auto     letters = me.itself / "letters";
+    write(letters / "one.txt", "dear reader\n");
+    const auto picks = [&](const std::string& what, const Words& chosen) {
+        // Its output comes when it ends, and meanwhile it is answered.
+        auto told = std::async(std::launch::async, [&] { return me.runs_in("confined-windows", agent("picks", {"x", what})); });
+        RunId id = 0;
+        expect(fatal(eventually([&] {
+            for (const auto& [n, r] : me.runs(false)) id = std::max(id, n);
+            return id != 0 && me({"windows", std::to_string(id)}).out.contains("which one");
+        }, 20s))) << me.how_it_stands();
+        Words words {"windows", std::to_string(id), "choose"};
+        words.append_range(chosen);
+        const auto done = me(words);
+        expect(eq(done.status, 0)) << done.err;
+        const auto said = told.get();
+        expect(eq(said.status, 0)) << said.out << said.err;
+        return said.out;
+    };
+    expect(eq(picks("file", {(letters / "one.txt").string()}), "1 chosen\none.txt: dear reader\n"));
+    expect(eq(picks("file", {}), "0 chosen\n"));
+    expect(eq(picks("directory", {letters.string()}), "1 chosen\nletters: dear reader\n")) << "to be read, and no more";
+    expect(eq(picks("save", {(letters / "new.txt").string()}), "1 chosen\n") && eq(read(letters / "new.txt"), "written by it"));
     // Where there are no windows nobody is asked.
-    const auto none = me.runs_in("confined", agent("raw", {"pick", "{}"}));
+    const auto none = me.runs_in("confined", agent("picks", {"x", "file"}));
     expect(ne(none.status, 0) && none.out.contains("has none of")) << none.out;
 }};

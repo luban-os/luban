@@ -18,7 +18,8 @@ files     = [{ at = "~/notes" },               # 可读；写 `write = true` 才
              { at = "project", hide = ["keys"], read_only = ["docs"] }]
 connect   = ["packages", "api.example.org"]    # 主机、`models`、`packages`，或 "all"
 tools     = ["xim:git", "xim:gcc@16.1.0"]      # xlings 已安装的包，在 PATH 的最前面
-devices   = ["gpu"]                            # 显卡
+devices   = ["gpu", "audio"]                   # 能用这台计算机的哪些设备（见下文）
+windows   = true                               # 程序的窗口显示在这个桌面上；"virtual"：只有启动这次运行的一方看得到
 variables = ["DEPLOY_TOKEN"]                   # 看起来像密钥，仍然传入
 copies    = ["~/.npmrc"]                       # 自己的 home 开始时有的文件
 base      = "host"                             # `none`：没有本机系统的目录，只有 `tools`；或者一个系统的名字
@@ -85,23 +86,46 @@ connect = ["packages"]
 在 `[has]` 下写 `proxy = "socks5h://127.0.0.1:1080"`，就指定了运行连到主机的唯一途径：每个连接都经过这个代理，与 `connect` 一样走运行自己的回环地址，此外没有
 别的网络。旁边的 `connect` 说明可以连哪些主机，不写就是全部。也认得 `http://` 和 `socks5://`。它再要求的运行用同一个代理，不能换别的。
 
-### 显卡
+### 窗口
 
-`devices = ["gpu"]` 让这次运行能用这个系统的显卡。它的程序看不到系统驱动的文件，也不需要：`OPENHAL_GPU` 写明程序连到哪里，
-[mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的 Vulkan，在 ok 镜像里和在本机程序里都一样。每个程序有自己的提供者，即
-[ohal](https://github.com/luban-os/ohal) 的 `openhal-gpu`：驱动在它那里，它在运行之外，随那个程序结束。luban 在 `PATH`、加载器旁边，或服务启动时
-`OPENHAL_GPU` 写明的位置找它；找不到时什么也不启动，并说明原因。显存和提供者占用的内存不计入 `[bounds]`。环境没有写这个设备的运行得不到它，
-它再要求的运行也得不到。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。
+`windows = true` 让这次运行的程序能在这个桌面上有窗口，除此之外得不到桌面的任何东西。只能用所给内容的程序看不到别人的窗口，按不到别人的按钮，也读不到人在
+别处输入的文字；标题里写着它在哪个环境，例如 `[tool] A letter`。人粘贴时它才得到剪贴板，它往剪贴板放内容也要有人的操作。人为它选中的文件，不论环境怎样写
+`files`，都由这个选择给它。窗口由 [opensal](https://github.com/openlifa/opensal) 规定，由 [osal](https://github.com/luban-os/osal) 实现：
+程序按它编写，在每个系统上运行。为 X11 或 Wayland 编写的程序不会因此得到窗口。
 
-自己有一个 Linux 的运行（见下一节）得到的是机器的显卡，即 `virtio-gpu`：里面的程序用 Mesa 为它写的 Vulkan 驱动，这个驱动由这个系统安装
-（Debian 和 Ubuntu 的 `mesa-vulkan-drivers`），每个程序同样在外面有自己的提供者。ok 镜像在里面找不到显卡，画出来的东西也不会显示在任何屏幕上。
-内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡，并在启动任何东西之前说明。
+`windows = "virtual"` 给出同样的窗口，但在内存里。只有启动这次运行的一方能看到它们，用的是 `luban windows`：agent 或测试可以这样试用一个程序，人的屏幕上什么
+也不出现，也不占用人的键盘（见[运行](10-runs.md#没有人看见的窗口)）。
+
+### 设备
+
+| `devices` | 这次运行能用 |
+|---|---|
+| `gpu` | 显卡 |
+| `display`、`input` | 一块屏幕（在这里是一个窗口），以及在它上面使用的键盘、指针、触摸和笔：用于自己画整块屏幕的程序，例如桌面 |
+| `gamepad` | 手柄 |
+| `audio` | 播放声音 |
+| `microphone` | 录音 |
+
+环境写了哪个，运行才有哪个。程序按 [openhal](https://github.com/openlifa/openhal) 的方式找到设备，即 `OPENHAL_GPU`、`OPENHAL_DISPLAY`、`OPENHAL_AUDIO`，
+得到的不是驱动本身：驱动在 [ohal](https://github.com/luban-os/ohal) 的提供者那里，它在运行之外，只为这一个程序启动，随它结束。提供者随 luban 一起安装；
+缺了某个时什么也不启动，并说明原因。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。
+
+#### 显卡
+
+`devices = ["gpu"]` 让这次运行能用这个系统的显卡。它的程序看不到系统驱动的文件，也不需要：[mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的
+Vulkan，在 ok 镜像里和在本机程序里都一样。显存和提供者占用的内存不计入 `[bounds]`。
+
+#### 在自己的 Linux 里
+
+自己有一个 Linux 的运行（见下一节）得到的是机器的设备。屏幕在这里是一个窗口，在里面是一台显示器，有 `/dev/dri` 和 `/dev/input`，Linux 的桌面可以在上面运行；
+声音是一块声卡，内核从 `6.12.112-r4` 起支持。显卡是 `virtio-gpu`：里面的程序用 Mesa 为它写的 Vulkan 驱动，由这个系统安装（Debian 和 Ubuntu 的
+`mesa-vulkan-drivers`）；内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡。`windows` 和 `gamepad` 在那里没有。给不了的，在启动任何东西之前说明。
 
 ### 另一个内核
 
 在 `[has]` 下写 `kernel = "linux"`，这次运行就有一个自己的 Linux：一台机器，环境里的各个目录共享给它。运行看到的、改动的和返回的都不变；
 它与这个系统之间隔着第二个内核，而运行这台机器的程序即使出错，也只碰得到那些目录。内核是一个包：`xlings install linux-kernel-virt`，
-其余随 luban 一起安装。`[bounds]` 没有写时，机器有 2 GB 内存、最多 4 个处理器；第一个程序在 Linux（KVM）上约半秒后启动，在 Windows 上约两秒。机器随这个程序结束，目前还
+其余随 luban 一起安装。`[bounds]` 没有写时，机器有 2 GB 内存、最多 4 个处理器；第一个程序在 Linux（KVM）上约 0.6 秒后启动，在 Windows 上约两秒。机器随这个程序结束，目前还
 不能从里面要求新的运行。
 
 它有一张网卡，里面的程序照平常那样连接，`ssh`、`git` 也一样。每个连接都带着主机名来到 luban；环境点名了那个主机，或者写了 `connect = "all"`，就由

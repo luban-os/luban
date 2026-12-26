@@ -128,6 +128,24 @@ luban run --agent --hide-secrets-in .env --hide-secrets-in deploy omp
 luban 自己写下或显示的内容（日志、问题、事件、记忆、会话）从不包含它认识的密钥。`~/.luban/secrets.toml` 可以补充它认识的：
 `names = ["licence"]` 是值前面的词。
 
+## 没有人看见的窗口
+
+在写了 `windows = "virtual"` 的环境里，程序的窗口在内存里，由启动这次运行的一方查看和操作：
+
+```bash
+luban run --in try -- ./editor.oke          # 然后在另一个终端，或者由 agent：
+luban windows 12                            # 它有哪些窗口，是否在等人选择文件
+luban windows 12 see window.png             # 最后一个窗口的画面
+luban windows 12 click 120 40
+luban windows 12 type "dear reader"
+luban windows 12 press Ctrl+S
+luban windows 12 choose letter.txt          # 它要的文件
+```
+
+其余的动作是 `scroll`、`resize`、`copy`、`paste` 和 `close`；`--window` 说明是哪个窗口，`--button` 和 `--times` 说明怎样按。位置从窗口的左上角算起，单位与
+`luban windows` 显示的大小相同。文字像从输入法来的一样，可以是任何文字；按键是普通键盘上的。剪贴板是这次运行自己的。画面在程序一小会儿没有再画之后才取，所以
+`click` 之后的 `see` 看到的是它引起的变化。
+
 ## Agent
 
 `--agent` 表示这个程序替自己行动：一个新的 agent，以程序命名。`--as <名字>` 表示它就是那个名字的 agent。agent 和人用同一个命令

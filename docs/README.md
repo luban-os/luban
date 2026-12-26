@@ -21,6 +21,8 @@ its changes. Begin with the first two pages.
 | [02 — Editions](02-editions.md), [05 — Images](05-images.md) | what a system is made from; a system as a file, a drive or a container's root |
 | [07 — Host Support](07-host-support.md) | what runs where, the one-time setup, what to do when something fails |
 | [91 — Architecture](91-architecture.md) | for developers: the programs, the modules, the services, and who joins what |
+| [92 — File Formats](92-file-formats.md) | for developers: the files luban's repositories define, where each is described, and what holds for all of them |
+| [93 — A Chosen File](93-desktop-pick.md) | for developers: how a program has a person choose a file for it (`desktop/pick`) |
 
 Every command says of itself what it does: `luban help`, `luban <command> --help`, and `luban help --json` for a program. Writing an
 edition: the index's [Luban packages](https://github.com/openxlings/xim-pkgindex/blob/main/docs/12-luban-packages.md).

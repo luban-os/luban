@@ -11,7 +11,10 @@
 | 运行：`direct` 和 `branch` | 有 | 有 | 有 |
 | `confined`：只有写明的东西 | 有 | 还没有：人要求时会拒绝 | 还没有，与 macOS 相同 |
 | 自己的内核（`kernel = "linux"`） | 需要 KVM | Apple 芯片，macOS 15；还没有在真正的 Mac 上试过 | x86_64，需要 Windows Hypervisor Platform |
-| 运行使用显卡（`devices = ["gpu"]`） | 有 | 有 | 有 |
+| 运行使用显卡（`devices = ["gpu"]`） | x86_64 | 有 | 有 |
+| 运行有声音 | 有 | 有 | 有 |
+| 运行有窗口、屏幕和手柄 | 需要 glibc 2.38 或更新（Ubuntu 24.04、Debian 13、Fedora 39） | 有 | 有 |
+| 没有人看见的窗口（`windows = "virtual"`） | 有 | 有 | 有 |
 | 系统（`luban new`） | 有 | 在一个共用的 Linux 里，条件与“自己的内核”相同 | 与 macOS 相同 |
 
 Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_64。各个系统上运行的是同一批程序。

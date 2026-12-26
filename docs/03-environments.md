@@ -19,7 +19,8 @@ files     = [{ at = "~/notes" },               # read; `write = true` to write i
              { at = "project", hide = ["keys"], read_only = ["docs"] }]
 connect   = ["packages", "api.example.org"]    # hosts, `models`, `packages`, or "all"
 tools     = ["xim:git", "xim:gcc@16.1.0"]      # packages xlings has installed, first on the path
-devices   = ["gpu"]                            # the graphics cards
+devices   = ["gpu", "audio"]                   # what of this computer it can use (below)
+windows   = true                               # its windows, on this desktop; "virtual": seen by whoever started it alone
 variables = ["DEPLOY_TOKEN"]                   # passed although it looks like a key
 copies    = ["~/.npmrc"]                       # files the run's own home begins with
 base      = "host"                             # `none`: without the directories of the host, only `tools`; or a system, by its name
@@ -100,21 +101,48 @@ machine` or `persist` was settled before there were such, nothing starts until i
 that proxy, by the run's own loopback as with `connect`, and there is no other network. `connect` beside it says which hosts;
 without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other.
 
-### A graphics card
+### Windows
+
+`windows = true` lets the programs of the run have windows on this desktop, and nothing else of it. A program that is held to what it is
+given cannot look at another's windows, press their buttons or read what a person types elsewhere; its title says where it is held,
+`[tool] A letter`; it is given the clipboard when a person pastes, and what it puts there needs an act of theirs as well. A file they
+choose for it is given to it by that choice, whatever the environment says of files. The windows are those of
+[opensal](https://github.com/openlifa/opensal), drawn by [osal](https://github.com/luban-os/osal): a program is written for them and
+runs on every system. Programs for X11 or Wayland have none by this.
+
+`windows = "virtual"` has the same windows in memory. Nobody sees them but whoever started the run, by `luban windows`: an agent tries a
+program that way, and so does a test, with nothing on the person's screen and nothing taken from their keyboard
+([Runs](10-runs.md#windows-nobody-sees)).
+
+### Devices
+
+| `devices` | The run can use |
+|---|---|
+| `gpu` | the graphics cards |
+| `display`, `input` | a screen, which is a window here, and the keyboard, the pointer, touch and pen that are used on it: for a program that draws all of a screen itself, as a desktop does |
+| `gamepad` | the gamepads |
+| `audio` | sound that is played |
+| `microphone` | sound that is recorded |
+
+Each is there for a run whose environment names it, and for no other. A program finds it as
+[openhal](https://github.com/openlifa/openhal) has it, by `OPENHAL_GPU`, `OPENHAL_DISPLAY` or `OPENHAL_AUDIO`, and never the driver
+itself: a provider of [ohal](https://github.com/luban-os/ohal) has that, is outside of the run, is started for that one program and ends
+with it. The providers come with luban; where one is missing nothing is started, and that is said. An environment like `direct` or
+`branch` has the devices of the system as every program has.
+
+#### A graphics card
 
 `devices = ["gpu"]` gives the run the graphics cards of this system. Its programs find no file of the system's driver and need
-none: `OPENHAL_GPU` says where a program connects, and [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that does,
-in an ok image as in a program of the system. Each program has a provider of its own, `openhal-gpu` of
-[ohal](https://github.com/luban-os/ohal), which has the driver, is outside of the run and ends with the program. It is found on
-`PATH`, beside the loader, or where `OPENHAL_GPU` says when luban's services start; where there is none, nothing is started and
-that is said. The memory of a card, and what its provider uses, are not counted against `[bounds]`. A run of an environment
-that does not name the device cannot have it, nor can what it asks for. An environment like `direct` or `branch` has the
-devices of the system as every program has.
+none: [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that reaches them, in an ok image as in a program of the system.
+The memory of a card, and what its provider uses, are not counted against `[bounds]`.
 
-A Linux of the run's own (below) has the cards as a machine has them, by `virtio-gpu`: its programs use Mesa's Vulkan for that,
-which this system has installed (`mesa-vulkan-drivers` of Debian and Ubuntu), and each has a provider of its own here as well.
-An ok image finds no card in it, and what is drawn in it is shown nowhere. A system whose pages of memory are larger than
-4 KiB, as those of Apple's processors, gives it none, and that is said before anything starts.
+#### In a Linux of the run's own
+
+There (below) a run has its devices as a machine has them. The screen is a window here and a monitor there, with `/dev/dri` and
+`/dev/input`, on which a desktop of Linux runs; sound is a sound card, which the kernel has from `6.12.112-r4` on. The cards are
+`virtio-gpu`'s: its programs use Mesa's Vulkan for that, which this system has installed (`mesa-vulkan-drivers` of Debian and
+Ubuntu). A system whose pages of memory are larger than 4 KiB, as those of Apple's processors, gives it no card. `windows` and
+`gamepad` are not given there. What is not given is said before anything starts.
 
 ### Another kernel
 
@@ -122,7 +150,7 @@ An ok image finds no card in it, and what is drawn in it is shown nowhere. A sys
 into it. What the run finds, changes and answers is the same; it is kept from this system by a second kernel, and what
 goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
 `xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
-`[bounds]` states nothing. Its first program starts about half a second after it was asked for on Linux with KVM, and
+`[bounds]` states nothing. Its first program starts about 0.6 seconds after it was asked for on Linux with KVM, and
 two seconds after on Windows. It ends with that program, and starts no runs of its own yet.
 
 It has a network card, and any program in it connects as it does anywhere, `ssh` and `git` among them. Each connection comes to

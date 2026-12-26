@@ -18,6 +18,7 @@ import luban.home;
 import luban.ipc.client;
 import luban.cli.output;
 import mcpplibs.os.file;
+import openkal.fs;
 import openkal.stream;
 import openkal.types;
 
@@ -51,6 +52,28 @@ std::string how(const Known& act) {
     return out;
 }
 
+// As a program is given what was chosen for it: a file to be read, or where it `saves` one to be written; a directory to be read.
+std::expected<Handle, std::string> chosen(const std::filesystem::path& file, bool saves) {
+    const auto name = file.string();
+    const auto at   = kal::fs::locate(name.data(), name.size());
+    const auto rest = std::string_view{name}.substr(at.rest);
+    if (at.base.h == 0) return std::unexpected("is not there");
+    std::error_code none;
+    if (std::filesystem::is_directory(file, none)) {
+        kal_dir              dir {}, read {};
+        const kal_dir_rights rights {sizeof(kal_dir_rights), 0, kal::fs::dir_read_only.bits, {}};
+        if (kal_fs_open_dir(at.base, rest.data(), rest.size(), &dir) != kal_ok) return std::unexpected("cannot be opened");
+        const Handle whole {static_cast<std::intptr_t>(dir.h), kal::kind::dir};
+        if (kal_fs_dir_attenuate(dir, &rights, &read) != kal_ok) return std::unexpected("cannot be given to be read alone");
+        return Handle{static_cast<std::intptr_t>(read.h), kal::kind::dir};
+    }
+    kal_file   one {};
+    const auto how = saves ? kal::fs::open::write | kal::fs::open::create | kal::fs::open::truncate : kal::fs::open::read;
+    const int  r   = kal_fs_open(at.base, rest.data(), rest.size(), how.bits, &one);
+    if (r != kal_ok) return std::unexpected(r == kal_err_not_found ? "is not there" : r == kal_err_permission ? "is not yours to open" : "cannot be opened");
+    return Handle{static_cast<std::intptr_t>(one.h), kal::kind::file};
+}
+
 int list(const Typed& t, RunId run, const Json& said) {
     const auto of   = std::to_string(run);
     const auto asks = said.value("asks", Json::array()), all = said.value("windows", Json::array());
@@ -75,10 +98,6 @@ int windows(const Typed& t, RunId run) {
     Json    with {{"run", run}, {"do", does}};
     Handles handles;
     std::vector<os::file> files;
-    const auto lend = [&](os::file file) {
-        handles.push_back(Handle::lent(static_cast<std::intptr_t>(file.handle()), kal::kind::file));
-        files.push_back(std::move(file));
-    };
     std::error_code none;
     std::string     into;
     if (const auto one = t.value("--window")) {
@@ -89,12 +108,17 @@ int windows(const Typed& t, RunId run) {
     if (const auto button = t.value("--button")) with["button"] = *button;
     if (const auto times = t.value("--times")) with["times"] = static_cast<int>(number_in(*times).value_or(1));
     if (does == "choose") {
+        auto outside = Outside::here();
+        const auto is = outside ? outside->ask("windows", {{"run", run}, {"do", "list"}}) : std::unexpected(outside.error());
+        if (!is) return refuse("nothing was chosen", is.error(), t.json());
+        const auto asks  = is->value("asks", Json::array());
+        const bool saves = !asks.empty() && asks.front().value("what", std::string{}) == "save";
         std::vector<std::string> names;
         for (const auto& name : words | std::views::drop(1)) {
-            auto file = os::file::open(name);
-            if (!file) return refuse("nothing was chosen", {{name, file.error().message(), {}}}, t.json());
+            auto one = chosen(std::filesystem::absolute(name, none).lexically_normal(), saves);
+            if (!one) return refuse("nothing was chosen", {{name, one.error(), {}}}, t.json());
             names.push_back(plain(std::filesystem::path{name}.filename().string()));
-            lend(std::move(*file));
+            handles.push_back(std::move(*one));
         }
         with["names"] = names;
     } else if (does != "list") {

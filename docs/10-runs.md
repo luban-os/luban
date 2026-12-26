@@ -156,6 +156,25 @@ its own.
 What luban writes or shows by itself (the journal, questions, events, memory, sessions) never holds a secret it knows.
 `~/.luban/secrets.toml` adds to what it knows: `names = ["licence"]` for the words before a value.
 
+## Windows nobody sees
+
+In an environment with `windows = "virtual"` a program has its windows in memory, and whoever started the run is at them:
+
+```bash
+luban run --in try -- ./editor.oke          # and at another terminal, or by an agent:
+luban windows 12                            # which windows it has, and whether it asks for a file
+luban windows 12 see window.png             # the last one, as a picture
+luban windows 12 click 120 40
+luban windows 12 type "dear reader"
+luban windows 12 press Ctrl+S
+luban windows 12 choose letter.txt          # the file it asked for
+```
+
+`scroll`, `resize`, `copy`, `paste` and `close` are the rest; `--window` says which window, `--button` and `--times` how it is pressed.
+Places are in the window's own units, from its upper left corner, as `luban windows` gives the size. Text comes as from an input
+method, in any script; keys are those of a common keyboard. The clipboard is the run's own. A picture is taken once nothing more is
+drawn for a moment, so `see` after `click` shows what that changed.
+
 ## Agents
 
 `--agent` says that the program acts for itself: a new agent, named after the program. `--as <name>` says that it is

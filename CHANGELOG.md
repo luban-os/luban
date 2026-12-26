@@ -39,6 +39,11 @@ What a person who has luban finds changed, the newest first. A release has the s
   one machine.
 - **A machine has a network card**: any program in it connects, `ssh`, `git` and those that know no proxy among them, and luban makes
   each connection by the name of its host. It has the graphics cards where the environment names them.
+- **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux, macOS and Windows,
+  and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
+  and `luban windows <run>` shows them as pictures and uses them: an agent tries a program that way, with nothing on your screen.
+- `devices` names a screen (`display`, `input`), `gamepad`, `audio` and `microphone` beside `gpu`; their providers come with luban. In a Linux of
+  a run's own the screen is a monitor, on which a desktop runs.
 - A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those.
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).

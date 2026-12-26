@@ -27,13 +27,13 @@
 ```
  apps/        luban             luban-init          luban-service <名字>       luban-agent
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
-              运行的守护者       启动各个服务         network
+              运行的守护者       启动各个服务         network、windows
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision           做事
               secrets  ipc
               environment  authority  run  runner  home                         数据和规则
  ─────────────────────────────────────────────────────────────────────────────────────────────
- 接入         subos        xfs         mvm 加 ohal 的设备            agentsys
+ 接入         subos        xfs         mvm 加 ohal 的设备            agentsys       osal
  ─────────────────────────────────────────────────────────────────────────────────────────────
  之下         openkal：程序向内核要求什么               Linux、macOS、Windows
 ```
@@ -64,6 +64,8 @@
 | [xfs](https://github.com/luban-os/xfs) | 一个目录的各个版本 | `provision`，以及服务 `versions` |
 | [mvm](https://github.com/luban-os/mvm)，设备来自 [ohal](https://github.com/luban-os/ohal) | 给内核用的机器 | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | 一个系统里的 agent | `luban-agent` |
+| [osal](https://github.com/luban-os/osal) | 内存里的窗口 | 服务 `windows`；在桌面上由它的程序 `osal` 给出窗口，它与设备的提供者一样 |
+| [ohal](https://github.com/luban-os/ohal) 的 `disk` | 磁盘怎样放在文件里 | `image` |
 
 `docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本。真正启动 luban
 的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。
@@ -78,6 +80,7 @@
 | `runs` | `runs/`、`run/<n>/outside/` | 运行的表、谁可以要求什么、每个单元的一份引用；从别处要求的运行，由它启动守护者 | 有运行时 |
 | `versions` | `versions/` | 目录的历史（xfs）：分支、改动、合入 | 最后一个问题之后 30 秒 |
 | `network` | `network/` | 到环境所写主机的连接 | 用到时 |
+| `windows` | `windows/` | 在内存里有窗口的那些运行的窗口，以及为程序选择的文件（[93](93-desktop-pick.md)） | 有程序用到时 |
 | `agents` | `agents/` | agent 是谁、它们的自我、告诉它们什么、它们的 owner 应该知道什么 | 有常驻的 agent 时；否则最后一个问题之后 5 秒 |
 
 `luban-init` 启动它们，重启失败的，并持有它们的输入：输入关闭时服务就结束，所以没有服务比它活得久。任何一个服务都可以在任何时刻结束：
