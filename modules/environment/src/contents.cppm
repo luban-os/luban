@@ -1,12 +1,13 @@
 // luban.environment.contents: what a run finds in an environment that gives nothing but what it names: the project, what
 // the definition names, what the program needs, the directories programs of this system cannot do without and the
-// person's tools, both only read, directories of the run's own, and the way to luban. A function of its arguments:
-// which directories there are is asked of whoever calls.
+// person's tools, both only read, or in their place a system of the person's, directories of the run's own, and the way to
+// luban. A function of its arguments: which directories there are is asked of whoever calls.
 export module luban.environment.contents;
 
 import std;
 export import luban.environment.definition;
 export import luban.environment.packages;
+export import luban.environment.systems;
 
 export namespace luban {
 
@@ -44,11 +45,13 @@ struct Around {
     std::function<std::expected<Package, subos::Problem>(const std::string&)> package;
     std::function<std::optional<subos::Problem>(const std::string&)> no_device {};    // why a device cannot be given
     std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
+    const System*            system { nullptr };    // the one the environment is laid over
 };
 
 struct Outfit {
     std::string program;    // the file that is the run's program
     std::string tools;      // where its tools are started by their names; empty where the environment names none
+    bool        systems { false };    // the program is the system's: nothing of the host's starts it
 };
 
 // A name with `~` as the home directory.
@@ -58,6 +61,11 @@ std::string at_home(std::string_view name, std::string_view home);
 // nothing else, what the program needs and what is around it. What cannot be given is said. A program that is asked
 // for by its name alone is the one of the environment's tools, where they have it.
 Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong);
+
+// The name a program of the environment finds a file or directory of the host's by, as far as one of its places is from there.
+std::string name_in(const subos::Environment& environment, const std::string& path);
+// Where the environment has the way to luban outside; empty where it has none of its own.
+std::string door_of(const subos::Environment& environment);
 
 }  // namespace luban
 
@@ -103,7 +111,7 @@ public:
         if (p.from.empty()) p.from = std::string{kHost} + p.at;
         else if (colon != p.from.npos) p.from = p.from.substr(0, colon + 1) + at_home(p.from.substr(colon + 1), around_.home);
         if (p.at.starts_with('~') || p.from.contains(":~")) return say(as_written, of, "is beneath the person's home, and none is known");
-        if (subos::is_root(p.at)) return say(as_written, of, "is a root of its own, which is a system's: luban new makes one");
+        if (subos::is_root(p.at)) return say(as_written, of, "is a root of its own, which is a system's", "base = \"<the name of one>\": luban ls");
         // A branch is the project's, and is made of the directory at its own name: none is had by stating one.
         const auto kinds = {kHost, kOwn, kApart};
         if (std::ranges::none_of(kinds, [&](auto kind) { return p.from.starts_with(kind); }))
@@ -148,6 +156,15 @@ public:
         }
     }
 
+    // In a system the host's directories have no name: what luban brings has one of its own there.
+    void file_in_a_system(const std::string& name) {
+        for (const auto& path : std::set<std::string>{name, around_.real(name)}) {
+            const auto directory = directory_of(path);
+            if (directory.empty() || name_in(e_, path) != path) continue;
+            add({.at = std::string{kLubansFiles} + directory, .from = std::string{kHost} + directory});
+        }
+    }
+
     // A file the run starts from is found by its name, and by what the name leads to.
     void file(const std::string& name, std::string_view what) {
         std::set<std::string> paths {name, around_.real(name)};
@@ -172,6 +189,8 @@ public:
             for (const auto& one : more)
                 if (!std::ranges::contains(e_.hosts, one) && (stated || around_.reached(one))) e_.hosts.push_back(one);
         }
+        // By a proxy every host is named: there is no other way out than the one that answers for each.
+        if (!w.proxy.empty() && (e_.network == subos::Network::all || e_.hosts.empty())) e_.network = subos::Network::named, e_.hosts = {"*"};
         if (e_.network == subos::Network::all) e_.hosts.clear();
         else if (!e_.hosts.empty()) e_.network = subos::Network::named;
     }
@@ -236,11 +255,14 @@ private:
         holds(around_.program), holds(around_.real(around_.program));
         return out;
     }
+public:
     // Whether the program finds the file at `path` in this place, where it does not lie in one further in.
     bool gives(const Place& p, const std::string& path) const {
         if (!subos::below(path, p.at) || p.from.starts_with(kOwn)) return false;
         return std::ranges::none_of(e_.places, [&](const Place& q) { return q.at.size() > p.at.size() && subos::below(path, q.at) && made_for_the_run(q); });
     }
+
+private:
     void part_of_the_project(const Place& p) {
         bool any = false;
         for (auto& to : e_.places) {
@@ -264,7 +286,53 @@ private:
     Problems&           wrong_;
 };
 
+// An environment that is a system of the person's: that one's directories, and of the host's what is named and what luban
+// itself starts from.
+Outfit in_a_system(Completing& now, subos::Environment& e, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
+    const auto& system = *around.system;
+    const auto  help   = std::format("luban run {} -- xlings install <package>", system.name());
+    if (!e.tools.empty()) wrong.push_back({"tools", std::format("are the system's own where the base is one: {} has those that were installed in it", system.name()), help});
+    if (!definition.wants.copies.empty()) wrong.push_back({"copies", std::format("are for a home of the run's own, and {} has one", system.name()), {}});
+    if (e.network != subos::Network::all) now.hosts(needs, false);
+    if (!around.given(system.places())) {
+        wrong.push_back({"base", std::format("is the system {}, which is not in the environment outside", system.name()), {}});
+        return {};
+    }
+    for (auto& p : system.places()) now.add(std::move(p));
+    // A machine has some of its own already, and luban in it.
+    const bool machine = e.kernel != subos::Kernel::outer;
+    now.own_places(kOwnInSystem | std::views::filter([&](auto at) { return !machine || !std::ranges::contains(kOwnInMachine, at); }) | std::ranges::to<std::vector<std::string>>());
+    if (!machine) now.add({.at = std::string{kLubansDoor}, .from = std::string{kLubans} + "door"});
+    if (!around.cache.empty() && around.there(around.cache)) now.add({.at = std::string{kLoadersFiles}, .from = std::string{kHost} + around.cache});
+
+    // A program that is named by its place is one of the project, or of another directory that was named, before it is the
+    // system's; one by its name alone is the system's.
+    const auto is_named = around.typed.contains('/') && std::ranges::any_of(e.places, [&](const Place& p) { return !p.from.starts_with(kOfSystem) && now.gives(p, around.program); });
+    Outfit out {.program = is_named ? around.program : around.typed.empty() ? system.shell() : system.program(around.typed).value_or(""), .tools = {}, .systems = !is_named};
+    if (out.program.empty()) wrong.push_back({around.typed, std::format("is not in the system {}", system.name()), help});
+    for (const auto& f : around.luban) now.file_in_a_system(f);
+    if (is_named)
+        for (const auto& f : around.through) now.file_in_a_system(f);
+    return out;
+}
+
 }  // namespace
+
+std::string name_in(const subos::Environment& environment, const std::string& path) {
+    const Place* innermost = nullptr;
+    std::string  beneath;
+    for (const auto& p : environment.places)
+        for (const auto kind : {kHost, kApart})
+            if (const auto from = source(p, kind))
+                if (const auto rest = subos::below(path, *from); rest && (!innermost || rest->size() < beneath.size())) innermost = &p, beneath = *rest;
+    if (!innermost) return path;
+    return beneath.empty() ? innermost->at : std::format("{}/{}", innermost->at, beneath);
+}
+
+std::string door_of(const subos::Environment& environment) {
+    const auto it = std::ranges::find_if(environment.places, [](const Place& p) { return source(p, kLubans) == "door"; });
+    return it == environment.places.end() ? std::string{} : it->at;
+}
 
 Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
     Completing now {environment, around, wrong};
@@ -277,6 +345,11 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     };
     devices(definition.wants.devices);
     now.hosts(definition.wants, true);
+    if (around.system) {
+        for (const auto& one : environment.devices)
+            if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
+        return in_a_system(now, environment, definition, needs, around, wrong);
+    }
     if (only_named)
         for (const auto& t : needs.tools)
             if (!std::ranges::contains(environment.tools, t)) environment.tools.push_back(t);
@@ -284,7 +357,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     Outfit out {.program = around.program, .tools = {}};
     // They are started by their names in a directory the run has for it. Without the system's directories that is where
     // those are, and all a root has for its programs with it: they look for headers, libraries and each other there.
-    const bool stand_in = only_named && !definition.system;
+    const bool stand_in = only_named && definition.base == kBaseNone;
     if (!environment.tools.empty()) out.tools = stand_in ? "/usr/bin" : around.tools + "/bin";
     bool one_of_them = false;
     for (const auto& t : environment.tools) {
@@ -306,7 +379,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     devices(needs.devices);
     for (const auto& one : environment.devices)
         if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
-    if (definition.system) {
+    if (definition.base == kBaseHost) {
         now.known_places(known().system, kHost, false);
         now.known_places(known().tools, kHost, false);
         now.known_places(known().apart, kApart, true);

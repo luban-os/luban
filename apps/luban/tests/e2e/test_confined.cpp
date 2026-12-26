@@ -204,7 +204,7 @@ UTest Confined__ADefinitionThatCannotBeMeantIsSaid{"Confined.ADefinitionThatCann
     for (const auto what : {"like (line 1)", "has.file (line 3)", "has.kernel (line 4)", "bounds.memory (line 6)"}) expect(wrong.err.contains(what)) << what << wrong.err;
     me.defines("gone", "[has]\nfiles = [{ at = \"~/nowhere\" }, { at = \"/\" }, { at = \"/x\", from = \"disk:x\" }]\n");
     const auto gone = me.does({"--in", "gone"}, {"where"});
-    expect(eq(gone.status, 125) && gone.err.contains("~/nowhere") && gone.err.contains("luban new") && gone.err.contains("disk:x")) << gone.err;
+    expect(eq(gone.status, 125) && gone.err.contains("~/nowhere") && gone.err.contains("luban ls") && gone.err.contains("disk:x")) << gone.err;
     expect(me.does({"--in", "none-such"}, {"where"}).err.contains("confined"));
 }};
 
@@ -292,6 +292,41 @@ UTest Confined__AHostIsReachedByItsName{"Confined.AHostIsReachedByItsName", tag{
     // Where none is named there is no way at all.
     const auto none = me.does({"--in", "confined"}, {"variable", "https_proxy", ";", "asks", port});
     expect(eq(lines(none.out), (Words{"unset", "nobody"}))) << none.out;
+}};
+
+// A proxy is an address as well: a run that is asked for in another reaches hosts as that one does, whatever it says of proxies. It
+// would reach this computer by them, or anything else.
+UTest Confined__ARunInARunHasItsWayToHosts{"Confined.ARunInARunHasItsWayToHosts", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
+    Person   me;
+    Upstream person, another;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    me.defines("net", "[has]\nconnect = [\"example.test\"]\n");
+    me.defines("by-another", std::format("[has]\nconnect = [\"example.test\"]\nproxy = \"{}\"\n", another.at()));
+    const auto asks = [&](std::string_view in, const std::string& proxy) {
+        Words words {"set", "https_proxy", proxy, ";", "set", "HTTPS_PROXY", proxy, ";", "tries", "run", "--in", std::string{in}, "--"};
+        words.append_range(agent("does", {"sends", "example.test", "nested"}));
+        const auto done = me.does({"--in", "net"}, words);
+        return done.out + done.err;
+    };
+    const auto nested = asks("net", another.at());
+    expect(nested.contains("nested") && eq(person.asked(), (Words{"CONNECT example.test:443"}))) << nested;
+    const auto defined = asks("by-another", another.at());
+    expect(defined.contains("is another than that of the environment outside")) << defined;
+    expect(another.asked().empty() && eq(person.asked().size(), 1uz));
+}};
+
+// luban's own program carries the connections of every run: one that opens many has its share, and another has its own.
+UTest Confined__ARunHasItsShareOfTheConnections{"Confined.ARunHasItsShareOfTheConnections", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
+    Person   me;
+    Upstream person;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    me.defines("net", "[has]\nconnect = [\"example.test\"]\n");
+    Words words {"holds", "example.test", "70", ";", "sends", "example.test", "x", ";", "tries", "run", "--in", "net", "--"};
+    words.append_range(agent("does", {"sends", "example.test", "nested"}));
+    const auto said = me.does({"--in", "net"}, words);
+    expect(said.out.starts_with("64\nHTTP/1.1 502") && said.out.contains("\nnested")) << said.out << said.err;
 }};
 
 // What is judged by its end and connected to by its beginning would be two hosts. A program may ask luban itself, with no

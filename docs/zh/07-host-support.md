@@ -1,95 +1,58 @@
-# 07 —— 宿主支持
+# 宿主支持
 
 [English](../07-host-support.md) | **简体中文**
 
+每个系统上有什么、需要什么，以及缺了什么时怎么办。
+
 ## 什么在哪里运行
 
-| | x86_64 Linux | aarch64 Linux | macOS | Windows |
-|---|---|---|---|---|
-| 环境（nano、tiny、tiny-musl、core、agent-workspace） | 是 | 是 | 在 Luban 宿主机里（Apple 芯片，Virtualization.framework） | 在 Luban 宿主机里（WSL 2） |
-| 私有的 agent 工作区 | 是 | 是 | 在 Luban 宿主机里 | 在 Luban 宿主机里 |
-| 镜像：ISO、驱动器、qcow2、tar | 是 | 是 | — | — |
-| 启动：BIOS 与 UEFI | 是 | UEFI | — | — |
-| `luban enter --mode machine`（本地虚拟机） | 是 | 是（没有 KVM 时纯模拟） | 是（Virtualization.framework） | Windows 11 上（用宿主机的 KVM） |
-| Luban OS 窗口里的桌面 | 是 | 桌面可以运行；窗口尚未打包 | 窗口（macOS 版应用） | 窗口（Windows 版应用） |
-| 启动层 | `generic`（真机）、`virt`（虚拟机） | `virt` | — | — |
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| 运行：`direct` 和 `branch` | 有 | 有 | 有 |
+| `confined`：只有写明的东西 | 有 | 还没有：人要求时会拒绝 | 还没有，与 macOS 相同 |
+| 自己的内核（`kernel = "linux"`） | 需要 KVM | Apple 芯片，macOS 15；还没有在真正的 Mac 上试过 | x86_64，需要 Windows Hypervisor Platform |
+| 运行使用显卡（`devices = ["gpu"]`） | x86_64 | 有 | 有 |
+| 运行有声音 | 有 | 有 | 有 |
+| 运行有窗口、屏幕和手柄 | 需要 glibc 2.38 或更新（Ubuntu 24.04、Debian 13、Fedora 39） | 有 | 有 |
+| 没有人看见的窗口（`windows = "virtual"`） | 有 | 有 | 有 |
+| 系统（`luban new`） | 有 | 在一个共用的 Linux 里，条件与“自己的内核”相同 | 与 macOS 相同 |
 
-## 在哪些宿主上检查
+Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_64。各个系统上运行的是同一批程序。
 
-每次发布都以普通用户（没有 sudo）运行同样的场景——一次性设置、每个策略预设、只走代理的网络、剪贴板、nano、tiny、
-tiny-musl、agent 工作区、升级、连接终端的运行——覆盖：
+## 在哪里检查
 
-| 宿主 | 内核与 LSM |
-|---|---|
-| Ubuntu 24.04，AppArmor 限制保持默认 / 关闭 | runner 的 |
-| Ubuntu 22.04 | runner 的 |
-| arm（aarch64）上的 Ubuntu 24.04 与 22.04 | runner 的 |
-| Fedora（SELinux enforcing）、Debian 12、Arch | 各自的内核，在虚拟机里 |
-| Fedora、Arch、openSUSE Tumbleweed、Debian testing 与 12、Ubuntu 20.04 | 容器：各自的用户态 |
+每次改动都在 Linux（x86_64、aarch64）、macOS 和 Windows 上运行全部用例，并在每个系统上检查装好的安装包：一次运行、一个分支、一天的工作、升级、清除。
+在 Linux x86_64 上还会建立一个系统并在里面工作；在 Linux 和 Windows 上会启动机器。用的是 GitHub 的 Ubuntu 24.04、Windows Server 2025 和 macOS 15。
 
 ## 宿主需要有什么
 
-它的内核（user namespace），不需要从它的包管理器装任何东西。环境、镜像或虚拟机需要的一切都来自索引：
-bwrap、pasta、e2fsprogs、limine、内核、qemu、UEFI 固件、剪贴板工具。唯一取自宿主的是操作系统自身——内核、
-一次性设置用的 `sudo`、AppArmor 的加载器（[支持的平台](https://github.com/openxlings/xlings/blob/main/docs/zh/51-supported-platforms.md)）。
+它的内核；不需要从它的包管理器装任何东西。在 Linux 上，运行由 user namespace 限制；系统的软件包、机器的内核和 `openhal-gpu` 来自
+[xlings](https://github.com/openxlings/xlings) 或随 luban 一起安装。需要 git 的地方，用 PATH 上的那个 git。
 
 ## 一次性设置
 
-Ubuntu 23.10 及以后用 AppArmor 限制非特权 user namespace。这项设置安装一个 root 拥有的 bwrap 和一个只允许它做这件事的
-AppArmor profile——一次，对所有用户生效；它不会关闭这项限制。
-
 ```bash
-luban setup                              # what runs need, then xlings self doctor --isolation --fix
-xlings self doctor --isolation           # what this host can isolate with, and why not
+luban setup --check      # 这个系统允许 luban 做什么，其余的缺什么
+luban setup              # 需要管理员准备的，对所有用户做一次；动手之前会问
+luban setup --undo       # 收回那些准备，并清除 luban 为你保存的内容，都要先得到同意
 ```
 
-`luban new` 在下载任何东西之前检查宿主并当场询问；agent 模式下以退出码 2 结束并给出命令。无人值守时（CI、脚本），
-`luban setup -y` 回答它唯一的那个问题。环境里的运行需要系统准备的，也由这条命令准备，没有 xlings 时同样可用（[运行](10-runs.md)）。
-
-## 这台电脑能做什么
-
-`luban status` 对每种运行方式说明它在这里是否就绪、怎样运行——不就绪时说明原因和下一步——然后是它找到的设备。
-Luban OS 应用的快速开始与 `luban status --json` 读的是同一份报告。
-
-```
-$ luban status
-Luban OS 2026.10.15.1 -- Linux 6.8.0 (x86_64), host
-  sandbox  ready      isolated here (bwrap)
-  machine  ready      its own kernel, with hardware virtualization (KVM)
-  desktop  ready      in a Luban OS window
-  devices  1 GPU (NVIDIA GeForce RTX 4090) · 2 displays · 3 audio outputs · 1 audio input
-```
-
-| | Linux | macOS（Apple 芯片） | Windows |
-|---|---|---|---|
-| sandbox | 本机内核，隔离运行（bwrap） | 在 Luban 宿主机里（Virtualization.framework） | 在 Luban 宿主机里（WSL 2） |
-| machine | 自己的内核：KVM；没有时为模拟运行（慢） | 自己的内核（Virtualization.framework） | 自己的内核，用宿主机的 KVM（Windows 11 为 WSL 2 提供嵌套虚拟化） |
-| desktop | Luban OS 窗口 | Luban OS 窗口 | Luban OS 窗口 |
-
-Luban 宿主机是每个 home 一台的小型 Linux 机器——xlings 和 luban，加上静态的 busybox 与 bwrap，都来自包索引——Mac 或 PC 上的系统都运行在它里面；
-系统的文件在它的 Linux 文件系统上，这台电脑的目录只有被授予时才进入某个系统。
-就绪（sandbox 或 machine 之一）退出码为 0，未就绪为 1，各平台一致。
-
-你不进入宿主机，所以那里发生的事会回到这里：创建系统时的失败（比如某个包的 hook）把宿主机给出的消息带给 `luban`，
-它指向的日志被复制到 `<home>/logs/carriers/<承载>/`。宿主机由这台电脑保持在当前版本——它得到随发布取得的 Linux 构建，
-自己不需要联网——`luban status` 显示它的 xlings 版本，以及没有成功的更新（下一次使用时再试）。包在那里的安装如同在一台
-只有 busybox 的 Linux 上：hook 需要发行版工具的配方会在错误里说明，而不是悄悄失败。
+Ubuntu 23.10 及以后，不许没有 AppArmor profile 的程序使用 user namespace。这项设置安装一个 profile，只允许 luban 的一个程序使用；对其他程序的限制不变。
+装有 xlings 时，也会准备系统所需要的。无人值守时用 `luban setup -y`。
 
 ## 出问题时
 
 ```bash
-luban status                     # this host: what it gives, what is missing
-luban status box                 # an environment: what it asks for and gets, and what a shared kernel cannot hide
-xlings subos doctor              # every environment, with a real entry
-xlings self doctor               # the home itself
+luban me                 # 你在这里是谁、什么在等你、最近发生了什么
+luban show 12            # 一次运行：怎样结束的，为什么
+luban show service/runs  # luban 的一个服务，以及它日志的末尾
+luban status box --check # 一个系统：由什么组成，里面能不能运行程序
 ```
 
 | 看到 | 含义 | 怎么办 |
 |---|---|---|
-| `setting up uid map: Permission denied` | AppArmor 的限制 | `luban setup` |
-| 私有环境拒绝进入：bwrap 无法禁止嵌套 user namespace | setuid 的 bwrap | `luban setup` |
-| `--temp` 或 `--persist home` 说这里没有支持 overlay 的 bwrap | 宿主的 bwrap 早于 0.10，或者是 setuid 的 | `xlings install bwrap`（能装时第一次就会自动装上） |
-| 退出码 125 并附一个列表 | 策略要求这台宿主给不了的东西 | 列表逐项给出原因与修法 |
-| edition 在创建任何东西之前被拒绝 | 它没有为这台机器的架构构建 | 换一个 edition（[02](02-editions.md)） |
-| agent 模式下退出码 2 | agent 无法回答的问题 | 错误信息给出能回答它的参数 |
-| `the … host machine runs xlings X and was not brought to Y` | 宿主机没能接受本版本的 Linux 构建 | 看它指向的日志（`<home>/carriers/<承载>/update.log`）；下一次使用会再试 |
+| 退出码 125 和一个列表 | 环境要求的东西，这个系统做不到 | 每一行写明是什么、怎样才行 |
+| 退出码 2 和一个问题的编号 | 需要有人同意 | `luban may`、`luban allow <编号>` |
+| 分支出现在另一个路径上 | 系统不能让一个目录以别的名字出现：macOS、Windows，以及还没有 `luban setup` 的 Linux | `luban setup --check` 会写明 |
+| "a program that made itself a background service may have left the run" | 系统没有给 luban 控制组 | 不用处理：写出来，是为了不高估 `luban stop` 的效果 |
+| "nobody answers" 和一个文件名 | luban 的服务没有启动 | 看那个文件的末尾；`luban services` |

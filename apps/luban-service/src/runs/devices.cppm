@@ -11,13 +11,14 @@ export namespace luban {
 // How many programs of one run have a device at a time.
 inline constexpr std::size_t kUsers = 64;
 
-Answer give_device(Board& board, RunId id, const std::string& device, Handles connection);
+Answer give_device(Board& board, RunId id, const std::string& name, Handles connection);
 
 }  // namespace luban
 
 module :private;
 
 import luban.environment.devices;
+import luban.home.devices;
 import luban.journal;
 import mcpplibs.os.channel;
 import mcpplibs.os.process;
@@ -26,27 +27,48 @@ namespace luban {
 
 namespace os = mcpplibs::os;
 
-Answer give_device(Board& board, RunId id, const std::string& device, Handles connection) {
+Answer give_device(Board& board, RunId id, const std::string& name, Handles connection) {
     std::shared_ptr<std::atomic<std::size_t>> users;
+    subos::Environment                        environment;
+    std::vector<std::string>                  desktop;
+    const auto* const                         one = device(name);
+    if (!one) return refused(name, "is no device luban gives");
     {
         const std::scoped_lock held{board.lock};
         const auto& r   = *board.table.find(id);
-        const bool  has = std::ranges::contains(r.environment.devices, device);
+        const bool  has = std::ranges::contains(r.environment.devices, name);
+        environment     = r.environment;
+        desktop         = board.held[id].desktop;
         users = board.held[id].users;
-        if (*users == 0) board.note(luban::journal::Kind::Perm, has ? "device" : "no device", r, {{"device", device}});
-        if (!has) return refused(device, std::format("is not a device run {} has", id), "name it in the environment's `devices`");
-        if (connection.size() != 1) return refused(device, "is given over one connection, which did not come");
-        if (*users >= kUsers) return refused(device, std::format("is used by {} programs of run {}, which is the most", kUsers, id));
+        if (*users == 0) board.note(luban::journal::Kind::Perm, has ? "device" : "no device", r, {{"device", name}});
+        if (!has) return refused(name, std::format("is not a device run {} has", id), "name it in the environment's `devices`");
+        if (connection.size() != 1) return refused(name, "is given over one connection, which did not come");
+        if (*users >= kUsers) return refused(name, std::format("is used by {} programs of run {}, which is the most", kUsers, id));
         ++*users;
     }
     const auto done = [&](std::string why) {
         --*users;
-        return refused(device, std::move(why));
+        return refused(name, std::move(why));
     };
-    const auto program = provider_of(device, board.home.person_home);
+    // Those in memory are a service's, which has them for as long as the program is there, and counts them.
+    if (one->name == kVirtualWindows) {
+        auto given = board.ask_service("windows", "give", {{"run", id}, {"confined", environment.isolation == subos::Isolation::agreed ? std::string{} : environment.name}}, std::move(connection));
+        --*users;
+        return given;
+    }
+    const auto program = provider_of(name, board.home.person_home);
     if (!program) return done(program.error().what);
-    const auto given = os::channel::endpoint::adopt(static_cast<std::uintptr_t>(connection.front().release()));
     os::process::spawn_options how {.program = *program};
+    if (const auto parts = parts_of(*one, environment.devices); !parts.empty()) how.args.push_back("--parts=" + parts);
+    // Windows are told whose they are, and have their screen from its provider.
+    if (one->name == kWindows) {
+        if (environment.isolation != subos::Isolation::agreed) how.args.push_back("--confined=" + environment.name);
+        if (const auto screen = provider_of("display", board.home.person_home)) how.env.emplace_back("OPENHAL_DISPLAY", *screen);
+        else return done(screen.error().what);
+    }
+    for (const auto& v : desktop)
+        if (const auto equals = v.find('=', 1); equals != v.npos && std::ranges::contains(kDesktop, v.substr(0, equals))) how.env.emplace_back(v.substr(0, equals), v.substr(equals + 1));
+    const auto given = os::channel::endpoint::adopt(static_cast<std::uintptr_t>(connection.front().release()));
     how.input_channel = &given;
     how.out = how.err = os::process::stdio::null;
     how.cwd      = board.home.root;

@@ -2,7 +2,7 @@
 namespace   = "luban"
 name        = "service"
 version     = "0.1.0"
-description = "luban-service: the bus, the manager of runs, the versions of files and the network, a process each"
+description = "luban-service: the bus, the manager of runs, the versions of files, the network and the windows in memory, a process each"
 license     = "Apache-2.0"
 
 [targets.luban-service]
@@ -30,6 +30,8 @@ luban.journal.workspace      = true
 luban.sha.workspace          = true
 luban.subos-core.workspace   = true
 luban.xfs.workspace          = true
+osal.headless.workspace      = true
+osal.server.workspace        = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

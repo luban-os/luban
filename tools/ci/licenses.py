@@ -9,7 +9,8 @@ import os, pathlib, re, shutil, sys, tomllib
 NAMES = re.compile(r"(?i)^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE)([-._].*)?$")
 # Names a group of versions and holds no source.
 NONE = {"openkal-platform": "names a group of versions", "mcpp.plugins": "builds, and is in no program", "mcpplibs.mtest": "tests, and is in no program",
-        "compat.vulkan-runtime": "names the libraries of the system"}
+        "compat.vulkan-runtime": "names the libraries of the system",
+        **dict.fromkeys(("compat.opengl", "compat.glx-headers", "compat.khrplatform"), "is headers, each with its notice, and is in no program")}
 
 
 def found(directory):

@@ -2,7 +2,7 @@
 // outside is the machine's control port, which carries one connection of the bus. It keeps a bus of its own as well,
 // which the programs inside reach and which refuses what cannot be asked from there yet. It starts the programs the
 // supervisor asks for, with their streams as streams of the bus and a terminal made here for one who is at a terminal, and
-// the machine ends with it.
+// the machine ends with it. In a machine that has a disk they are programs of a Linux of its own (luban.init.disk).
 export module luban.init.machine;
 
 import std;
@@ -19,7 +19,8 @@ module :private;
 
 import luban.ipc.client;
 import luban.ipc.protocol;
-import luban.provision.hosts;
+import luban.init.disk;
+import luban.init.system;
 import luban.runner.format;
 import luban.ipc.wire;
 import luban.xbus.router;
@@ -94,33 +95,17 @@ std::expected<void, std::string> carry_port(const fs::path& dir) {
     return {};
 }
 
-// ── the hosts ────────────────────────────────────────────────────────
+// ── the graphics card ────────────────────────────────────────────────
 
-// The connection the supervisor has made for this one, which comes as a stream; its first line says whether it did.
-std::expected<Side, std::pair<int, std::string>> asked_of_the_supervisor(xbus::Node& up, const Wanted_host& wanted) {
-    const Json with {{"host", wanted.name}, {"port", wanted.port}, {"tunnel", wanted.tunnel}};
-    auto stream = up.open(std::string{kMachineConnect}, with.dump(-1, ' ', false, Json::error_handler_t::replace), {}, 30s);
-    if (!stream) return std::unexpected(std::pair{502, stream.error().message});
-    static_cast<void>(stream->write("?"));
-    std::string head;
-    while (!head.contains('\n')) {
-        const auto chunk = stream->read(60s);
-        if (!chunk) return std::unexpected(std::pair{502, std::string{"the connection did not come"}});
-        head += chunk->bytes;
+// Vulkan's driver for the machine's card, as the programs here have it: Mesa's `venus`. Where this system's own places are in
+// the machine its drivers are too, and every one but this finds no card here, or worse.
+std::optional<std::string> card_driver() {
+    for (const std::string_view in : {"/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d", "/usr/share/vulkan/icd.d"}) {
+        std::error_code ignored;
+        for (std::filesystem::directory_iterator it {in, ignored}, end; !ignored && it != end; it.increment(ignored))
+            if (const auto name = it->path().filename().string(); name.starts_with("virtio_icd") && name.ends_with(".json")) return it->path().string();
     }
-    const auto end  = head.find('\n');
-    const auto said = answer_of(std::string_view{head}.substr(0, end));
-    if (!said) {
-        const bool may_not = said.error().front().help == kNotNamed;
-        return std::unexpected(std::pair{may_not ? 403 : 502, std::format("{} {}", said.error().front().where, said.error().front().what)});
-    }
-    auto side = side_of(*stream);
-    if (auto rest = head.substr(end + 1); !rest.empty())
-        side.read = [first = std::make_shared<std::optional<std::string>>(std::move(rest)), read = side.read](std::chrono::milliseconds wait) -> std::optional<std::string> {
-            if (*first) return std::exchange(*first, std::nullopt);
-            return read(wait);
-        };
-    return side;
+    return std::nullopt;
 }
 
 // ── the programs ─────────────────────────────────────────────────────
@@ -134,28 +119,38 @@ void set_variables(os::process::spawn_options& how, const std::vector<std::strin
 // Those the supervisor asks for: how each ended is told to whoever waits, also when they ask later.
 class Programs {
 public:
-    Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::optional<std::uint16_t> proxy)
-        : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), proxy_(proxy) {}
+    // `beside`: what its programs are told besides.
+    Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::vector<std::string> beside)
+        : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), beside_(std::move(beside)) {}
+
+    // In a system its programs are its user's, who has a home there.
+    void in_system(User user) { user_ = std::move(user); }
+    // On a disk of the machine's own as well, whose luban is no part of this run.
+    void on_a_disk(User user) { user_ = std::move(user), disk_ = true; }
 
     // `number` is the supervisor's, which names the program's streams by it. A program that does not start is answered
     // `{"not_started", "found"}`.
     Answer start(const Json& with) {
         const auto number = with.value("number", std::uint64_t{0});
-        const auto words  = with.value("arguments", std::vector<std::string>{});
-        const auto path   = with.value("path", std::string{});
-        const auto work   = with.value("work", std::string{});
+        auto       words  = with.value("arguments", std::vector<std::string>{});
+        auto       path   = with.value("path", std::string{});
+        auto       work   = with.value("work", std::string{});
+        if (user_ && work == "/") work = user_->home;    // nothing is meant by the root
         std::vector<std::string> variables;
         {
             const std::scoped_lock held{lock_};
-            // The first says what all of them are told.
+            // The first says what all of them are told; on a disk each says it for itself.
             if (with.contains("variables")) {
                 told_ = with["variables"].get<std::vector<std::string>>();
                 std::erase_if(told_, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
-                told_.push_back(std::format("{}={}", kOutside, dir_.string()));
-                if (proxy_) told_ = led_to(std::move(told_), *proxy_);
+                if (disk_) told_.push_back("PATH=" + finds_on_the_disk(*user_));
+                else told_.push_back(std::format("{}={}", kOutside, dir_.string()));
+                told_.append_range(beside_);
+                if (user_) told_ = as_user(*user_, work, std::move(told_));
             }
             variables = told_;
         }
+        if (disk_) std::tie(path, words) = on_the_disk(*user_, path, std::move(words));
         auto one = std::make_shared<One>();
         if (const auto terminal = with.find("terminal"); terminal != with.end())
             return on_a_terminal(number, one, path, words, work, variables, terminal->value("columns", 80), terminal->value("rows", 24));
@@ -245,7 +240,7 @@ private:
     Answer on_a_terminal(std::uint64_t number, const std::shared_ptr<One>& one, const std::string& path, const std::vector<std::string>& words,
                          const std::string& work, const std::vector<std::string>& variables, int columns, int rows) {
         one->terminal = std::format("terminal/{}", number);
-        os::process::spawn_options how {.program = std::format("{}/{}", kWithinGiven, kWithinTerminal),
+        os::process::spawn_options how {.program = std::format("{}/{}", user_ ? kGivenInSystem : kWithinGiven, kWithinTerminal),
                                         .args    = {"--bus", (dir_ / "luban.sock").string(), "--as", one->terminal, "--size", std::format("{}x{}", columns, rows)}};
         if (!work.empty()) how.args.append_range(std::vector<std::string>{"--cwd", work});
         how.args.push_back("--");
@@ -304,7 +299,9 @@ private:
     }
     std::shared_ptr<xbus::Node>                   up_, here_;
     fs::path                                      dir_;
-    std::optional<std::uint16_t>                  proxy_;
+    std::optional<User>                           user_;
+    bool                                          disk_ { false };
+    std::vector<std::string>                      beside_;
     std::mutex                                    lock_;
     std::condition_variable                       changed_;
     std::vector<std::string>                      told_;
@@ -331,7 +328,9 @@ void refuse_inside(xbus::Node& node) {
 }  // namespace
 
 int within(std::vector<std::string> words) {
-    const bool hosts = !words.empty() && std::ranges::contains(brought_in(words.front()), kHostsWord);
+    const auto brought = brought_in(words.empty() ? "" : words.front());
+    const auto is      = [&](std::string_view word) { return std::ranges::contains(brought, word); };
+    const bool system = is(kSystemWord), disk = is(kDiskWord);
     const fs::path dir {kWithinDirectory};
     std::error_code ignored;
     fs::create_directories(dir, ignored);
@@ -354,12 +353,19 @@ int within(std::vector<std::string> words) {
         if (std::chrono::steady_clock::now() > until) return lost("the bus does not answer");
     refuse_inside(**here);
 
-    std::optional<std::uint16_t> proxy;
-    if (hosts) {
-        if (const auto port = hear_hosts([node = *up](const Wanted_host& wanted) { return asked_of_the_supervisor(*node, wanted); })) proxy = *port;
-        else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
+    std::vector<std::string> beside;
+    if (is("gpu")) {
+        if (const auto driver = card_driver()) beside.push_back("VK_DRIVER_FILES=" + *driver);
+        else std::println(std::cerr, "luban: nothing here has Vulkan's driver for a machine's graphics card (Debian and Ubuntu: mesa-vulkan-drivers)");
     }
-    static Programs programs {*up, *here, dir, proxy};
+    static Programs programs {*up, *here, dir, std::move(beside)};
+    if (system) {
+        programs.in_system(user_here());
+        static_cast<void>(hear_changes([](std::vector<std::string>, Handles) {
+            return Changed{13, "the packages of a system are changed from outside of a machine", "exit, and xlings install in a run of it that has no `kernel`"};
+        }));
+    }
+    if (disk) programs.on_a_disk(user_here());
     offer(**up, kWithinStart, [](const Json& with) { return programs.start(with); });
     offer(**up, kWithinWait, [](const Json& with) { return programs.wait(with.value("number", std::uint64_t{0})); });
     offer(**up, kWithinStop, [](const Json& with) { return programs.stop(with.value("number", std::uint64_t{0})); });

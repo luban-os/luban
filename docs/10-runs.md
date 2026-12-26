@@ -41,7 +41,7 @@ and whoever may `attach` to it, since seeing that a run is there is not reading 
 run writes is shown as it is, except what would move or size the window of whoever looks.
 
 A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
-box` ends it ([Environments](03-environments.md)). Where a program has the name of a system, `luban run -- <name>` means
+box` ends what runs there ([a system](03-environments.md#a-system)). Where a program has the name of a system, `luban run -- <name>` means
 the program.
 
 ## Where it runs
@@ -57,7 +57,9 @@ the program.
 A command runs `direct` and an agent on a `branch`, unless something says otherwise; the agents luban knows run
 `confined` where the system can hold them to it. `--branch` is short for `--in branch`; asked for in a run that is
 confined it is a branch in `confined`, and no weaker environment is given there. `luban run --in 3 -- git status` runs
-beside the programs of run 3, on its files, and is ended with it (137). `luban run --explain` says what would run and
+beside the programs of run 3, on its files, and is ended with it (137). To luban it is a run of its own: it asks as who it
+is. What it writes stays as it does for run 3, so `--temp` is refused for a run that has the environment of the one it is
+asked in. `luban run --explain` says what would run and
 what decided each part of it, and runs nothing.
 
 The project is the top of the git working tree the run is asked for in, or that directory where there is none.
@@ -70,125 +72,21 @@ A **confined** run finds, and has nothing else:
   (`~/.cargo/registry`, `~/.npm`, …) is readable, and what is written there goes with the run;
 - a home, `/tmp` and `/var/tmp` of its own;
 - the hosts that are named, through a proxy on its own loopback (`HTTPS_PROXY` and its like say where). A program that
-  does not use the proxy reaches nothing;
+  does not use the proxy reaches nothing. A run has as many connections to hosts at a time as are left for others: 64 where it is alone;
 - a way to luban, so that its programs ask for runs of their own.
 
 A variable that looks like a key is not passed unless it is named, and that is said.
 
-## Environments of one's own
-
-`~/.luban/environments/<name>.toml`, or a file given to `--in`:
-
-```toml
-like = "confined"                              # direct, branch or confined; confined where nothing is said
-
-[has]
-files     = [{ at = "~/notes" },               # read; `write = true` to write it
-             { at = "~/data", apart = true },  # written, and what is written goes with the run
-             { at = "project", hide = ["keys"], read_only = ["docs"] }]
-connect   = ["packages", "api.example.org"]    # hosts, `models`, `packages`, or "all"
-tools     = ["xim:git", "xim:gcc@16.1.0"]      # packages xlings has installed, first on the path
-devices   = ["gpu"]                            # the graphics cards
-variables = ["DEPLOY_TOKEN"]                   # passed although it looks like a key
-copies    = ["~/.npmrc"]                       # files the run's own home begins with
-base      = "host"                             # `none`: without the directories of the system, only `tools`
-
-[bounds]
-memory = "8G"
-time   = "2h"
-```
-
-`hide` and `read_only` name parts of the project: a name of one part wherever it stands (`keys`, `*.pem`), one of several
-from the top (`docs/api`), with `*` for any letters of a part and `?` for one. What is hidden is not in the run's branch,
-and stays in the project whatever the run does or commits; what git has committed of it is in the repository, which the
-run has, and its start says so. What is only read is not taken when the run changed it, and a directory that is there is
-held so by the system. Whatever a run asks for is without the same parts. In another directory nothing can be hidden; a
-place of its own covers one that is in it: `{ at = "~/notes/private", from = "own:nothing" }`.
-
-The repository of a project may lie elsewhere, as that of a worktree and of a submodule does. A run with only what is named
-is given it where the repository itself says that the project is a working tree of its. Where only the project says so,
-which may be anybody's, nothing is started, and the refusal has the git command by which the repository says it.
-
-`luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
-at once, each with its line. A definition or a description of more than 64 KB, and a list of more than 1000 entries,
-the words of a program among them, is not taken; a run has room for 60 directories.
-
-A file given to `--in` does not take the name of another environment: it is refused where it is called as a preset is, or
-as a file of `~/.luban/environments/` that says something else. A question about a run in it says that whoever asks has
-written it, and what it gives beyond the preset it is like.
-
-### A graphics card
-
-`devices = ["gpu"]` gives the run the graphics cards of this system. Its programs find no file of the system's driver and need
-none: `OPENHAL_GPU` says where a program connects, and [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that does,
-in an ok image as in a program of the system. Each program has a provider of its own, `openhal-gpu` of
-[ohal](https://github.com/luban-os/ohal), which has the driver, is outside of the run and ends with the program. It is found on
-`PATH`, beside the loader, or where `OPENHAL_GPU` says when luban's services start; where there is none, nothing is started and
-that is said. The memory of a card, and what its provider uses, are not counted against `[bounds]`. A run of an environment
-that does not name the device cannot have it, nor can what it asks for. An environment like `direct` or `branch` has the
-devices of the system as every program has. A Linux of the run's own is not given one yet.
-
-### Another kernel
-
-`kernel = "linux"` beneath `[has]` gives the run a Linux of its own: a machine, with the places of the environment shared
-into it. What the run finds, changes and answers is the same; it is kept from this system by a second kernel, and what
-goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
-`xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
-`[bounds]` states nothing. Its first program starts about half a second after it was asked for on Linux with KVM, and
-two seconds after on Windows. It ends with that program, and starts no runs of its own yet. It has no network of this
-system's: the hosts its environment names, and every host where that says `connect = "all"`, are reached by the proxy at
-its own loopback.
-
-On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
-runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
-others. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.
-
-## What a program needs
-
-`~/.luban/programs/<name>.toml` says what holds each time a program of that name runs; `--from <file>` says the same
-for one run. What the command line says comes first, then the file, then the program's own, then what luban knows
-(`omp`, `codex`, `gemini`, `opencode`, `claude`); needs add up.
-
-```toml
-in     = "confined"
-agent  = true
-memory = "16G"
-
-[needs]
-files   = [{ at = "~/.config/tool", write = true }]
-connect = ["models"]
-```
-
-What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
-and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also
-for one without luban.
-
-### A program of another system
-
-`luban run app.exe` starts a program that was written for another system as it starts any other: through what runs such
-programs here. Which that is follows from the file; the run is the program's, with its number, its files and its status.
-`luban run --explain app.exe` and `luban show <run>` name what it goes through, and where there is nothing, what would.
-
-| A program for | on Linux | on macOS | on Windows |
-|---|---|---|---|
-| openkal (`.oke`) | the loader | the loader | the loader |
-| Linux | the system; on x86_64 that of another processor by `qemu` | a Linux of the run's own, for this processor | a Linux of the run's own, for this processor |
-| Windows | `wine`, on x86_64 | not yet | the system |
-
-`~/.luban/runners/<name>.toml` states one of one's own:
-
-```toml
-runs    = ["windows-x86_64"]    # the formats it starts
-on      = "linux-x86_64"        # and the one it is of itself
-program = "wine"                # found as any program is; `kernel = "linux"` instead: a machine
-package = "xim:wine"            # what is said to be missing where it is not found
-```
+An environment of your own is a file, and so is what a program needs each time it runs: files, hosts, tools, a graphics card, a
+kernel of its own ([Environments](03-environments.md)). `luban run app.exe` starts a program that was written for another system by
+what runs such programs here ([programs of another system](03-environments.md#a-program-of-another-system)).
 
 ## What it changed
 
 A run on a branch works on the project as it is at that moment, uncommitted changes included, and the project stays as
 it is. A file luban may not read is left out of the branch, and that is said. When its program has ended luban looks at what changed, which takes its time in a large project: Ctrl-C and
-`luban stop` do not wait for that. The changes wait for a word:
+`luban stop` do not wait for that. Where the computer lost its power meanwhile, files of the last seconds may be short or empty on a branch, also those
+a program had flushed: look at them before they are taken. The changes wait for a word:
 
 - `luban diff <run>` shows them: commits, then files. A link is shown as one, and one that leads out of the project is said.
 - `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what
@@ -259,6 +157,26 @@ its own.
 What luban writes or shows by itself (the journal, questions, events, memory, sessions) never holds a secret it knows.
 `~/.luban/secrets.toml` adds to what it knows: `names = ["licence"]` for the words before a value.
 
+## Windows nobody sees
+
+In an environment with `windows = "virtual"` a program has its windows in memory, and whoever started the run is at them:
+
+```bash
+luban run --in try -- ./editor.oke          # and at another terminal, or by an agent:
+luban windows 12                            # which windows it has, and whether it asks for a file
+luban windows 12 see window.png             # the last one, as a picture
+luban windows 12 click 120 40
+luban windows 12 type "dear reader"
+luban windows 12 press Ctrl+S
+luban windows 12 choose letter.txt          # the file it asked for
+```
+
+`scroll`, `resize`, `copy`, `paste` and `close` are the rest; `--window` says which window, `--button` and `--times` how it is pressed.
+Places are in the window's own units, from its upper left corner, as `luban windows` gives the size. Text comes as from an input
+method, in any script; keys are those of a common keyboard. The clipboard is the run's own. A picture is taken once nothing more is
+drawn for a moment, so `see` after `click` shows what that changed. The windows are held outside of the run's own memory: 16 programs of
+a run have some at a time, of up to 64 MiB for each.
+
 ## Agents
 
 `--agent` says that the program acts for itself: a new agent, named after the program. `--as <name>` says that it is
@@ -278,7 +196,7 @@ do what are in [Agents](11-agents.md).
 ## This system
 
 `luban setup` says what the system lets luban do, and prepares it once, by an administrator, where that takes one. Where
-xlings is installed it prepares what the systems of `luban new` need as well.
+xlings is installed it has that prepare what it makes the systems of `luban new` with.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
@@ -303,7 +221,9 @@ luban services restart runs        # another in its place
 ## Files
 
 Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`,
-`secrets.toml`; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
+`secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
 made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what
 luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
-such rights; what is kept of a project goes once that is gone.
+such rights; what is kept of a project goes once that is gone. The files of its last branch stay there too, so that the next one is
+made of what changed since: of a project nobody used for a week they go, and before that where all of them take more than 10 GB or
+more than a tenth of what the disk has free.

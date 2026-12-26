@@ -19,6 +19,7 @@ luban.run                  = { path = "../../../../modules/run" }
 luban.ipc                  = { path = "../../../../modules/ipc" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
+mcpplibs.tinyhttps.workspace = true
 luban.xbus.workspace       = true
 luban.subos-core.workspace = true
 mcpplibs.mtest.workspace   = true

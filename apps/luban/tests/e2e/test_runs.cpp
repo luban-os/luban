@@ -3,12 +3,26 @@
 import std;
 import luban.test;
 import mcpplibs.mtest;
+import mcpplibs.os.channel;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
 using namespace testing;
+
+// As `luban help --json | head -c 1` has it: whoever reads has gone before all of it was written.
+UTest Run__OutputThatNobodyReadsIsNoError{"Run.OutputThatNobodyReadsIsNoError", tag{"run"}, clause{"RUN-HELP"}, [] {
+    const Luban luban;
+    auto pipe = os::channel::stream::pipe();
+    expect(fatal(pipe.has_value()));
+    pipe->first.close();
+    auto how = luban.how({"help", "--json"});
+    how.out_stream = &pipe->second;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value()));
+    expect(eq(done->status.shell_code(), 1) && done->err.empty()) << done->err;
+}};
 
 UTest Run__AProgramIsRunAsItIsTyped{"Run.AProgramIsRunAsItIsTyped", tag{"run"}, clause{"RUN-START"}, [] {
     const Luban luban;
@@ -261,6 +275,19 @@ UTest Run__ARunAskedForInARunIsBeneathIt{"Run.ARunAskedForInARunIsBeneathIt", ta
     expect(luban.runs(false).empty());
 }};
 
+// A run that is in the environment of another has its places, and what it writes there stays as it stays for that one: it cannot be for a
+// moment only, and is not started as though it were.
+UTest Run__ForAMomentIsNotAskedInAnothersEnvironment{"Run.ForAMomentIsNotAskedInAnothersEnvironment", tag{"run"}, clause{"RUN-DROP"}, clause{"RUN-PARENT"}, [] {
+    const Luban luban;
+    auto words = agent("tell", {"inside"});
+    words.insert(words.begin(), {"run", "--temp", "--"});
+    auto outer = agent("ask", words);
+    outer.insert(outer.begin(), {"run", "--"});
+    const auto said = luban(outer, "x\n");
+    expect(said.status != 0 && said.err.contains("temp") && said.err.contains("is in the environment of run 1") && said.err.contains("--in confined") && !said.out.contains("[inside]")) << said.out << said.err;
+    expect(eq(luban.runs(true).size(), 1uz));
+}};
+
 UTest Run__NobodyPassesForAnother{"Run.NobodyPassesForAnother", tag{"run"}, clause{"RUN-IDENTITY"}, [] {
     const Luban luban;
     const auto counter = luban.here / "counter";
@@ -379,28 +406,28 @@ UTest Run__WhatDecidedIsSaid{"Run.WhatDecidedIsSaid", tag{"run"}, clause{"RUN-DE
     expect(eq(luban({"run", "--explain", "--from", "work.toml"}).status, 0));
 }};
 
-UTest Run__TheCommandsOfASystemStayWhatTheyWere{"Run.TheCommandsOfASystemStayWhatTheyWere", tag{"run"}, clause{"RUN-NATIVE"}, [] {
+UTest Run__ASystemIsNamedBeforeAProgram{"Run.ASystemIsNamedBeforeAProgram", tag{"run"}, clause{"RUN-NAMED"}, [] {
     Luban luban;
-    const auto native = (luban.here / "native").string();
-    luban.more.emplace_back("LUBAN_NATIVE", native);
-    const std::vector<std::string> in_box {"run", "box", "--user", "alice", "--", "sh", "-c", "one two"};
-    for (const auto& words : {in_box, {"stop", "box"}, {"enter", "box"}}) {
-        const auto said = luban(words);
-        expect(eq(said.status, 126) && said.err.contains("luban-native")) << words.front() << ": " << said.err;
-    }
-    expect(luban.runs(true).empty()) << "none of them is a run";
-    // A program that is on the path is meant, or the system of its name where there is one.
     luban.more.emplace_back("XLINGS_HOME", luban::plain((luban.here / "xlings").string()));
+    // Neither a program nor a system.
+    for (const auto& words : std::vector<std::vector<std::string>>{{"run", "box", "--", "sh"}, {"enter", "box"}}) {
+        const auto said = luban(words);
+        expect(eq(said.status, 125) && said.err.contains("the system box is none of yours")) << words.front() << ": " << said.err;
+    }
+    expect(eq(luban({"stop", "box"}).status, 1) && luban.runs(true).empty());
+    // It is the system that is named, `system:box`, and no file of that name is read for it. (Not every system takes such a name.)
+    if (std::string_view{os::env::system().value_or("")} != "windows") {
+        fs::create_directories(luban.home.environments());
+        std::ofstream{luban.home.environments() / "system:box.toml"} << "agnet = true\n";
+        const auto said = luban({"run", "box", "--", "sh"});
+        expect(eq(said.status, 125) && said.err.contains("the system box is none of yours")) << said.err;
+    }
+    // A program that is on the path is meant, or the system of its name where there is one.
     expect(eq(luban({"run", "git", "--version", "--"}).status, 0));
-    fs::create_directories(luban.here / "xlings" / "subos" / "git");
-    expect(eq(luban({"run", "git", "--version", "--"}).status, 126));
+    fs::create_directories(luban.here / "xlings" / "subos" / "git" / "rootfs");
+    expect(eq(luban({"run", "git", "--"}).status, 125));
     expect(eq(luban({"run", "--", "git", "--version", "--"}).status, 0));
     expect(eq(luban({"run", "./box", "--", "sh"}).status, 127));
-    if (std::string_view{os::env::system().value_or("")} == "windows") return;
-    std::ofstream{native} << "#!/bin/sh\nprintf '<%s>' \"$@\"\nexit 6\n";
-    static_cast<void>(os::fs::set_executable(native, true));
-    const auto said = luban(in_box);
-    expect(eq(said.status, 6) && eq(said.out, "<run><box><--user><alice><--><sh><-c><one two>")) << said.out << said.err;
 }};
 
 // A file that begins as a program of a system does that is nowhere here.
@@ -530,6 +557,30 @@ UTest Run__AServiceThatDoesNotEndIsSaidOnce{"Run.AServiceThatDoesNotEndIsSaidOnc
     expect(now != 0 && now != before && eventually([&] { return luban.of(id).state == State::running; }));
     write(counter.string() + std::string{kEnough}, ".");
     expect(eq(works.wait()->shell_code(), 0));
+}};
+
+// A bus that stands still is what no question gets past, that for another bus neither: it is ended, and another takes its place.
+// Whoever asks until then is told so in a while, however many have asked before.
+UTest Run__ABusThatStandsStillIsReplaced{"Run.ABusThatStandsStillIsReplaced", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    const auto before = luban.service("bus");
+    {
+        const Still held{before};
+        const auto said = luban({"services"});
+        expect(eq(said.status, 1) && said.err.contains("answers nobody")) << said.out << said.err;
+        expect(eventually([&] { return luban({"ps"}).status == 0; }, 60s));
+    }
+    const auto now = luban.service("bus");
+    expect(now != 0 && now != before) << before << " " << now << "\n" << luban({"services"}).out << read(luban.home.journal());
+    expect(eventually([&] { return luban.of(id).state == State::running; })) << luban({"ps", "--all"}).out << read(luban.home.journal());
+    // Of a bus that does not answer nothing is concluded about the runs.
+    expect(!read(luban.home.journal()).contains("\"lost\"")) << read(luban.home.journal());
+    write(counter.string() + std::string{kEnough}, ".");
+    expect(eq(works.wait()->shell_code(), 0) && ended(luban, id));
 }};
 
 // One that cannot serve says why, and whoever asked is told that at once; as soon as it can, it is there.

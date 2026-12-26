@@ -161,7 +161,8 @@ UTest Record__WhatIsCutIsCutBetweenLetters{"Record.WhatIsCutIsCutBetweenLetters"
 
 UTest Record__AMachineHasNoNetworkOfThisSystems{"Record.AMachineHasNoNetworkOfThisSystems", tag{"run"}, clause{"RUN-NETWORK"}, [] {
     using subos::Kernel, subos::Network;
-    for (const auto& [kernel, network, by] : {std::tuple{Kernel::outer, Network::none, false}, {Kernel::outer, Network::named, true}, {Kernel::outer, Network::all, false},
-                                              {Kernel::own_linux, Network::none, false}, {Kernel::own_linux, Network::named, true}, {Kernel::own_linux, Network::all, true}})
-        expect(eq(by_a_proxy({.kernel = kernel, .network = network}), by));
+    // Each host is asked for; by a proxy where the environment has no network card.
+    for (const auto& [kernel, network, asks, by] : {std::tuple{Kernel::outer, Network::none, false, false}, {Kernel::outer, Network::named, true, true}, {Kernel::outer, Network::all, false, false},
+                                                    {Kernel::own_linux, Network::none, false, false}, {Kernel::own_linux, Network::named, true, false}, {Kernel::own_linux, Network::all, true, false}})
+        expect(eq(asks_for_hosts({.kernel = kernel, .network = network}), asks) && eq(by_a_proxy({.kernel = kernel, .network = network}), by));
 }};

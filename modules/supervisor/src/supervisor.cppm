@@ -44,9 +44,12 @@ module :private;
 import luban.ipc.protocol;
 import luban.machine;
 import luban.provision.places;
+import luban.home.devices;
 import luban.home.programs;
+import luban.provision.devices;
 import luban.provision.proxy;
 import luban.run.table;
+import luban.environment.contents;
 import luban.environment.launch;
 import luban.run.usage;
 import luban.provision.variables;
@@ -216,8 +219,9 @@ std::vector<std::string> with_tools(std::vector<std::string> variables, const st
 Started start(const Home& home, Outside& manager, const Record& record, const Places& places, std::vector<std::string> variables, Problems& notes,
               std::map<std::string, std::string>& elsewhere, std::shared_ptr<Machine>& machine) {
     const auto with_the_cache = [&](std::vector<std::string> told_of) {
-        if (const auto cache = loaders_cache(home.person_home); std::ranges::contains(record.environment.places, cache, &subos::Place::at))
-            told_of.push_back(std::format("{}={}", kLoadersCache, cache));
+        const auto cache = loaders_cache(home.person_home);
+        if (const auto at = name_in(record.environment, cache); std::ranges::contains(record.environment.places, at, &subos::Place::at))
+            told_of.push_back(std::format("{}={}", kLoadersCache, at));
         return told_of;
     };
     // What was kept back is said.
@@ -251,6 +255,7 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     if (only_named(record)) {
         // The luban there is the first program, and starts the run's.
         program.arguments = command_of(Part::init, first_words(record));
+        for (auto& file : program.arguments | std::views::take(command_of(Part::init).size())) file = name_in(record.environment, file);
         program.path      = program.arguments.front();
         program.variables = with_the_cache(tell(std::move(program.variables)));
     }
@@ -393,8 +398,13 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     };
     if (const auto may = manager.ask("try", which); !may) return refuse(kFailed, may.error());
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
-    const auto proxies = proxies_of(variables);
-    variables.push_back(std::format("{}={}", kOutside, home.door(record.id).string()));
+    // Where the desktop is that its devices are of. What a run says of it is no person's word.
+    std::vector<std::string> desktop;
+    if (!record.environment.devices.empty() && !record.parent && !record.beside)
+        std::ranges::copy_if(variables, std::back_inserter(desktop), [](const std::string& v) { return std::ranges::contains(kDesktop, v.substr(0, v.find('=', 1))); });
+    const auto proxies = record.proxy.empty() ? proxies_of(variables) : Proxies{record.proxy, record.proxy, record.proxy, {}};
+    const auto door = door_of(record.environment);
+    variables.push_back(std::format("{}={}", kOutside, door.empty() ? home.door(record.id).string() : door));
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.
     if (!record.branches.empty())
         if (const auto much = manager.ask("look", which, {}, nullptr, kLong); much)
@@ -409,6 +419,18 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
                 return refuse(kFailed, {{std::string{name}, "is set, and leads git to that place from any directory: the branch would not keep it apart", std::format("unset {}", name)}});
     // What was settled otherwise than whoever asked may expect.
     std::ranges::for_each(record.notes, note);
+    // Windows in memory are given to whatever a run is held to; the luban in one that has only what is named gives them itself.
+    if (!only_named(record) && std::ranges::contains(record.environment.devices, kVirtualWindows)) {
+        const auto at = hear_device(kVirtualWindows, [node = manager.node(), id = record.id](Handle connection) -> std::expected<void, std::string> {
+            Handles with;
+            with.push_back(std::move(connection));
+            auto       said   = node->call_with("runs/device", Json{{"run", id}, {"device", kVirtualWindows}}.dump(), std::move(with), 30s);
+            const auto answer = said ? joined(*said, nullptr) : Answer{refused("the manager", said.error().message)};
+            return answer ? std::expected<void, std::string>{} : std::unexpected(text_of(answer.error()));
+        }, plain(home.run(record.id).string()));
+        if (!at) return refuse(kFailed, {{"windows", at.error(), {}}});
+        variables.push_back(std::format("{}={}", device(kVirtualWindows)->variable, *at));
+    }
     const auto places = places_of(home, manager, record);
     if (asked.stop_requested() || by_the_bus->to_end()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
     if (!places) return refuse(kFailed, places.error());
@@ -432,8 +454,9 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         out["belonging"] = unit->belonging() == subos::Belonging::held ? "held" : given ? "kept" : "grouped";
         out["notes"]     = to_json(notes);
         out["elsewhere"] = elsewhere;
-        if (by_a_proxy(record.environment))
+        if (asks_for_hosts(record.environment))
             out["proxies"] = {{"https", proxies.https}, {"http", proxies.http}, {"all", proxies.all}, {"none", proxies.none}};
+        if (!desktop.empty()) out["desktop"] = desktop;
         if (const auto reference = unit->reference()) out["reference"] = *reference;
         return out;
     }();
@@ -502,7 +525,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             ending = std::thread([&, ask_to_end]() mutable {
                 static_cast<void>(ask_to_end());
                 std::unique_lock held{lock};
-                if (!changed.wait_for(held, kGrace, [&] { return ended; })) static_cast<void>(unit->stop());
+                if (!changed.wait_for(held, record.disk ? kOntoADisk : kGrace, [&] { return ended; })) static_cast<void>(unit->stop());
             });
         }};
         return unit->wait();
@@ -537,7 +560,9 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             const auto told = summary_of(**changes);
             if (told.files != 0 || !told.commits) found["changed"] = std::vector{told.files};
             found["nothing"] = told.files == 0 && !told.commits;
-            if (told.files != 0 || told.commits)
+            if ((told.files != 0 || told.commits) && record.environment.changes == subos::Changes::discard)
+                std::println(std::cerr, "luban: run {} changed {} on its branch, which is gone with it", record.id, told.text);
+            else if (told.files != 0 || told.commits)
                 std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);
             else if (!told.kept.empty())
                 std::println(std::cerr, "luban: run {} changed {}, and nothing else: that is a person's, is never taken, and is here as it was", record.id,

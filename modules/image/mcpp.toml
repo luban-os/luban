@@ -1,0 +1,28 @@
+[package]
+namespace   = "luban"
+name        = "image"
+version     = "0.1.0"
+description = "A system carried elsewhere: one file it is made again from, a root for others, and media a computer starts from"
+license     = "Apache-2.0"
+
+[targets.image]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.run                  = { path = "../run" }
+luban.environment          = { path = "../environment" }
+luban.systems              = { path = "../systems" }
+mcpplibs.os.workspace      = true
+openhal.disk.workspace     = true
+luban.subos-core.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

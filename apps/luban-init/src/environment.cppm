@@ -17,12 +17,15 @@ int inside(std::vector<std::string> words);
 
 module :private;
 
+import luban.home.devices;
 import luban.home.finding;
+import luban.home.programs;
 import luban.ipc.client;
 import luban.ipc.protocol;
 import luban.provision.devices;
 import luban.provision.hosts;
 import luban.init.machine;
+import luban.init.system;
 import luban.xbus.node;
 import mcpplibs.os.channel;
 import mcpplibs.os.env;
@@ -78,8 +81,12 @@ public:
         os::process::spawn_options how;
         const auto words = with.value("arguments", std::vector<std::string>{});
         how.program = with.value("path", std::string{});
+        if (!how.program.string().contains('/'))
+            if (const auto path = path_among(led_)) how.program = os::env::find_executable(how.program.string(), std::string_view{led_[*path]}.substr(5)).value_or(how.program);
         if (!words.empty()) how.argv0 = words.front(), how.args = {words.begin() + 1, words.end()};
         how.cwd = with.value("work", std::string{});
+        // Where the directory it was asked for in is none of this environment's, it starts where the first program did.
+        if (const auto first = std::ranges::find_if(led_, [](const auto& v) { return v.starts_with("PWD="); }); how.cwd.empty() && first != led_.end()) how.cwd = first->substr(4);
         std::vector<os::channel::stream> given;
         for (auto& s : streams) given.push_back(os::channel::stream::adopt(static_cast<std::uintptr_t>(s.release())));
         const os::channel::stream** const slots[] = {&how.in_stream, &how.out_stream, &how.err_stream};
@@ -184,12 +191,29 @@ int inside(std::vector<std::string> words) {
         if (const auto port = hear_hosts([](const Wanted_host& wanted) { return asked_outside(*outside, wanted); })) variables = led_to(std::move(variables), *port);
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
     }
-    if (outside && std::ranges::contains(brought, "gpu")) {
-        if (const auto at = hear_device("gpu", [](Handle connection) { return given_outside(*outside, "gpu", std::move(connection)); })) variables.push_back(std::format("{}={}", kCardAt, *at));
-        else std::println(std::cerr, "luban: no graphics card is given: {}", at.error());
+    for (const auto* one : outside ? by_provider(brought) : std::vector<const Device*>{}) {
+        if (const auto at = hear_device(one->name, [one](Handle connection) { return given_outside(*outside, one->name, std::move(connection)); })) variables.push_back(std::format("{}={}", one->variable, *at));
+        else std::println(std::cerr, "luban: {} are not given: {}", one->name, at.error());
     }
 
     os::process::spawn_options how {.program = words[1], .args = {}};
+    if (std::ranges::contains(brought, kSystemWord)) {
+        if (outside) {
+            const auto heard = hear_changes([](std::vector<std::string> asked, Handles streams) -> Changed {
+                const auto done = outside->ask("packages", {{"words", std::move(asked)}}, std::move(streams), nullptr, kLong);
+                // Its words for a question that waits for somebody, and for what is not to be.
+                constexpr int kWaits = 75, kMayNot = 13;
+                if (!done) return {question_in(done.error()) ? kWaits : kMayNot, std::format("{} {}", done.error().front().where, done.error().front().what), done.error().front().help};
+                return {done->value("status", kFailed), {}, {}};
+            });
+            if (!heard) std::println(std::cerr, "luban: packages cannot be changed from here: {}", heard.error());
+        }
+        // Of the directory it starts in this program is told by the variable; at the root nothing is meant, and it is at home there.
+        const auto user = user_here();
+        const auto told = os::env::get("PWD").value_or("/");
+        how.cwd   = told == "/" ? user.home : told;
+        variables = as_user(user, how.cwd.string(), std::move(variables));
+    }
     if (words.size() > 2) how.argv0 = words[2], how.args = {words.begin() + 3, words.end()};
     how.in = how.out = how.err = os::process::stdio::inherit;
     how.clear_env = true;

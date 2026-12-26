@@ -29,6 +29,7 @@ import luban.xbus.node;
 import openas;
 import openbus;
 import mcpplibs.os.env;
+import mcpplibs.os.fs;
 import mcpplibs.os.terminal;
 
 namespace luban {
@@ -635,7 +636,7 @@ int services(const Typed& t) {
     if (!home) return refuse("luban's services are not known", {{"luban's directory", home.error(), {}}}, t.json());
     const auto node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
     const auto ask  = [&](std::string_view verb, const Json& with) {
-        const auto said = (*node)->call(std::format("init/{}", verb), with.dump(), std::chrono::seconds{30});
+        const auto said = ask_init(**node, verb, with);
         // The bus itself goes with the question.
         if (!said && said.error().code == openbus::ErrorCode::gone && word(with, "name") == "bus") return Answer{nothing()};
         return said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : Answer{refused("luban-init", said.error().message)};
@@ -644,8 +645,10 @@ int services(const Typed& t) {
         const auto done = node ? ask("restart", {{"name", t.words.front()}}) : Answer{refused("luban's services", "do not run: they are started where they are needed")};
         return done ? 0 : refuse(std::format("{} was not started again", t.words.front()), done.error(), t.json());
     }
-    const auto listed = node ? ask("list", Json::object()) : Answer{Json::array()};
-    if (!listed) return refuse("which run is not known", listed.error(), t.json());
+    // Whoever sees to them holds this for as long as there are any.
+    const auto there  = [&] { return std::filesystem::exists(home->held()) && !os::fs::lock::acquire(home->held(), os::fs::lock::kind::exclusive, false); };
+    const auto listed = node ? ask("list", Json::object()) : there() ? Answer{refused("the bus", "answers nobody", "ask again: luban-init starts another in its place")} : Answer{Json::array()};
+    if (!listed) return refuse("which services run is not known", listed.error(), t.json());
     return t.json() ? give(*listed) : list_services(*listed);
 }
 

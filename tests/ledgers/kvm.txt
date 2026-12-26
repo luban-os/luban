@@ -4,3 +4,7 @@
 # a run whose environment states another kernel runs in a machine of its own, and what its programs see and what a
 # person does with it are what they are where this system holds a program to the same definition
 RUN-MACHINE
+
+# an environment that has a disk is one Linux for whoever works in it: it has the project they are in, its files are there the next
+# time, however it ended, and nobody else has its disk meanwhile
+RUN-DISK

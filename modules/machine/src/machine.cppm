@@ -4,6 +4,10 @@
 // -init (init/): what it says on the control port goes to the run's door, and back. The run's program is
 // started by asking it, with the supervisor's own streams carried over the bus, and whoever starts more beside it asks
 // the supervisor, as of a run whose environment is this system's.
+//
+// A run whose environment has a disk is a Linux with files of its own: one file here (Home::disks) holds an ext4, which one
+// machine at a time has. It is given luban's programs, what the disk is prepared with, and, while it runs, the directories
+// whoever works in it names.
 export module luban.machine;
 
 import std;
@@ -48,6 +52,7 @@ import luban.machine.door;
 import luban.machine.hypervisor;
 import luban.ipc.protocol;
 import luban.machine.kit;
+import luban.home.devices;
 import luban.home.programs;
 import luban.ipc.terminal;
 import luban.ipc.wire;
@@ -56,11 +61,13 @@ import luban.xbus.raw;
 import mcpplibs.os.channel;
 import mcpplibs.os.env;
 import mcpplibs.os.file;
+import mcpplibs.os.fs;
 import mcpplibs.os.ipc;
 import mcpplibs.os.process;
 import mcpplibs.os.terminal;
 import openkal.conn;
 import openkal.fs;
+import openkal.memory;
 import openkal.stream;
 import openkal.types;
 
@@ -73,7 +80,10 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 constexpr std::uint64_t    kMemory = 2ull << 30;    // of a machine whose environment states none
+constexpr std::uint64_t    kMemoryWithADisk = 8ull << 30;    // the same of one that has a disk, or half of what there is
 constexpr std::uint32_t    kProcessors = 4;         // the same, at most
+constexpr std::uint64_t    kLittleRoom = 5ull << 30;         // for a disk that grows with what is written
+constexpr std::string_view kGivenTag = "given", kBeginTag = "begin", kDiskName = "disk0";
 constexpr std::string_view kInit       = "luban-init.oke";    // the machine's first program, among what it is given
 constexpr std::string_view kCommandLine = "console=hvc0 reboot=k panic=-1 quiet";
 constexpr std::string_view kShared = "/.shares";    // where the outer environment has what the machine shares
@@ -105,6 +115,7 @@ Handle only_read(const Handle& directory) {
 std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, const Places& places, bool held_there) {
     const auto to_read = [&](Handle directory) { return held_there ? std::move(directory) : only_read(directory); };
     std::vector<Shared> out;
+    if (record.disk) return out;    // its files are its own
     for (const auto& p : record.environment.places) {
         if (p.from.starts_with("luban:")) continue;
         const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
@@ -140,16 +151,23 @@ std::string person() {
     return number("-u") + ":" + number("-g");
 }
 
+constexpr std::string_view kEverywhere[] = {"TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE", "TZ"};
+
 // What a program there is told where this system is no Linux: what the environment names, and what its terminal and its
 // language are. All else speaks of this system's programs and places.
 std::vector<std::string> meant_there(const Record& record, const Home& home, std::vector<std::string> variables) {
-    static constexpr std::string_view kAlso[] = {"TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE", "TZ"};
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('=', 1));
-        return !std::ranges::contains(kAlso, name) && !std::ranges::contains(record.keys, name);
+        return !std::ranges::contains(kEverywhere, name) && !std::ranges::contains(record.keys, name);
     });
     variables.push_back(std::format("PATH={}/usr/local/bin:/usr/bin:/bin", record.tools.empty() ? std::string{} : in_a_machine(record.tools) + ":"));
     if (!home.person_home.empty()) variables.push_back("HOME=" + in_a_machine(home.person_home));
+    return variables;
+}
+
+// What a program on a machine's own disk is told: what the terminal and the language of whoever asks are.
+std::vector<std::string> meant_everywhere(std::vector<std::string> variables) {
+    std::erase_if(variables, [](const std::string& v) { return !std::ranges::contains(kEverywhere, v.substr(0, v.find('=', 1))); });
     return variables;
 }
 
@@ -165,18 +183,21 @@ std::expected<std::string, Problems> first_of(const Record& record, const Home& 
         out += std::format("{} {}\n", key, value);
         return {};
     };
+    // Its root before all that lies in it.
+    if (record.disk) out += std::format("disk {} /\nplace {} rw {}\nplace {} ro {}\n", kDiskName, kGivenTag, kGivenWhileItRuns, kBeginTag, kGivenToBegin);
     for (const auto& s : shared)
         if (const auto said = say(std::format("place {} {}", s.tag, s.write ? "rw" : "ro"), s.at); !said) return std::unexpected(said.error());
     std::vector<std::pair<std::string_view, std::string>> rest;
     rest.emplace_back("in", record.work.empty() ? std::string{"/"} : in_a_machine(record.work));
     rest.emplace_back("with PATH=/usr/bin:/bin", "");
-    if (!home.person_home.empty()) rest.emplace_back("with", "HOME=" + in_a_machine(home.person_home));
+    const bool system = record.disk || !system_in(record.environment).empty();
+    if (!home.person_home.empty() && !system) rest.emplace_back("with", "HOME=" + in_a_machine(home.person_home));
     if (!cache.empty()) rest.emplace_back("with", std::format("{}={}", kLoadersCache, cache));
     for (auto& [key, value] : rest) {
         if (value.empty()) out += std::format("{}\n", key);
         else if (const auto said = say(key, value); !said) return std::unexpected(said.error());
     }
-    for (const auto& word : {std::format("{}/{}", kWithinGiven, kInit), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
+    for (const auto& word : {std::format("{}/{}", system ? kGivenInSystem : kWithinGiven, kInit), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
     return out;
 }
 
@@ -186,8 +207,7 @@ bool put(const std::string& from, const fs::path& to, bool run) {
     fs::remove(to, why);
     fs::create_hard_link(from, to, why);
     if (!why) return true;
-    why.clear();
-    if (!fs::copy_file(from, to, why) || why) return false;
+    if (!os::fs::copy_file(from, to)) return false;
     if (!run) return true;
     const auto text = to.string();
     const auto name = kal::fs::locate(text.data(), text.size());
@@ -195,6 +215,59 @@ bool put(const std::string& from, const fs::path& to, bool run) {
     // Where files are not said to be programs (Windows), the machine finds each of them to be one.
     const int e = kal_fs_set_executable_at(name.base, text.data() + name.rest, text.size() - name.rest, 1);
     return e == kal_ok || e == kal_err_not_supported;
+}
+
+// What a Linux with a disk has of luban: its programs, their loader, and the name `luban` for a program there, which is the loader
+// under another name and a record of what it starts (openkal-image, docs/names.md).
+std::expected<void, Problems> give_luban(const Kit& of, const fs::path& to) {
+    const auto give = [&](const std::string& from, std::string_view name, bool run) -> std::expected<void, Problems> {
+        if (!put(from, to / name, run)) return refused(from, "cannot be given to the machine");
+        return {};
+    };
+    for (const auto part : {Part::luban, Part::service, Part::agent})
+        if (auto given = give(file_of(part), fs::path{file_of(part)}.filename().string(), false); !given) return given;
+    for (const std::string_view name : {"okrun", "luban"})
+        if (auto given = give(of.loader, name, true); !given) return given;
+    const auto record = std::format("image {}\n", fs::path{file_of(Part::luban)}.filename().string());
+    if (const auto written = write_file(to / "luban.okrun", record); !written) return refused((to / "luban.okrun").string(), written.error());
+    return {};
+}
+
+// The file of an environment's disk, made from the one that has nothing in it where there is none yet; and that no other machine
+// has it.
+struct Disk {
+    os::fs::lock only;
+    os::file     file;
+};
+std::expected<Disk, Problems> disk_of(const Home& home, const Record& record, const Kit& of, Problems& notes) {
+    const auto name = record.environment.name;
+    const auto file = home.disks() / (name + ".qcow2");
+    const auto what = std::format("the disk of `{}`", name);
+    std::error_code why;
+    fs::create_directories(home.disks(), why);
+    Disk out;
+    auto lock = os::fs::lock::acquire(home.disks() / (name + ".lock"), os::fs::lock::kind::exclusive, false);
+    if (!lock) return refused(what, std::string{kDiskTaken}, "luban ps");
+    out.only = std::move(*lock);
+    if (!fs::exists(file, why)) {
+        if (auto can = can_begin(of); !can) return std::unexpected(std::move(can.error()));
+        const auto empty = read_file(fs::path{of.begins} / kBeginsDisk);
+        if (!empty || !*empty) return refused(what, std::format("cannot be made: {}", empty ? "there is none to begin with" : empty.error()));
+        if (const auto made = write_file(file, **empty, true); !made) return refused(what, std::format("cannot be made: {}", made.error()));
+    }
+    if (const auto space = fs::space(home.disks(), why); !why && space.available < kLittleRoom)
+        notes.push_back({what, std::format("grows with what is written in it, and {} MB are free where it is: {}", space.available >> 20, plain(home.disks().string())), {}});
+    auto opened = os::file::open(file, {.read = true, .write = true});
+    if (!opened) return refused(plain(file.string()), opened.error().message());
+    out.file = std::move(*opened);
+    return out;
+}
+
+// Half of the memory there is, and no more than a Linux makes use of.
+std::uint64_t memory_with_a_disk() {
+    kal_memory_status is {.self_size = sizeof(kal_memory_status)};
+    if (kal_memory_info(&is) != kal_ok || !(is.present & kal::mstatus::total)) return kMemory;
+    return std::clamp<std::uint64_t>(is.total_bytes / 2, kMemory, kMemoryWithADisk);
 }
 
 std::expected<void, Problems> write_initial(const std::string& loader, const fs::path& archive) {
@@ -240,6 +313,10 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     std::unique_ptr<Door>                 door;
     std::unique_ptr<Hypervisor>           hypervisor;
     std::mutex                            telling;    // one piece at a time goes to the guest
+    std::optional<Disk>                   disk;
+    fs::path                              names;      // of what a machine with a disk is given: a file that is kept with the disk
+    std::mutex                            giving;
+    std::set<std::string>                 has;        // the names it has been given by now
 
     std::mutex                                        lock;
     std::condition_variable                           changed;
@@ -317,23 +394,61 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         }
     }
 
-    // A connection to a host, asked of the manager as any program of the run may, and carried to the one that asks.
-    void connected(xbus::Stream stream) {
-        // Its first word says the other side has the stream: what is written to it from here cannot come before that.
-        if (!stream.read(30s)) return stream.close();
-        auto said = node->call_with(at("outside/connect"), stream.body(), {}, 60s);
-        Handles brought;
+    // What the machine asks for while it runs, asked of the manager as any program of the run may.
+    std::expected<kal_handle, std::string> given(const Asked& asked) const { return asked.host.empty() ? provided("gpu") : connection(asked); }
+
+    // A connection to a host.
+    std::expected<kal_handle, std::string> connection(const Asked& to) const {
+        auto       said = node->call_with(at("outside/connect"), Json{{"host", to.host}, {"port", to.port}, {"tunnel", true}}.dump(-1, ' ', false, Json::error_handler_t::replace), {}, 60s);
+        Handles    brought;
         const auto answer = said ? joined(*said, &brought) : Answer{refused("the luban outside", said.error().message)};
-        std::shared_ptr<os::ipc::connection> far;
         if (answer && !brought.empty()) {
-            kal_conn link {};
-            if (kal_conn_adopt(kal_stream{static_cast<std::uintptr_t>(brought.front().release())}, 0, &link) == kal_ok)
-                far = std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(link.h));
+            const auto kind = brought.front().kind();
+            return kal_handle{kind, static_cast<std::uintptr_t>(brought.front().release())};
         }
-        const Answer told = far ? Answer{nothing()} : answer ? Answer{refused("the connection", "did not come")} : answer;
-        static_cast<void>(stream.write(body_of(told) + "\n"));
-        if (far) relay(side_of(stream), side_of(std::move(far)));
-        stream.close();
+        const auto why = answer ? std::string{"the connection did not come"} : std::format("{} {}", answer.error().front().where, answer.error().front().what);
+        note(std::format("not connected to {}:{}: {}", to.host, to.port, why));
+        return std::unexpected(why);
+    }
+
+    // A connection to a provider of a device, which luban outside starts for the machine, or for one program of it, alone.
+    std::expected<kal_handle, std::string> provided(std::string_view device) const {
+        kal_conn mine {}, theirs {};
+        if (kal_conn_pair(kal::conn::messages_with_handles.bits, &mine, &theirs) != kal_ok) return std::unexpected("no connection can be made");
+        Handles with;
+        with.emplace_back(static_cast<std::intptr_t>(theirs.h), kal::kind::conn);
+        auto       said   = node->call_with(at("outside/device"), Json{{"device", device}}.dump(), std::move(with), 30s);
+        const auto answer = said ? joined(*said, nullptr) : Answer{refused("the luban outside", said.error().message)};
+        if (answer) return kal_handle{kal::kind::conn, mine.h};
+        kal_close(kal_handle{kal::kind::conn, mine.h});
+        return std::unexpected(std::format("{} {}", answer.error().front().where, answer.error().front().what));
+    }
+
+    // A directory of this system's for a machine that has a disk. Its name there is the directory's own, and the same whenever it is
+    // given: what is kept of it there is kept by that name.
+    Answer give(const std::string& directory) {
+        if (!disk) return refused("the machine", "has the directories it began with, and no other");
+        const std::scoped_lock held{giving};
+        const auto text = read_file(names);
+        auto       all  = text && *text ? read_json(**text) : Json::object();
+        if (!all.is_object()) all = Json::object();
+        auto name = all.value(directory, std::string{});
+        if (name.empty()) {
+            const auto called = fs::path{directory}.filename().string();
+            const auto plainly = called.empty() || called.starts_with('.') || called.contains(':') ? std::string{"files"} : called;
+            name = plainly;
+            for (int n = 2; std::ranges::any_of(all, [&](const Json& used) { return used == name; }); ++n) name = std::format("{}-{}", plainly, n);
+            all[directory] = name;
+            if (const auto written = write_file(names, all.dump(1)); !written) return refused(names.string(), written.error());
+        }
+        if (!has.contains(name)) {
+            const auto handle = open_directory(directory);
+            if (!handle.valid()) return refused(directory, "is no directory that can be given to the machine");
+            if (const auto given = hypervisor->give(std::string{kGivenTag}, name, kal_handle{kal::kind::dir, static_cast<std::uintptr_t>(handle.value())}); !given)
+                return refused(directory, std::format("was not given to the machine: {}", given.error()));
+            has.insert(name);
+        }
+        return Json{{"at", std::format("{}/{}", kGivenWhileItRuns, name)}};
     }
 
     // ── the programs ──
@@ -429,6 +544,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
                 const std::scoped_lock held{lock};
                 started = true;
                 stop = asked;
+                changed.notify_all();
             }
             if (stop) static_cast<void>(ask(kWithinStop, {{"number", 1}}));
             std::thread resizing;
@@ -470,8 +586,9 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         }
         if (!gone) {
             const bool told = node->call(at(kWithinEnd), "{}", 2s).has_value();
+            // What was written there is on its way to the disk.
             std::unique_lock held{lock};
-            if (!told || !changed.wait_for(held, 10s, [&] { return over; })) {
+            if (!told || !changed.wait_for(held, disk ? kOntoADisk : 10s, [&] { return over; })) {
                 held.unlock();
                 static_cast<void>(unit->stop());
             }
@@ -507,7 +624,6 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             return nothing();
         });
         offer_stream(kMachineStream, &State::carried);
-        offer_stream(kMachineConnect, &State::connected);
         offer_call(kInsideStart, [this](const Json& with, Handles streams) -> Answer {
             if (streams.size() != 3) return refused("the program", "was given no streams");
             auto one = std::make_shared<Program>();
@@ -521,7 +637,10 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             one->held     = std::move(streams);
             one->terminal = with.contains("terminal");
             const auto path = with.value("path", std::string{});
-            const auto said = start_in(one, with);
+            auto       what = with;
+            if (disk) what["variables"] = meant_everywhere(with.value("variables", std::vector<std::string>{}));
+            else what.erase("variables");    // what the first was told holds for all of them
+            const auto said = start_in(one, std::move(what));
             if (!said || said->contains("not_started")) {
                 const std::scoped_lock held{lock};
                 programs.erase(one->number);
@@ -544,6 +663,14 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             if (it == programs.end() || !it->second->done) return;
             it->second->told = true;
             changed.notify_all();
+        });
+        offer_call(kInsideGive, [this](const Json& with, Handles) -> Answer {
+            {
+                std::unique_lock held{lock};
+                changed.wait_for(held, 60s, [&] { return started || over; });
+                if (!started || over) return refused("the machine", "has not started");
+            }
+            return give(with.value("directory", std::string{}));
         });
         offer_call(kInsideAsk, [this](const Json& with, Handles) -> Answer {
             const auto said = ask(kWithinStop, {{"number", with.value("number", std::uint64_t{1})}});
@@ -576,6 +703,13 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     auto found = kit(record.parent ? std::vector<std::string>{} : variables, home.person_home);
     if (!found) return std::unexpected(std::move(found.error()));
     const auto& of = *found;
+    if (record.disk) {
+        if (auto can = can_begin(of); !can) return std::unexpected(std::move(can.error()));
+        auto disk = disk_of(home, record, of, notes);
+        if (!disk) return std::unexpected(std::move(disk.error()));
+        state->disk.emplace(std::move(*disk));
+        state->names = home.disks() / (record.environment.name + ".given.json");
+    }
     if (of.terminal.empty()) notes.push_back({"terminal", "openhal-terminal, as one file that needs no other, is not here, so programs in the machine have no terminal of their own", {}});
 
     auto layers = planned(record.environment);
@@ -586,19 +720,27 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     auto shared = shares_of(record, places, layers->machine->outer.isolation != subos::Isolation::agreed);
     if (!shared) return std::unexpected(std::move(shared.error()));
     const auto owner = person();
-    std::string cache;
-    if (const auto at = loaders_cache(home.person_home); of.of_a_linux && !at.empty() && std::ranges::contains(*shared, at, &Shared::at)) cache = at;
+    // What the loader keeps, here and as the run's programs are told of it: the loader there keeps it at the same place.
+    std::string cache, cache_there;
+    const auto  told = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with(std::string{kLoadersCache} + "="); });
+    if (of.of_a_linux && told != variables.end()) {
+        cache_there = told->substr(kLoadersCache.size() + 1);
+        if (std::ranges::contains(*shared, cache_there, &Shared::at)) cache = loaders_cache(home.person_home);
+        else cache_there.clear();
+    }
 
     // What the machine starts with: the loader as its first program, and in a share of its own what that one starts.
     const auto first = state->directory / "first";
     std::error_code why;
     fs::create_directories(first, why);
     if (why) return refused(first.string(), "cannot be made");
-    const auto text = first_of(record, home, *shared, owner, cache);
+    const auto text = first_of(record, home, *shared, record.root ? "0:0" : owner, cache_there);
     if (!text) return std::unexpected(text.error());
     if (const auto written = write_file(first / "first", *text); !written) return refused(first.string(), written.error());
     if (!put(of.image, first / kInit, false)) return refused(of.image, "cannot be given to the machine");
     if (!of.terminal.empty() && !put(of.terminal, first / kWithinTerminal, true)) return refused(of.terminal, "cannot be given to the machine");
+    if (record.disk)
+        if (auto given = give_luban(of, first); !given) return std::unexpected(std::move(given.error()));
     if (const auto written = write_initial(of.loader, state->directory / "initrd"); !written) return std::unexpected(written.error());
 
     auto log = os::file::open(state->directory / "log", {.read = false, .write = true, .create = true, .truncate = true, .append = true});
@@ -631,6 +773,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
             add(std::format("{}/{}", kShared, i), s.at, s.write, beneath(s.directory, "."));
         }
         add(std::format("{}/first", kShared), first.string(), false, only_read(open_directory(first.string())));
+        if (record.disk) add(std::format("{}/{}", kShared, kBeginTag), of.begins, false, only_read(open_directory(of.begins)));
         std::vector<std::string> own {program_directory, fs::path{of.loader}.parent_path().string()};
         if (!cache.empty()) own.push_back(cache);
         // One that is no image needs what programs of this system need.
@@ -693,9 +836,15 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
             const std::scoped_lock held{s->lock};
             s->over = true;
             s->changed.notify_all();
+        },
+        [s = std::weak_ptr{state}](const Asked& asked) -> std::expected<kal_handle, std::string> {
+            const auto here = s.lock();
+            return here ? here->given(asked) : std::unexpected(std::string{"the run has ended"});
         });
 
-    state->variables = of.of_a_linux ? std::move(variables) : meant_there(record, home, std::move(variables));
+    state->variables = record.disk ? meant_everywhere(std::move(variables)) : of.of_a_linux ? std::move(variables) : meant_there(record, home, std::move(variables));
+    // Which driver of this system's the person has Vulkan use is no word about the machine's.
+    std::erase_if(state->variables, [](const std::string& v) { return v.starts_with("VK_DRIVER_FILES=") || v.starts_with("VK_ICD_FILENAMES="); });
     state->offer();
 
     Machinery made_of {.kernel = kal_handle{kal::kind::file, kernel->handle()}, .files = kal_handle{kal::kind::file, initrd->handle()},
@@ -703,12 +852,27 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     const auto root = only_read(open_directory(first.string()));
     made_of.shares.push_back({"first", false, kal_handle{kal::kind::dir, static_cast<std::uintptr_t>(root.value())}});
     for (const auto& s : *shared) made_of.shares.push_back({s.tag, s.write, kal_handle{kal::kind::dir, static_cast<std::uintptr_t>(s.directory.value())}});
-    const auto memory = record.environment.limits.memory_bytes.value_or(kMemory);
+    const auto begins = record.disk ? only_read(open_directory(of.begins)) : Handle{};
+    if (record.disk) {
+        made_of.shares.push_back({.tag = std::string{kGivenTag}, .write = true, .several = true});
+        made_of.shares.push_back({std::string{kBeginTag}, false, kal_handle{kal::kind::dir, static_cast<std::uintptr_t>(begins.value())}});
+        made_of.disk = kal_handle{kal::kind::file, state->disk->file.handle()};
+    }
+    const auto memory = record.environment.limits.memory_bytes.value_or(record.disk ? memory_with_a_disk() : kMemory);
     made_of.memory = (memory + (2u << 20) - 1) & ~std::uint64_t{(2u << 20) - 1};
     made_of.cpus = record.environment.limits.processors.value_or(std::clamp(std::thread::hardware_concurrency(), 1u, kProcessors));
     made_of.command_line = kCommandLine;
     made_of.owner = owner;
-    const auto made = state->hypervisor->start(made_of);
+    made_of.network = record.environment.network != subos::Network::none;
+    std::expected<void, std::string> made;
+    std::vector<kal_handle> given_away;
+    for (const auto* one : by_provider(record.environment.devices)) {
+        const auto provider = state->provided(one->name);
+        if (!provider) made = std::unexpected(provider.error());
+        else given_away.push_back(*provider), (one->provider == "openhal-gpu" ? made_of.card : one->provider == "openhal-display" ? made_of.display : made_of.sound) = *provider;
+    }
+    if (made) made = state->hypervisor->start(made_of);
+    for (const auto& one : given_away) kal_close(one);
     kal_close(kal_handle{kal::kind::conn, providers.h});
     fs::remove(state->directory / "initrd", why);
     auto machine = std::unique_ptr<Machine>(new Machine(state));

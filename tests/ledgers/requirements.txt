@@ -4,9 +4,8 @@
 # ends with
 RUN-START
 
-# a command that is not of runs is luban-native's as it was typed, with its status; a system named in `run` and `stop`
-# is one of those, before a program of the same name
-RUN-NATIVE
+# a system named in `run`, `enter` and `stop` is that system, before a program of the same name; a word that is neither is said
+RUN-NAMED
 
 # what a program runs is told from its first bytes, for any bytes, and what this host cannot start is refused with
 # what would start it
@@ -96,9 +95,20 @@ RUN-KNOWN
 # way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
 RUN-CONFINED
 
+# a run may be in a system of the person's, a root of its own that `luban new` made: it finds what programs of that system find,
+# with the packages of the generation in effect, and of the host the project alone, unless the system has something at that
+# name; it is somebody there, with a home; what it writes stays, or goes with it where that is said; no other system is seen,
+# and nobody who was not given it comes into one by asking
+RUN-SYSTEM
+
 # a device is there for a run whose environment names it and for no other: each program that uses it has a provider of its
 # own outside of the run, which ends with it; what nobody gives is said before anything starts
 RUN-DEVICES
+
+# the windows of a run that has them in memory are on nobody's screen: whoever started it sees them as pictures and uses them by words,
+# answers which file its programs may have, and is told what cannot be done; no other run finds them, and the title says where a program
+# is held
+RUN-WINDOWS
 
 # an environment is written by a person as a file; every word is understood or refused, and all that is wrong is said at
 # once with its line
@@ -211,3 +221,44 @@ RUN-SECRETS
 # luban goes from a system when a person says so: they are told what of theirs goes with it, nothing goes while something
 # runs, and what is not luban's stays
 RUN-GONE
+
+# a system of a person's is made whole of one package, those it stands on and what is asked for with it, and something was
+# started in it before it is said to be made; what cannot be made leaves nothing, and what it would be is said without making it
+SYSTEM-MAKE
+
+# what a system can be made from, and which desktops it can have, is what the indexes there are say; one of luban's own is it by
+# its name and its index
+SYSTEM-SEARCH
+
+# what somebody else than luban put into it is shown and agreed to by a person before a system is made of it, once for what it is
+SYSTEM-AGREE
+
+# whoever has a name in a system has a home there and may act as root; a password is kept as its hash, and where none was said
+# nobody logs in with one
+SYSTEM-USER
+
+# a system is moved to the newest of its edition by one generation more; one in which nothing runs is undone, its packages and what
+# is written of its edition with it, and so is one a person goes back from
+SYSTEM-UPGRADE
+
+# a system is removed when a person says so, who was told what is in it, and not while something runs there
+SYSTEM-REMOVE
+
+# how runs are in a system is an environment a person writes, called as the system is; without one they are as it was made, what was
+# settled before there were such is said in its words, and nothing begins in a system whose bounds would be left out
+SYSTEM-CONFIG
+
+# a run asks for a system outside: whoever the owner started does it as the owner; what is held to what it was given and an agent wait
+# for the owner's word, for that command and no other of the same name; a file of the host is nobody's to name from there
+SYSTEM-ASK
+
+# a system is written into one file and made again from it, by another person and without a network: the same files, permissions and
+# links, by any name; a file that names what is outside of it, that is cut short or that is none of these makes nothing
+SYSTEM-CARRY
+
+# in the other forms it is one tree, whose links end in it, with the packages it stands on and nothing else of xlings's; its files are its
+# root's and its users'; what a computer starts from is read by a firmware and a kernel, and one without a first program is none
+SYSTEM-MEDIUM
+
+# a drive is written over where it is a whole one nothing uses and its name or its number was said; never for a run
+SYSTEM-WRITE

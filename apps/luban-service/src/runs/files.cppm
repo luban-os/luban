@@ -52,6 +52,7 @@ private:
     Board&             board_;
     std::atomic<RunId> still_ { 0 };
     Turns              deciding_;    // about which run
+    std::set<RunId>    not_gone_;    // whose branches could not be removed, by the board's lock
 };
 
 }  // namespace luban
@@ -60,6 +61,7 @@ module :private;
 
 import luban.provision.places;
 import luban.environment.contents;
+import luban.ipc.client;
 import luban.subos.core.path;
 
 namespace luban {
@@ -276,8 +278,12 @@ void Files::let_go(RunId id) {
         if (!there || !there->going) return;
         r = *there;
     }
-    if (!versions(r.undo ? "rest" : "drop", {{"run", id}, {"places", places_of(r)}})) return;    // the next look asks again
+    const auto gone = versions(r.undo ? "rest" : "drop", {{"run", id}, {"places", places_of(r)}});
     const std::scoped_lock held{board_.lock};
+    if (!gone) {    // the next look asks again, and it is written down once
+        if (not_gone_.insert(id).second) board_.note(luban::journal::Kind::Lifecycle, "not removed", r, {{"why", text_of(gone.error())}});
+        return;
+    }
     board_.change(id, [](Record& r) { r.going = false; });
 }
 

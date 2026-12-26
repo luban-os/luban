@@ -13,11 +13,15 @@ export namespace luban {
 inline constexpr std::string_view kProject = "project";
 // A place whose source begins so is read as the host has it, and what is written there goes with the run.
 inline constexpr std::string_view kApart = "apart:";
+// What an environment that gives only what it names is laid over: the directories programs of the host need, and the person's
+// tools; nothing; or, by any other word, the system of that name (luban.environment.systems).
+inline constexpr std::string_view kBaseHost = "host", kBaseNone = "none";
 
 struct Wants {
     std::vector<subos::Place> places;          // without a source: the host's directory of the same name
     std::vector<std::string>  hosts;
     bool                      every_host { false };
+    std::string               proxy;           // the one every host is reached by, and the only way out; empty: as the person's programs go
     std::vector<std::string>  tools, devices;
     std::vector<std::string>  variables;       // that hold a key and are passed all the same
     std::vector<std::string>  copies;          // files a home of the run's own begins with
@@ -29,11 +33,17 @@ void add(Wants& to, const Wants& more);
 struct Definition {
     subos::Environment environment;    // without places
     Wants              wants;
-    bool               system { true };    // the directories programs of the host need, and the person's tools
-    std::string        like;               // the preset it begins with
+    std::string        base { kBaseHost };
+    std::string        like;                  // the preset it begins with
+    bool               root { false };        // its programs are root, on the kernel of their own
+    // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
+    bool               disk { false };
+
+    // The system it is laid over, where it is one.
+    std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
 };
 
-// `files`, `connect`, `tools`, `devices`, `variables` and `copies` of a table.
+// `files`, `connect`, `tools`, `devices`, `windows`, `variables` and `copies` of a table.
 Wants read_wants(Written& table);
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name);
 
@@ -45,6 +55,8 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
 
 module :private;
 
+import luban.home.devices;
+import luban.subos.core.path;
 import luban.subos.core.preset;
 
 namespace luban {
@@ -57,6 +69,7 @@ void add(Wants& to, const Wants& more) {
             if (!std::ranges::contains(a, one)) a.push_back(one);
     };
     join(to.hosts, more.hosts);
+    if (to.proxy.empty()) to.proxy = more.proxy;
     join(to.tools, more.tools);
     join(to.devices, more.devices);
     join(to.variables, more.variables);
@@ -90,8 +103,18 @@ Wants read_wants(Written& table) {
         out.every_host = std::erase(hosts, "all") != 0;
         out.hosts      = std::move(hosts);
     }
+    if (auto proxy = table.word("proxy")) {
+        constexpr std::string_view kKinds[] = {"http://", "socks5://", "socks5h://"};
+        const auto kind = std::ranges::find_if(kKinds, [&](auto k) { return proxy->starts_with(k); });
+        if (kind == std::end(kKinds) || proxy->size() == kind->size()) table.say("proxy", std::format("is `{}`, which names no proxy", *proxy), "http://<host>:<port>, socks5://..., or socks5h://..., which finds the names of hosts itself");
+        else if (proxy->contains('@')) table.say("proxy", "holds a name and a password, which everybody who sees the run would read", "a proxy of your own at the loopback that has them");
+        else out.proxy = std::move(*proxy);
+    }
     out.tools     = table.words("tools").value_or(std::vector<std::string>{});
     out.devices   = table.words("devices").value_or(std::vector<std::string>{});
+    // Its programs' windows: on the desktop of whoever is at this computer, or in memory.
+    if (table.is("windows", "virtual")) out.devices.emplace_back(kVirtualWindows);
+    else if (table.yes("windows").value_or(false)) out.devices.emplace_back(kWindows);
     out.variables = table.words("variables").value_or(std::vector<std::string>{});
     out.copies    = table.words("copies").value_or(std::vector<std::string>{});
     return out;
@@ -108,12 +131,24 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
     else file.say("like", std::format("is `{}`, which is no environment to begin with", out.like), "confined, branch, direct, system, machine");
     auto& e = out.environment;
     e.name  = file.word("name").value_or(std::string{name});
+    if (!may_be_a_name(e.name)) file.say("name", std::format("is `{}`, which is no name", in_short(e.name, 64)), "up to 100 letters, without `/`, `\\` or `:`");
     {
         auto has = file.table("has");
         out.wants = read_wants(has);
-        static constexpr std::string_view kernels[] = {"outer", "linux"}, bases[] = {"host", "none"};
+        static constexpr std::string_view kernels[] = {"outer", "linux"};
         if (const auto k = has.one_of("kernel", kernels)) e.kernel = *k == 0 ? Kernel::outer : Kernel::own_linux;
-        if (const auto b = has.one_of("base", bases)) out.system = *b == 0;
+        static constexpr std::string_view users[] = {"person", "root"};
+        out.root = has.one_of("user", users) == 1u;
+        if (out.root && e.kernel == Kernel::outer) has.say("user", "is `root`, which a run is on no kernel but its own", "kernel = \"linux\"");
+        out.disk = has.yes("disk").value_or(false);
+        if (out.disk && e.kernel == Kernel::outer) has.say("disk", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
+        if (out.disk)
+            for (const auto name : {"base", "files", "tools", "copies"})
+                if (has.has(name)) has.say(name, "is stated together with `disk`, on which the machine has all its own files", {});
+        if (auto base = has.word("base")) {
+            if (!may_be_a_name(*base)) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
+            else out.base = std::move(*base);
+        }
     }
     {
         auto bounds = file.table("bounds");
@@ -150,13 +185,17 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     const auto say = [&](std::string_view kind, std::vector<std::string> what) {
         if (!what.empty()) out.emplace_back(kind, std::move(what));
     };
+    if (const auto system = d.system()) say("is in the system", {*system});
     say("writes", std::move(written));
     say("reads", std::move(read));
     if (like && like->network != subos::Network::all) say("connects to", w.every_host ? std::vector<std::string>{"all"} : w.hosts);
+    if (!w.proxy.empty()) say("connects through", {w.proxy});
     say("copies", w.copies);
     say("passes", w.variables);
     say("has the tools", w.tools);
     say("has the devices", w.devices);
+    if (d.root) say("is", {"root in its machine"});
+    if (d.disk) say("is in", {"the Linux on its disk, with whoever else works there"});
     return out;
 }
 

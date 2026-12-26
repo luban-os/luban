@@ -15,6 +15,7 @@ sources = ["src/*.cppm"]
 luban.home                 = { path = "../home" }
 luban.runner               = { path = "../runner" }
 luban.run                  = { path = "../run" }
+mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true
 luban.subos-core.workspace = true

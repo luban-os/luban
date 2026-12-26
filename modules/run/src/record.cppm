@@ -111,6 +111,9 @@ struct Record {
     std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
     std::vector<std::string> copies;       // files its own home begins with
     std::vector<std::string> keys;         // variables that hold a key and are passed all the same
+    std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
+    bool                     root { false };    // its programs are root in the machine it has, where its files stay the person's
+    bool                     disk { false };    // its machine has a disk for its files, by the environment's name (Home::disks)
     std::string              tools;        // where its environment's tools are started by their names; empty where it names none
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
     std::map<std::string, std::string> elsewhere;
@@ -140,9 +143,23 @@ struct Record {
     bool happen(Happened what);
 };
 
-// Whether its programs reach hosts by a proxy at their own loopback and in no other way: where hosts are named, and in a
-// machine, which has no network of this system's.
+// What a machine that has a disk is given to end once it was asked to: what its programs wrote goes there first.
+inline constexpr std::chrono::milliseconds kOntoADisk = std::chrono::minutes{2};
+
+// Whether luban makes each connection to a host for its programs: where hosts are named, and in a machine, which has no
+// network of this system's.
+bool asks_for_hosts(const subos::Environment& environment);
+// Whether they ask by a proxy at their own loopback, and in no other way. In a machine they need not: it has a network card,
+// and any program's connection comes to luban by the name of its host.
 bool by_a_proxy(const subos::Environment& environment);
+
+// The source of the places a system of the person's is made of: `system:box/usr` is what its programs find at `/usr`.
+inline constexpr std::string_view kOfSystem = "system:";
+// The system that is the root of an environment; empty where it is none.
+std::string system_in(const subos::Environment& environment);
+
+// Whether an environment or a system may be called so: files here have its name too, and a person reads it in one line.
+bool may_be_a_name(std::string_view name);
 
 // Its beginning in at most so many bytes, cut between letters; and in one line, with what says that there is more.
 std::string_view begin_of(std::string_view text, std::size_t most);
@@ -273,14 +290,27 @@ Started started_through(std::span<const Through> through, const std::string& pat
     return out;
 }
 
-bool by_a_proxy(const subos::Environment& e) {
+std::string system_in(const subos::Environment& environment) {
+    const auto it = std::ranges::find(environment.places, std::string_view{"/"}, &subos::Place::at);
+    if (it == environment.places.end() || !it->from.starts_with(kOfSystem)) return {};
+    return it->from.substr(kOfSystem.size());
+}
+
+bool asks_for_hosts(const subos::Environment& e) {
     return e.network == Network::named || (e.network == Network::all && e.kernel != Kernel::outer);
 }
+bool by_a_proxy(const subos::Environment& e) { return asks_for_hosts(e) && e.kernel == Kernel::outer; }
 
 std::string_view begin_of(std::string_view text, std::size_t most) {
     if (text.size() <= most) return text;
     while (most > 0 && (static_cast<unsigned char>(text[most]) & 0xc0) == 0x80) --most;
     return text.substr(0, most);
+}
+
+bool may_be_a_name(std::string_view name) {
+    constexpr std::size_t kLongest = 100;
+    return !name.empty() && name.size() <= kLongest && is_text(name) && !name.starts_with('.') && !name.starts_with('-')
+        && std::ranges::none_of(name, [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '/' || c == '\\' || c == ':'; });
 }
 
 std::string in_short(std::string_view text, std::size_t most) {
@@ -487,6 +517,9 @@ Json to_json(const Record& r) {
     if (r.shares) out["shares"] = *r.shares;
     if (!r.copies.empty()) out["copies"] = r.copies;
     if (!r.keys.empty()) out["keys"] = r.keys;
+    if (!r.proxy.empty()) out["proxy"] = r.proxy;
+    if (r.root) out["root"] = true;
+    if (r.disk) out["disk"] = true;
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
@@ -541,6 +574,9 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("shares", out.shares);
     r.take("copies", out.copies);
     r.take("keys", out.keys);
+    r.take("proxy", out.proxy);
+    r.take("root", out.root);
+    r.take("disk", out.disk);
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);

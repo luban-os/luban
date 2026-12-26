@@ -2,6 +2,65 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **A system is an environment**: `luban enter box`, `luban run box -- make` and `luban run --in box` are runs, with all that a
+  run has (`luban ps`, `luban stop`, limits, `--detach`, `--branch`), and start in the project they are asked for in. They start in
+  about 0.2 s. `--temp` lets what is written go; a run that has the environment of the one it is asked in has no `--temp`. One's own environment is laid over a system by `base = "box"`.
+- In a system one is its user of the same number, made as `user` where there is none, and no longer root. `/tmp`, `/run` and the
+  processes are each run's own; a run has this host's name.
+- A system runs on a kernel of its own by `base = "box"` with `kernel = "linux"`: the machine's root is the system itself, and
+  `user = "root"` makes one root there. It needs the package `linux-kernel-virt`, and no longer `qemu-system`.
+- `proxy = "..."` in an environment names the only way out.
+- **`luban new`, `ls`, `search`, `status`, `config`, `history`, `upgrade`, `rollback` and `rm` are luban's own commands now**, with one
+  help, `--json` for each of them, and from inside a run by the same rules as everything else: an agent waits for your word. A system
+  that cannot be made, or in which nothing runs, leaves nothing; an upgrade that does not work is undone, and one that is gone back
+  from can be made again.
+- **`luban export`, `import` and `write` are luban's own commands now** ([docs/05-images.md](docs/05-images.md)). A `.luban` file carries
+  the packages of a system and makes the same system without a network; before it is made you are asked whether you trust it, and
+  `--yes` answers. A computer starts from an image with the system's own `/sbin/init`: a system without one is not written as such, and
+  the kernel is the one in the system, or `--kernel`. A `.iso` and a `.img` hold the system as it is in effect, and no generations.
+  An export waits until nothing runs in the system. An import says how many packages it adds to the store your systems
+  share. `write` looks at the drive again right before it writes, and takes its serial number from udev.
+  `--boot` and boot profiles are gone, and so is the choice of a system at boot. None of the three is done for a run.
+- How runs are in a system is an environment you write, `~/.luban/environments/<system>.toml`. `luban config <system>` shows it, and
+  begins it with `--write`; what was settled before is taken over there. `luban config` has no other options: the login shell, the
+  time zone and the users are changed in the system by its own programs.
+- **No password you did not choose**: a user made without one cannot log in with one. `--password-stdin` takes the place of
+  `--password-file`. A desktop is made without a user of its own where none is named.
+- Gone: systems on another carrier (`--carrier`, WSL, ssh), `mode`, `persist`, `on-close`, `enter`, policies and presets as settings of
+  a system, `luban boot`, `display`, `logs` and `interface`, `--as` before a command, `enter --user`, `config --mode`, and the window of a desktop. A
+  desktop can still be made, and is entered at its console.
+- luban is no longer put into a system: a run in it is given luban by the one who starts it.
+- **On macOS and Windows systems are luban's own as well**: they are in one Linux, a machine of luban's, whose files are on a disk of
+  its own ([docs/12-systems.md](docs/12-systems.md#where-this-system-is-no-linux)). Those of the older program are not taken over, and
+  that program is gone from the package: export them with the luban that has it. It needs the package `linux-kernel-virt`.
+- `disk = true` beside `kernel = "linux"` in an environment gives that Linux files of its own, which stay; whoever works in it is in
+  one machine.
+- **A machine has a network card**: any program in it connects, `ssh`, `git` and those that know no proxy among them, and luban makes
+  each connection by the name of its host. It has the graphics cards where the environment names them.
+- **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux, macOS and Windows,
+  and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
+  and `luban windows <run>` shows them as pictures and uses them: an agent tries a program that way, with nothing on your screen.
+- `devices` names a screen (`display`, `input`), `gamepad`, `audio` and `microphone` beside `gpu`; their providers come with luban. In a Linux of
+  a run's own the screen is a monitor, on which a desktop runs.
+- A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those. When a run
+  on a branch ends, only what it changed is looked at, where the system tells (Linux).
+- A file that takes the place of another when a run is taken is read and written by whoever could use that one (Linux, macOS, Windows).
+- After an upgrade the services are those of the new luban from its first command on, and what runs goes on. The older ones answered
+  until nothing was asked of them.
+- What a project holds that is an ok image starts on a branch of it: `luban run --branch -- ./tool.oke` (Linux).
+- A project that an editor or `git gc` is writing is waited for, up to ten seconds, where a run on a branch was refused.
+- A run asked for in one whose hosts are named reaches them as that one does: its variables and its environment name no other proxy.
+- A run has as many connections to hosts at a time as are left for others, and waits for at most 256 answers of luban's: one that
+  asks without end holds up no other.
+- The name of an environment is one that a file can have: no `/`, `\` or `:` in it.
+- A bus that stands still holds up no command: that is said within seconds, and another takes its place. No run is taken for lost
+  meanwhile, as it was on macOS.
+- A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
+- A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
+- What a run closes behind it, as Go does with the modules it fetches, goes with the run. Its files stayed in `~/.luban` for ever before.
+
 ## 2026.12.25.1
 
 The first preview of luban as it is now: every program is started as a run, with an environment that gives it what is named.

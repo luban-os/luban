@@ -3,8 +3,7 @@
 **English** | [简体中文](zh/02-editions.md)
 
 A Luban system is made from a **system package** of an index: a template for a
-root (the packages it brings, the policy it is made under, how it boots, what
-it presets). Luban's own are its **editions**; anyone's are distributions
+root (the packages it brings, what its shell is, what its runs are held to). Luban's own are its **editions**; anyone's are distributions
 based on Luban. Desktops and other components are packages that go into a
 system. Everything is an xpkg (`type = "subos"` for a system).
 
@@ -13,25 +12,26 @@ system. Everything is an xpkg (`type = "subos"` for a system).
 Luban's editions are in the `luban:` namespace of the official index; a short
 name in luban is a name there (`--edition core` is `luban:core`).
 
-| Edition | What it adds | Presets | x86_64 | aarch64 |
-|---|---|---|---|---|
-| `nano` | xlings and luban — nothing else, not even a shell | console | yes | yes |
-| `tiny` | BusyBox, glibc, CA certificates, BusyBox init | console, `/bin/sh` | yes | yes |
-| `tiny-musl` | tiny with musl instead of glibc | console, `/bin/sh` | yes | yes |
-| `core` (the default) | bash, fish, vim, nvim, git, gh, mcpp, ninja, coreutils, gcc, binutils, make, openssl | console, fish | yes | yes |
-| `agent-workspace` | core, the development and agent tool sets, the `agent-private` policy | console, fish | yes | yes |
-| `desktop` | core, the xdesk desktop (labwc on aarch64), foot, Xwayland, the cli, development and agent tool sets | machine, desktop `xdesk-classic`, fish | yes | yes |
+| Edition | What it adds | Shell |
+|---|---|---|
+| `nano` | xlings, and nothing else | none |
+| `tiny` | BusyBox, glibc, CA certificates, BusyBox init | `/bin/sh` |
+| `tiny-musl` | tiny with musl instead of glibc | `/bin/sh` |
+| `core` (the default) | bash, fish, vim, nvim, git, gh, mcpp, ninja, coreutils, gcc, binutils, make, openssl | fish |
+| `agent-workspace` | core, the development and agent tool sets, and a policy: nothing but a proxy | fish |
+| `desktop` | core, the xdesk desktop (labwc on aarch64), foot, Xwayland, the cli, development and agent tool sets | fish |
+
+All are there for x86_64 and aarch64.
 
 Each starts `from` the one below it (`core` from `tiny`, `tiny` from `nano`);
 an edition built for another architecture than this machine's is refused before
 anything is made. A desktop is not an edition: an edition presets one, and
-`--desktop` chooses another ([The desktop](08-desktop.md)).
+`--desktop` chooses another ([Systems](12-systems.md#7-a-desktop)).
 
 The editions published before 2026.10.18.1 (`subos:luban-core`,
 `subos:luban-desktop-xdesk`, …) are frozen: kept, resolved, never updated. Each
 `luban:` edition says which it replaces, and `luban upgrade` moves a system made
-from one to its successor, keeping what it showed (a desktop-xdesk system starts
-in the WuXian view).
+from one to its successor.
 
 ## Any index's system: `--xpkg`
 
@@ -49,9 +49,8 @@ where it comes from and is agreed to once (`--yes` agrees; an agent must pass it
 the agreement is kept per package and version.
 
 ```
- MyOS 1.0.0                                   from myindex
- Based on     Luban core 2026.10.18.1         official
- It will be   sandbox · login shell /usr/bin/fish · 12 packages
+myindex:myos@1.0.0, from the index myindex
+  its packages: xim:htop@3.5.3, luban:lxqt@2.4.0-r2
 ```
 
 A system whose chain reaches no official edition is refused ("not built on
@@ -68,7 +67,7 @@ below) instead of half-working.
   names the upgrade, instead of half-working; with no version named, the newest
   this client can use is taken and the one passed over is said.
 - A system remembers what it was made from — every layer of its chain and the
-  index of each — and `luban upgrade` moves it to the newest ([03](03-environments.md)).
+  index of each — and `luban upgrade` moves it to the newest ([Systems](12-systems.md#5-upgrade)).
 
 ## What is pinned
 
@@ -87,7 +86,7 @@ official edition:
   "abi": { "kernel": "linux", "libc": "gnu" },
   "packages": [ "xim:htop@3.5.3", "luban:lxqt@2.4.0-r2" ],
   "luban": { "os": { "name": "MyOS", "version": "1.0.0" },
-             "settings": { "desktop": "lxqt", "enter": "desktop" },
+             "settings": { "login_shell": "/usr/bin/bash" },
              "requires": [ "root-layout>=2" ] } }
 ```
 
@@ -97,17 +96,13 @@ official edition:
 | `from` | the system below it (an official edition, for a distribution based on Luban) |
 | `abi` | the kernel and the libc it needs (an architecture-neutral system names no machine) |
 | `packages` | what it brings, pinned |
-| `policy` | the policy it is made under (`xim:agent-private@…`) |
+| `policy` | what its runs are held to (`xim:agent-private@…`): a person takes it over with `luban config <system> --write` |
 | `boot` | its init, and the boot profile an image of it uses |
 | `min_client` | the oldest xlings that understands it |
 | `replaces` | the package it succeeds (honoured within one index) |
 | `luban.os` | how it names itself: `luban status` says "MyOS 1.0.0 (Luban core)", and its `/etc/os-release` is its own |
-| `luban.settings` | what it presets for `luban config` (`mode`, `enter`, `desktop`, `login_shell`, `persist`, `on_close`): below what the person sets |
+| `luban.settings` | what it presets: `login_shell`; `persist` and `mode`, which `luban config` shows as an environment |
 | `luban.requires` | capabilities it needs of whoever reads or runs it, by name and level ([opencaps](https://github.com/openlifa/opencaps)): an unknown name is unmet |
-
-The root's `usr/share/luban/settings.json` holds the same presets for an older
-luban, and `share/wayland-sessions/<id>.desktop` the desktop sessions its
-packages bring ([The desktop](08-desktop.md)).
 
 Make a system from it, adjust it, and publish it in your index:
 

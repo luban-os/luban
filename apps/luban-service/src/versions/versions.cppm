@@ -48,6 +48,14 @@ constexpr std::string_view kDirectories = "directories.json";
 // work: made again it is most of the wait for a branch of a large project.
 constexpr auto kIdle = 30s;
 
+// And of each project the version laid out last stays, with what changed since, for the branch that is made tomorrow: where nobody
+// used it for a week, or all of them take more than that much, or more than a tenth of what the volume has free, the least lately
+// used goes.
+constexpr xfs::Keeping kKept {.age = std::chrono::days{7}, .bytes = 10ull << 30, .of_free_percent = 10};
+
+// A directory that somebody writes into at this moment, as an editor does and `git gc`, is waited for.
+constexpr auto kWritten = 10s;
+
 // What a directory's history is called: for a person by its last name, and by a digest of all of it.
 std::string history_of(std::string_view at) {
     const auto name = at.substr(at.rfind('/') + 1);
@@ -193,6 +201,7 @@ private:
     xfs::Result<void> keep_what_undoes(xfs::Scope& scope, RunId run, const xfs::Version& ours, const xfs::Version& merged, const std::array<std::optional<xfs::Version>, 2>& last);
     void attend(xbus::Call call, Verb verb);
     void collect();
+    bool stale();    // something is laid out that is kept no longer
     void known_as(const std::string& at);    // a person's directory by the name of its history
     void read_directories();
 
@@ -318,7 +327,8 @@ std::expected<xfs::Version, Problems> Versions::recorded(xfs::Scope& scope, RunI
     // Many agents begin at once on one project: one look tells all of them who have the same rules.
     const auto now = looks_.at(at + "\n" + rules, [&]() -> xfs::Result<xfs::Recorded> {
         const std::scoped_lock one{one_at_a_time(at)};
-        return scope.record(from->get(), std::move(label));
+        for (const auto until = Clock::now() + kWritten;; std::this_thread::sleep_for(100ms))
+            if (auto found = scope.record(from->get(), label); found || found.error().cause != xfs::Cause::changing || Clock::now() > until) return found;
     });
     if (!now) return wrong(at, now.error());
     known_as(at);
@@ -1108,9 +1118,12 @@ void Versions::run(Over& over) {
         c.end();
     }));
     const auto since = [&] { return Clock::now().time_since_epoch() - Clock::duration{asked_.load()}; };
-    while (!over.within(100ms)) {
-        if (attending_ > 0 || since() < kIdle) continue;
-        if (!dropped_) break;
+    for (bool looked = false; !over.within(100ms);) {
+        if (attending_ > 0 || since() < kIdle) {
+            looked = false;
+            continue;
+        }
+        if (!dropped_ && (std::exchange(looked, true) || !stale())) break;
         collect();    // what is asked meanwhile waits for it
     }
     for (const auto& [name, verb] : verbs) node_->withdraw(std::format("versions/{}", name));
@@ -1119,6 +1132,12 @@ void Versions::run(Over& over) {
     std::this_thread::sleep_for(50ms);
     while (attending_ > 0) std::this_thread::sleep_for(10ms);
     node_->close();
+}
+
+bool Versions::stale() {
+    const std::shared_lock held{using_};
+    const auto all = store_.laid_out(kKept);
+    return all && std::ranges::any_of(*all, [](const xfs::LaidOut& one) { return !one.stays; });
 }
 
 // What no version holds any more. One that ends before it was done leaves it to the next that drops something.
@@ -1139,7 +1158,7 @@ void Versions::collect() {
         const auto gone = std::erase_if(directories_, [&](const auto& one) { return !std::filesystem::exists(one.second, none) && !none && !awaited(one.first) && store_.forget(one.first).value_or(false); });
         if (gone != 0) static_cast<void>(write_file(home_.versions() / kDirectories, Json(directories_).dump(1)));
     }
-    if (const auto done = store_.collect(); !done)
+    if (const auto done = store_.collect(kKept); !done)
         luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
                                                  .fields = {{"what", "versions not collected"}, {"why", done.error().what}}});
 }

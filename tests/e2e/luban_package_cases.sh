@@ -54,7 +54,7 @@ fi
 export MCPP_BIN_LUBAN RUN_TEST_LOADER LUBAN_LOADER
 # The test image is started by the runner's okrun, not by the one the package holds.
 runner=$(command -v okrun) || fail "no okrun on the path"
-unset LUBAN_HOME LUBAN_NATIVE LUBAN_OUTSIDE
+unset LUBAN_HOME LUBAN_SYSTEMS LUBAN_OUTSIDE
 # The package's programs on the path, as a person who installed it has them: the cases make the
 # person's own terminal themselves, with the package's openhal-terminal.
 export PATH="$top/bin:$PATH"
@@ -78,11 +78,14 @@ if [[ "$(uname -s)" == Linux ]]; then
     [[ -z "$skipped" ]] || fail "a case of confinement was skipped on Linux: $skipped"
     grep -qF 'Confined.' "$root/cases.log" || fail "no case of confinement was run"
 fi
+# Windows that nobody sees are there on every system.
+grep -qE '^ *ok +Windows\.AreSeenAndUsedByWhoeverStartedTheRun' "$root/cases.log" || fail "a run has no windows of its own"
 # Where a machine can be made, those of one run; they that compare it with a confined run need a system that holds one.
 if [[ -n "${LUBAN_E2E_MACHINE:-}" ]]; then
     for one in IsTheSameOnEverySystem ReachesEveryHostWhereItMay AProgramForLinuxRunsHere ATerminalProgramWorksInIt OneThatIsEndedOutrightIsOver; do
         grep -qE "^ *ok +Machine\.$one" "$root/cases.log" || fail "Machine.$one did not pass"
     done
+    grep -qE "^ *ok +Disk\.IsOneLinuxForWhoeverWorksThere" "$root/cases.log" || fail "a Linux with a disk of its own did not work"
 fi
 ((status == 0)) || fail "the cases ended with $status"
 log "PASS: $name"

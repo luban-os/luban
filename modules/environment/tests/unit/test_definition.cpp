@@ -51,7 +51,7 @@ life    = "agent"
 )toml", "work");
     expect(fatal(d.has_value())) << (d ? "" : d.error().front().where + d.error().front().what);
     const auto& e = d->environment;
-    expect(eq(e.name, "work") && !d->system);
+    expect(eq(e.name, "work") && eq(d->base, "none") && !d->system());
     expect(e.isolation == subos::Isolation::kernel && e.changes == subos::Changes::discard && e.life == subos::Life::agent);
     expect(eq(e.limits.memory_bytes.value_or(0), 2ull << 30) && eq(e.limits.processors.value_or(0), 3u) && e.limits.time == std::chrono::minutes{90});
     const Wants wants {
@@ -67,7 +67,7 @@ UTest Definition__AnEmptyOneIsWhatItIsLike{"Definition.AnEmptyOneIsWhatItIsLike"
     expect(fatal(d.has_value()));
     auto confined = *subos::preset("confined");
     confined.name = "mine";
-    expect(d->environment == confined && d->wants == Wants{} && d->system);
+    expect(d->environment == confined && d->wants == Wants{} && eq(d->base, "host") && !d->system());
     // One with a kernel of its own is on a machine: it need not be said twice.
     const auto linux = read_definition("[has]\nkernel = \"linux\"\n", "l");
     expect(fatal(linux.has_value()));
@@ -97,6 +97,31 @@ changes = "drop"
     expect(eq(said.size(), 7uz)) << d.error().size();
     expect(std::ranges::all_of(said, [](const auto& w) { return w.contains("line"); })) << said.front();
     expect(fatal(!read_definition("a = ", "x").has_value()));
+}};
+
+// Its name is that of files of its own as well, as its disk's.
+UTest Definition__ItsNameIsAName{"Definition.ItsNameIsAName", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    for (const std::string_view name : {"../../etc/x", "a/b", "..", ".x", "-x", "c:x", "a\\\\b", "", "a\\u001b[2Jb", "a\\nb"}) {
+        const auto d = read_definition(std::format("name = \"{}\"\n", name), "x");
+        expect(fatal(!d.has_value())) << name;
+        expect(where(d.error()).front().contains("name")) << name;
+    }
+    expect(!read_definition("", "a/b").has_value() && !read_definition("", std::string(101, 'x')).has_value());
+    for (const std::string_view name : {"box", "my box", "箱子", "a.b", "x-1"}) expect(read_definition(std::format("name = \"{}\"\n", name), "x").has_value()) << name;
+}};
+
+// A disk is of a machine, and all its files are on it.
+UTest Definition__ALinuxMayHaveADisk{"Definition.ALinuxMayHaveADisk", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    const auto d = read_definition("[has]\nkernel = \"linux\"\ndisk = true\nconnect = \"all\"\n", "linux");
+    expect(fatal(d.has_value()));
+    expect(d->disk && !d->system() && std::ranges::contains(beyond(*d) | std::views::keys, "is in"));
+    expect(!read_definition("[has]\nkernel = \"linux\"\n", "l")->disk);
+    const auto none = read_definition("[has]\ndisk = true\n", "x");
+    expect(fatal(!none.has_value()));
+    expect(where(none.error()).front().contains("disk"));
+    const auto more = read_definition("[has]\nkernel = \"linux\"\ndisk = true\nbase = \"none\"\ntools = [\"git\"]\n[[has.files]]\nat = \"~\"\n", "x");
+    expect(fatal(!more.has_value()));
+    expect(eq(more.error().size(), 3uz));
 }};
 
 UTest Definition__NeedsAddUp{"Definition.NeedsAddUp", tag{"run"}, clause{"RUN-DEFINITION"}, [] {

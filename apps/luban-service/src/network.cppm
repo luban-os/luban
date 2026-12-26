@@ -23,6 +23,7 @@ import luban.xbus.node;
 import mcpplibs.os.ipc;
 import mcpplibs.tinyhttps;
 import openkal.conn;
+import openkal.datagram;
 import openkal.stream;
 import openkal.types;
 
@@ -71,6 +72,49 @@ std::expected<std::shared_ptr<Socket>, std::string> connected(const std::string&
     return std::make_shared<Socket>(std::move(tunnel.socket));
 }
 
+using Address = std::vector<unsigned char>;    // four bytes, or sixteen
+
+// Whether that is this computer: a datagram can be received at an address of its own, and at no other.
+bool own(Address address) {
+    constexpr std::array<unsigned char, 12> kOfIPv4 {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (address.size() == 16 && std::ranges::equal(std::span(address).first<12>(), kOfIPv4)) address.erase(address.begin(), address.begin() + 12);
+    kal_endpoint at {};
+    at.addr_len = static_cast<decltype(at.addr_len)>(address.size());
+    std::ranges::copy(address, at.addr);
+    const auto opened = kal::datagram::open(at);
+    if (opened.e != kal_ok) return false;
+    kal::datagram::close(opened.d);
+    return true;
+}
+std::string written(const Address& a) {
+    if (a.size() == 4) return std::format("{}.{}.{}.{}", a[0], a[1], a[2], a[3]);
+    std::string out;
+    for (std::size_t i = 0; i < a.size(); i += 2) out += std::format("{}{:x}", i ? ":" : "", a[i] << 8 | a[i + 1]);
+    return out;
+}
+
+// A run's connections are threads and sockets of this program, which carries those of all. A run may have as many as are left: alone
+// half of all, and so none has so many that another has none.
+class Shares {
+public:
+    bool takes(RunId run) {
+        const std::scoped_lock held{lock_};
+        if (const auto it = of_.find(run); (it == of_.end() ? 0 : it->second) >= kAll - all_) return false;
+        return ++all_, ++of_[run], true;
+    }
+    void gives(RunId run) {
+        const std::scoped_lock held{lock_};
+        --all_;
+        if (const auto it = of_.find(run); --it->second == 0) of_.erase(it);
+    }
+
+private:
+    static constexpr std::size_t kAll = 128;    // the sockets a program has with openkal-musl, until 0.32.2
+    std::mutex                   lock_;
+    std::map<RunId, std::size_t> of_;
+    std::size_t                  all_ { 0 };
+};
+
 struct Counting {
     std::atomic<int>&        n;
     std::atomic<Clock::rep>& last;
@@ -87,14 +131,25 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
     if (!met) return std::unexpected(met.error());
     const auto node = std::move(*met);
     std::atomic<int>        carrying {0};
+    Shares                  shares;
     std::atomic<Clock::rep> last {Clock::now().time_since_epoch().count()};
     const auto connect = [&](xbus::Call call) {
         const Counting count {carrying, last};
         const auto refuse = [&](std::string what) { answer_call(call, refused("the network", std::move(what))); };
         const auto with = read_json(call.body());
         if (!with.is_object()) return refuse("was asked something that does not read");
-        const auto host = with.value("host", std::string{});
-        const auto far  = connected(host, with.value("port", std::uint16_t{0}), with.value("proxy", std::string{}));
+        const auto run = with.value("run", RunId{0});
+        if (!shares.takes(run)) return refuse(std::format("has as many connections of run {} open as are left for others", run));
+        const std::unique_ptr<void, std::function<void(void*)>> share {&shares, [&shares, run](void*) { shares.gives(run); }};
+        const auto host = with.value("host", std::string{}), proxy = with.value("proxy", std::string{});
+        auto       to   = host;
+        if (with.value("elsewhere", false)) {
+            const auto address = Socket::resolve_address(host.c_str());
+            if (address.empty() && proxy.empty()) return refuse(std::format("{} has no address", host));
+            if (!address.empty() && own(address)) return refuse(std::format("{} is this computer, which is reached where `connect` names it", host));
+            if (proxy.empty()) to = written(address);    // what was looked at, and no other of its addresses
+        }
+        const auto far = connected(to, with.value("port", std::uint16_t{0}), proxy);
         if (!far) return refuse(std::format("{} {}", host, far.error()));
         kal_conn mine {}, theirs {};
         if (kal_conn_pair(0, &mine, &theirs) != kal_ok) return refuse("has no room for another connection");

@@ -18,6 +18,7 @@ struct Asked {
     std::optional<bool>                 agent;      // a new agent, or none
     std::optional<std::string>          as;         // an agent that has a name
     std::optional<bool>                 detached;
+    std::optional<bool>                 temp;       // what it writes goes with it: its branch, and what it changed of a system
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
     Wants                               needs;      // of an environment that gives only what it names
@@ -53,6 +54,7 @@ struct Description {
     Said<bool>                                agent;
     std::optional<Said<std::string>>          as;
     Said<bool>                                detached;
+    Said<bool>                                temp;
     std::optional<Said<std::uint64_t>>        memory;
     std::optional<Said<std::chrono::seconds>> time;
     Wants                                     needs;    // what every source says, the first ones first
@@ -101,6 +103,7 @@ Asked read_asked(Written& table) {
     out.as       = table.word("as");
     out.agent    = table.yes("agent");
     out.detached = table.yes("detached");
+    out.temp     = table.yes("temp");
     out.memory   = table.bytes("memory");
     out.time     = table.time("time");
     out.told     = table.words("told").value_or(std::vector<std::string>{});
@@ -127,6 +130,7 @@ Description described(std::span<const Source> sources) {
                      .agent    = first_or(sources, &Asked::agent, false),
                      .as       = std::nullopt,
                      .detached = first_or(sources, &Asked::detached, false),
+                     .temp     = first_or(sources, &Asked::temp, false),
                      .memory   = first(sources, &Asked::memory),
                      .time     = first(sources, &Asked::time),
                      .needs    = {},

@@ -2,232 +2,241 @@
 
 **English** | [简体中文](zh/03-environments.md)
 
-An environment is made from an edition and then is yours: settings, packages,
-generations.
+An environment says what a run finds, what it may reach and what becomes of its changes. It is data: the same file says the
+same on every system, and `luban run --explain` shows what it comes to. Three are there from the start, `direct`, `branch` and
+`confined` ([Runs](10-runs.md#where-it-runs)); every system of `luban new` is one by its name; and any other is a file you write.
 
-## Settings
+## One of your own
 
-```bash
-luban config box                                  # its settings
-luban config box --proxy socks5h://127.0.0.1:7897   # its only network is this proxy
-luban config box --tz utc                           # utc, proxy (the proxy's exit), or a zone
-luban config box --policy xim:agent-confined        # another policy
-luban config box --allow clipboard                  # a grant
-luban config box --mount ~/code/proj:/work          # a host directory inside
+`~/.luban/environments/<name>.toml`, or a file given to `--in`:
+
+```toml
+like = "confined"                              # direct, branch or confined; confined where nothing is said
+
+[has]
+files     = [{ at = "~/notes" },               # read; `write = true` to write it
+             { at = "~/data", apart = true },  # written, and what is written goes with the run
+             { at = "project", hide = ["keys"], read_only = ["docs"] }]
+connect   = ["packages", "api.example.org"]    # hosts, `models`, `packages`, or "all"
+tools     = ["xim:git", "xim:gcc@16.1.0"]      # packages xlings has installed, first on the path
+devices   = ["gpu", "audio"]                   # what of this computer it can use (below)
+windows   = true                               # its windows, on this desktop; "virtual": seen by whoever started it alone
+variables = ["DEPLOY_TOKEN"]                   # passed although it looks like a key
+copies    = ["~/.npmrc"]                       # files the run's own home begins with
+base      = "host"                             # `none`: without the directories of the host, only `tools`; or a system, by its name
+proxy     = "http://127.0.0.1:8080"            # the only way to those hosts
+
+[bounds]
+memory = "8G"
+time   = "2h"
 ```
 
-| Key | |
+`hide` and `read_only` name parts of the project: a name of one part wherever it stands (`keys`, `*.pem`), one of several
+from the top (`docs/api`), with `*` for any letters of a part and `?` for one. What is hidden is not in the run's branch,
+and stays in the project whatever the run does or commits; what git has committed of it is in the repository, which the
+run has, and its start says so. What is only read is not taken when the run changed it, and a directory that is there is
+held so by the system. Whatever a run asks for is without the same parts. In another directory nothing can be hidden; a
+place of its own covers one that is in it: `{ at = "~/notes/private", from = "own:nothing" }`.
+
+The repository of a project may lie elsewhere, as that of a worktree and of a submodule does. A run with only what is named
+is given it where the repository itself says that the project is a working tree of its. Where only the project says so,
+which may be anybody's, nothing is started, and the refusal has the git command by which the repository says it.
+
+`luban run --in <name> --explain -- true` shows what a definition comes to. Everything that is wrong with one is said
+at once, each with its line. A definition or a description of more than 64 KB, and a list of more than 1000 entries,
+the words of a program among them, is not taken; a run has room for 60 directories.
+
+A file given to `--in` does not take the name of another environment: it is refused where it is called as a preset is, or
+as a file of `~/.luban/environments/` that says something else. A question about a run in it says that whoever asks has
+written it, and what it gives beyond the preset it is like.
+
+### A system
+
+A system that `luban new` made ([Systems](12-systems.md)) is an environment by its name:
+
+```bash
+luban enter box                    # its shell
+luban run box -- make              # a command there; the same is luban run --in box -- make
+luban run box --temp -- ./try-it   # what it writes goes with it
+luban stop box                     # ends every run that is in it
+```
+
+The run finds what the system's own programs find: its `/`, its users, and the packages of the generation in effect. Of the
+host it has the project it is asked for in, at the project's own path, and the network. Nothing else of the host is there, and
+no other system.
+
+- **What is written there stays**: the system is as it is left. The project is the one here (`--branch`: a branch of it).
+  With `--temp` both go with the run.
+- **Whoever comes is somebody there**: the system's user of the same number. Where it has none, one is written into its
+  `/etc/passwd` as `user`, with a home; what a person is called here is not told.
+  The files of the system are yours, whoever you are there.
+- **Where the system has something of its own at the project's path**, or there is no project, the run begins in that home,
+  and the first is said.
+- **`/tmp`, `/var/tmp`, `/run` and the processes are the run's own.** What is to be found by another is started beside it:
+  `luban run --in 12 -- …`.
+- **Packages are installed from inside**: `xlings install jq`. The store is only read there; the xlings of the host does
+  it, for that system alone, and the program is found at once. A version that is changed is the next run's. An agent asks
+  its owner first (`system.change`). A run whose changes go with it (`--temp`) cannot: a package would stay.
+
+An environment of one's own is laid over a system by `base`:
+
+```toml
+# ~/.luban/environments/try.toml
+like = "confined"
+[has]
+base    = "box"
+connect = ["packages"]
+```
+
+`box` is then what each such run begins with: what is written to it goes with the run, unless `[keeps]` says `changes =
+"keep"`. The tools are those the system has; `tools` and `copies` have no meaning there, and are refused.
+
+The one that is called as the system is, `environments/box.toml`, is how `luban enter box` and `luban run box` are; `luban config
+box` shows it, and begins it with `--write` ([Systems](12-systems.md#4-how-runs-are-in-it)). For a system of which a policy, `mode =
+machine` or `persist` was settled before there were such, nothing starts until it is there.
+
+### One way out
+
+`proxy = "socks5h://127.0.0.1:1080"` beneath `[has]` names the only way a run reaches hosts: every connection goes through
+that proxy, by the run's own loopback as with `connect`, and there is no other network. `connect` beside it says which hosts;
+without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other; asked for in a
+run without one whose hosts are named, it can name none, for a proxy is an address as well.
+
+### Windows
+
+`windows = true` lets the programs of the run have windows on this desktop, and nothing else of it. A program that is held to what it is
+given cannot look at another's windows, press their buttons or read what a person types elsewhere; its title says where it is held,
+`[tool] A letter`; it is given the clipboard when a person pastes, and what it puts there needs an act of theirs as well. A file they
+choose for it is given to it by that choice, whatever the environment says of files. The windows are those of
+[opensal](https://github.com/openlifa/opensal), drawn by [osal](https://github.com/luban-os/osal): a program is written for them and
+runs on every system. Programs for X11 or Wayland have none by this.
+
+`windows = "virtual"` has the same windows in memory. Nobody sees them but whoever started the run, by `luban windows`: an agent tries a
+program that way, and so does a test, with nothing on the person's screen and nothing taken from their keyboard
+([Runs](10-runs.md#windows-nobody-sees)).
+
+### Devices
+
+| `devices` | The run can use |
 |---|---|
-| `proxy` | `socks5h://host:port`: the environment's network is that proxy and nothing else |
-| `tz` | the time zone it shows: `utc`, `proxy`, or a zone name — never the host's unless you choose it |
-| `policy` | a policy package (`xim:agent-private`, `xim:agent-confined`, your own) |
-| `allow` | a grant: `display`, `audio`, `gpu`, `ssh-agent`, `clipboard`, `clipboard-paste`, `desktop-control`, … |
-| `mount` | a host directory inside the environment |
+| `gpu` | the graphics cards |
+| `display`, `input` | a screen, which is a window here, and the keyboard, the pointer, touch and pen that are used on it: for a program that draws all of a screen itself, as a desktop does |
+| `gamepad` | the gamepads |
+| `audio` | sound that is played |
+| `microphone` | sound that is recorded |
 
-Each is the `xlings subos config` setting of the same name
-([Sandbox and policy](https://github.com/openxlings/xlings/blob/main/docs/11-sandbox-and-policy.md)). These are luban's own:
+Each is there for a run whose environment names it, and for no other. A program finds it as
+[openhal](https://github.com/openlifa/openhal) has it, by `OPENHAL_GPU`, `OPENHAL_DISPLAY` or `OPENHAL_AUDIO`, and never the driver
+itself: a provider of [ohal](https://github.com/luban-os/ohal) has that, is outside of the run, is started for that one program and ends
+with it. The providers come with luban; where one is missing nothing is started, and that is said. An environment like `direct` or
+`branch` has the devices of the system as every program has.
+
+#### A graphics card
+
+`devices = ["gpu"]` gives the run the graphics cards of this system. Its programs find no file of the system's driver and need
+none: [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that reaches them, in an ok image as in a program of the system.
+The memory of a card, and what its provider uses, are not counted against `[bounds]`.
+
+#### In a Linux of the run's own
+
+There (below) a run has its devices as a machine has them. The screen is a window here and a monitor there, with `/dev/dri` and
+`/dev/input`, on which a desktop of Linux runs; sound is a sound card, which the kernel has from `6.12.112-r4` on. The cards are
+`virtio-gpu`'s: its programs use Mesa's Vulkan for that, which this system has installed (`mesa-vulkan-drivers` of Debian and
+Ubuntu). A system whose pages of memory are larger than 4 KiB, as those of Apple's processors, gives it no card. `windows` and
+`gamepad` are not given there. What is not given is said before anything starts.
+
+### Another kernel
+
+`kernel = "linux"` beneath `[has]` gives the run a Linux of its own: a machine, with the places of the environment shared
+into it. What the run finds, changes and answers is the same; it is kept from this system by a second kernel, and what
+goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
+`xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
+`[bounds]` states nothing. Its first program starts about 0.6 seconds after it was asked for on Linux with KVM, and
+two seconds after on Windows. It ends with that program, and starts no runs of its own yet.
+
+It has a network card, and any program in it connects as it does anywhere, `ssh` and `git` among them. Each connection comes to
+luban by the name of its host, and is made here where the environment names that host, or says `connect = "all"`; a host that is
+not named is refused, and written down. A number is a host like any other, which `"all"` has and a list has where it is written
+there. This computer itself is reached by none but one that is named: `connect = ["127.0.0.1"]` is what listens here, which the
+machine has at `10.0.2.2`. There are no other packets: `ping` is not answered, no UDP leaves but the questions for names, and
+nothing connects to it from outside.
+
+With `base = "box"` beside it the system `box` is the root of that machine: its programs, its users and its files, on a kernel of
+their own. What lies in memory is gone with the machine, `/tmp` and `/run` among it; the packages of the system are changed from
+a run of it on this kernel. `user = "root"` beneath `[has]` makes its programs root there, for what asks for that; the files stay the
+person's, and what is only read stays so.
+
+On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
+runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
+others. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.
+
+### A Linux with a disk of its own
+
+`disk = true` beside `kernel = "linux"` gives that Linux files of its own, which stay: a disk, one file of this system's,
+`~/.luban/disks/<name>.qcow2`, with room for 1 TB that takes what was written on it.
+
+```toml
+# ~/.luban/environments/lab.toml
+[has]
+kernel  = "linux"
+disk    = true
+connect = "all"
+[bounds]
+memory = "8G"          # half of this computer's and at most this, where nothing is said
+```
 
 ```bash
-luban config box --mode machine       # luban enter starts it with a kernel of its own
-luban config box --persist home       # each session starts from its baseline; /home stays
-luban config box --shell fish         # its login shell
-luban config box --desktop none       # its console, not its desktop, in the window
-luban config box --on-close background
+luban run --in lab -- sh       # starts it, or joins whoever is there; a second is beside the first
+luban stop lab                 # ends it, once what was written is on the disk
 ```
 
-| Key | |
-|---|---|
-| `mode` | `sandbox` (this machine's kernel) or `machine` (a local VM booting the environment itself) |
-| `persist` | `all` (default), `home` (the system part is restored each time, `/home` stays) or `none` (nothing stays) |
-| `shell` | its login shell, from its own `/etc/passwd` |
-| `desktop` | the desktop session the window shows, or `none` ([The desktop](08-desktop.md)) |
-| `on-close` | closing the window of a running machine: `ask`, `background` or `poweroff` |
-| `files` | how a machine shares its files: `virtiofs` (default; 9p where it cannot) or `9p` |
-| `kernel` | the kernel a machine boots: a `linux-kernel-virt` version, or `default` (its own) |
+It is one machine for whoever works in it, and ends a minute after the last program did. `luban ps` has it as one run. Its files
+are none of this system's: no `files`, `tools`, `copies` or `base` go with it. The project a program is started from is given to
+it while it runs, at `/given/<its name>`, and what is written there is written here. Before the first program the disk is prepared, once: the
+usual small tools, certificates and xlings, from the web. Its user has a home there, `/home/user`, and a luban of their own: `luban run
+--in lab -- luban ps`. A second machine cannot have the disk meanwhile, and one that is ended outright leaves it usable, as a
+computer that lost its power does. `rm` of the file with nobody there is all there is to beginning anew.
 
-An edition may set their defaults; what you set wins.
+On macOS and Windows the systems of `luban new` are in such a Linux, `linux` ([Systems](12-systems.md#where-this-system-is-no-linux)).
 
-A system that starts as a machine runs `luban run` there too, on its own
-kernel: a machine that was off starts for the command and powers off when the
-last command in it ends (commands run at once each run to their end); one that
-is running keeps running. `--user` names one of its users -- a name it does not
-have is refused. `poweroff` inside a machine ends its session and it is off —
-nothing is asked.
+## What a program needs
 
-## Upgrading
+`~/.luban/programs/<name>.toml` says what holds each time a program of that name runs; `--from <file>` says the same
+for one run. What the command line says comes first, then the file, then the program's own, then what luban knows
+(`omp`, `codex`, `gemini`, `opencode`, `claude`); needs add up.
 
-```bash
-luban upgrade box --dry-run      # what would change
-luban upgrade box                # the edition's newest version
-luban upgrade box --to 2026.10.11.2
+```toml
+in     = "confined"
+agent  = true
+memory = "16G"
+
+[needs]
+files   = [{ at = "~/.config/tool", write = true }]
+connect = ["models"]
 ```
 
-An environment knows what its edition brought. An upgrade:
+What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
+and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also
+for one without luban.
 
-- moves each package the edition brought **and you left alone** to the new
-  edition's version (the version an earlier upgrade moved it on from is still
-  installed, and is still the edition's, not yours);
-- leaves alone a package **you** installed or moved to another version;
-- installs what the new edition adds;
-- leaves installed what the new edition dropped, and says so;
-- applies the new edition's policy only if it **allows nothing more** than the
-  current one; otherwise it keeps the current policy and lists what would have
-  been loosened — switching is your explicit `luban config box --policy …`.
+### A program of another system
 
-An upgrade is one new generation, so it can be rolled back. Nothing is
-upgraded for you: a system stays as it was made, and `luban status box` says
-when an upgrade has something for it, or when its desktop lacks something a
-newer edition brings (with both ways: install that one package into it, or
-upgrade).
+`luban run app.exe` starts a program that was written for another system as it starts any other: through what runs such
+programs here. Which that is follows from the file; the run is the program's, with its number, its files and its status.
+`luban run --explain app.exe` and `luban show <run>` name what it goes through, and where there is nothing, what would.
 
-An upgrade that moves an older system into its own userland keeps what it was
-before (its archive, named by `luban history box` and `luban status box`);
-going back to that is one command, asked first:
+| A program for | on Linux | on macOS | on Windows |
+|---|---|---|---|
+| openkal (`.oke`) | the loader | the loader | the loader |
+| Linux | the system; on x86_64 that of another processor by `qemu` | a Linux of the run's own, for this processor | a Linux of the run's own, for this processor |
+| Windows | `wine`, on x86_64 | not yet | the system |
 
-```bash
-luban rollback box --to relayout -y   # the system as it was before its move
+`~/.luban/runners/<name>.toml` states one of one's own:
+
+```toml
+runs    = ["windows-x86_64"]    # the formats it starts
+on      = "linux-x86_64"        # and the one it is of itself
+program = "wine"                # found as any program is; `kernel = "linux"` instead: a machine
+package = "xim:wine"            # what is said to be missing where it is not found
 ```
 
-The move is tried first, as making a system there starts. Where this host cannot
-build a system its own userland (no private namespace), nothing is carried away: the
-system stays in the home's prefix, said once, and is not tried again. An archive an
-earlier release made of such a move is the system as it still is; `luban status box`
-says so, with the command that deletes it.
-
-## Generations and rollback
-
-```bash
-luban history box                # its generations
-luban rollback box               # back one
-luban rollback box --to 3
-```
-
-Every change to an environment's packages is a generation; rolling back moves a
-pointer and touches no data. A generation records its packages too, so the
-environment stays at the one you went back to when it is entered again (one
-made before 2026.10.13.2 has no record: its files come back, and the next entry
-rebuilds them from the packages it has now -- the rollback says so).
-
-## Its network
-
-`luban status box` says it in one line, the same whatever it runs as: `like the
-host` -- the host's DNS and its proxy (`HTTPS_PROXY`, `HTTP_PROXY`,
-`ALL_PROXY`, `NO_PROXY`, of the environment that starts it) -- `only its proxy`
-(`luban config box --proxy …`) or `none` (`--net none`).
-
-A machine is on its own NAT: its address and name servers come from the
-kernel's DHCP, not from the system, and a host proxy on loopback
-(`127.0.0.1:7890`) is the host's address on that NAT inside
-(`10.0.2.2:7890`): `network  like the host · proxy http://10.0.2.2:7890 (the
-host's http://127.0.0.1:7890)`. It is in `/run/luban/network.env` for that
-boot, in every session and every login shell, and never written into the
-system. A host proxy that changed is the next start's; `luban status` says so.
-
-## Offline
-
-A system's home starts from a copy of the host's index: what it installs is
-read from it without the network, and `xlings update` inside updates its own
-copy. An exported system carries its packages and that index, so it is made
-again with no network:
-
-```bash
-luban export box box.luban
-luban import box.luban
-```
-
-## Users, sudo and packages
-
-A system's user is made with it (`--user`, or the default `lubanoser` for a
-desktop). Given no password, it has the default one, `lubanoser`: `luban new`
-says so, and `luban status` keeps saying so until `passwd` changes it.
-`--no-password` is a choice: no password at all, and a `sudo` that asks
-nothing. Otherwise `sudo` works as on Ubuntu or Fedora: the user is in
-`wheel`, sudo asks for their password and not again for 15 minutes, finds
-`xlings`, and keeps the host's proxy (`/etc/sudoers.d/luban`; edit with
-`visudo`). The core, desktop and agent-workspace editions carry `sudo`; a
-sandbox needs none (its writes go through the system's broker).
-
-```bash
-luban new box --user alice                  # asks for a password; empty: lubanoser
-luban new box --user alice --no-password    # no password, a sudo that asks nothing
-luban run box --user alice -- passwd        # change it
-```
-
-Inside a system there is one store of packages, the system's (`/xlings`).
-A user's `~/.xlings` is a view of it: their own choices of versions, their
-shims and logs -- no index, no packages of their own. What they do not
-choose themselves is the system's choice. `xlings list`, `info` and `use`
-show the system's packages too, marked `system`.
-
-| As a user | What happens |
-|---|---|
-| `xlings install codex` (the system has it) | nothing to install: "codex 2.1 is provided by the system" |
-| `xlings use node 22` (in the store) | your choice; nobody else's changes |
-| `xlings install node@22` (not in the store) | one line, one question: it goes into the system's store with `sudo`, then it is your choice -- in the store for everyone, in use only for you |
-| `xlings remove node` | your choice goes; the store keeps it (root removes it for everyone) |
-| `sudo xlings ...` | the system's own: its default for every user, and its store |
-
-With nobody to answer (an agent, a script) nothing is asked: the command
-fails with `E_NEEDS_ROOT` and says the exact `sudo xlings install ...` to run.
-Root removing a version a user has chosen keeps it, and says whose choice
-keeps it.
-
-## Removing
-
-```bash
-luban rm box                     # asks first, and says how much its home holds
-```
-
-An environment's home is your data: only a removal you started and confirmed
-deletes it.
-
-## Checking it
-
-A system checks itself when it is made, upgraded, booted and entered, and when
-asked:
-
-```bash
-luban status box --check          # every check, and what failed
-luban status box --check --json   # {"ok": ..., "failed": [...], "items": [...]}
-```
-
-A check is critical or not. A critical failure stops what was under way: a new
-system is not ready, an upgrade is not switched to, a machine does not boot, an
-entry does not start, and each says which check failed. Any other failure is
-reported and the system is used. The checks are what any Linux userland needs
--- `/usr` is the system's generation, every program in `/usr/bin` has its
-loader and finds the libraries it names, each package's programs start, its
-users, its login shell, its host name and machine id, a time zone, the
-certificate authorities, a UTF-8 locale, the terminal's description, the
-package index its xlings reads (its users' too), and, for a desktop, its
-applications and a cursor theme -- and what the edition declares. Each package's
-programs are started without a display (a graphical one offscreen), and a
-package that declares checks of its own is checked by those instead. A system
-gets its machine id when it is made (or first entered after an upgrade), and
-this computer's time zone: bound into a sandbox, written into a machine when it
-starts -- a zone you set inside stays yours. An edition declares its own in `/usr/share/luban/checks.d/*.json`:
-
-```json
-{"checks": [{"id": "desk-session", "what": "its desktop session starts", "run": "xdesk --version", "critical": false, "timeout": 30}]}
-```
-
-`run` is a `/bin/sh -c` command inside the system; it passes when it exits 0
-within `timeout` seconds (120 by default). Entering runs the fast checks only,
-which read files and start no program.
-
-## Using the clipboard
-
-The clipboard is not the display:
-
-- by default, copying goes through the terminal (OSC 52) and lands on the
-  clipboard of the machine you sit at; pasting is the terminal's paste;
-- `allow clipboard` (copy to the host) and `allow clipboard-paste` (read the
-  host's) are separate grants: `wl-copy`, `wl-paste`, `xclip` and `xsel` inside
-  then reach the host's clipboard through the broker;
-- `luban status box` says which is in effect.
-
-A command that joins a running environment from another terminal (`luban enter`,
-`luban run`) gets its own terminal: job control, signals, and the window size
-follow yours. Terminals in one environment are peers: whichever came first can
-leave while the others stay, Ctrl-C in one reaches only its own program, and
-the environment's session ends a few seconds after the last terminal leaves.

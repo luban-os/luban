@@ -24,7 +24,7 @@ bool names_a_host(std::string_view text);
 // A request's head, with the empty line at its end; else the status it is answered with.
 std::expected<Wanted_host, int> read_request_head(std::string_view head);
 
-// Whether a host is one of those named: `example.org`, or below `*.example.org`.
+// Whether a host is one of those named: `example.org`, below `*.example.org`, or any for `*`.
 bool named(const std::vector<std::string>& hosts, std::string_view host);
 
 // The answer to a request that goes nowhere, with a line for a person.
@@ -41,6 +41,8 @@ Proxies proxies_of(const std::vector<std::string>& variables);
 std::string proxy_for(const Proxies& proxies, std::string_view host, bool tunnel);
 
 std::vector<std::string> without_proxies(std::vector<std::string> variables);
+// With those that tell of these proxies, and of no other.
+std::vector<std::string> with_proxies(std::vector<std::string> variables, const Proxies& proxies);
 // With those that lead a program to the proxy at `port` of its own loopback, and no other proxy's.
 std::vector<std::string> led_to(std::vector<std::string> variables, std::uint16_t port);
 
@@ -124,7 +126,7 @@ std::expected<Wanted_host, int> read_request_head(std::string_view head) {
 }
 
 bool named(const std::vector<std::string>& hosts, std::string_view host) {
-    return std::ranges::any_of(hosts, [&](std::string_view one) { return host == one || (one.starts_with("*.") && host.ends_with(one.substr(1))); });
+    return std::ranges::any_of(hosts, [&](std::string_view one) { return one == "*" || host == one || (one.starts_with("*.") && host.ends_with(one.substr(1))); });
 }
 
 std::string answer_to(int status, std::string_view why) {
@@ -171,6 +173,14 @@ std::vector<std::string> without_proxies(std::vector<std::string> variables) {
         return std::ranges::any_of(names, [&](std::string_view name) { return v.size() > name.size() && v.starts_with(name) && v[name.size()] == '='; });
     };
     std::erase_if(variables, [&](const std::string& v) { return is(v, kHttps) || is(v, kHttp) || is(v, kAll) || is(v, kNone); });
+    return variables;
+}
+
+std::vector<std::string> with_proxies(std::vector<std::string> variables, const Proxies& proxies) {
+    variables = without_proxies(std::move(variables));
+    const std::pair<std::string_view, const std::string&> all[] = {{kHttps[0], proxies.https}, {kHttp[0], proxies.http}, {kAll[0], proxies.all}, {kNone[0], proxies.none}};
+    for (const auto& [name, value] : all)
+        if (!value.empty()) variables.push_back(std::format("{}={}", name, value));
     return variables;
 }
 

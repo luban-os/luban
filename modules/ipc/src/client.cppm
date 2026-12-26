@@ -13,7 +13,8 @@ export import luban.xbus.node;
 
 export namespace luban {
 
-// The questions and their answers change together with this number: services with a smaller one are replaced.
+// Services of an older luban than the command that asks are replaced, as after an upgrade. Those of a newer one answer an older
+// command for as long as this number is the same: it changes where a question or an answer is no longer what it was.
 inline constexpr int kProtocol = 1;
 // What a manager says once it answers: whoever holds a run tells it of that.
 inline constexpr std::string_view kAnother = "runs/another";
@@ -82,6 +83,9 @@ private:
 xbus::Address name_in(const std::filesystem::path& directory);
 xbus::Address stream_in(const std::filesystem::path& directory);
 
+// What luban-init answers. It meets a bus that took the place of another a moment after that one is there, and is waited for.
+std::expected<std::vector<std::string>, xbus::CallError> ask_init(xbus::Node& node, std::string_view verb, const Json& with);
+
 // Starts luban-init for the services of a home (luban.home.services), as a program of its own: no terminal, no stream
 // and no unit of the caller's. Harmless where one runs.
 std::expected<void, std::string> start_services(const Home& home);
@@ -135,6 +139,7 @@ module :private;
 import luban.home.finding;
 import luban.home.programs;
 import luban.home.services;
+import luban.home.version;
 import luban.xbus.raw;
 import openbus;
 import mcpplibs.os.env;
@@ -157,7 +162,11 @@ constexpr auto kSettling = kPatience;    // what met the bus again says one afte
 constexpr std::string_view kKept[] = {
     "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
     "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", kPrograms,
-    kCardAt, "VK_DRIVER_FILES",    // the graphics cards' provider, and where that looks for their drivers
+    // The providers of devices (luban.home.devices), and what they find this person's cards, desktop and sound by.
+    "OPENHAL_GPU", "OPENHAL_DISPLAY", "OPENHAL_AUDIO", "OPENSAL", "VK_DRIVER_FILES", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP", "PULSE_SERVER", "PULSE_COOKIE", "SDL_VIDEO_DRIVER",
+    // How this person reaches other hosts: packages a run asks for are fetched outside of it.
+    "https_proxy", "http_proxy", "all_proxy", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
     "USERNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir",
     "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles"};
 
@@ -274,6 +283,15 @@ std::expected<void, std::string> start_services(const Home& home) {
     return {};
 }
 
+std::expected<std::vector<std::string>, xbus::CallError> ask_init(xbus::Node& node, std::string_view verb, const Json& with) {
+    const auto asked = std::format("init/{}", verb);
+    const auto body  = with.dump(-1, ' ', false, Json::error_handler_t::replace);
+    for (const auto until = Clock::now() + kPatience;; std::this_thread::sleep_for(20ms)) {
+        auto said = node.call(asked, body, 30s);
+        if (said || said.error().code != openbus::ErrorCode::not_found || Clock::now() > until) return said;
+    }
+}
+
 std::expected<void, Missing> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience) {
     const auto  hello = std::format("{}/hello", service(name)->path);
     std::string why   = "nobody answers";
@@ -374,7 +392,7 @@ std::expected<Outside, Problems> Outside::manager(const Home& home, xbus::NodeOp
     const int protocol = hello->value("protocol", 0);
     if (protocol > kProtocol)
         return refused("the manager", "is of a newer luban than this one", "start the newer one, or end every run and try again");
-    if (protocol < kProtocol) {
+    if (protocol < kProtocol || is_before(hello->value("version", std::string{}), kVersion)) {
         // What runs goes on without them; the next ones find it.
         static_cast<void>(out.node_->call("init/leave", "{}", 10s));
         for (const auto until = Clock::now() + kPatience; xbus::RawConnection::connect(name_in(home.bus())) && Clock::now() < until;) std::this_thread::sleep_for(10ms);
