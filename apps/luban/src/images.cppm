@@ -46,45 +46,54 @@ private:
     int carry_out() {
         const auto& name = t_.words[0];
         const auto& said = t_.words[1];
-        const auto  form = form_of(said);
+        const auto* const way = way_of(said);
         std::error_code none;
         const auto absolute = fs::absolute(said, none).lexically_normal();
         const auto to = absolute.has_filename() ? absolute : absolute.parent_path();
-        const auto at = plain(to.string());
+        // The path of a person outside is not known here.
+        const auto at = for_a_person_outside() ? to.filename().string() : plain(to.string());
         const auto refused = [&](std::string where, std::string what, std::string help = {}) { return no("nothing was written", {{std::move(where), std::move(what), std::move(help)}}); };
-        if (!form) return refused(at, "does not say what it is to be", ".luban for another luban; .tar, .tar.gz, .tar.xz, .tar.zst or a directory/ for others; .img, .qcow2, .iso or .ext4 to start a computer from");
-        const auto medium = asked_for(to, *form);
+        if (!way) return refused(at, "does not say what it is to be", kinds());
+        const auto medium = asked_for(to, *way);
         if (!medium) return no("nothing was written", medium.error());
         if (fs::exists(fs::symlink_status(to, none))) return refused(at, "is there, and stays as it is");
         if (!fs::is_directory(to.parent_path(), none)) return refused(plain(to.parent_path().string()), "is no directory");
         if (const auto still = ready_to_be_read(name); !still) return no("nothing was written", still.error());
-        const auto written = *form == Form::portable ? carried_whole(name, to) : made_plain(name, *medium);
+        const auto written = way->form == Form::portable ? carried_whole(name, to) : made_plain(name, *medium);
         if (!written) return no("nothing was written", written.error());
 
         const auto  file = to.filename().string();
-        const bool  directory = *form == Form::directory;
+        const bool  directory = way->form == Form::directory;
         const auto  size = directory ? 0 : fs::file_size(to, none);
         Steps next;
-        if (*form == Form::portable) next.push_back({"make it there", {"luban", "import", file}});
-        if (*form == Form::tar || *form == Form::tar_gz) next.append_range(Steps{{"in docker", {"docker", "import", file, name}}, {"on Windows", {"wsl", "--import", name, name, file}}});
-        if (*form == Form::disk || *form == Form::disc) next.push_back({"onto a drive", {"luban", "write", file, "<device>"}});
+        if (way->form == Form::portable) next.push_back({"make it there", {"luban", "import", file}});
+        if (way->form == Form::tar || way->form == Form::tar_gz) next.append_range(Steps{{"in docker", {"docker", "import", file, name}}, {"on Windows", {"wsl", "--import", name, name, file}}});
+        if (way->drive) next.push_back({"onto a drive", {"luban", "write", file, "<device>"}});
         if (t_.json()) return give(Json{{"system", name}, {"file", at}, {"bytes", size}, {"files", *written}}, next);
         std::println("{} is in {}: {}{}", name, at, count(*written, "file"), directory ? "" : ", " + bytes(size));
         for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
         return 0;
     }
 
-    std::expected<Medium, Problems> asked_for(const fs::path& to, Form form) const {
+    // What a file can be, by its ending, for a person.
+    static std::string kinds() {
+        return std::format("{} {}; {} {}; {} {}", endings([](const Way& w) { return w.use == kForLuban; }), kForLuban, endings([](const Way& w) { return w.use == kForOthers; }), kForOthers,
+                           endings([](const Way& w) { return w.use == kToStart; }), kToStart);
+    }
+
+    std::expected<Medium, Problems> asked_for(const fs::path& to, const Way& way) const {
         const auto refused = [](std::string where, std::string what) { return std::unexpected(Problems{{std::move(where), std::move(what), {}}}); };
-        Medium     out {.to = to, .form = form, .kernel = {}, .size = 0};
+        Medium     out {.to = to, .way = &way, .kernel = {}, .size = 0};
+        // The directory is one of this computer's: a file system is made on the Linux's own disk.
+        if (for_a_person_outside()) out.room = home_.systems(), out.called = to.filename().string();
         if (const auto kernel = t_.value("--kernel")) {
             std::error_code none;
-            if (!starts(form) || form == Form::files) return refused("--kernel", "is for .img, .qcow2 and .iso, which a computer starts from");
+            if (!way.kernel) return refused("--kernel", std::format("is for {}, which a computer starts from", endings([](const Way& w) { return w.kernel; })));
             out.kernel = fs::absolute(*kernel, none);
         }
         if (const auto size = t_.value("--size")) {
             const auto bytes = bytes_said(*size);
-            if (!bytes || !starts(form) || form == Form::disc) return refused("--size", bytes ? "is for .img, .qcow2 and .ext4, whose files can become more" : "is a size as in 8G");
+            if (!bytes || !way.grows) return refused("--size", bytes ? std::format("is for {}, whose files can become more", endings([](const Way& w) { return w.grows; })) : "is a size as in 8G");
             out.size = *bytes;
         }
         return out;
@@ -101,7 +110,9 @@ private:
     }
 
     std::expected<std::size_t, Problems> carried_whole(const std::string& name, const fs::path& to) const {
-        const auto not_done = [](const fs::path& where, std::string why, std::string help = {}) { return std::unexpected(Problems{{plain(where.string()), std::move(why), std::move(help)}}); };
+        const auto not_done = [](const fs::path& where, std::string why, std::string help = {}) {
+            return std::unexpected(Problems{{for_a_person_outside() ? where.filename().string() : plain(where.string()), std::move(why), std::move(help)}});
+        };
         // Whoever finds the file finds all of it. It is written beside, made anew: what was there is not this one's to write over or to
         // remove, and of two that write one file the second finds the first's.
         const fs::path partial {to.string() + ".partial"};
@@ -118,11 +129,7 @@ private:
         if (const auto done = permit({partial}, "600"); !done) return not_done(partial, done.error());
         const auto written = write_portable(systems_, name, partial, std::ref(telling_), os::interrupt::token());
         if (!written) return std::unexpected(written.error());
-        auto put = os::fs::rename(partial, to, false);
-        // A volume that has no such renaming, as one shared with a machine: nothing is there a moment before.
-        std::error_code none;
-        if (!put && put.error().code == os::errc::not_supported && !fs::exists(fs::symlink_status(to, none))) put = os::fs::rename(partial, to, true);
-        if (!put) return not_done(to, put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
+        if (const auto put = put_in_place(partial, to); !put) return not_done(to, put.error());
         unfinished.at.clear();
         return written->files;
     }
@@ -200,8 +207,8 @@ private:
         std::error_code none;
         const auto file  = fs::absolute(source, none).lexically_normal();
         const bool image = fs::is_regular_file(file, none);
-        const auto form  = image ? form_of(source) : std::optional{Form::disk};
-        if (form != Form::disk && form != Form::disc) return refused({{plain(file.string()), "is not written to a drive as it is", "luban export <system> <name>.img"}});
+        const auto way   = image ? way_of(source) : nullptr;
+        if (image && !(way && way->drive)) return refused({{plain(file.string()), "is not written to a drive as it is", "luban export <system> <name>.img"}});
         if (!image && !System::there(systems_.xlings().directory(), source)) return refused({{source, "is no file and none of your systems", "luban ls"}});
         if (!image)
             if (const auto still = ready_to_be_read(source); !still) return refused(still.error());
@@ -225,7 +232,7 @@ private:
         if (!image) {
             fs::create_directories(home_.systems(), none);
             from = made.at = home_.systems() / std::format("for-a-drive-{:08x}.img", std::random_device{}());
-            const auto medium  = asked_for(from, Form::disk);
+            const auto medium  = asked_for(from, *way_of(from.filename().string()));
             const auto written = medium ? made_plain(source, *medium) : std::unexpected(medium.error());
             if (!written) return refused(written.error());
             if (const auto size = fs::file_size(from, none); size > drive->bytes) return refused(larger(size));

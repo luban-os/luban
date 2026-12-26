@@ -51,6 +51,7 @@ bool newer(std::string_view a, std::string_view b);
 
 module :private;
 
+import mcpplibs.os.fs;
 import luban.home;
 import luban.subos.core.path;
 import mcpplibs.os.env;
@@ -209,7 +210,7 @@ void by_record(const Program& p, const fs::path& bin, const std::string& loader,
     std::error_code ec;
     fs::create_symlink(from, at, ec);
     if (ec) fs::create_hard_link(from, at, ec);
-    if (ec) fs::copy_file(from, at, ec);
+    if (ec) static_cast<void>(mcpplibs::os::fs::copy_file(from, at));
 }
 
 }  // namespace

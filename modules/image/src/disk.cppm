@@ -1,6 +1,6 @@
 // luban.image.disk: what a computer's firmware and kernel read before there is a system: a table of partitions (GPT), the partition the
-// firmware reads (FAT16), a disc it starts from as from a drive (ISO 9660 with El Torito), files for the kernel's memory (cpio), and a disk
-// that takes only the room of what is in it (qcow2). Written here, byte for byte, so that no tool of a system is needed for it.
+// firmware reads (FAT16), a disc it starts from as from a drive (ISO 9660 with El Torito), files for the kernel's memory (cpio). Written
+// here, byte for byte, so that no tool of a system is needed for it. How a disk lies in a file is openhal.disk's.
 export module luban.image.disk;
 
 import std;
@@ -37,7 +37,6 @@ struct Starts {
 std::expected<void, std::string> write_disc(const std::filesystem::path& to, const Listing& files, const Starts& starts, std::string_view label);
 
 std::expected<void, std::string> write_cpio(std::ostream& to, const Listing& files, std::stop_token over = {});
-std::expected<void, std::string> write_qcow2(const std::filesystem::path& to, const std::filesystem::path& disk);
 
 }  // namespace luban
 
@@ -554,59 +553,6 @@ std::expected<void, std::string> write_cpio(std::ostream& to, const Listing& fil
     one("TRAILER!!!", 0, 0, Entry{});
     to.flush();
     return to ? std::expected<void, std::string>{} : no("cannot be written: is there room?");
-}
-
-std::expected<void, std::string> write_qcow2(const fs::path& to, const fs::path& disk) {
-    // A cluster of 64 KiB; one table says where 8192 of them are, and one counts 32768.
-    constexpr std::uint64_t kCluster = 1 << 16, kInTable = kCluster / 8, kCounted = kCluster / 2, kOnce = 1ull << 63;
-    std::error_code why;
-    const auto      size = fs::file_size(disk, why);
-    std::ifstream   in {disk, std::ios::binary};
-    if (why || !in) return no(std::format("{} cannot be read", disk.string()));
-    const auto        clusters = up(size, kCluster) / kCluster, tables = std::max<std::uint64_t>(1, up(clusters, kInTable) / kInTable);
-    std::vector<char> piece(kCluster);
-    // What is nothing is not there.
-    std::vector<bool> used(clusters), table_used(tables);
-    std::uint64_t     kept = 0;
-    for (std::uint64_t c = 0; c < clusters; ++c) {
-        in.read(piece.data(), static_cast<std::streamsize>(kCluster));
-        if (nothing(piece, in.gcount())) continue;
-        used[c] = table_used[c / kInTable] = true, ++kept;
-    }
-    const auto its = static_cast<std::uint64_t>(std::ranges::count(table_used, true)), first = up(tables * 8, kCluster) / kCluster;
-    // What counts is counted as well.
-    std::uint64_t counts = 1, of_counts = 1;
-    const auto    total = [&] { return 1 + first + of_counts + counts + its + kept; };
-    while (up(total(), kCounted) / kCounted > counts || up(counts * 8, kCluster) / kCluster > of_counts) counts = std::max(counts, up(total(), kCounted) / kCounted), of_counts = up(counts * 8, kCluster) / kCluster;
-    const auto at_counts = 1 + first, at_blocks = at_counts + of_counts, at_tables = at_blocks + counts, at_data = at_tables + its;
-
-    Bytes head(kCluster), first_table(first * kCluster), count_table(of_counts * kCluster), blocks(counts * kCluster);
-    text(head, 0, "QFI\xfb");
-    big(head, 4, 3, 4), big(head, 20, 16, 4), big(head, 24, size, 8), big(head, 36, tables, 4), big(head, 40, kCluster, 8), big(head, 48, at_counts * kCluster, 8), big(head, 56, of_counts, 4), big(head, 96, 4, 4), big(head, 100, 104, 4);
-    for (std::uint64_t i = 0; i < counts; ++i) big(count_table, i * 8, (at_blocks + i) * kCluster, 8);
-    for (std::uint64_t i = 0; i < total(); ++i) big(blocks, i * 2, 1, 2);
-    std::ofstream out {to, std::ios::binary | std::ios::trunc};
-    if (!out) return no(std::format("{} cannot be written", to.string()));
-    for (std::uint64_t t = 0, next = at_tables; t < tables; ++t)
-        if (table_used[t]) big(first_table, t * 8, next++ * kCluster | kOnce, 8);
-    put(out, head), put(out, first_table), put(out, count_table), put(out, blocks);
-    for (std::uint64_t t = 0, next = at_data; t < tables; ++t) {
-        if (!table_used[t]) continue;
-        Bytes table(kCluster);
-        for (std::uint64_t i = 0; i < kInTable && t * kInTable + i < clusters; ++i)
-            if (used[t * kInTable + i]) big(table, i * 8, next++ * kCluster | kOnce, 8);
-        put(out, table);
-    }
-    for (std::uint64_t c = 0; c < clusters; ++c) {
-        if (!used[c]) continue;
-        in.clear();
-        in.seekg(static_cast<std::streamoff>(c * kCluster));
-        std::ranges::fill(piece, '\0');
-        in.read(piece.data(), static_cast<std::streamsize>(kCluster));
-        out.write(piece.data(), static_cast<std::streamsize>(kCluster));
-    }
-    out.close();
-    return out ? std::expected<void, std::string>{} : no(std::format("{} cannot be written: is there room?", to.string()));
 }
 
 }  // namespace luban

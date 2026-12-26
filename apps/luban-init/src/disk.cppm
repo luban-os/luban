@@ -77,16 +77,14 @@ std::expected<void, Problems> prepare(const std::string& home) {
     const fs::path busybox {"/bin/busybox"};
     fs::create_directories("/bin", why);
     fs::create_directories("/usr", why);
-    fs::copy_file(begins("busybox"), busybox, fs::copy_options::overwrite_existing, why);
-    if (auto done = made(busybox); !done) return done;
+    if (const auto done = os::fs::copy_file(begins("busybox"), busybox); !done) return refused(busybox.string(), done.error().message());
     if (const auto can = os::fs::set_executable(busybox, true); !can) return refused(busybox.string(), can.error().message());
     if (auto done = does({busybox.string(), "--install", "-s", "/bin"}); !done) return done;
     if (!fs::exists(fs::symlink_status("/usr/bin", why))) fs::create_symlink("../bin", "/usr/bin", why);
     if (auto done = made("/usr/bin"); !done) return done;
     const fs::path certificates {"/etc/ssl/certs/ca-certificates.crt"};
     fs::create_directories(certificates.parent_path(), why);
-    fs::copy_file(begins("ca-certificates.crt"), certificates, fs::copy_options::overwrite_existing, why);
-    if (auto done = made(certificates); !done) return done;
+    if (const auto done = os::fs::copy_file(begins("ca-certificates.crt"), certificates); !done) return refused(certificates.string(), done.error().message());
     // xlings, by which systems are made, and what those that are not started yet need outside of them.
     if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}); !done) return done;
     if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates", "bwrap"}); !done) return done;

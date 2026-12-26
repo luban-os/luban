@@ -17,6 +17,7 @@ luban.run                  = { path = "../run" }
 luban.environment          = { path = "../environment" }
 luban.systems              = { path = "../systems" }
 mcpplibs.os.workspace      = true
+openhal.disk.workspace     = true
 luban.subos-core.workspace = true
 
 [dev-dependencies]

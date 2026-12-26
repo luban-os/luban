@@ -136,19 +136,6 @@ UTest Media__ADiskIsReadByAFirmware{"Media.ADiskIsReadByAFirmware", tag{"image"}
     for (std::size_t i = 0; i < 3; ++i) expect(eq(std::get<0>(those[i]), at[i]) && at[i] % 2048 == 0 && eq(std::get<1>(those[i]), at[i] + parts[i].bytes / 512 - 1) && eq(std::get<2>(those[i]), parts[i].name));
     expect(all.substr(at[1] * 512, fat.size()) == fat && all.substr(at[2] * 512, 9) == "the files" && all.substr(at[2] * 512 + 9 + (2 << 20), 3) == "end");
 
-    // The same disk as a machine takes it: what is nothing takes no room, and is nothing when it is read.
-    const auto small = temp_dir() / "small.qcow2";
-    expect(fatal(write_qcow2(small, disk).has_value()));
-    const auto q = read(small);
-    expect(q.starts_with("QFI\xfb") && eq(big(q, 24, 8), all.size()) && q.size() < all.size() / 2);
-    std::string again;
-    for (std::uint64_t c = 0; c * 65536 < all.size(); ++c) {
-        const auto table = big(q, big(q, 40, 8) + c / 8192 * 8, 8) & ~(1ull << 63);
-        const auto where = table ? big(q, table + c % 8192 * 8, 8) & ~(1ull << 63) : 0;
-        again += where ? q.substr(where, 65536) : std::string(65536, '\0');
-    }
-    again.resize(all.size());
-    expect(again == all);
     expect(eq(to_string(guid_of(kEfiSystem)), std::string{kEfiSystem}) && to_string(random_guid()) != to_string(random_guid()));
     // Its files do not fit where they are to be.
     parts[2].bytes = 1 << 20;
@@ -203,7 +190,9 @@ UTest Media__AFileSystemIsToldWhatIsInIt{"Media.AFileSystemIsToldWhatIsInIt", ta
     // A name of two lines would be a thing of its own to do, and of a line that is too long the rest is read as one.
     expect(!as_told({{.at = "x\nrm y", .from = "/x"}}) && !as_told({{.kind = Kind::link, .at = "x", .text = "a\nrm y"}}) && !as_told({{.at = "x\ry", .from = "/x"}}));
     expect(!as_told({{.kind = Kind::link, .at = "x", .text = std::string(8200, 'a')}}).has_value());
-    expect(form_of("box.img") == Form::disk && form_of("a/box.tar.gz") == Form::tar_gz && form_of("box/") == Form::directory && form_of("box.luban") == Form::portable && !form_of("box") && !form_of(".img") && !form_of("a/.iso"));
+    for (const auto& [file, form] : {std::pair{"box.img", Form::disk}, {"a/box.tar.gz", Form::tar_gz}, {"box.tgz", Form::tar_gz}, {"box/", Form::directory}, {"box.luban", Form::portable}, {"box.qcow2", Form::qcow2}}) expect(way_of(file) && way_of(file)->form == form) << file;
+    for (const auto* none : {"box", ".img", "a/.iso", "/"}) expect(!way_of(none)) << none;
+    expect(endings([](const Way& w) { return w.kernel; }) == ".img, .qcow2 and .iso" && endings([](const Way& w) { return w.use == kForLuban; }) == ".luban");
     expect(bytes_said("8G") == 8ull << 30 && bytes_said("600M") == 600ull << 20 && !bytes_said("8") && !bytes_said("0G") && !bytes_said("-1G") && !bytes_said("x") && !bytes_said("99999999999G"));
     const auto people = residents("root:x:0:0:root:/root:/bin/sh\nann:x:1000:1001::/home/ann:/bin/sh\nnobody:x:65534:65534::/:/bin/false\nbad:x:7:7::/home/../etc:/x\nbroken\n");
     expect(eq(people.size(), 1uz) && eq(people[0].home, "home/ann") && people[0].user == 1000 && people[0].group == 1001);

@@ -161,11 +161,13 @@ int start_there(const Home& home, const std::string& environment, std::vector<st
     for (const auto which : files) {
         if (which >= words.size()) continue;
         std::error_code none;
-        const auto file = std::filesystem::absolute(words[which], none).lexically_normal();
-        const auto at   = given(*manager, machine->id, plain(file.parent_path().string()));
-        if (!at) return not_done(at.error());
+        auto       file = std::filesystem::absolute(words[which], none).lexically_normal();
         // A directory is written with a slash at its end.
-        words[which] = file.has_filename() ? std::format("{}/{}", *at, file.filename().string()) : *at + "/";
+        const std::string_view slash = file.has_filename() ? "" : "/";
+        if (!slash.empty()) file = file.parent_path();
+        const auto at = given(*manager, machine->id, plain(file.parent_path().string()));
+        if (!at) return not_done(at.error());
+        words[which] = std::format("{}/{}{}", *at, file.filename().string(), slash);
     }
     return start_beside(*manager, *machine, {{"path", words.front()}, {"arguments", words}, {"work", work}, {"variables", os::env::variables()}}, json);
 }
@@ -200,9 +202,10 @@ std::optional<int> in_their_linux(const Home& home, std::vector<std::string> wor
     const auto disk = has_a_disk(home, environment);
     if (!disk) return refuse("nothing was started", disk.error(), json), kFailed;
     if (!*disk) return refuse("nothing was started", {{plain(file.string()), "has no disk, and your systems are in that Linux", "disk = true in [has], or another name for that environment"}}, json), kFailed;
+    const std::vector<std::string> luban {"env", std::format("{}={}", kThere, environment), std::format("{}/luban", kGivenInSystem)};
     auto at = files;
-    for (auto& one : at) ++one;
-    words.insert(words.begin(), std::format("{}/luban", kGivenInSystem));
+    for (auto& one : at) one += luban.size();
+    words.insert_range(words.begin(), luban);
     return start_there(home, environment, std::move(words), at, json);
 }
 

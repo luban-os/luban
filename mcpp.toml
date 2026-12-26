@@ -40,8 +40,9 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "794affc74c3ae45b60c36db1b42b02f33ed24e9e" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "d3299ae927f221fb1314866e29c8fb01862e9472" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "b5da1f1ccd0eceb07c176f4ee7ee01febf6120a3" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "c8252524f3f1d16d62416a03aca99c5436805329" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "6b41d6378b12940848cf9148d20dcecc89450977" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "0e44e1d544bd881931095f36bba490dc4c50fa8b" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "d8ef828c0d2f43b6714aa27b0eb61909ca84e59c" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "d8ef828c0d2f43b6714aa27b0eb61909ca84e59c" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "d8ef828c0d2f43b6714aa27b0eb61909ca84e59c" }

@@ -15,7 +15,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     r.path = "/at/the-program", r.work = "/the-start", r.files = "the-files", r.agent = true;
     r.through = {{.name = "the-runner", .command = {"/at/the-runner"}}};
     r.may = {"the-grant"}, r.beside = 5, r.shares = 4;
-    r.hide_secrets_in = {"the-marked"}, r.copies = {"~/the-copy"}, r.keys = {"THE_KEY"}, r.proxy = "the-proxy", r.root = true, r.tools = "/the-tools";
+    r.hide_secrets_in = {"the-marked"}, r.copies = {"~/the-copy"}, r.keys = {"THE_KEY"}, r.proxy = "the-proxy", r.root = true, r.disk = true, r.tools = "/the-tools";
     r.environment = {.name = "the-name", .kernel = subos::Kernel::own_linux,
                      .places = {{.at = "/the-place", .from = "host:/the-source", .write = true, .hidden = {"the-hidden"}, .read_only = {"the-read-only"}}},
                      .tools = {"the-tool"}, .devices = {"the-device"}, .network = subos::Network::named, .hosts = {"the.host"},

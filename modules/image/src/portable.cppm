@@ -236,7 +236,7 @@ std::expected<Portable, Problems> write_portable(const Systems& systems, const s
     Json lineage {{"layers", Json::array()}};
     for (const auto& l : out.lineage.layers) lineage["layers"].push_back({{"ref", l.ref}, {"index", l.index}, {"manifest", l.manifest}});
     const Json says {{"format", kFormat}, {"version", kNow}, {"name", name}, {"edition", edition}, {"lineage", std::move(lineage)}, {"packages", out.packages}};
-    if (tell) tell({.kind = Progress::Kind::step, .text = std::format("writing {}", to.string())});
+    if (tell) tell({.kind = Progress::Kind::step, .text = std::format("writing {}", name)});
     std::ofstream file {to, std::ios::binary | std::ios::trunc};
     if (!file) return no(to.string(), "cannot be written");
     TarWriter writer {file};

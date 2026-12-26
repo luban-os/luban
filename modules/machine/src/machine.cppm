@@ -207,8 +207,7 @@ bool put(const std::string& from, const fs::path& to, bool run) {
     fs::remove(to, why);
     fs::create_hard_link(from, to, why);
     if (!why) return true;
-    why.clear();
-    if (!fs::copy_file(from, to, why) || why) return false;
+    if (!os::fs::copy_file(from, to)) return false;
     if (!run) return true;
     const auto text = to.string();
     const auto name = kal::fs::locate(text.data(), text.size());

@@ -94,6 +94,7 @@ Summary summary_of(const Json& changes);
 
 module :private;
 
+import mcpplibs.os.fs;
 import luban.home.programs;
 import luban.ipc.wire;
 import luban.environment.project;
@@ -303,7 +304,8 @@ void begin_home(const Home& home, const Record& record) {
             const auto from = fs::path{home.person_home} / name;
             if (!fs::is_regular_file(from, ignored)) continue;
             fs::create_directories((to / name).parent_path(), ignored);
-            fs::copy_file(from, to / name, fs::copy_options::skip_existing, ignored);
+            // As private as it is there; one that others may read is refused here where this program gives fewer rights to a new file.
+            if (std::error_code why; !fs::copy_file(from, to / name, fs::copy_options::skip_existing, why) && why) static_cast<void>(mcpplibs::os::fs::copy_file(from, to / name));
         }
     }
 }

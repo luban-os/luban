@@ -10,19 +10,39 @@ export import luban.home.finding;
 export namespace luban {
 
 enum class Form : std::uint8_t { portable, directory, tar, tar_gz, tar_xz, tar_zst, files, disk, qcow2, disc };
-// As its name says it, `box.img`, `box/`; nothing where it says none.
-std::optional<Form> form_of(std::string_view file);
-// Whether a computer starts from it.
-bool starts(Form form);
+// What each is, by the ending a file of it has.
+struct Way {
+    std::string_view ending;
+    Form             form;
+    std::string_view use;                      // for a person
+    bool             kernel { false };         // a computer starts with the one in it
+    bool             grows { false };          // its files can become more
+    bool             drive { false };          // it is put onto one as it is
+};
+inline constexpr std::string_view kForLuban = "for `luban import`", kForOthers = "for others", kToStart = "to start from";
+inline constexpr Way kWays[] {
+    {".luban", Form::portable, kForLuban},
+    {".tar", Form::tar, kForOthers}, {".tar.gz", Form::tar_gz, kForOthers}, {".tgz", Form::tar_gz, kForOthers}, {".tar.xz", Form::tar_xz, kForOthers}, {".tar.zst", Form::tar_zst, kForOthers}, {"/", Form::directory, kForOthers},
+    {".img", Form::disk, kToStart, true, true, true}, {".raw", Form::disk, kToStart, true, true, true}, {".qcow2", Form::qcow2, kToStart, true, true}, {".iso", Form::disc, kToStart, true, false, true}, {".ext4", Form::files, kToStart, false, true},
+};
+// By the name of a file, `box.img`, `box/`; nothing where it says none.
+const Way* way_of(std::string_view file);
+// The endings of those that are so, each form once: `.img, .qcow2 and .iso`.
+std::string endings(bool (*so)(const Way&));
 
 struct Medium {
     std::filesystem::path to;
-    Form                  form;
+    const Way*            way;
     std::filesystem::path kernel;         // else the one of the system
     std::uint64_t         size { 0 };     // of its root; 0: what is in it and as much again
+    std::filesystem::path room {};        // a directory it is made in, where the one it is for is slow to work in; else that one
+    std::string           called {};      // for a person; else the path
 };
 // Written whole or not at all; the files that were put into it.
 std::expected<std::size_t, Problems> write_medium(const System& system, const Medium& medium, const Finding& finding, const Sink& tell, std::stop_token over);
+
+// Gives a finished file its name, where nothing has that: what came to be there meanwhile stays.
+std::expected<void, std::string> put_in_place(const std::filesystem::path& finished, const std::filesystem::path& to);
 
 // Of `8G` its bytes; nothing where it is no size.
 std::optional<std::uint64_t> bytes_said(std::string_view size);
@@ -38,6 +58,9 @@ import luban.home;
 import luban.image.disk;
 import luban.image.tar;
 import luban.systems.accounts;
+import openhal.disk.place;
+import openhal.disk.qcow2;
+import openhal.disk.raw;
 import mcpplibs.os.fs;
 import mcpplibs.os.process;
 
@@ -45,6 +68,7 @@ namespace luban {
 
 namespace os = mcpplibs::os;
 namespace fs = std::filesystem;
+namespace dsk = openhal::disk;
 
 namespace {
 
@@ -56,7 +80,8 @@ std::unexpected<Problems> no(const fs::path& where, const std::string& what) { r
 class Writing {
 public:
     Writing(const System& system, const Medium& medium, const Finding& finding, const Sink& tell, std::stop_token over)
-        : system_(system), medium_(medium), finding_(finding), tell_(tell), over_(std::move(over)), room_(medium.to.string() + ".making") {}
+        : system_(system), medium_(medium), finding_(finding), tell_(tell), over_(std::move(over)), called_(medium.called.empty() ? plain(medium.to.string()) : medium.called), elsewhere_(!medium.room.empty() && medium.way->form != Form::directory),
+          room_((elsewhere_ ? medium.room / medium.to.filename() : medium.to).string() + ".making") {}
     // Only what this one made is removed.
     ~Writing() {
         if (made_) static_cast<void>(os::fs::remove_tree(room_));
@@ -72,7 +97,7 @@ public:
         auto plain = plain_of(system_, tell_, over_);
         if (!plain) return std::unexpected(plain.error());
         plain_ = std::move(*plain);
-        if (starts(medium_.form)) {
+        if (medium_.way->use == kToStart) {
             if (plain_.init.empty()) return no(std::format("the system {}", system_.name()), "has no first program, /sbin/init: nothing would go on after the kernel", std::format("luban run {} -- xlings install busybox, or systemd; or export it as an archive", system_.name()));
             starts_by_itself(plain_, system_);
         }
@@ -80,10 +105,11 @@ public:
         if (!done) return std::unexpected(done.error());
         if (*done != medium_.to) {
             // The files of its users are whoever's it is who made it.
-            if (medium_.form != Form::directory)
+            if (medium_.way->form != Form::directory)
                 if (auto held = permit({*done}, "600"); !held) return no(*done, held.error());
-            // What came to be at that name meanwhile stays.
-            if (const auto put = os::fs::rename(*done, medium_.to, false); !put) return no(medium_.to, put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
+            const auto finished = elsewhere_ ? brought(*done) : done;
+            if (!finished) return std::unexpected(finished.error());
+            if (const auto put = put_in_place(*finished, medium_.to); !put) return no(called_, put.error());
         }
         return plain_.files.size();
     }
@@ -96,8 +122,30 @@ private:
         if (tell_) tell_({.kind = Progress::Kind::note, .text = std::move(text)});
     }
 
+    // The bytes alone: what may be done with a file is said of all of them at once.
+    std::expected<void, std::string> contents(const fs::path& from, const fs::path& to) {
+        std::ifstream in {from, std::ios::binary};
+        std::ofstream out {to, std::ios::binary | std::ios::trunc};
+        while (in && out && !over_.stop_requested()) in.read(piece_.data(), static_cast<std::streamsize>(piece_.size())), out.write(piece_.data(), in.gcount());
+        out.close();
+        if (over_.stop_requested()) return std::unexpected(std::string{kNoMore});
+        return in.eof() && out ? std::expected<void, std::string>{} : std::unexpected("cannot be written: is there room?");
+    }
+    // Beside where it is to be, whole and under another name.
+    std::expected<fs::path, Problems> brought(const fs::path& done) {
+        step(std::format("writing {}", called_));
+        const fs::path beside {medium_.to.string() + ".partial"};
+        if (const auto made = os::fs::publish(beside, ""); !made)
+            return no(called_ + ".partial", made.error().code == os::errc::exists ? "is there: another is writing it, or was ended while it did" : made.error().message(), "remove it, where nobody is writing it");
+        const auto copied = permit({beside}, "600").and_then([&] { return contents(done, beside); });
+        if (copied) return beside;
+        std::error_code none;
+        fs::remove(beside, none);
+        return no(called_, copied.error());
+    }
+
     std::expected<fs::path, Problems> written() {
-        switch (medium_.form) {
+        switch (medium_.way->form) {
             case Form::directory: return as_directory();
             case Form::tar: return as_archive({}, {});
             case Form::tar_gz: return as_archive("gzip", ".gz");
@@ -109,13 +157,17 @@ private:
                 const auto disk = as_disk();
                 if (!disk) return disk;
                 step("leaving out what is empty");
-                if (auto done = write_qcow2(room_ / "as.qcow2", *disk); !done) return no(medium_.to, done.error());
-                return room_ / "as.qcow2";
+                const auto to = room_ / "as.qcow2";
+                const auto from = dsk::place_at(*disk, false), into = dsk::place_at(to, true, true);
+                if (!from || !into) return no(called_, from ? into.error() : from.error());
+                const auto done = dsk::raw().open(*from, false, nullptr).and_then([&](auto one) { return dsk::qcow2().compact(*one, *into); });
+                if (!done) return no(called_, done.error());
+                return to;
             }
             case Form::disc: return as_disc();
             case Form::portable: break;
         }
-        return no(medium_.to, "is not written here");
+        return no(called_, "is not written here");
     }
 
     // ── what does it ──────────────────────────────────────────────────
@@ -143,16 +195,16 @@ private:
     // ── for a container ───────────────────────────────────────────────
 
     std::expected<fs::path, Problems> as_archive(const std::string& pack, const std::string& ending) {
-        step(std::format("writing {}", plain(medium_.to.string())));
+        step(std::format("writing {}", called_));
         const auto    to = room_ / "all.tar";
         std::ofstream file {to, std::ios::binary | std::ios::trunc};
         TarWriter     writer {file};
         for (std::size_t i = 0; i < plain_.files.size(); ++i) {
-            if (over_.stop_requested()) return no(medium_.to, std::string{kNoMore});
+            if (over_.stop_requested()) return no(called_, std::string{kNoMore});
             if (tell_ && i % 64 == 0) tell_({.text = plain_.files[i].at, .part = static_cast<double>(i) / static_cast<double>(plain_.files.size())});
-            if (auto done = writer.add(plain_.files[i]); !done) return no(medium_.to, done.error());
+            if (auto done = writer.add(plain_.files[i]); !done) return no(called_, done.error());
         }
-        if (auto done = writer.end(); !done) return no(medium_.to, done.error());
+        if (auto done = writer.end(); !done) return no(called_, done.error());
         file.close();
         if (pack.empty()) return to;
         step("packing it");
@@ -161,27 +213,28 @@ private:
     }
 
     std::expected<fs::path, Problems> as_directory() {
-        step(std::format("writing {}", plain(medium_.to.string())));
+        step(std::format("writing {}", called_));
         const auto                                root = room_ / "root";
         std::map<unsigned, std::vector<fs::path>> modes;
         std::error_code                           why;
         fs::create_directory(root, why);
         for (const auto& e : plain_.files) {
-            if (over_.stop_requested()) return no(medium_.to, std::string{kNoMore});
+            if (over_.stop_requested()) return no(called_, std::string{kNoMore});
             const auto at = root / e.at;
             if (e.kind == Entry::Kind::directory) fs::create_directory(at, why);
             else if (e.kind == Entry::Kind::link) {
                 if (const auto made = os::fs::create_link(e.text, at, false); !made) return no(at, made.error().message());
             } else if (e.kind == Entry::Kind::file) {
-                if (!e.from.empty()) fs::copy_file(e.from, at, why);
-                else if (auto done = write_file(at, e.text); !done) return no(at, done.error());
+                if (!e.from.empty()) {
+                    if (const auto done = contents(e.from, at); !done) return no(at, done.error());
+                } else if (auto done = write_file(at, e.text); !done) return no(at, done.error());
             }
             if (why) return no(at, why.message());
             if (e.kind != Entry::Kind::link && e.kind != Entry::Kind::console) modes[e.mode].push_back(at);
         }
         // Whoever has no right to one's own directory cannot move it either: the innermost first.
         for (auto& [mode, files] : modes)
-            if (auto done = permit(files | std::views::reverse | std::ranges::to<std::vector>(), std::format("{:o}", mode)); !done) return no(medium_.to, done.error());
+            if (auto done = permit(files | std::views::reverse | std::ranges::to<std::vector>(), std::format("{:o}", mode)); !done) return no(called_, done.error());
         note("its files are yours, and of its root's and its users' only in the other forms");
         return root;
     }
@@ -211,7 +264,7 @@ private:
                 if (auto done = write_file(e.from, e.text); !done) return no(e.from, done.error());
             }
         const auto told = as_told(plain_.files);
-        if (!told) return no(medium_.to, told.error());
+        if (!told) return no(called_, told.error());
         if (auto done = write_file(script, *told); !done) return no(script, done.error());
         if (auto done = does("debugfs", tool("e2fsprogs", "debugfs"), {"-w", "-f", script.string(), to.string()}, help, true); !done) return std::unexpected(done.error());
         if (auto done = does("e2fsck", tool("e2fsprogs", "e2fsck"), {"-fn", to.string()}, help); !done) return std::unexpected(done.error());
@@ -293,8 +346,8 @@ private:
         if (bios()) parts.push_back({"BIOS boot", kBiosBoot, random_guid(), kMiB, {}});
         parts.push_back({"EFI system", kEfiSystem, random_guid(), kFirmware, esp});
         parts.push_back({"luban", kLinuxFiles, itself, fs::file_size(*root, why), *root});
-        if (auto done = write_fat(esp, kFirmware, *firm, static_cast<std::uint32_t>(beginnings(parts)[parts.size() - 2]), "LUBAN"); !done) return no(medium_.to, done.error());
-        if (auto done = write_disk(to, parts); !done) return no(medium_.to, done.error());
+        if (auto done = write_fat(esp, kFirmware, *firm, static_cast<std::uint32_t>(beginnings(parts)[parts.size() - 2]), "LUBAN"); !done) return no(called_, done.error());
+        if (auto done = write_disk(to, parts); !done) return no(called_, done.error());
         fs::remove(*root, why);
         for_a_bios(to);
         return to;
@@ -320,7 +373,7 @@ private:
         auto system = room_ / "system.img";
         {
             std::ofstream out {system, std::ios::binary | std::ios::trunc};
-            if (auto done = write_cpio(out, plain_.files, over_); !done) return no(medium_.to, done.error());
+            if (auto done = write_cpio(out, plain_.files, over_); !done) return no(called_, done.error());
         }
         if (const auto gzip = tool("gzip", "gzip"); !gzip.empty()) {
             step("packing them");
@@ -331,7 +384,7 @@ private:
         firm->push_back({.at = "boot/system.img", .from = system, .size = fs::file_size(system, why)});
         const auto to = room_ / "disc";
         step("making a disc of it");
-        if (auto done = write_disc(to, *firm, how, "LUBAN"); !done) return no(medium_.to, done.error());
+        if (auto done = write_disc(to, *firm, how, "LUBAN"); !done) return no(called_, done.error());
         for_a_bios(to);
         return to;
     }
@@ -341,8 +394,11 @@ private:
     const Finding&  finding_;
     const Sink&     tell_;
     std::stop_token over_;
-    fs::path        room_;    // beside what is written, and gone with this
+    std::string     called_;
+    bool            elsewhere_;
+    fs::path        room_;    // gone with this
     bool            made_ { false };
+    std::vector<char> piece_ = std::vector<char>(1 << 20);
     Plain           plain_;
 };
 
@@ -355,16 +411,20 @@ std::string in_words(std::string_view word) {
 
 }  // namespace
 
-std::optional<Form> form_of(std::string_view file) {
-    if (file.ends_with('/')) return Form::directory;
-    constexpr std::pair<std::string_view, Form> endings[] = {{".luban", Form::portable}, {".tar", Form::tar}, {".tar.gz", Form::tar_gz}, {".tgz", Form::tar_gz}, {".tar.xz", Form::tar_xz}, {".tar.zst", Form::tar_zst},
-                                                             {".ext4", Form::files}, {".img", Form::disk}, {".raw", Form::disk}, {".qcow2", Form::qcow2}, {".iso", Form::disc}};
-    for (const auto& [ending, form] : endings)
-        if (file.size() > ending.size() && file.ends_with(ending) && !file.substr(0, file.size() - ending.size()).ends_with('/')) return form;
-    return std::nullopt;
+const Way* way_of(std::string_view file) {
+    for (const auto& w : kWays)
+        if (file.size() > w.ending.size() && file.ends_with(w.ending) && (w.form == Form::directory || !file.substr(0, file.size() - w.ending.size()).ends_with('/'))) return &w;
+    return nullptr;
 }
 
-bool starts(Form form) { return form == Form::files || form == Form::disk || form == Form::qcow2 || form == Form::disc; }
+std::string endings(bool (*so)(const Way&)) {
+    std::vector<const Way*> all;
+    for (const auto& w : kWays)
+        if (so(w) && std::ranges::none_of(all, [&](const Way* other) { return other->form == w.form; })) all.push_back(&w);
+    std::string out;
+    for (std::size_t i = 0; i < all.size(); ++i) out += std::format("{}{}", i == 0 ? "" : i + 1 == all.size() ? " and " : ", ", all[i]->form == Form::directory ? "a directory/" : all[i]->ending);
+    return out;
+}
 
 std::optional<std::uint64_t> bytes_said(std::string_view size) {
     std::uint64_t n = 0;
@@ -401,6 +461,15 @@ std::expected<std::string, std::string> as_told(const Listing& files) {
         out += told;
     }
     return out;
+}
+
+std::expected<void, std::string> put_in_place(const fs::path& finished, const fs::path& to) {
+    auto            put = os::fs::rename(finished, to, false);
+    std::error_code none;
+    // A volume that has no such renaming, as one shared with a machine: nothing is there a moment before.
+    if (!put && put.error().code == os::errc::not_supported && !fs::exists(fs::symlink_status(to, none))) put = os::fs::rename(finished, to, true);
+    if (put) return {};
+    return std::unexpected(put.error().code == os::errc::exists ? "is there, and stays as it is" : put.error().message());
 }
 
 std::expected<std::size_t, Problems> write_medium(const System& system, const Medium& medium, const Finding& finding, const Sink& tell, std::stop_token over) {

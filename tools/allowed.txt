@@ -1,7 +1,7 @@
 
 # What the programs of luban and the modules they share may import and depend on (tools/lint.py, the rule of luban-os/subos,
 # xfs and mvm): the standards and general libraries, base's services, and what an environment is (subos). Never openhal, ohal
-# or a system.
+# or a system, but where it is said below.
 import std
 import std.*
 import nlohmann.*
@@ -34,6 +34,10 @@ depend luban.sha
 in modules/machine
 import luban.mvm*
 depend luban.mvm
+# How a disk lies in a file, which is of no device: what is written is what a machine takes.
+in modules/image
+import openhal.disk*
+depend openhal.disk
 in apps/luban-agent
 import luban.agentsys*
 depend luban.agentsys
@@ -47,6 +51,7 @@ import osal.*
 import openhal.client.displays
 depend osal.*
 in mcpp.toml
+depend openhal.disk
 depend osal.*
 depend luban.mvm
 depend luban.agentsys

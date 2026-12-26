@@ -572,7 +572,7 @@ UTest SystemCommands__OthersHaveOneAsOneTree{"SystemCommands.OthersHaveOneAsOneT
         expect(!fs::exists(words[2]) && !fs::exists(words[2] + ".making")) << words[2];
     };
     refused({(temp_dir() / "a.img").string()}, "/sbin/init");
-    refused({(temp_dir() / "a.zip").string()}, ".luban for another luban");
+    refused({(temp_dir() / "a.zip").string()}, ".luban for `luban import`");
     refused({(temp_dir() / "a.tar").string(), "--size", "8G"}, "is for .img");
     refused({(temp_dir() / "a.img").string(), "--size", "much"}, "as in 8G");
     refused({(temp_dir() / "none/a.tar").string()}, "is no directory");
