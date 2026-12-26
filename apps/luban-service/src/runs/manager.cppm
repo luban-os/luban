@@ -64,6 +64,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr auto kTick    = 500ms;    // between looks at the runs whose supervisor does not answer
 constexpr auto kIdle    = 5s;       // without a run and without a question
+constexpr auto kBack    = 5s;       // for a supervisor to meet a bus that is new: it tries at least every two seconds
 constexpr auto kGoing   = 8s;       // for the last answers; luban-init waits a little longer
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
 constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
@@ -162,6 +163,7 @@ private:
     std::set<RunId>                                   looking_;     // whose files a look is at; under the board's lock
     bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
+    int                     looked_ { 0 };                // and that the runs were looked at on it
     std::mutex               offering_;
     std::map<From, std::vector<std::string>> offered_;    // by whom it is for: a run, or whoever is in none
     std::atomic<int>        attending_ { 0 };
@@ -358,9 +360,21 @@ void Manager::settle(RunId id, bool by_its_supervisor) {
 }
 
 void Manager::look() {
+    const auto found = board_.node->resolve("supervisor/*", {}, 2s);
+    if (const int met = met_; !found || met != looked_) {
+        // A bus that does not answer says nothing of them, and one that took its place is met by each in its own time.
+        looked_ = met;
+        const std::scoped_lock held{board_.lock};
+        for (const auto& [id, record] : board_.table.all()) {
+            if (!record.active()) continue;
+            const auto [it, first] = board_.held.try_emplace(id);
+            const auto until = Clock::now() + kBack;
+            it->second.patience = first ? until : std::max(it->second.patience, until);    // one that has just begun has longer
+        }
+        if (!found) return;
+    }
     std::set<std::string> supervisors;
-    if (const auto found = board_.node->resolve("supervisor/*", {}, 2s))
-        for (const auto& g : *found) supervisors.insert(g.path);
+    for (const auto& g : *found) supervisors.insert(g.path);
     std::vector<RunId> unsupervised;
     {
         const std::scoped_lock held{board_.lock};
@@ -1319,11 +1333,6 @@ std::expected<void, std::string> Manager::run(Over& over) {
     auto node = xbus::Node::connect({.name = "luban-runs", .router = name_in(board_.home.bus()), .patient = true, .welcomed = [this] { ++met_; }});
     if (!node) return std::unexpected(node.error());
     board_.node = std::move(*node);
-    {
-        const std::scoped_lock held{board_.lock};
-        for (const auto& [id, record] : board_.table.all())
-            if (record.active()) board_.held[id].patience = Clock::now() + 2s;
-    }
     if (have_service(*board_.node, "bus", 10s)) open_doors();
     {
         // Those that ended long ago are not told of any more, unless something of them waits for a decision.

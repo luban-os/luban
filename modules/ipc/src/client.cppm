@@ -83,6 +83,9 @@ private:
 xbus::Address name_in(const std::filesystem::path& directory);
 xbus::Address stream_in(const std::filesystem::path& directory);
 
+// What luban-init answers. It meets a bus that took the place of another a moment after that one is there, and is waited for.
+std::expected<std::vector<std::string>, xbus::CallError> ask_init(xbus::Node& node, std::string_view verb, const Json& with);
+
 // Starts luban-init for the services of a home (luban.home.services), as a program of its own: no terminal, no stream
 // and no unit of the caller's. Harmless where one runs.
 std::expected<void, std::string> start_services(const Home& home);
@@ -278,6 +281,15 @@ std::expected<void, std::string> start_services(const Home& home) {
     if (!started) return std::unexpected(started.error().message());
     started->detach();
     return {};
+}
+
+std::expected<std::vector<std::string>, xbus::CallError> ask_init(xbus::Node& node, std::string_view verb, const Json& with) {
+    const auto asked = std::format("init/{}", verb);
+    const auto body  = with.dump(-1, ' ', false, Json::error_handler_t::replace);
+    for (const auto until = Clock::now() + kPatience;; std::this_thread::sleep_for(20ms)) {
+        auto said = node.call(asked, body, 30s);
+        if (said || said.error().code != openbus::ErrorCode::not_found || Clock::now() > until) return said;
+    }
 }
 
 std::expected<void, Missing> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience) {

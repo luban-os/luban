@@ -636,7 +636,7 @@ int services(const Typed& t) {
     if (!home) return refuse("luban's services are not known", {{"luban's directory", home.error(), {}}}, t.json());
     const auto node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
     const auto ask  = [&](std::string_view verb, const Json& with) {
-        const auto said = (*node)->call(std::format("init/{}", verb), with.dump(), std::chrono::seconds{30});
+        const auto said = ask_init(**node, verb, with);
         // The bus itself goes with the question.
         if (!said && said.error().code == openbus::ErrorCode::gone && word(with, "name") == "bus") return Answer{nothing()};
         return said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : Answer{refused("luban-init", said.error().message)};
