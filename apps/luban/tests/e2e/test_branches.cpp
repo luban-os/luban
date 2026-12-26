@@ -685,7 +685,7 @@ UTest Branch__AProgramOfTheProjectStartsOnIt{"Branch.AProgramOfTheProjectStartsO
     auto words = agent("does", {"write", "made", "new\n", ";", "where"});
     const auto built = p.at / "built.oke";
     fs::copy_file(words.front(), built);
-    if (const auto loader = os::env::loader()) {
+    if (const auto loader = os::env::loader(); loader && os::env::system().value_or("") == "linux") {    // elsewhere the branch has its own name
         const auto version = os::process::run({.program = loader->string(), .args = {"--version"}});
         const auto first = version ? version->out.substr(0, version->out.find_first_of("\r\n")) : std::string{};
         if (std::ranges::contains(Words{"okrun 0.10.0", "okrun 0.10.1", "okrun 0.10.2"}, first)) skip("this loader looks for an image where it lies, and not where it is shown: okrun 0.10.3 does");
