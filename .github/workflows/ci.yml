@@ -112,7 +112,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           mkdir -p .cache/exe && cd .cache/exe
-          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.10.0/okrun-0.10.0-windows-x86_64.zip
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.10.2/okrun-0.10.2-windows-x86_64.zip
           python=python3; [ "$RUNNER_OS" != Windows ] || python=python
           "$python" -I -m zipfile -e okrun.zip .
           exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")

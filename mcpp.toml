@@ -40,19 +40,19 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "794affc74c3ae45b60c36db1b42b02f33ed24e9e" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "fca49ac540d675409395931b964f143e6822a775" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "f06f2f91022270c1e7459e31d848a36cec4d1943" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "6fbd9899869c70ef65548b34202dfddf4627d6fb" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "fdcc2263f531d1a5f6f4cffd4d1de54ba7b4792e" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "91d3229d27fe481ff2f48560d07525ae96985944" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "d9619cf014a5e81067b17b63d9b5ea7b62389817" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "d9619cf014a5e81067b17b63d9b5ea7b62389817" }
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "d9619cf014a5e81067b17b63d9b5ea7b62389817" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "240b3a86729dbca7e61523a52dfa0bb88899a1a4" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "240b3a86729dbca7e61523a52dfa0bb88899a1a4" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "240b3a86729dbca7e61523a52dfa0bb88899a1a4" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "6f5653e174a159c843470ef1ce66fd10063d0ab8" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "d16999f3f4508acef815fc0be0138e906081d74f" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "d16999f3f4508acef815fc0be0138e906081d74f" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "d16999f3f4508acef815fc0be0138e906081d74f" }
-luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "d16999f3f4508acef815fc0be0138e906081d74f" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "d16999f3f4508acef815fc0be0138e906081d74f" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "15c24166107bda385294c28b6b0a913831d4bb12" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "15c24166107bda385294c28b6b0a913831d4bb12" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "15c24166107bda385294c28b6b0a913831d4bb12" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "15c24166107bda385294c28b6b0a913831d4bb12" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "15c24166107bda385294c28b6b0a913831d4bb12" }
 
-# The images' C library, runner and implementations: the group that holds openkal 0.27.4.
+# The images' C library, runner and implementations: the group that holds openkal 0.27.5.
 [workspace.target.'cfg(os = "openkal")']
-platform = "openkal-platform@0.33.14"
+platform = "openkal-platform@0.34.1"

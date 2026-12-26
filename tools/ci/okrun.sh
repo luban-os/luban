@@ -17,7 +17,7 @@ git clone -q --depth 1 --branch "$branch" https://github.com/openkal-org/openkal
 # Its own workspace pins the tools it is built with, which the platform names in the version before.
 rm "$work/image/mcpp.toml"
 for arch in "$@"; do
-  (cd "$work/image/tools" && mcpp pack okrun --target "$arch-linux-musl" --mode static --platform openkal-platform@0.33.14 --no-strip --pkg-format zip -o okrun.zip)
+  (cd "$work/image/tools" && mcpp pack okrun --target "$arch-linux-musl" --mode static --platform openkal-platform@0.34.1 --no-strip --pkg-format zip -o okrun.zip)
   mkdir -p "$out/$arch"
   unzip -qjo "$work/image/tools/target/dist/okrun.zip" '*/bin/okrun' -d "$out/$arch"
   rm "$work/image/tools/target/dist/okrun.zip"
