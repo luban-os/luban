@@ -47,8 +47,8 @@ std::expected<Places, Problems> places_to_read(const Home& home, Outside& manage
 // all the same, and what is gone needs no cover.
 void as_it_is_now(subos::Environment& environment, const Places& places);
 
-// What a run had of its own, removed.
-void forget_own(const Home& home, RunId run);
+// What a run had of its own, removed, or why not.
+std::expected<void, std::string> forget_own(const Home& home, RunId run);
 // All luban keeps there, whatever its files allow, and the home where nothing else is in it. Nobody works in it any more.
 std::expected<void, std::string> forget_all(const Home& home);
 
@@ -545,9 +545,10 @@ std::optional<End> end_of(const std::string& directory, std::string_view path, s
     return out;
 }
 
-void forget_own(const Home& home, RunId run) {
-    const auto at = home.run(run).string();
-    if (const auto above = open_directory(at); above.valid()) static_cast<void>(xfs::remove_all(directory_of(above), "own"));
+std::expected<void, std::string> forget_own(const Home& home, RunId run) {
+    const auto above = open_directory(home.run(run).string());
+    if (!above.valid()) return {};
+    return xfs::remove_all(directory_of(above), "own").transform_error([](const xfs::Error& e) { return e.what; });
 }
 
 std::expected<void, std::string> forget_all(const Home& home) {

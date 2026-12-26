@@ -237,7 +237,13 @@ void Manager::finish(RunId id, const Ending& ending) {
     if (r.terminal) later([this, id] { static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, id, kLast)))); });
     // What an environment had of its own goes with the last run in it, and what the run was given of its parent's
     // limit is the parent's again.
-    if (last) later([this, owner] { forget_own(board_.home, owner); });
+    if (last)
+        later([this, owner] {
+            const auto gone = forget_own(board_.home, owner);
+            if (gone) return;
+            const std::scoped_lock held{board_.lock};
+            if (const auto* there = board_.table.find(owner)) board_.note(luban::journal::Kind::Lifecycle, "not removed", *there, {{"why", gone.error()}});
+        });
     if (r.parent && r.environment.limits.memory_bytes) later([this, parent = *r.parent] { static_cast<void>(board_.share_out(parent)); });
     // And the questions nobody waits for any more.
     later([this] {
