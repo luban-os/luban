@@ -3,6 +3,9 @@
 # openhal-display, in the person's own environment and, on Linux, held to what it is given, where nothing of the desktop is but
 # those. On Linux an X server without a monitor is made. The program opens two, draws them, and ends well when they were shown.
 #
+# Where LUBAN_KERNEL names a Linux, a run with that Linux of its own has a monitor there, which is a window here, with a keyboard, a
+# pointer and a touch screen, all of them its programs'.
+#
 #   tests/e2e/luban_package_desktop.sh <luban-<version>-<platform>.tar.gz | .zip> <letter.oke>
 set -euo pipefail
 
@@ -47,7 +50,7 @@ as_person() {
             LOCALAPPDATA="$(cygpath -w "$root/home")" APPDATA="$(cygpath -w "$root/home")" "$top/bin/luban$exe" "$@" 2>&1)
     else
         (cd "$root/work" && env -i PATH="$top/bin:/usr/bin:/bin" HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" LANG=C.UTF-8 \
-            ${display:+DISPLAY="$display"} "$top/bin/luban" "$@" 2>&1)
+            ${display:+DISPLAY="$display"} ${LUBAN_KERNEL:+LUBAN_KERNEL="$LUBAN_KERNEL"} "$top/bin/luban" "$@" 2>&1)
     fi
 }
 printf 'like = "direct"\n[has]\nwindows = true\n' > "$root/home/.luban/environments/open.toml"
@@ -68,5 +71,12 @@ done
 # An environment that names no windows gives none, whatever is on this desktop.
 if [[ "$(uname -s)" == Linux ]]; then
     said=$(as_person run --in confined -- ./letter.oke --check) && fail "an environment that names no windows has some: $said"
+fi
+if [[ "$(uname -s)" == Linux && -n "${LUBAN_KERNEL:-}" ]]; then
+    printf 'like = "confined"\n[has]\nkernel = "linux"\ndevices = ["display", "input"]\n' > "$root/home/.luban/environments/there.toml"
+    said=$(as_person run --in there -- /bin/sh -c 'cat /sys/class/drm/card*-*/status; for one in /dev/dri/card0 /dev/input/event0 /dev/input/event1 /dev/input/event2; do [ -O "$one" ] && echo ours; done; grep -c "^N: Name=\"openhal" /proc/bus/input/devices') \
+        || { echo "$said"; fail "a Linux of a run's own has no monitor"; }
+    [[ "$(tr '\n' ' ' <<<"$said")" == *"connected ours ours ours ours 3 " ]] || { echo "$said"; fail "the monitor there is not its programs', or lacks a part"; }
+    echo "in a Linux of its own: a monitor, and what is typed, pointed and touched"
 fi
 echo "[luban-package-desktop] PASS: $name"

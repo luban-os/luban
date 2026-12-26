@@ -49,9 +49,12 @@ constexpr std::string_view kDirectories = "directories.json";
 constexpr auto kIdle = 30s;
 
 // And of each project the version laid out last stays, with what changed since, for the branch that is made tomorrow: where nobody
-// used it for a week, or all of them take more than that much, or leave less than a tenth of the volume free, the least lately
+// used it for a week, or all of them take more than that much, or more than a tenth of what the volume has free, the least lately
 // used goes.
-constexpr xfs::Keeping kKept {.age = std::chrono::days{7}, .bytes = 10ull << 30, .free_percent = 10};
+constexpr xfs::Keeping kKept {.age = std::chrono::days{7}, .bytes = 10ull << 30, .of_free_percent = 10};
+
+// A directory that somebody writes into at this moment, as an editor does and `git gc`, is waited for.
+constexpr auto kWritten = 10s;
 
 // What a directory's history is called: for a person by its last name, and by a digest of all of it.
 std::string history_of(std::string_view at) {
@@ -324,7 +327,8 @@ std::expected<xfs::Version, Problems> Versions::recorded(xfs::Scope& scope, RunI
     // Many agents begin at once on one project: one look tells all of them who have the same rules.
     const auto now = looks_.at(at + "\n" + rules, [&]() -> xfs::Result<xfs::Recorded> {
         const std::scoped_lock one{one_at_a_time(at)};
-        return scope.record(from->get(), std::move(label));
+        for (const auto until = Clock::now() + kWritten;; std::this_thread::sleep_for(100ms))
+            if (auto found = scope.record(from->get(), label); found || found.error().cause != xfs::Cause::changing || Clock::now() > until) return found;
     });
     if (!now) return wrong(at, now.error());
     known_as(at);

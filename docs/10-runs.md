@@ -224,4 +224,4 @@ made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was ask
 luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
 such rights; what is kept of a project goes once that is gone. The files of its last branch stay there too, so that the next one is
 made of what changed since: of a project nobody used for a week they go, and before that where all of them take more than 10 GB or
-leave less than a tenth of the volume free.
+more than a tenth of what the disk has free.

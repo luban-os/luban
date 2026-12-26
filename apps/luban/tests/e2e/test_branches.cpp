@@ -664,6 +664,20 @@ UTest Branch__ALookThatTakesLongHoldsNoRun{"Branch.ALookThatTakesLongHoldsNoRun"
     expect(eq(luban.of(id).state, State::ended) && eq(changed(luban, id), Words{"added made"}) && eq(outcome(luban, id), "undecided"));
 }};
 
+// An editor writes, `git gc` packs: a version is of one moment, and a run waits for that moment instead of being refused.
+UTest Branch__AProjectThatIsBeingWrittenIsWaitedFor{"Branch.AProjectThatIsBeingWrittenIsWaitedFor", tag{"branch"}, clause{"RUN-BRANCH"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    std::atomic<int> written { 0 };
+    const auto until = std::chrono::steady_clock::now() + 3s;
+    const std::jthread writes{[&] {
+        while (std::chrono::steady_clock::now() < until) write(p.at / "busy", std::format("{}\n", ++written));
+    }};
+    expect(fatal(eventually([&] { return written > 0; })));
+    const auto run = works(luban, p.at, {"write", "made", "new\n"});
+    expect(std::ranges::contains(changed(luban, run), "added made"));
+}};
+
 // Ended anywhere, asking again does the rest: of whoever keeps the versions, and of the command itself.
 UTest Branch__TakingThatWasEndedIsTakenUp{"Branch.TakingThatWasEndedIsTakenUp", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
     const Luban luban;

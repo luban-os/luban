@@ -385,7 +385,9 @@ std::string sent_through(std::string proxy, const std::string& host, const std::
 // A proxy as a person may have one: it notes whom it is asked for, and sends back what it is sent.
 class Upstream {
 public:
-    Upstream() : listener_(os::net::loopback_listener::listen().value()) {
+    // Where a host's port is really: `git.test:9418` a port of this computer's. Every other host says what it is told.
+    using Routes = std::map<std::string, std::uint16_t>;
+    explicit Upstream(Routes routes = {}) : listener_(os::net::loopback_listener::listen().value()), routes_(std::move(routes)) {
         accepting_ = std::thread([this] {
             while (auto one = listener_.accept()) {
                 std::thread([this, c = std::make_shared<os::ipc::connection>(std::move(*one))] {
@@ -400,6 +402,8 @@ public:
                         asked_.push_back(head.substr(0, head.find(" HTTP")));
                     }
                     static_cast<void>(c->write("HTTP/1.1 200 yes\r\n\r\n"));
+                    const auto first = head.find(' ') + 1;
+                    if (const auto to = routes_.find(head.substr(first, head.find(' ', first) - first)); to != routes_.end()) return joined(c, to->second);
                     while (true) {
                         const auto piece = c->read();
                         if (!piece || piece->empty() || !c->write(*piece)) return;
@@ -416,7 +420,21 @@ public:
     }
 
 private:
+    static void joined(std::shared_ptr<os::ipc::connection> one, std::uint16_t port) {
+        auto made = os::net::connect_loopback(port);
+        if (!made) return;
+        const auto other = std::make_shared<os::ipc::connection>(std::move(*made));
+        const auto pass  = [](os::ipc::connection& from, os::ipc::connection& to) {
+            for (auto piece = from.read(); piece && !piece->empty() && to.write(*piece);) piece = from.read();
+            to.shutdown_write();
+        };
+        std::thread back{[=] { pass(*other, *one); }};
+        pass(*one, *other);
+        back.join();
+    }
+
     os::net::loopback_listener listener_;
+    Routes                     routes_;
     std::thread                accepting_;
     std::mutex                 lock_;
     std::vector<std::string>   asked_;
