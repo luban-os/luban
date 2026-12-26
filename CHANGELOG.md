@@ -44,7 +44,10 @@ What a person who has luban finds changed, the newest first. A release has the s
   and `luban windows <run>` shows them as pictures and uses them: an agent tries a program that way, with nothing on your screen.
 - `devices` names a screen (`display`, `input`), `gamepad`, `audio` and `microphone` beside `gpu`; their providers come with luban. In a Linux of
   a run's own the screen is a monitor, on which a desktop runs.
-- A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those.
+- A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those. When a run
+  on a branch ends, only what it changed is looked at, where the system tells (Linux).
+- A file that takes the place of another when a run is taken is read and written by whoever could use that one (Linux, macOS, Windows).
+- A bus that stands still holds up no command: that is said within seconds, and another takes its place.
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 

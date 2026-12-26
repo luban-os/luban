@@ -83,10 +83,22 @@ import luban.subos.core;
 import luban.subos.core.path;
 import mcpplibs.os.env;
 import openas;
+import openkal.types;
+
+// Resolved by a loader that has it (openkal 0.27.6).
+extern "C" [[gnu::weak]] int kal_process_limits(kal_uintptr* grants);
 
 namespace luban {
 
 namespace {
+
+// How many directories an environment may have: what a start gives a program at most, which is 64 where nobody says, less
+// what a machine takes of them for itself.
+std::size_t most_places() {
+    kal_uintptr most = 0;
+    if (!kal_process_limits || kal_process_limits(&most) != 0 || most == 0) most = 64;
+    return most - std::min<std::size_t>(most, 4);
+}
 
 // Who says how runs are in a system of which no environment is written.
 constexpr std::string_view kAsItWasMade = "luban new";
@@ -485,10 +497,8 @@ private:
             } else if (from.as)
                 wrong_.push_back({"as", std::format("agent {} has a home of its own, and the system {} has another", from.as->value, system->name()), "an environment without `base`"});
         }
-        // A start gives a program at most 64 directories (openkal), and a machine takes some of them for itself.
-        constexpr std::size_t kMostPlaces = 60;
-        if (e.places.size() > kMostPlaces)
-            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), kMostPlaces),
+        if (const auto most = most_places(); e.places.size() > most)
+            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), most),
                               "name one that holds several of them"});
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;

@@ -89,10 +89,11 @@ two alone.
 | `windows` | `windows/` | the windows of runs that have them in memory, and files that are chosen for programs ([93](93-desktop-pick.md)) | while a program has one |
 | `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
-`luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it.
-Any of them may end at any point. Each question may be asked again, what is to be known afterwards is on the disk, and each
-supervisor tells the next manager what it holds. What a service does it tells whoever asks on the bus
-(`openbus.telemetry@0.1`). Files and connections of programs do not pass over the bus.
+`luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it. A
+bus that has answered nobody for 15 s is ended, and another takes its place. Any of them may end at any point. Each question
+may be asked again, what is to be known afterwards is on the disk, and each supervisor tells the next manager what it holds.
+What a service does it tells whoever asks on the bus (`openbus.telemetry@0.1`). Files and connections of programs do not pass
+over the bus.
 
 ## How it goes
 

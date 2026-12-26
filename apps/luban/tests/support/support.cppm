@@ -18,6 +18,7 @@ import mcpplibs.os.net;
 import mcpplibs.os.terminal;
 import mcpplibs.tinyhttps;
 import luban.subos.core;
+import openkal.fs;
 import openkal.process;
 import openkal.terminal;
 import openkal.types;
@@ -252,6 +253,17 @@ Answer program(const std::string& name, const fs::path& at, std::vector<std::str
     auto done = os::process::run(how, os::process::bounds{.hard = 60s});
     if (!done) return {-1, {}, done.error().message()};
     return {done->status.shell_code(), done->out, done->err};
+}
+
+// What the volume a directory is on can do, by the positions of openkal's: of a directory that is none, nothing.
+kal_uintptr volume_says(const fs::path& at) {
+    const auto name  = luban::plain(at.string());
+    const auto where = kal::fs::locate(name.data(), name.size());
+    kal_dir d {};
+    if (where.base.h == 0 || kal_fs_open_dir(where.base, name.data() + where.rest, name.size() - where.rest, &d) != kal_ok) return 0;
+    const auto says = kal_fs_props(d);
+    kal::fs::close(d);
+    return says;
 }
 
 // Ends one program, by its number, as nobody asks to be ended; what it started goes on, also where units are one within

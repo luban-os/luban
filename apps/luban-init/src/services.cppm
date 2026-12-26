@@ -44,6 +44,7 @@ constexpr auto kTick   = 500ms;   // between looks at what runs
 constexpr auto kSoon   = 20ms;    // where one is about to end
 constexpr auto kIdle   = 1s;     // without one that has something to do, and without a wish for one
 constexpr auto kGoing  = 10s;    // what a service is given to end
+constexpr auto kStill  = 15s;    // a bus that has answered nobody for this long is ended, and another takes its place
 constexpr auto kStart  = 2s;     // one that does not answer after it is not starting any more, but ending
 constexpr auto kRecent = 15s;
 constexpr auto kRest   = 1s;     // of one that fails, before it is tried once more for somebody
@@ -79,6 +80,7 @@ private:
     void end(Kept& one);
     void ended(Kept& one, int status);
     void look();
+    void listens(std::stop_token enough);
     bool idle() const;
     bool homeless() const;
     bool stays(const Kept& one) const;
@@ -138,6 +140,8 @@ std::expected<void, std::string> Keeper::start(Kept& one) {
     how.cwd = home_.root;
     how.in  = os::process::stdio::pipe;
     how.out = how.err = os::process::stdio::null;
+    // A unit is ended whatever state it is in, paused as well. The other services start programs that are to outlive them.
+    how.own_unit      = one.service->when == When::first;
     const auto log    = log_of(one);
     const auto stream = log.stream();
     if (log) how.out_stream = how.err_stream = &stream;
@@ -190,6 +194,25 @@ void Keeper::look() {
             if (!std::exchange(one.held_up, true)) note(one, "did not end when it was asked to");
             one.program->kill();
         }
+    }
+}
+
+// Of any other service that stands still somebody says so on the bus, and may have it started again. Where the bus does, nobody can.
+void Keeper::listens(std::stop_token enough) {
+    std::mutex                  resting;
+    std::condition_variable_any over;
+    for (auto answered = Clock::now(); !enough.stop_requested();) {
+        if (node_->ping(kGoing / 5)) answered = Clock::now();
+        else if (Clock::now() - answered > kStill) {
+            const std::scoped_lock held{lock_};
+            auto& bus = *std::ranges::find_if(kept_, [](const Kept& k) { return k.service->when == When::first; });
+            if (over_ || !bus.program) return;
+            note(bus, "answered nobody, and is ended");
+            bus.program->kill();
+            answered = Clock::now();
+        }
+        std::unique_lock rest{resting};
+        over.wait_for(rest, enough, kStill / 5, [] { return false; });
     }
 }
 
@@ -289,7 +312,8 @@ std::expected<void, std::string> Keeper::run() {
     if (kal_process_self(&itself) == kal_ok && kal_process_info(itself, kal::process::info::id, &self) == kal_ok)
         static_cast<void>(write_file(home_.bus() / "init", std::to_string(self.id)));
 
-    std::unique_lock held{lock_};
+    const std::jthread listening{[this](std::stop_token enough) { listens(enough); }};
+    std::unique_lock   held{lock_};
     for (auto& one : kept_)
         if (!one.program && stays(one)) static_cast<void>(start(one));
     while (!over_ && !idle() && !homeless()) {

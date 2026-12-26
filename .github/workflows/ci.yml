@@ -1,7 +1,7 @@
 name: ci
 
 # The images luban consists of (apps/): one of each for each processor, built once on Linux; the same bytes are tested on
-# every system.
+# every system with that processor.
 
 on:
   push:
@@ -75,16 +75,19 @@ jobs:
         run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
 
   images:
-    name: images (built once)
+    name: images (${{ matrix.arch }}, built once)
     needs: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/ci/tools.sh mcpp
-      - run: bash tools/ci/images.sh out
+      - run: bash tools/ci/images.sh out ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
-        with: { name: run-images, path: out/, retention-days: 7, include-hidden-files: true }
+        with: { name: 'run-images-${{ matrix.arch }}', path: out/, retention-days: 7, include-hidden-files: true }
 
   run:
     name: run (${{ matrix.host }})
@@ -102,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: run-images, path: out }
+        with: { name: 'run-images-${{ matrix.arch }}', path: out }
       - run: bash tools/ci/tools.sh okrun
       # One program for Windows, a released one: started as it is there, and through wine on Linux.
       - name: A program for Windows, and wine where that is not the system (x86_64)
@@ -138,7 +141,7 @@ jobs:
     steps: &package_steps
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: run-images, path: out }
+        with: { name: 'run-images-${{ matrix.arch }}', path: out }
 
       - name: Install xlings (Unix)
         if: runner.os != 'Windows'
@@ -248,7 +251,7 @@ jobs:
 
       # Then the cases of runs against it, which need what runs test images.
       - uses: actions/download-artifact@v4
-        with: { name: run-images, path: out }
+        with: { name: 'run-images-${{ matrix.arch }}', path: out }
       - name: The loader (okrun) of the test image
         run: bash tools/ci/tools.sh okrun
       # What a Linux with a disk of its own begins with is in the packages for the other systems; here it is what those have. What

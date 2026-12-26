@@ -103,12 +103,15 @@ ohal_program() {    # package, the target's directory under target/, mcpp's opti
     built+=("$file")
 }
 # What asks for libraries of the system is no static program, and is packed with what is not the system's. On Linux it is built upon a C
-# library that is as old as the compiler's own runtime can have: it runs where there is glibc 2.38.
+# library that is as old as the compiler's own runtime can have: it runs where there is glibc 2.38. For arm64 the index has no such
+# one, and it is the system's that builds it, Ubuntu 24.04's in CI.
 packed=()
+c_library=${target:+xim:glibc@2.39}
+[[ "$plat" != linux-aarch64 ]] || c_library=glibc@system
 ohal_packed() {    # package, mcpp's options for it
     local package=$1 to="$work/openhal-$1.tar.gz"; shift
     [[ -z "$exe" ]] || to=$(cygpath -m "$to")
-    (cd "$ohal" && MCPP_SYSROOT=${target:+xim:glibc@2.39} mcpp pack -p "$package" "openhal-$package" --mode vendored --pkg-format tar --profile dist -o "$to" "$@") || fail "mcpp pack -p $package failed"
+    (cd "$ohal" && MCPP_SYSROOT=$c_library mcpp pack -p "$package" "openhal-$package" --mode vendored --pkg-format tar --profile dist -o "$to" "$@") || fail "mcpp pack -p $package failed"
     packed+=("$to")
 }
 if [[ -n "$target" ]]; then

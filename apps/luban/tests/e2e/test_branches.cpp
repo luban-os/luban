@@ -21,15 +21,7 @@ bool at_its_name(const Luban& luban, RunId run) {
 }
 
 // Whether what is written to a directory can be kept apart from it here.
-bool keeps_apart(const fs::path& at) {
-    const auto name  = luban::plain(at.string());
-    const auto where = kal::fs::locate(name.data(), name.size());
-    kal_dir d {};
-    if (where.base.h == 0 || kal_fs_open_dir(where.base, name.data() + where.rest, name.size() - where.rest, &d) != kal_ok) return false;
-    const bool can = kal::fs::properties(d).has(kal::fs::apart);
-    kal::fs::close(d);
-    return can;
-}
+bool keeps_apart(const fs::path& at) { return kal::fs::props{volume_says(at)}.has(kal::fs::apart); }
 
 }  // namespace
 

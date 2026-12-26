@@ -559,6 +559,27 @@ UTest Run__AServiceThatDoesNotEndIsSaidOnce{"Run.AServiceThatDoesNotEndIsSaidOnc
     expect(eq(works.wait()->shell_code(), 0));
 }};
 
+// A bus that stands still is what no question gets past, that for another bus neither: it is ended, and another takes its place.
+// Whoever asks until then is told so in a while, however many have asked before.
+UTest Run__ABusThatStandsStillIsReplaced{"Run.ABusThatStandsStillIsReplaced", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto counter = luban.here / "counter";
+    RunId id = 0;
+    auto works = luban.start({}, agent("count", {counter.string()}), id);
+    expect(fatal(counts(counter)));
+    const auto before = luban.service("bus");
+    {
+        const Still held{before};
+        const auto said = luban({"services"});
+        expect(eq(said.status, 1) && said.err.contains("answers nobody")) << said.out << said.err;
+        expect(eventually([&] { return luban({"ps"}).status == 0; }, 60s));
+    }
+    const auto now = luban.service("bus");
+    expect(now != 0 && now != before && eventually([&] { return luban.of(id).state == State::running; }));
+    write(counter.string() + std::string{kEnough}, ".");
+    expect(eq(works.wait()->shell_code(), 0) && ended(luban, id));
+}};
+
 // One that cannot serve says why, and whoever asked is told that at once; as soon as it can, it is there.
 UTest Run__WhyAServiceCannotServeIsSaid{"Run.WhyAServiceCannotServeIsSaid", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const Luban luban;

@@ -53,8 +53,15 @@ as_person() {
 printf 'like = "direct"\n[has]\nwindows = true\n' > "$root/home/.luban/environments/open.toml"
 printf 'like = "confined"\n[has]\nwindows = true\n' > "$root/home/.luban/environments/held.toml"
 in=(open); [[ "$(uname -s)" != Linux ]] || in+=(held)
+# What is left of a program that had none, for whoever reads this from afar.
+failed() {    # its environment, how it ended, what it said
+    echo "it ended with $2 and said: $3"
+    as_person show 1 || true
+    find "$root/home/.luban" -name '*.log' -type f -exec sh -c 'echo "== $1"; tail -n 20 "$1"' _ {} \;
+    fail "in $1, a program has no windows"
+}
 for each in "${in[@]}"; do
-    said=$(as_person run --in "$each" -- ./letter.oke --check) || { echo "$said"; fail "in $each, a program has no windows"; }
+    said=$(as_person run --in "$each" -- ./letter.oke --check) || failed "$each" "$?" "$said"
     grep -q 'all was seen' <<<"$said" || { echo "$said"; fail "in $each, what it drew was not shown"; }
     echo "in $each: $said"
 done
