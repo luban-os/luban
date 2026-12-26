@@ -166,4 +166,5 @@ luban services restart runs        # 换一个新的
 
 全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
 `versions/` 是分支所依据的历史；`secrets.key` 是生成标记所用的密钥；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。`versions/` 里有
-整个项目的副本，所以在有这种权限的系统上，别人打不开这个目录；项目不在了以后，为它保留的内容也会清除。
+整个项目的副本，所以在有这种权限的系统上，别人打不开这个目录；项目不在了以后，为它保留的内容也会清除。上一个分支的文件也留在那里，下一个分支
+只处理之后的改动。一个项目一周没有用过，它们就清除；全部加起来超过 10 GB，或者所在的卷剩余不到十分之一，会更早清除。

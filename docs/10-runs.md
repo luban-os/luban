@@ -203,4 +203,6 @@ Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`
 `secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
 made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what
 luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
-such rights; what is kept of a project goes once that is gone.
+such rights; what is kept of a project goes once that is gone. The files of its last branch stay there too, so that the next one is
+made of what changed since: of a project nobody used for a week they go, and before that where all of them take more than 10 GB or
+leave less than a tenth of the volume free.
