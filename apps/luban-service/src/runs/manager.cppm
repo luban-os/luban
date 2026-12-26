@@ -873,7 +873,7 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
         if (!may) return refused(host, std::format("is not a host run {} may reach", id), std::string{kNotNamed});
         proxy = proxy_for(h.proxies, host, with.value("tunnel", true));
     }
-    return board_.ask_service("network", "connect", {{"host", host}, {"port", port}, {"proxy", proxy}, {"elsewhere", elsewhere}}, {}, &out);
+    return board_.ask_service("network", "connect", {{"run", id}, {"host", host}, {"port", port}, {"proxy", proxy}, {"elsewhere", elsewhere}}, {}, &out);
 }
 
 std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from) {
@@ -1242,14 +1242,24 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
 
 // Each question on a thread of its own: some wait for programs to end.
 void Manager::attend(xbus::Call call, std::string_view verb, From from) {
+    // Each question is a thread of this program's until it is answered, and one to a person may wait for long.
+    constexpr std::size_t kOfARun = 256;
+    std::shared_ptr<std::atomic<std::size_t>> questions;
+    if (from) {
+        const std::scoped_lock held{board_.lock};
+        if (const auto it = board_.held.find(*from); it != board_.held.end()) questions = it->second.questions;
+    }
+    if (questions && *questions >= kOfARun) return answer_call(call, refused(std::format("run {}", *from), std::format("waits for {} answers, which is the most", kOfARun)));
+    if (questions) ++*questions;
     ++attending_;
     asked_ = Clock::now().time_since_epoch().count();
-    std::thread([this, call = std::move(call), verb = std::string{verb}, from]() mutable {
+    std::thread([this, questions, call = std::move(call), verb = std::string{verb}, from]() mutable {
         bool    later = false;
         Handles out;
         const auto said = answered(call.body(), [&](const Json& with) { return answer(verb, with, from, call, later, out); });
         if (!later) answer_call(call, said, std::move(out));
         asked_ = Clock::now().time_since_epoch().count();
+        if (questions) --*questions;
         --attending_;
     }).detach();
 }

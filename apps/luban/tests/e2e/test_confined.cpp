@@ -316,6 +316,19 @@ UTest Confined__ARunInARunHasItsWayToHosts{"Confined.ARunInARunHasItsWayToHosts"
     expect(another.asked().empty() && eq(person.asked().size(), 1uz));
 }};
 
+// luban's own program carries the connections of every run: one that opens many has its share, and another has its own.
+UTest Confined__ARunHasItsShareOfTheConnections{"Confined.ARunHasItsShareOfTheConnections", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
+    Person   me;
+    Upstream person;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    me.defines("net", "[has]\nconnect = [\"example.test\"]\n");
+    Words words {"holds", "example.test", "70", ";", "sends", "example.test", "x", ";", "tries", "run", "--in", "net", "--"};
+    words.append_range(agent("does", {"sends", "example.test", "nested"}));
+    const auto said = me.does({"--in", "net"}, words);
+    expect(said.out.starts_with("64\nHTTP/1.1 502") && said.out.contains("\nnested")) << said.out << said.err;
+}};
+
 // What is judged by its end and connected to by its beginning would be two hosts. A program may ask luban itself, with no
 // proxy between.
 UTest Confined__WhatIsNoHostsNameLeadsNowhere{"Confined.WhatIsNoHostsNameLeadsNowhere", tag{"confined"}, clause{"RUN-NETWORK"}, [] {

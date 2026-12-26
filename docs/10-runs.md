@@ -72,7 +72,7 @@ A **confined** run finds, and has nothing else:
   (`~/.cargo/registry`, `~/.npm`, …) is readable, and what is written there goes with the run;
 - a home, `/tmp` and `/var/tmp` of its own;
 - the hosts that are named, through a proxy on its own loopback (`HTTPS_PROXY` and its like say where). A program that
-  does not use the proxy reaches nothing;
+  does not use the proxy reaches nothing. A run has as many connections to hosts at a time as are left for others: 64 where it is alone;
 - a way to luban, so that its programs ask for runs of their own.
 
 A variable that looks like a key is not passed unless it is named, and that is said.

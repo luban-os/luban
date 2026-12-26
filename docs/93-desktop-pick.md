@@ -24,7 +24,7 @@ The handle of a file is open for reading, that of `save` for writing, that of a 
 person chose none**, which is no error.
 
 The answer comes when they have chosen, which may be long; a call that is taken back ends the question. One that is not answered
-in 30 minutes is as one where none was chosen. A run with virtual windows has at most 16 questions open.
+in 30 minutes is as one where none was chosen. A run has at most 4 questions open at a time, 16 with virtual windows.
 
 An error says why nobody was asked: the environment of the run has no `windows`, or there is no provider of displays here.
 

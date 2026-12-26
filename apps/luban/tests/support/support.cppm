@@ -356,22 +356,27 @@ std::string sent_to(const std::string& host, const std::string& text) {
     return back;
 }
 
-std::string sent_through(std::string proxy, const std::string& host, const std::string& text) {
-    if (proxy.empty()) return sent_to(host, text);
+std::expected<os::ipc::connection, std::string> tunnel_through(const std::string& proxy, const std::string& host) {
     const auto colon = proxy.rfind(':');
     std::uint16_t port = 0;
     if (colon != proxy.npos) std::from_chars(proxy.data() + colon + 1, proxy.data() + proxy.size(), port);
     auto way = os::net::connect_loopback(port);
-    if (!way) return "no proxy answers";
+    if (!way) return std::unexpected("no proxy answers");
     static_cast<void>(way->write(std::format("CONNECT {0}:443 HTTP/1.1\r\nHost: {0}:443\r\n\r\n", host)));
     std::string said;
     while (!said.contains("\r\n\r\n")) {
         const auto piece = way->read_for(20s);
-        if (!piece || !*piece || (*piece)->empty()) return said.empty() ? "nothing came" : said.substr(0, said.find("\r\n"));
+        if (!piece || !*piece || (*piece)->empty()) return std::unexpected(said.empty() ? "nothing came" : said.substr(0, said.find("\r\n")));
         said += **piece;
     }
-    const auto first = said.substr(0, said.find("\r\n"));
-    if (!first.contains(" 200 ")) return first;
+    if (const auto first = said.substr(0, said.find("\r\n")); !first.contains(" 200 ")) return std::unexpected(first);
+    return std::move(*way);
+}
+
+std::string sent_through(const std::string& proxy, const std::string& host, const std::string& text) {
+    if (proxy.empty()) return sent_to(host, text);
+    auto way = tunnel_through(proxy, host);
+    if (!way) return way.error();
     static_cast<void>(way->write(text));
     std::string back;
     while (back.size() < text.size()) {
@@ -494,7 +499,8 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
-// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
+// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `holds <host> <n>` (keeps so
+// many ways there, and says how many it was given), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
 // answers), `xlings <words>` (as xlings in a system asks for a change of it; says how that ended), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
@@ -505,6 +511,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
     int number = 0;
     std::optional<std::string> home;
     std::vector<std::pair<std::string, std::string>> set;
+    std::vector<os::ipc::connection> ways;
     const auto starts = [&](std::vector<std::string> command, std::ranges::input_range auto&& words, stdio input) {
         spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
         how.args.append_range(words);
@@ -546,7 +553,11 @@ const child kDoes{"does", [](std::vector<std::string> a) {
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
-        else if (what == "knocks") {
+        else if (what == "holds") {
+            for (int i = std::stoi(word(2)); i > 0; --i)
+                if (auto one = tunnel_through(os::env::get("https_proxy").value_or(""), word(1))) ways.push_back(std::move(*one));
+            std::println("{}", ways.size());
+        } else if (what == "knocks") {
             int refused = 0;
             for (int i = std::stoi(word(1)); i > 0; --i) refused += sent_through(os::env::get("https_proxy").value_or(""), std::format("{}.test", i), "x").contains(" 403 ");
             std::println("{}", refused);

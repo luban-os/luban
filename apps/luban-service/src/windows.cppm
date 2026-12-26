@@ -37,8 +37,8 @@ namespace link = openhal::link;
 constexpr auto kIdle = 5s;
 constexpr auto kChoosing = 30min;
 // What is drawn is held here, and so outside of what a run's own memory is limited to: this many programs of one run, with 64 MiB of
-// pictures each, and as many questions for a file.
-constexpr std::size_t   kPrograms = 16, kQuestions = 16;
+// pictures each, and as many questions for a file. Of questions a person sees on their screen, fewer.
+constexpr std::size_t   kPrograms = 16, kQuestions = 16, kChoosers = 4;
 constexpr std::uint64_t kMostPixels = 1u << 24;
 
 // The windows of one program, until it has gone.
@@ -78,7 +78,7 @@ public:
 
     bool idle() const {
         const std::scoped_lock held{lock_};
-        return programs_.empty() && asking_.empty();
+        return programs_.empty();
     }
 
     // A program's connection: it has its windows here until it goes.
@@ -205,13 +205,23 @@ private:
     // A provider of this system's desktop has it alone, for this question. The person is told first who asks: the rest is the program's
     // words, and a name it proposes is no place.
     Answer by_the_systems_own(const Json& with, const std::function<bool()>& gone, Handles& out) {
+        const auto run = with.value("run", RunId{0});
+        {
+            const std::scoped_lock held{lock_};
+            if (choosers_.count(run) >= kChoosers) return refused("a file", std::format("is asked for {} times by run {}, which is the most", kChoosers, run));
+            choosers_.insert(run);
+        }
+        const std::unique_ptr<void, std::function<void(void*)>> asked {this, [this, run](void*) {
+            const std::scoped_lock held{lock_};
+            choosers_.erase(choosers_.find(run));
+        }};
         const auto provider = provider_of("display", home_.person_home);
         if (!provider) return std::unexpected(Problems{provider.error()});
         const std::array<std::string, 1> words {"--parts=pick,hosted"};
         const auto to = link::reach("OPENHAL_DISPLAY", "openhal-display", words, *provider).and_then([](link::Provider p) { return openhal::client::Displays::at(std::move(p)); });
         if (!to) return refused("the chooser", to.error());
         const auto what = with.value("what", std::string{"file"});
-        const auto whose = std::format("{}, run {}", with.value("environment", std::string{}), with.value("run", RunId{0}));
+        const auto whose = std::format("{}, run {}", with.value("environment", std::string{}), run);
         const auto title = with.value("title", std::string{});
         const auto name  = with.value("name", std::string{});
         constexpr std::uint64_t kThis = 1;
@@ -240,6 +250,7 @@ private:
     std::vector<std::shared_ptr<Program>>            programs_;
     std::map<RunId, std::uint32_t>                   last_;
     std::map<std::uint32_t, std::shared_ptr<Asking>> asking_;
+    std::multiset<RunId>                             choosers_;    // this system's own that a person sees now
     std::uint32_t                                    asks_ { 0 };
 };
 
@@ -251,14 +262,17 @@ std::expected<void, std::string> serve_windows(const Home& home, Over& over) {
     const auto node = std::move(*met);
     Windows    all {home};
     std::atomic<Clock::rep> last {Clock::now().time_since_epoch().count()};
+    std::atomic<int>        answering {0};
     // Each on a thread of its own: a file is chosen in a person's time.
     const auto offer = [&](std::string_view name, std::function<Answer(const Json&, xbus::Call&, Handles&)> answer) {
-        static_cast<void>(node->offer(std::format("windows/{}", name), {}, [&last, answer = std::move(answer)](xbus::Call call) {
-            last = Clock::now().time_since_epoch().count();
-            std::thread([answer, call = std::move(call)]() mutable {
+        static_cast<void>(node->offer(std::format("windows/{}", name), {}, [&last, &answering, answer = std::move(answer)](xbus::Call call) {
+            ++answering;
+            std::thread([&last, &answering, answer, call = std::move(call)]() mutable {
                 Handles    out;
                 const auto said = answered(call.body(), [&](const Json& with) { return answer(with, call, out); });
                 answer_call(call, said, std::move(out));
+                last = Clock::now().time_since_epoch().count();
+                --answering;
             }).detach();
         }));
     };
@@ -267,7 +281,7 @@ std::expected<void, std::string> serve_windows(const Home& home, Over& over) {
     offer("pick", [&](const Json& with, xbus::Call& call, Handles& out) { return all.pick(with, [&] { return call.cancelled(); }, out); });
     offer("hello", [](const Json&, xbus::Call&, Handles&) -> Answer { return nothing(); });
     for (auto seen = Clock::now(); Clock::now() - seen < kIdle && !over.within(200ms);)
-        if (!all.idle() || Clock::now().time_since_epoch().count() - last < std::chrono::duration_cast<Clock::duration>(kIdle).count()) seen = Clock::now();
+        if (!all.idle() || answering > 0 || Clock::now().time_since_epoch().count() - last < std::chrono::duration_cast<Clock::duration>(kIdle).count()) seen = Clock::now();
     node->close();
     return {};
 }

@@ -167,4 +167,5 @@ make, enter and upgrade a system.
 - What a run did outside of its branch is not seen: a file elsewhere, a message to a host.
 - On macOS and Windows nothing is confined yet, and a branch is found at another path
   ([this system](10-runs.md#this-system)).
-- A large project is looked through as a whole at the start and at the end of a run on a branch.
+- A large project is looked through as a whole at the start of a run on a branch, and at its end where the system does not tell what
+  was changed.

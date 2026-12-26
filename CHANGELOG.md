@@ -47,6 +47,11 @@ What a person who has luban finds changed, the newest first. A release has the s
 - A second branch of a project that has not changed takes no time for its files, and one after a few changes that of those. When a run
   on a branch ends, only what it changed is looked at, where the system tells (Linux).
 - A file that takes the place of another when a run is taken is read and written by whoever could use that one (Linux, macOS, Windows).
+- A project that an editor or `git gc` is writing is waited for, up to ten seconds, where a run on a branch was refused.
+- A run asked for in one whose hosts are named reaches them as that one does: its variables and its environment name no other proxy.
+- A run has as many connections to hosts at a time as are left for others, and waits for at most 256 answers of luban's: one that
+  asks without end holds up no other.
+- The name of an environment is one that a file can have: no `/`, `\` or `:` in it.
 - A bus that stands still holds up no command: that is said within seconds, and another takes its place.
 - A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
