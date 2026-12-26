@@ -228,10 +228,11 @@ UTest Run__BothMayBeGoneAndNothingIsClaimed{"Run.BothMayBeGoneAndNothingIsClaime
     luban.end_services();
     kill(works);
     expect(counts(counter));
-    // Whoever manages now has only the reference: it says that a program runs, or that this cannot be told.
+    // Whoever manages now has only the reference: it says that a program runs, or that this cannot be told, once a supervisor
+    // had its 5 seconds to come back.
     const bool told = eventually([&] { return luban.listed(false).size() == 1; });
     expect(fatal(told));
-    std::this_thread::sleep_for(3s);
+    std::this_thread::sleep_for(7s);
     const auto r = luban.of(id);
     expect(r.state == State::running || r.state == State::lost) << luban::name_of(r.state);
     std::ofstream{counter.string() + std::string{kEnough}} << ".";
