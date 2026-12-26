@@ -318,23 +318,21 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         }
     }
 
-    // A connection to a host, asked of the manager as any program of the run may, and carried to the one that asks.
-    void connected(xbus::Stream stream) {
-        // Its first word says the other side has the stream: what is written to it from here cannot come before that.
-        if (!stream.read(30s)) return stream.close();
-        auto said = node->call_with(at("outside/connect"), stream.body(), {}, 60s);
-        Handles brought;
+    // What the machine asks for while it runs, asked of the manager as any program of the run may.
+    std::expected<kal_handle, std::string> given(const Asked& asked) const { return asked.host.empty() ? card() : connection(asked); }
+
+    // A connection to a host.
+    std::expected<kal_handle, std::string> connection(const Asked& to) const {
+        auto       said = node->call_with(at("outside/connect"), Json{{"host", to.host}, {"port", to.port}, {"tunnel", true}}.dump(-1, ' ', false, Json::error_handler_t::replace), {}, 60s);
+        Handles    brought;
         const auto answer = said ? joined(*said, &brought) : Answer{refused("the luban outside", said.error().message)};
-        std::shared_ptr<os::ipc::connection> far;
         if (answer && !brought.empty()) {
-            kal_conn link {};
-            if (kal_conn_adopt(kal_stream{static_cast<std::uintptr_t>(brought.front().release())}, 0, &link) == kal_ok)
-                far = std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(link.h));
+            const auto kind = brought.front().kind();
+            return kal_handle{kind, static_cast<std::uintptr_t>(brought.front().release())};
         }
-        const Answer told = far ? Answer{nothing()} : answer ? Answer{refused("the connection", "did not come")} : answer;
-        static_cast<void>(stream.write(body_of(told) + "\n"));
-        if (far) relay(side_of(stream), side_of(std::move(far)));
-        stream.close();
+        const auto why = answer ? std::string{"the connection did not come"} : std::format("{} {}", answer.error().front().where, answer.error().front().what);
+        note(std::format("not connected to {}:{}: {}", to.host, to.port, why));
+        return std::unexpected(why);
     }
 
     // A connection to a provider of the graphics cards, which luban outside starts for a program of the machine's alone.
@@ -521,7 +519,6 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             return nothing();
         });
         offer_stream(kMachineStream, &State::carried);
-        offer_stream(kMachineConnect, &State::connected);
         offer_call(kInsideStart, [this](const Json& with, Handles streams) -> Answer {
             if (streams.size() != 3) return refused("the program", "was given no streams");
             auto one = std::make_shared<Program>();
@@ -714,7 +711,10 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
             s->over = true;
             s->changed.notify_all();
         },
-        [s = state.get()] { return s->card(); });
+        [s = std::weak_ptr{state}](const Asked& asked) -> std::expected<kal_handle, std::string> {
+            const auto here = s.lock();
+            return here ? here->given(asked) : std::unexpected(std::string{"the run has ended"});
+        });
 
     state->variables = of.of_a_linux ? std::move(variables) : meant_there(record, home, std::move(variables));
     // Which driver of this system's the person has Vulkan use is no word about the machine's.
@@ -731,6 +731,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     made_of.cpus = record.environment.limits.processors.value_or(std::clamp(std::thread::hardware_concurrency(), 1u, kProcessors));
     made_of.command_line = kCommandLine;
     made_of.owner = owner;
+    made_of.network = record.environment.network != subos::Network::none;
     std::expected<void, std::string> made;
     if (std::ranges::contains(record.environment.devices, "gpu")) {
         if (const auto card = state->card()) made_of.card = *card;

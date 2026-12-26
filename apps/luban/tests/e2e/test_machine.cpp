@@ -200,18 +200,19 @@ UTest Machine__AHostIsReachedByItsNameFromIt{"Machine.AHostIsReachedByItsNameFro
     me.both("plain", "");
     const auto port = person.at().substr(person.at().rfind(':') + 1);
     const std::string much(100'000, 'm');
-    const Words steps {"sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";", "sends", "127.0.0.1", "x", ";",
-                       "asks", port, ";", "sends", "Example.Test", much};
-    const auto here  = me.does({"--in", "net"}, steps);
+    // By the machine's own network card, and no word about a proxy; the number is this computer's there.
+    const Words steps {"variable", "https_proxy", ";", "sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";",
+                       "sends", "10.0.2.2", "x", ";", "sends", "192.0.2.7", "x", ";", "asks", port, ";", "sends", "Example.Test", much};
     const auto there = me.does({"--in", "net-box"}, steps);
-    expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
-    expect(others(there.out) == others(here.out)) << there.out.substr(0, 400) << there.err;
-    expect(eq(person.asked().size(), 6uz));
-    expect(read(me.home.journal()).contains("not connected"));
+    expect(eq(there.status, 0)) << there.err;
+    expect(eq(lines(there.out), (Words{"unset", "hello", "again", "not reached", "not reached", "not reached", "nobody", much}))) << there.out.substr(0, 400) << there.err;
+    expect(eq(person.asked().size(), 3uz));
+    const auto journal = read(me.home.journal());
+    for (const auto host : {"below.test", "127.0.0.1", "192.0.2.7"}) expect(std::ranges::any_of(lines(journal), [&](const std::string& l) { return l.contains("not connected") && l.contains(std::format("\"{}\"", host)); })) << host;
 
     // Where none is named there is no way at all, the person's own loopback among them.
-    const auto none = me.does({"--in", "plain-box"}, {"variable", "https_proxy", ";", "asks", port});
-    expect(eq(lines(none.out), (Words{"unset", "nobody"}))) << none.out << none.err;
+    const auto none = me.does({"--in", "plain-box"}, {"variable", "https_proxy", ";", "asks", port, ";", "sends", "example.test", "x"});
+    expect(eq(lines(none.out), (Words{"unset", "nobody", "not reached"}))) << none.out << none.err;
 }};
 
 UTest Machine__ItsStreamsAndStatusAreItsOwn{"Machine.ItsStreamsAndStatusAreItsOwn", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
@@ -341,15 +342,16 @@ UTest Machine__ReachesEveryHostWhereItMay{"Machine.ReachesEveryHostWhereItMay", 
     for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
     for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
     write(me.home.environments() / "open.toml", std::format("{}connect = \"all\"\n", kMachine));
-    auto words = agent("does", {"sends", "any.test", "hello", ";", "sends", "another.test", "again"});
+    // This computer is no host among them: a machine is kept from what listens here.
+    auto words = agent("does", {"sends", "any.test", "hello", ";", "sends", "another.test", "again", ";", "sends", "10.0.2.2", "x"});
     words.insert_range(words.begin(), Words{"--in", "open", "--"});
     const auto said = me.runs(std::move(words));
-    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"hello", "again"}))) << said.out << said.err;
+    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"hello", "again", "not reached"}))) << said.out << said.err;
     expect(eq(person.asked().size(), 2uz));
     auto what = agent("exit", {"0"});
     what.insert_range(what.begin(), Words{"--in", "open", "--explain", "--"});
     const auto told = me.runs(std::move(what));
-    expect(told.out.contains("every host, by a proxy")) << told.out << told.err;
+    expect(told.out.contains("every host, and nothing that listens on this computer")) << told.out << told.err;
 }};
 
 // Where the system is a Linux it is started as any program is; elsewhere its run has a machine, and it is the same program.

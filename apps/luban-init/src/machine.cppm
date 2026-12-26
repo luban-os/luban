@@ -20,7 +20,6 @@ module :private;
 import luban.ipc.client;
 import luban.ipc.protocol;
 import luban.init.system;
-import luban.provision.hosts;
 import luban.runner.format;
 import luban.ipc.wire;
 import luban.xbus.router;
@@ -95,35 +94,6 @@ std::expected<void, std::string> carry_port(const fs::path& dir) {
     return {};
 }
 
-// ── the hosts ────────────────────────────────────────────────────────
-
-// The connection the supervisor has made for this one, which comes as a stream; its first line says whether it did.
-std::expected<Side, std::pair<int, std::string>> asked_of_the_supervisor(xbus::Node& up, const Wanted_host& wanted) {
-    const Json with {{"host", wanted.name}, {"port", wanted.port}, {"tunnel", wanted.tunnel}};
-    auto stream = up.open(std::string{kMachineConnect}, with.dump(-1, ' ', false, Json::error_handler_t::replace), {}, 30s);
-    if (!stream) return std::unexpected(std::pair{502, stream.error().message});
-    static_cast<void>(stream->write("?"));
-    std::string head;
-    while (!head.contains('\n')) {
-        const auto chunk = stream->read(60s);
-        if (!chunk) return std::unexpected(std::pair{502, std::string{"the connection did not come"}});
-        head += chunk->bytes;
-    }
-    const auto end  = head.find('\n');
-    const auto said = answer_of(std::string_view{head}.substr(0, end));
-    if (!said) {
-        const bool may_not = said.error().front().help == kNotNamed;
-        return std::unexpected(std::pair{may_not ? 403 : 502, std::format("{} {}", said.error().front().where, said.error().front().what)});
-    }
-    auto side = side_of(*stream);
-    if (auto rest = head.substr(end + 1); !rest.empty())
-        side.read = [first = std::make_shared<std::optional<std::string>>(std::move(rest)), read = side.read](std::chrono::milliseconds wait) -> std::optional<std::string> {
-            if (*first) return std::exchange(*first, std::nullopt);
-            return read(wait);
-        };
-    return side;
-}
-
 // ── the graphics card ────────────────────────────────────────────────
 
 // Vulkan's driver for the machine's card, as the programs here have it: Mesa's `venus`. Where this system's own places are in
@@ -149,9 +119,8 @@ void set_variables(os::process::spawn_options& how, const std::vector<std::strin
 class Programs {
 public:
     // `beside`: what its programs are told besides.
-    Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::optional<std::uint16_t> proxy,
-             std::vector<std::string> beside)
-        : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), proxy_(proxy), beside_(std::move(beside)) {}
+    Programs(std::shared_ptr<xbus::Node> up, std::shared_ptr<xbus::Node> here, fs::path dir, std::vector<std::string> beside)
+        : up_(std::move(up)), here_(std::move(here)), dir_(std::move(dir)), beside_(std::move(beside)) {}
 
     // In a system its programs are its user's, who has a home there.
     void in_system(User user) { user_ = std::move(user); }
@@ -173,7 +142,6 @@ public:
                 std::erase_if(told_, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
                 told_.push_back(std::format("{}={}", kOutside, dir_.string()));
                 told_.append_range(beside_);
-                if (proxy_) told_ = led_to(std::move(told_), *proxy_);
                 if (user_) told_ = as_user(*user_, work, std::move(told_));
             }
             variables = told_;
@@ -326,7 +294,6 @@ private:
     }
     std::shared_ptr<xbus::Node>                   up_, here_;
     fs::path                                      dir_;
-    std::optional<std::uint16_t>                  proxy_;
     std::optional<User>                           user_;
     std::vector<std::string>                      beside_;
     std::mutex                                    lock_;
@@ -357,7 +324,7 @@ void refuse_inside(xbus::Node& node) {
 int within(std::vector<std::string> words) {
     const auto brought = brought_in(words.empty() ? "" : words.front());
     const auto is      = [&](std::string_view word) { return std::ranges::contains(brought, word); };
-    const bool hosts = is(kHostsWord), system = is(kSystemWord);
+    const bool system = is(kSystemWord);
     const fs::path dir {kWithinDirectory};
     std::error_code ignored;
     fs::create_directories(dir, ignored);
@@ -380,17 +347,12 @@ int within(std::vector<std::string> words) {
         if (std::chrono::steady_clock::now() > until) return lost("the bus does not answer");
     refuse_inside(**here);
 
-    std::optional<std::uint16_t> proxy;
-    if (hosts) {
-        if (const auto port = hear_hosts([node = *up](const Wanted_host& wanted) { return asked_of_the_supervisor(*node, wanted); })) proxy = *port;
-        else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());
-    }
     std::vector<std::string> beside;
     if (is("gpu")) {
         if (const auto driver = card_driver()) beside.push_back("VK_DRIVER_FILES=" + *driver);
         else std::println(std::cerr, "luban: nothing here has Vulkan's driver for a machine's graphics card (Debian and Ubuntu: mesa-vulkan-drivers)");
     }
-    static Programs programs {*up, *here, dir, proxy, std::move(beside)};
+    static Programs programs {*up, *here, dir, std::move(beside)};
     if (system) {
         programs.in_system(user_here());
         static_cast<void>(hear_changes([](std::vector<std::string>, Handles) {

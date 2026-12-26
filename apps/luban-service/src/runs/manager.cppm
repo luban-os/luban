@@ -851,12 +851,14 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     const auto host = with.value("host", std::string{});
     const auto port = with.value("port", std::uint16_t{0});
     std::string proxy;
+    bool        elsewhere = false;    // every host but this computer, which is reached where it is named
     {
         const std::scoped_lock held{board_.lock};
         const auto& r = *board_.table.find(id);
         const auto& e = r.environment;
         auto&       h = board_.held[id];
         const bool may = e.network == subos::Network::all || (e.network == subos::Network::named && named(e.hosts, host));
+        elsewhere = e.network == subos::Network::all;
         if (h.reached.size() <= kHosts && h.reached.insert(std::format("{}{}", may ? "" : "not ", host)).second) {
             if (h.reached.size() <= kHosts) board_.note(luban::journal::Kind::Net, may ? "connected" : "not connected", r, {{"host", host}, {"port", port}});
             else board_.note(luban::journal::Kind::Net, "more hosts than are written down", r);
@@ -864,7 +866,7 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
         if (!may) return refused(host, std::format("is not a host run {} may reach", id), std::string{kNotNamed});
         proxy = proxy_for(h.proxies, host, with.value("tunnel", true));
     }
-    return board_.ask_service("network", "connect", {{"host", host}, {"port", port}, {"proxy", proxy}}, {}, &out);
+    return board_.ask_service("network", "connect", {{"host", host}, {"port", port}, {"proxy", proxy}, {"elsewhere", elsewhere}}, {}, &out);
 }
 
 std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from) {

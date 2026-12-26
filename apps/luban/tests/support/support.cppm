@@ -16,6 +16,7 @@ import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
 import mcpplibs.os.net;
 import mcpplibs.os.terminal;
+import mcpplibs.tinyhttps;
 import luban.subos.core;
 import openkal.process;
 import openkal.terminal;
@@ -324,7 +325,27 @@ std::string differs(const std::map<std::string, std::string>& a, const std::map<
 }
 
 // The first line a proxy answers a wish for a tunnel to `host` with; and what came back of `text` where it is one.
+// By no proxy: to the host itself, as any program connects.
+std::string sent_to(const std::string& host, const std::string& text) {
+    mcpplibs::tinyhttps::Socket way;
+    if (!way.connect(host.c_str(), 443, 20'000)) return "not reached";
+    for (std::size_t at = 0; at < text.size();) {
+        const int n = way.write(text.data() + at, static_cast<int>(text.size() - at));
+        if (n <= 0) return "nothing went";
+        at += static_cast<std::size_t>(n);
+    }
+    std::string back;
+    std::array<char, 65536> piece;
+    while (back.size() < text.size() && way.wait_readable(20'000)) {
+        const int n = way.read(piece.data(), static_cast<int>(piece.size()));
+        if (n <= 0) break;
+        back.append(piece.data(), static_cast<std::size_t>(n));
+    }
+    return back;
+}
+
 std::string sent_through(std::string proxy, const std::string& host, const std::string& text) {
+    if (proxy.empty()) return sent_to(host, text);
     const auto colon = proxy.rfind(':');
     std::uint16_t port = 0;
     if (colon != proxy.npos) std::from_chars(proxy.data() + colon + 1, proxy.data() + proxy.size(), port);

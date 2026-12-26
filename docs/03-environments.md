@@ -123,9 +123,14 @@ into it. What the run finds, changes and answers is the same; it is kept from th
 goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
 `xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
 `[bounds]` states nothing. Its first program starts about half a second after it was asked for on Linux with KVM, and
-two seconds after on Windows. It ends with that program, and starts no runs of its own yet. It has no network of this
-system's: the hosts its environment names, and every host where that says `connect = "all"`, are reached by the proxy at
-its own loopback.
+two seconds after on Windows. It ends with that program, and starts no runs of its own yet.
+
+It has a network card, and any program in it connects as it does anywhere, `ssh` and `git` among them. Each connection comes to
+luban by the name of its host, and is made here where the environment names that host, or says `connect = "all"`; a host that is
+not named is refused, and written down. A number is a host like any other, which `"all"` has and a list has where it is written
+there. This computer itself is reached by none but one that is named: `connect = ["127.0.0.1"]` is what listens here, which the
+machine has at `10.0.2.2`. There are no other packets: `ping` is not answered, no UDP leaves but the questions for names, and
+nothing connects to it from outside.
 
 With `base = "box"` beside it the system `box` is the root of that machine: its programs, its users and its files, on a kernel of
 their own. What lies in memory is gone with the machine, `/tmp` and `/run` among it; the packages of the system are changed from

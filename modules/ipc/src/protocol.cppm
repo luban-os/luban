@@ -30,7 +30,7 @@ inline constexpr std::chrono::milliseconds kInsideEnds {250}, kInsideTold {500};
 // In a machine: what the supervisor asks there, and what it offers.
 inline constexpr std::string_view kWithinStart = "within/start", kWithinWait = "within/wait", kWithinStop = "within/stop",
                                   kWithinResize = "within/resize", kWithinEnd = "within/end";
-inline constexpr std::string_view kMachineReady = "machine/ready", kMachineStream = "machine/stream", kMachineConnect = "machine/connect";
+inline constexpr std::string_view kMachineReady = "machine/ready", kMachineStream = "machine/stream";
 // The name a machine's Linux has for a path of this system: one that begins with a drive lies beneath `/mnt` there, as
 // `C:/work` at `/mnt/c/work`. Every other is the same.
 std::string in_a_machine(std::string_view path);

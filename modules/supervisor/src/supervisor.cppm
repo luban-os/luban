@@ -436,7 +436,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         out["belonging"] = unit->belonging() == subos::Belonging::held ? "held" : given ? "kept" : "grouped";
         out["notes"]     = to_json(notes);
         out["elsewhere"] = elsewhere;
-        if (by_a_proxy(record.environment))
+        if (asks_for_hosts(record.environment))
             out["proxies"] = {{"https", proxies.https}, {"http", proxies.http}, {"all", proxies.all}, {"none", proxies.none}};
         if (const auto reference = unit->reference()) out["reference"] = *reference;
         return out;

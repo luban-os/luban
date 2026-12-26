@@ -142,8 +142,11 @@ struct Record {
     bool happen(Happened what);
 };
 
-// Whether its programs reach hosts by a proxy at their own loopback and in no other way: where hosts are named, and in a
-// machine, which has no network of this system's.
+// Whether luban makes each connection to a host for its programs: where hosts are named, and in a machine, which has no
+// network of this system's.
+bool asks_for_hosts(const subos::Environment& environment);
+// Whether they ask by a proxy at their own loopback, and in no other way. In a machine they need not: it has a network card,
+// and any program's connection comes to luban by the name of its host.
 bool by_a_proxy(const subos::Environment& environment);
 
 // The source of the places a system of the person's is made of: `system:box/usr` is what its programs find at `/usr`.
@@ -286,9 +289,10 @@ std::string system_in(const subos::Environment& environment) {
     return it->from.substr(kOfSystem.size());
 }
 
-bool by_a_proxy(const subos::Environment& e) {
+bool asks_for_hosts(const subos::Environment& e) {
     return e.network == Network::named || (e.network == Network::all && e.kernel != Kernel::outer);
 }
+bool by_a_proxy(const subos::Environment& e) { return asks_for_hosts(e) && e.kernel == Kernel::outer; }
 
 std::string_view begin_of(std::string_view text, std::size_t most) {
     if (text.size() <= most) return text;
