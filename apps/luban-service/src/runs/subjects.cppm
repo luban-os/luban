@@ -1,7 +1,7 @@
 // luban.service.runs.subjects: who speaks for this system: its owner, its node and its agents, each by keys that are kept here
 // (luban.service.runs.keys) and given to nobody. Two others ask for what they sign. The service of the agents is this system's own.
 // That of the nodes reads what strangers write, and is let less: what a node has to say, cards as they are made here, and what one
-// of the others says only where the agents' service said just before that this is to come.
+// of the others says only where the agents' service said just before what is to come: that is signed, once, and nothing else.
 export module luban.service.runs.subjects;
 
 import std;
@@ -31,6 +31,7 @@ private:
 module :private;
 
 import luban.journal;
+import luban.oanet.matter;
 import luban.oferry.contacts;
 import luban.service.nodes.settings;
 import luban.service.runs.keys;
@@ -53,6 +54,37 @@ std::unexpected<Problems> no(std::string where, std::string what, std::string he
 std::string word(const Json& with, const char* name) { return with.value(name, std::string{}); }
 std::string short_of(std::string_view name) { return std::string{name.substr(0, 12)}; }
 
+// What the service of the nodes adds to what somebody says: the number of a work; of one that is not public that alone, and what it is
+// a digest of; and the number by which it is told who does something again.
+constexpr std::string_view kAdds[] = {"n", "nonce"}, kHides[] = {"n", "private", "of"};
+constexpr std::string_view kOfTheQuestion[] = {"subject", "agent", "asks", "hidden", "name"};
+
+// Whether a statement is the one that was to come: to whom, what it says and what goes with it are as they were said, and nothing is
+// there beside that but what may be.
+bool is_what_was_said(const Json& line, std::string_view in, const Json& what) {
+    const auto names = [](const Json& of, const char* name) { return of.contains(name) ? of[name].get<std::vector<std::string>>() : std::vector<std::string>{}; };
+    // To whom a step of a matter goes is said by what was proposed, and may be told beside.
+    const auto to = names(line, "to"), meant = names(what, "to");
+    if (!std::ranges::all_of(meant, [&](const std::string& one) { return std::ranges::contains(to, one); }) || (in.empty() && to.size() != meant.size())) return false;
+    const auto files = [](const Json& of) {
+        std::vector<std::pair<std::string, std::string>> out;
+        for (const auto& one : of.value("parts", Json::array())) out.emplace_back(one.value("kind", ""), one.value("digest", ""));
+        return out;
+    };
+    if (files(line) != files(what)) return false;
+    auto       said   = line.value("body", Json::object());
+    const auto wanted = what.value("body", Json::object());
+    const bool hidden = what.value("hidden", false);
+    if (const auto draw = said.find("draw"); draw != said.end() && draw->is_object()) draw->erase("of");    // the promise of a number (openanet 5.7)
+    if (hidden && !said.value("private", false)) return false;
+    for (auto it = said.begin(); it != said.end(); ++it)
+        if (hidden ? !std::ranges::contains(kHides, it.key()) : wanted.contains(it.key()) ? wanted[it.key()] != *it : !std::ranges::contains(kAdds, it.key())) return false;
+    if (hidden) return true;
+    for (auto it = wanted.begin(); it != wanted.end(); ++it)
+        if (!said.contains(it.key()) && !it->is_null() && *it != "" && !std::ranges::contains(kOfTheQuestion, it.key())) return false;
+    return true;
+}
+
 // The cards at the beginning of a text; none where one of them is not good.
 std::vector<oself::Card> cards_in(std::string_view text) {
     std::vector<oself::Card> out;
@@ -70,7 +102,9 @@ std::vector<oself::Card> cards_in(std::string_view text) {
 struct Subjects::Impl {
     struct Permit {
         std::string                           subject, kind, in;
+        Json                                  what;    // to whom, what it says, and the files that go with it
         std::chrono::steady_clock::time_point until;
+        bool                                  used { false };
     };
     // The nodes of one owner, as they said it last (openferry 2.3).
     struct Domain {
@@ -185,24 +219,37 @@ struct Subjects::Impl {
         return made->text();
     }
 
+    // Whether that was said to come, which is so once. Who has as many deliveries as they take tells the others so in the same breath
+    // (openanet 4.2), and may as long as that lasts.
+    bool lets(const std::string& subject, std::string_view kind, std::string_view in, const Json& line) {
+        const auto at = std::chrono::steady_clock::now();
+        std::erase_if(permits, [&](const Permit& p) { return p.until < at; });
+        const bool rest = kind == openanet::kind::close && line.value("body", Json::object()) == Json{{"outcome", "failed"}, {"why", "taken"}};
+        const auto it   = std::ranges::find_if(permits, [&](const Permit& p) {
+            return p.subject == subject && p.kind == kind && p.in == in && (p.used ? rest : is_what_was_said(line, in, p.what));
+        });
+        if (it == permits.end()) return false;
+        it->used = true;
+        return true;
+    }
+
     // What the service of the nodes may have signed: how a node proves who it is, that it is here where letters for those of this
-    // system go; anything else as it was said to come.
+    // system go; anything else as it was said to come. All of it now: one that is for later would be good when nobody asks.
     Answer sign_for_the_node(const std::string& subject, const std::string& text) {
         const auto line = text.starts_with(openself::signed_as) ? oself::read_object(std::string_view{text}.substr(openself::signed_as.size())) : oself::Json{};
         if (!line.is_object() || oself::text_in(line, "from") != subject) return no("what is to be signed", "is no statement of that one");
+        const auto when = oself::number_in(line, "when").value_or(0), until = oself::number_in(line, "until").value_or(when);
+        if (std::abs(when - now()) > openself::apart.count()) return no("what is to be signed", "is not of now");
         const auto node = this->node();
         if (!node) return std::unexpected(node.error());
         const auto kind = oself::text_in(line, "kind").value_or(""), in = oself::text_in(line, "in").value_or("");
         const auto body = line.find("body");
         // Of a path as such: one inside of it that is for the bus is between programs that are trusted with more (openferry 5.6).
-        const bool its_own = subject == *node && kind == openferry::kind::path && body != line.end() && !body->contains("for");
-        const bool fetches = kind == openferry::kind::takes && body != line.end() && oself::text_in(*body, "node") == *node;
-        if (!its_own && !fetches) {
-            const auto at = std::chrono::steady_clock::now();
-            std::erase_if(permits, [&](const Permit& p) { return p.until < at; });
-            if (std::ranges::none_of(permits, [&](const Permit& p) { return p.subject == subject && p.kind == kind && (p.in.empty() || p.in == in); }))
-                return no(std::format("a `{}` of {}", kind, short_of(subject)), "was asked for by nobody here");
-        }
+        const bool short_one = until - when <= openferry::proves.count();
+        const bool its_own   = short_one && subject == *node && kind == openferry::kind::path && body != line.end() && !body->contains("for");
+        const bool fetches   = short_one && kind == openferry::kind::takes && body != line.end() && oself::text_in(*body, "node") == *node;
+        if (!its_own && !fetches && !lets(subject, kind, in, Json::parse(line.dump(-1, ' ', false, oself::Json::error_handler_t::replace))))
+            return no(std::format("a `{}` of {}", kind, short_of(subject)), "was asked for by nobody here");
         return keys.sign(subject, text).transform([](const Keys::Signed& s) { return Json{{"key", s.key}, {"signature", s.signature}}; });
     }
 
@@ -229,7 +276,7 @@ Answer Subjects::Impl::about(std::string_view asked, const Json& with) {
         // The owner is meant where nobody is named.
         const auto who = subject.empty() ? owner() : std::expected<std::string, Problems>{subject};
         if (!who) return std::unexpected(who.error());
-        permits.push_back({*who, word(with, "kind"), word(with, "in"), std::chrono::steady_clock::now() + kLets});
+        permits.push_back({.subject = *who, .kind = word(with, "kind"), .in = word(with, "in"), .what = with.value("what", Json::object()), .until = std::chrono::steady_clock::now() + kLets});
         return Json{{"subject", *who}};
     }
     if (asked == "who") {

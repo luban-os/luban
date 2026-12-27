@@ -18,7 +18,7 @@ What there is on each system, what has to be there, and what to do when somethin
 | a run that sleeps, wakes and is renewed | yes | yes | yes |
 | agreements with others, here and on other computers | yes | yes | yes |
 | one of your computers used from another (`luban at`) | yes | yes | yes |
-| what reads the letters of strangers finds nothing else of yours | yes | not yet: `luban node` says so | not yet, as on macOS |
+| what reads what strangers wrote finds no other file of yours | yes | not yet: `luban node` says so | not yet, as on macOS |
 | plugins | any | those that came with luban | as on macOS |
 | systems (`luban new`) | yes | in a Linux of their own, where a kernel of its own can be had | the same as on macOS |
 

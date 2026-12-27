@@ -55,12 +55,12 @@ luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "1a959c
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "9bc406f9d27440e4b91152d2f8c5e1a75268b830" }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "182b80eec5c0a6e6aac0c30a9ed057c7c312baef" }
-luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "a875b3375a4ff8aab9349af313d1e6e4c64f6203" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "ec3887e8e6e30d56558d47a837e2203be0182227" }
+luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "485e3ca7de8713c9c4da7df9060178df7b06ebbd" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1b1be4094ba5bf66ca0a7fc8b0cbe0b59c2e9634" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.2"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "5d8cd6886e4b7db99381e858f5fffcbb4841f16c" }
-openlifa.openanet-criterion = { git = "https://github.com/openlifa/openanet.git", rev = "3e998d10903a2b382792d2edf4db66d3a0cccd57" }
+openlifa.openanet-criterion = { git = "https://github.com/openlifa/openanet.git", rev = "bdb6e8a68106973162f6c9d2cb5cc2095ce5c09c" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.5.
 [workspace.target.'cfg(os = "openkal")']

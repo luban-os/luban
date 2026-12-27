@@ -173,6 +173,11 @@ int say_in_matter(const Typed& t, const std::string& kind) {
     Json       with   = for_whom(t, {{"kind", kind}}), body = Json::object();
     const auto rest   = joined_words({t.words.begin() + (kind == "propose" ? 0 : 1), t.words.end()});
     if (!begins) with["in"] = t.words.front();
+    if (const auto n = t.value("--days")) {
+        const auto days = number<std::uint32_t>(*n);
+        if (!days || *days == 0 || *days > 90) return misunderstood("--days is from 1 to 90", t.command);
+        with["days"] = *days;
+    }
     if (kind == "say") {
         if (rest.empty() && !t.has("--hears")) return misunderstood("what is said is missing", t.command);
         with["to"] = {t.words.front()};
@@ -196,11 +201,6 @@ int say_in_matter(const Typed& t, const std::string& kind) {
             body["draw"] = {{"from", t.values("--checked-by")}, {"one_in", *seldom}};
         } else if (t.has("--one-in")) {
             return misunderstood("--checked-by: among whom is drawn who does it again", t.command);
-        }
-        if (const auto n = t.value("--days")) {
-            const auto days = number<std::uint32_t>(*n);
-            if (!days || *days > 90) return misunderstood("--days is from 1 to 90", t.command);
-            with["days"] = *days;
         }
     } else if (kind == "report") {
         body["state"] = t.has("--waits-for") ? "waits" : "working";
@@ -431,10 +431,10 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"joins to one another", word(n, "relays")});
         rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
-        if (word(n, "held") != "kernel") rows.push_back({"", "what others write is read by a program this system does not hold to its own files"});
     } else {
         rows.push_back({"others", "none: what is agreed on here stays here"});
     }
+    if (word(n, "held") != "kernel") rows.push_back({"", "what others write is read by a program this system does not hold to its own files"});
     std::erase_if(rows, [](const auto& row) { return row.back().empty(); });
     table(rows);
     for (const auto& step : next) std::println("next: {}    {}", line_of(step), step.why);

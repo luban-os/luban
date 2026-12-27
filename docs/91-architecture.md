@@ -150,11 +150,13 @@ are kept apart (`luban.service.runs.subjects`):
 
 | | Has | May |
 |---|---|---|
-| what strangers write is read by | `nodes`, in one directory, with a door on the bus that has the names it needs and no others | have a path proved, a card made and a letter opened; have a statement signed that was announced |
-| what an agent wants to say is judged by | `agents`, with who asks | announce that a subject is about to say something of a kind, for fifteen seconds |
+| what strangers write is read by | `nodes`, in one directory, with a door on the bus that has the names it needs and no others | have a path proved, a card made and a letter opened; have a statement signed as it was announced, once |
+| what an agent wants to say is judged by | `agents`, with who asks | announce what a subject is about to say, and to whom, for fifteen seconds |
 | what is signed is signed by | `runs` | |
 
-A mistake in how a letter is read gives nobody a key or a file, and lets nobody say more than somebody here was about to.
+A mistake in how a letter is read gives nobody a key or a file, and lets nobody say anything but what somebody here was about to. The
+directory is the reader's: the programs beside it write nothing there and take nothing they read there for true. A node alone reads
+what lies beside a work the same way. What the reader has beside that is the computer's network, which it needs.
 
 `luban at` uses the same way, and what comes by it does what the owner may do. So the reader of letters only passes its bytes on.
 The program beside it, which reads no letter, and the one at the other node prove their names once more inside of the way

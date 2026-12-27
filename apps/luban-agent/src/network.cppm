@@ -1,6 +1,6 @@
 // luban.agent.network: the network of agents as those of this system have it (luban.agentsys.network): the service of the nodes says
 // and hears for them. That service reads what strangers write and is trusted with little: before it is asked to have something said,
-// the manager of runs is told that this is to come (luban.service.runs.subjects), and nothing else is signed for it.
+// the manager of runs is told what is to come (luban.service.runs.subjects), and nothing else is signed for it.
 export module luban.agent.network;
 
 import std;
@@ -26,8 +26,9 @@ public:
 
 private:
     agentsys::Answer ask(std::string_view asked, agentsys::Json with, std::string_view subject = {}) const;
-    // `kind`, in the matter `in`, is to be signed for that subject now.
-    agentsys::Answer signs(std::string_view subject, std::string_view kind, std::string_view in, const std::function<agentsys::Answer()>& then) const;
+    // A `kind`, in the matter `in`, is to be signed for that subject now. `what`: `to` whom, its `body` and `parts`, and whether what
+    // it says is `hidden`.
+    agentsys::Answer signs(std::string_view subject, std::string_view kind, std::string_view in, agentsys::Json what, const std::function<agentsys::Answer()>& then) const;
 
     Home                        home_;
     std::shared_ptr<xbus::Node> node_;
@@ -66,23 +67,23 @@ agentsys::Answer Agents_network::ask(std::string_view asked, agentsys::Json with
     return theirs(ask_service(*node_, home_, "nodes", asked, with));
 }
 
-agentsys::Answer Agents_network::signs(std::string_view subject, std::string_view kind, std::string_view in, const std::function<agentsys::Answer()>& then) const {
-    if (auto told = ask_service(*node_, home_, "runs", "permit", {{"subject", subject}, {"kind", kind}, {"in", in}}); !told) return theirs(std::move(told));
+agentsys::Answer Agents_network::signs(std::string_view subject, std::string_view kind, std::string_view in, agentsys::Json what, const std::function<agentsys::Answer()>& then) const {
+    if (auto told = ask_service(*node_, home_, "runs", "permit", {{"subject", subject}, {"kind", kind}, {"in", in}, {"what", std::move(what)}}); !told) return theirs(std::move(told));
     return then();
 }
 
 agentsys::Answer Agents_network::say(std::string_view subject, const agentsys::Json& what) {
-    return signs(subject, what.value("kind", std::string{}), what.value("in", std::string{}), [&] { return ask("say", what, subject); });
+    return signs(subject, what.value("kind", std::string{}), what.value("in", std::string{}), what, [&] { return ask("say", what, subject); });
 }
 agentsys::Answer Agents_network::matters(std::string_view subject, std::string_view digest) { return ask("matters", {{"matter", digest}}, subject); }
 agentsys::Answer Agents_network::tasks(std::span<const std::string> about) {
     return ask("tasks", {{"about", about | std::views::join_with('.') | std::ranges::to<std::string>()}});
 }
 agentsys::Answer Agents_network::did(std::string_view subject, const agentsys::Json& work) {
-    return signs(subject, "work", {}, [&] { return ask("did", work, subject); });
+    return signs(subject, "work", {}, {{"body", work}, {"hidden", work.value("hidden", false)}}, [&] { return ask("did", work, subject); });
 }
 agentsys::Answer Agents_network::attest(std::string_view subject, const agentsys::Json& says) {
-    return signs(subject, "attest", {}, [&] { return ask("attest", says, subject); });
+    return signs(subject, "attest", {}, {{"body", says}}, [&] { return ask("attest", says, subject); });
 }
 agentsys::Answer Agents_network::record(std::string_view subject) { return ask("record", agentsys::Json::object(), subject); }
 agentsys::Answer Agents_network::place(std::string_view subject) { return ask("place", agentsys::Json::object(), subject); }

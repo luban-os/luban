@@ -120,6 +120,8 @@ UTest Network__TwoAgentsOfOneSystemAgree{"Network.TwoAgentsOfOneSystemAgree", ta
     // No other node is there, and none is needed.
     const auto node = told(luban, {"node"});
     expect(!node["on"].get<bool>() && node["owns"].get<bool>() && eq(node["nodes"].size(), 1u)) << node.dump();
+    // What lies beside a work is written by anybody, so it is read apart here as well.
+    expect(node["held"] == "kernel" || node["held"] == "agreed") << node.dump();
 }};
 
 // Two systems, one of which others can come to. Each person gave the other a card; the rest is the agents'.
@@ -219,6 +221,16 @@ UTest Network__WhatLiesBesideAWorkIsFound{"Network.WhatLiesBesideAWorkIsFound", 
     expect(eventually([&] { return std::filesystem::exists(home.home.node() / "matters" / "hears"); }, 30s)) << home.how_it_stands();
     const auto next = told(home, {"matter", "propose", "--agent", "dev", "--about", "code.docs", "say why"})["in"].get<std::string>();
     expect(eventually([&] { return std::ranges::contains(told(away, {"task"}) | std::views::transform([](const Json& one) { return one["matter"].get<std::string>(); }) | std::ranges::to<std::vector>(), next); }, 30s)) << away.how_it_stands();
+
+    // Whoever made the work may have laid a link there: nothing is written through it, nor what it leads to read.
+    const auto own = home.here / "own";
+    write(own, "mine\n");
+    std::error_code no_links;
+    std::filesystem::remove(beside / "works");
+    std::filesystem::create_symlink(own, beside / "works", no_links);
+    if (no_links) return;    // a system that lets only an administrator make one
+    const auto refused = home({"work", "place", "--agent", "dev"});
+    expect(ne(refused.status, 0) && refused.err.contains("is no file of this work") && eq(read(own), "mine\n")) << refused.err;
 }};
 
 // An agent goes to another system with its key, and is the one others know, there and no more here.

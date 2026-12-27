@@ -63,6 +63,12 @@ constexpr std::string_view kThem[] = {"TERM", "COLORTERM", "LANG", "LC_ALL"};   
 fs::path ways(const Home& home) { return home.node() / "visits"; }
 std::string anew() { return std::format("{:08x}{:08x}", std::random_device{}(), std::random_device{}()); }
 
+// Of an answer of the program that reads what strangers write: what is no text is none.
+std::string text_of_theirs(const Json& said, const char* name) {
+    const auto it = said.is_object() ? said.find(name) : said.end();
+    return it != said.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
+
 // A connection of this computer's as a way.
 class Local final : public oferry::Stream {
 public:
@@ -92,12 +98,14 @@ xbus::Carrier carrier_of(oferry::Stream& way) {
 
 // A bus for one visit, at a name in this home's directory of buses, which goes with it.
 struct Bus {
-    fs::path          at;
+    fs::path          at, stream;    // the second for a program of the system, whose names are to be short: a hundred bytes on macOS
     xbus::Router      router;
     std::atomic<bool> stop { false };
     std::thread       routing;
 
-    Bus(const Home& home, std::string_view root) : at(home.bus() / std::format("visit-{}", anew())), router({.root = std::string{root}, .listen = {name_in(at), stream_in(at)}, .permissions = xbus::Permissions::all(), .log = {}}) {}
+    Bus(const Home& home, std::string_view root)
+        : at(home.bus() / std::format("visit-{}", anew())), stream(home.bus() / std::format("v-{}", anew().substr(0, 8))),
+          router({.root = std::string{root}, .listen = {name_in(at), {"unix", stream.string()}}, .permissions = xbus::Permissions::all(), .log = {}}) {}
     std::expected<void, std::string> begin(std::function<void()> each = [] {}) {
         std::error_code ec;
         fs::create_directories(at, ec);
@@ -112,13 +120,14 @@ struct Bus {
         if (routing.joinable()) routing.join();
         std::error_code none;
         fs::remove_all(at, none);
+        for (const auto* with : {"", ".lock"}) fs::remove(stream.string() + with, none);
     }
 };
 
 // The one program of a visit.
 class Program {
 public:
-    Program(const Home& home, const fs::path& bus) : home_(home), bus_(bus) {}
+    Program(const Home& home, std::string bus) : home_(home), bus_(std::move(bus)) {}
     ~Program() { end(); }
 
     Answer start(const Json& with) {
@@ -225,7 +234,7 @@ private:
     }
 
     Home                    home_;
-    fs::path                bus_;
+    std::string             bus_;
     std::mutex              lock_;
     std::condition_variable changed_;
     Process                 program_;
@@ -274,7 +283,7 @@ struct Visits::Impl {
             [this] {
                 // Its own card alone, without those of its inboxes.
                 const auto said = ask("nodes", "card");
-                const auto all  = said ? oself::read_all(said->value("cards", std::string{})) : oself::Result<std::vector<oself::Statement>>{};
+                const auto all  = said ? oself::read_all(text_of_theirs(*said, "cards")) : oself::Result<std::vector<oself::Statement>>{};
                 return all && !all->empty() ? all->front().text() : std::string{};
             },
             [this, name](oself::Statement s) { return oself::signed_by(std::move(s), signer_of(*node, home, name)); }, std::string{openferry::name_of(openferry::For::bus)});
@@ -292,7 +301,7 @@ struct Visits::Impl {
         if (const auto begun = bus.begin(); !begun) return note("a visit had no bus", peer, begun.error());
         auto here = xbus::Node::connect({.name = "luban-visit", .router = name_in(bus.at), .telemetry = false});
         if (!here) return note("a visit had no bus", peer, here.error());
-        const auto one   = std::make_shared<Program>(home, bus.at);
+        const auto one   = std::make_shared<Program>(home, bus.stream.string());
         const auto offer = [&](std::string name, std::function<Answer(const Json&)> answer) {
             static_cast<void>((*here)->offer("at/" + name, {}, [answer = std::move(answer)](xbus::Call call) {
                 std::thread([call = std::move(call), answer] { answer_call(call, answered(call.body(), answer)); }).detach();
@@ -317,8 +326,12 @@ struct Visits::Impl {
         std::vector<std::string> found;
         for (const auto& one : is.nodes) {
             if (one == word) return one;
+            // What it calls itself is in its card: whoever keeps the card cannot give one node the word of another.
             const auto known = ask("nodes", "known", {{"subject", one}});
-            if (one.starts_with(word) || (known && known->value("called", std::string{}) == word)) found.push_back(one);
+            const auto text  = known ? text_of_theirs(*known, "card") : std::string{};
+            const auto until = oself::read(text).transform([](const oself::Statement& s) { return s.until.value_or(0); }).value_or(0);
+            const auto card  = oself::read_card(text, std::min(luban::now(), until));
+            if (one.starts_with(word) || (card && card->name() == one && card->called == word)) found.push_back(one);
         }
         if (word.empty() || found.empty()) return refused(std::format("`{}`", word), "is none of the owner's other nodes", "luban node");
         if (found.size() > 1) return refused(std::format("`{}`", word), "may be more than one of the owner's nodes", "say more of its name");
@@ -354,7 +367,7 @@ Visits::Visits(const Home& home, std::shared_ptr<xbus::Node> node, bool lets) : 
     impl_->home = home, impl_->node = std::move(node), impl_->lets = lets;
     std::error_code none;
     for (const auto& left : fs::directory_iterator{home.bus(), none})    // of a program that ended without a word
-        if (left.path().filename().string().starts_with("visit-")) fs::remove_all(left.path(), none);
+        if (const auto name = left.path().filename().string(); name.starts_with("visit-") || name.starts_with("v-")) fs::remove_all(left.path(), none);
     fs::remove_all(ways(home), none);
     fs::create_directories(ways(home), none);
     static_cast<void>(impl_->node->offer("nodes/node-reach", {}, [is = impl_](xbus::Call call) {
@@ -371,7 +384,7 @@ Visits::Visits(const Home& home, std::shared_ptr<xbus::Node> node, bool lets) : 
             if (is->now_there >= kAtOnce) continue;    // it is over at once
             ++is->now_there;
             std::thread([is, by = std::move(**one)]() mutable {
-                is->comes(std::move(by));
+                try { is->comes(std::move(by)); } catch (const std::exception& e) { is->note("a node that came said what does not read", {}, e.what()); }
                 --is->now_there;
             }).detach();
         }

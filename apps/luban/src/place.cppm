@@ -43,6 +43,13 @@ std::optional<fs::path> work_here() {
     return std::nullopt;
 }
 
+// Whether something lies there as whoever is at the work would have put it: a link leads somewhere else, and was laid by somebody who
+// wants that read, or written.
+bool is_plain(const fs::path& at, fs::file_type is) {
+    std::error_code none;
+    return fs::symlink_status(at, none).type() == is;
+}
+
 }  // namespace
 
 std::string together(std::string_view there, std::string_view more, std::int64_t now) {
@@ -77,8 +84,10 @@ void known_here(Outside& outside) {
     if (!at) return;
     Handles handles;
     Json    names = Json::array();
+    if (!is_plain(*at / kPlace, fs::file_type::directory)) return;
     for (const auto name : kFiles)
-        if (auto file = to_be_read(*at / kPlace / name)) names.push_back(name), handles.push_back(std::move(*file));
+        if (const auto file = *at / kPlace / name; is_plain(file, fs::file_type::regular))
+            if (auto handle = to_be_read(file)) names.push_back(name), handles.push_back(std::move(*handle));
     if (!handles.empty()) static_cast<void>(outside.ask("place-read", {{"names", std::move(names)}}, std::move(handles)));
 }
 
@@ -89,8 +98,11 @@ int place(const Typed& t) {
     if (const auto name = t.value("--agent")) with["agent"] = *name;
     return asks(t, "work-place", with, kNot, [&](Outside&, const Json& said) {
         Json out = Json::array();
+        const auto is_other = [&](const fs::path& what, fs::file_type is) { return !is_plain(what, is) && !is_plain(what, fs::file_type::not_found); };
+        if (is_other(at, fs::file_type::directory)) return refuse(kNot, {{at.string(), "is no directory of this work", "see what is there"}}, t.json());
         for (const auto name : kFiles) {
             const auto file = at / name;
+            if (is_other(file, fs::file_type::regular)) return refuse(kNot, {{file.string(), "is no file of this work", "see what is there"}}, t.json());
             auto       text = read_file(file);
             if (!text) return refuse(kNot, {{file.string(), text.error(), {}}}, t.json());
             const auto before = text->value_or("");

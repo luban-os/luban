@@ -23,7 +23,7 @@ Record full() {
               .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40}, .going = true, .uncounted = true,
               .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
-              .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}, .term = 4, .next = 5, .again = {"omp", "--continue"}, .saved = "saved-5", .lies_down = true, .before_this = 7, .since = 25};
+              .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}, .term = 4, .next = 5, .given = 5, .again = {"omp", "--continue"}, .saved = "saved-5", .lies_down = true, .before_this = 7, .since = 25};
     return r;
 }
 
@@ -54,7 +54,7 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
     expect(eq(back->environment.places.front().hidden, (std::vector<std::string>{".env"})));
     expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still && back->uncounted);
     expect(back->environment == full().environment && back->terminal && back->detached);
-    expect(eq(back->term, 4u) && eq(back->next, 5u) && eq(back->again, full().again) && eq(back->saved, "saved-5") && back->lies_down);
+    expect(eq(back->term, 4u) && eq(back->next, 5u) && eq(back->coming(), 6u) && eq(Record{}.coming(), 2u) && eq(back->again, full().again) && eq(back->saved, "saved-5") && back->lies_down);
     expect(eq(back->copies, full().copies) && eq(back->keys, full().keys) && back->elsewhere == full().elsewhere && eq(back->tools, full().tools));
 }};
 

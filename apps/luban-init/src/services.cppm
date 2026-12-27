@@ -95,6 +95,7 @@ private:
     std::condition_variable     changed_;
     std::vector<Kept>           kept_;
     Clock::time_point           asked_ { Clock::now() };
+    Clock::time_point           soon_ {};    // until then one that is asked for may be ending: it is looked at often
     bool                        over_ { false };
 };
 
@@ -283,7 +284,7 @@ std::expected<void, std::string> Keeper::run() {
         if (!one) return unknown(with);
         asked_ = Clock::now();
         look();    // it may have gone since
-        if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count();
+        if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count(), soon_ = asked_ + 1s;
         else if (over_) return refused("luban-init", "is ending");
         else if (fails(*one) && Clock::now() - one->failed.back() < kRest) return Json{{"fails", one->why}};
         else if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
@@ -317,7 +318,7 @@ std::expected<void, std::string> Keeper::run() {
     for (auto& one : kept_)
         if (!one.program && stays(one)) static_cast<void>(start(one));
     while (!over_ && !idle() && !homeless()) {
-        changed_.wait_for(held, std::ranges::any_of(kept_, [](const Kept& k) { return k.going.has_value(); }) ? kSoon : kTick);
+        changed_.wait_for(held, Clock::now() < soon_ || std::ranges::any_of(kept_, [](const Kept& k) { return k.going.has_value(); }) ? kSoon : kTick);
         look();
         if (!first.program) return std::unexpected("there is no bus");
     }

@@ -136,6 +136,7 @@ struct Record {
     // What carries it, a supervisor with its program, goes when nothing is in hand, and another one comes: the run is the same.
     std::uint64_t            term { 1 };          // how many there were, with the one there is: who is of an earlier one says nothing any more
     std::uint64_t            next { 0 };          // the term of one that is started beside it, to go on in its place; 0: none
+    std::uint64_t            given { 0 };         // the last that was given to one: of what never came about too, whose supervisor may yet come
     std::vector<std::string> again;               // the arguments its program goes on with where it was; none: it cannot, or saves what it holds itself
     std::string              saved;               // what its program saved for the next one, a directory beneath `Home::door`; empty: nothing waits there
     bool                     lies_down { false }; // it is about to sleep: its program ends, and the run does not
@@ -143,6 +144,8 @@ struct Record {
     std::int64_t             since { 0 };         // started; 0: it has not
 
     bool active() const { return state != State::ended; }
+    // The term of the one that comes next, which no other ever had.
+    std::uint64_t coming() const { return std::max(term, given) + 1; }
     // Whether something carries it, or is about to.
     bool carried() const { return active() && state != State::asleep; }
     // For how long it had a program, in milliseconds: that counts for its limit of time.
@@ -548,6 +551,7 @@ Json to_json(const Record& r) {
     if (r.outside) out["outside"] = true;
     if (r.term > 1) out["term"] = r.term;
     if (r.next) out["next"] = r.next;
+    if (r.given) out["given"] = r.given;
     if (!r.again.empty()) out["again"] = r.again;
     if (!r.saved.empty()) out["saved"] = r.saved;
     if (r.lies_down) out["lies_down"] = true;
@@ -631,6 +635,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("outside", out.outside);
     r.take("term", out.term);
     r.take("next", out.next);
+    r.take("given", out.given);
     r.take("again", out.again);
     r.take("saved", out.saved);
     r.take("lies_down", out.lies_down);

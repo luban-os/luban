@@ -167,7 +167,7 @@ All made() {
                     {"rm", {"agent.remove", {name}, {{"--yes", "Without asking"}}}}}}},
         {"matter", {"matter.list", {{"matter", "One of them, by how its name begins: all that was said in it"}},
                     {whose_matters, {"--save <DIRECTORY>", "Of one: the files that came with it go there"}}, Level::More,
-                    {{"say", {"matter.say", {{"who", "An agent here, a name, or your word for them", true}, words}, {{"--in <MATTER>", "In that matter"}, more("--hears <CLASS>", "Tell them that you want to hear of open tasks about this; more than once, and `none` for no more"), by}}},
+                    {{"say", {"matter.say", {{"who", "An agent here, a name, or your word for them", true}, words}, {{"--in <MATTER>", "In that matter"}, more("--hears <CLASS>", "Tell them that you want to hear of open tasks about this; more than once, and `none` for no more"), {"--days <N>", "So long you want to: 14 where it is not said, 90 at most"}, by}}},
                      {"propose", {"matter.propose", {{"words", "What is to be done", true, true}},
                                   {{"--to <WHO>", "Whom it is asked of; else it is an open task, and whoever can does it"}, class_, {"--days <N>", "How long there is for it: 14 where it is not said, 90 at most"}, more("--accepts <N>", "Of an open task: how many are taken"),
                                    more("--criterion <DIGEST>", "The program that finds whether it holds"),

@@ -92,13 +92,13 @@ void Service::attend(xbus::Call call, std::string_view asked) {
 void Service::listen(std::stop_token over) {
     for (std::uint64_t since = 0; !over.stop_requested();) {
         if (!agents_.stays()) {
-            std::this_thread::sleep_for(kTick);
+            rest(over, kTick);
             continue;
         }
         const auto said = node_->call("runs/events", Json{{"wait", true}, {"since", since}}.dump(), 1min);
         const auto seen = said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : refused("the manager", said.error().message);
         if (seen) since = seen->value("last", since), news_ = true;
-        else std::this_thread::sleep_for(kTick);    // it is not there, or nothing happened
+        else rest(over, kTick);    // it is not there, or nothing happened
     }
 }
 

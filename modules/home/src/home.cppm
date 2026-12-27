@@ -150,10 +150,15 @@ std::expected<void, std::string> write_file(const std::filesystem::path& file, s
         if (const auto written = os::fs::write_atomic(file, text); !written) return std::unexpected(written.error().message());
         return {};
     }
-    const std::filesystem::path beside {file.string() + ".new"};
+    // A name nobody can foresee: beside a file of a project somebody else may have laid a link, and it would be written through.
+    const std::filesystem::path beside {std::format("{}.{:08x}.new", file.string(), std::random_device{}())};
     auto done = os::fs::write(beside, text);
     if (done) done = os::fs::rename(beside, file);
-    if (!done) return std::unexpected(done.error().message());
+    if (!done) {
+        std::error_code none;
+        std::filesystem::remove(beside, none);
+        return std::unexpected(done.error().message());
+    }
     return {};
 }
 

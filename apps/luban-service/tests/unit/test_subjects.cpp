@@ -36,8 +36,11 @@ struct System {
     std::string card(const std::string& name, const Json& at = Json::array()) { return said("node-card", {{"subject", name}, {"at", at}})["card"]; }
     // A statement as it would be signed, and whether it was.
     std::string signs(const std::string& who, std::string_view kind, const std::string& in = {}, oself::Json body = oself::Json::object()) {
+        return signs({.kind = std::string{kind}, .from = who, .to = {}, .in = in, .when = now(), .until = now() + 60'000, .body = std::move(body)});
+    }
+    std::string signs(const oself::Statement& what) {
+        const auto& who = what.from;
         std::string why;
-        const oself::Statement what {.kind = std::string{kind}, .from = who, .to = {}, .in = in, .when = now(), .until = now() + 60'000, .body = std::move(body)};
         static_cast<void>(oself::signed_by(what, {.key = {}, .sign = [&](std::string_view text) {
             const auto is = subjects.answer("node-sign", {{"subject", who}, {"text", text}});
             if (!is) why = text_of(is.error());
@@ -69,6 +72,41 @@ UTest Subjects__NothingIsSaidThatNobodyHereAskedFor{"Subjects.NothingIsSaidThatN
     expect(s.why("node-sign", {{"subject", dev}, {"text", "anything"}}).contains("no statement"));
     static_cast<void>(s.said("permit", {{"subject", ""}, {"kind", "say"}, {"in", ""}}));
     expect(eq(s.signs(owner, "say"), "")) << "the owner is meant where nobody is named";
+}};
+
+// The service that asks for a signature may be somebody else's by then: what is signed is what was said to come, once.
+UTest Subjects__WhatIsSignedIsWhatWasSaid{"Subjects.WhatIsSignedIsWhatWasSaid", tag{"agents"}, clause{"RUN-KEYS"}, clause{"RUN-NETWORK"}, [] {
+    System     s;
+    const auto dev = s.agent("dev");
+    const auto node = s.said("node-who")["node"].get<std::string>();
+    const std::string other(64, 'a'), third(64, 'b'), matter(64, '1'), file(64, 'f');
+    const auto permit = [&](std::string_view kind, const std::string& in, Json what) { static_cast<void>(s.said("permit", {{"subject", dev}, {"kind", kind}, {"in", in}, {"what", std::move(what)}})); };
+    const auto one    = [&](std::string_view kind, std::vector<std::string> to, oself::Json body, const std::string& in = {}, std::vector<oself::Part> parts = {}) {
+        return oself::Statement{.kind = std::string{kind}, .from = dev, .to = std::move(to), .in = in, .when = now(), .until = now() + 60'000, .body = std::move(body), .parts = std::move(parts)};
+    };
+    const auto refused = [&](const oself::Statement& what) { return s.signs(what).contains("nobody"); };
+    permit("say", {}, {{"to", {other}}, {"body", {{"text", "yes"}}}});
+    expect(refused(one("say", {third}, {{"text", "yes"}})) && refused(one("say", {other, third}, {{"text", "yes"}})) && refused(one("say", {other}, {{"text", "no"}})) && refused(one("say", {other}, {{"text", "yes"}, {"more", 1}}))
+           && refused(one("say", {other}, oself::Json::object())) && refused(one("say", {other}, {{"text", "yes"}}, matter)) && refused(one("say", {other}, {{"text", "yes"}}, {}, {{"file", 3, file}})));
+    expect(eq(s.signs(one("say", {other}, {{"text", "yes"}})), "") && refused(one("say", {other}, {{"text", "yes"}}))) << "once";
+    // What is added by the way: the promise of a number, that number, and the number of a work.
+    permit("propose", {}, {{"body", {{"what", "x"}, {"draw", {{"from", {other}}, {"one_in", 2}}}}}});
+    expect(refused(one("propose", {}, {{"what", "x"}, {"draw", {{"from", {third}}, {"one_in", 2}, {"of", file}}}})) && eq(s.signs(one("propose", {}, {{"what", "x"}, {"draw", {{"from", {other}}, {"one_in", 2}, {"of", file}}}})), ""));
+    permit("work", {}, {{"body", {{"what", "x"}, {"environment", nullptr}, {"hidden", false}, {"agent", "dev"}}}});
+    expect(eq(s.signs(one("work", {}, {{"what", "x"}, {"environment", nullptr}, {"n", 3}})), ""));
+    // One that is not public says no more than that there is one.
+    permit("work", {}, {{"body", {{"what", "x"}}}, {"hidden", true}});
+    expect(refused(one("work", {}, {{"what", "x"}, {"n", 4}})) && refused(one("work", {}, {{"n", 4}, {"private", true}, {"of", file}, {"what", "x"}})) && eq(s.signs(one("work", {}, {{"n", 4}, {"private", true}, {"of", file}})), ""));
+    // To whom a step goes is said by the matter; those who came too late are told with the one that is accepted, and nobody else is told anything.
+    permit("close", matter, {{"to", {other}}, {"body", {{"outcome", "accepted"}}}});
+    expect(refused(one("close", {third}, {{"outcome", "failed"}, {"why", "taken"}}, matter)) && eq(s.signs(one("close", {other}, {{"outcome", "accepted"}, {"nonce", file}}, matter)), ""));
+    expect(eq(s.signs(one("close", {third}, {{"outcome", "failed"}, {"why", "taken"}}, matter)), "") && refused(one("close", {third}, {{"outcome", "accepted"}}, matter)));
+    // Nothing is signed that is for later, or that proves who a node is for longer than a day.
+    auto ahead = one("path", {}, oself::Json::object());
+    ahead.from = node, ahead.when = now() + 3'600'000, ahead.until = ahead.when + 60'000;
+    expect(s.signs(ahead).contains("not of now"));
+    ahead.when = now(), ahead.until = now() + 2 * 86'400'000;
+    expect(s.signs(ahead).contains("nobody"));
 }};
 
 UTest Subjects__ACardIsAnotherWhenWhatItSaysIs{"Subjects.ACardIsAnotherWhenWhatItSaysIs", tag{"agents"}, clause{"RUN-NETWORK"}, [] {

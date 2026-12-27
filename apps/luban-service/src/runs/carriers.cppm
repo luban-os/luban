@@ -175,9 +175,6 @@ std::expected<void, Problems> Carriers::start(RunId id, std::uint64_t term, Term
     const std::vector<std::string> supervisor {"__supervise", std::to_string(id), std::to_string(term)};
     std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
     if (detached) {
-        // One that was called off had this name, and its terminal is there for a moment more.
-        const auto offered = [&](std::string name) { return board_.node->resolve(std::move(name), {}, 1s).transform([](const auto& all) { return !all.empty(); }).value_or(false); };
-        until(kGone, [&] { return !offered(terminal_of(id, term)) && !offered(terminal_of(id, term) + "/control"); });
         started = start_on_a_terminal(board_.home, terminal_of(id, term), size, command_of(Part::luban, supervisor));
         const std::scoped_lock held{board_.lock};
         const auto* r = board_.table.find(id);
@@ -225,7 +222,7 @@ std::expected<void, Problems> Carriers::wake(RunId id, std::vector<std::string> 
         if (variables.empty()) variables = os::env::variables();
         board_.change(id, [&](Record& r) {
             r.happen(Happened::woken);
-            ++r.term;
+            r.term = r.given = r.coming();
             if (r.saved.empty()) r.arguments = !arguments.empty() ? std::move(arguments) : r.again;
         });
         term    = r->term;
@@ -357,14 +354,14 @@ std::expected<void, Problems> Carriers::sleep(RunId id) {
     const auto how = how_it_goes_on(*r);
     if (!how) return std::unexpected(how.error());
     if (how->itself)
-        if (auto saved = save(id, *how->itself, r->term + 1); !saved) return saved;
+        if (auto saved = save(id, *how->itself, r->coming()); !saved) return saved;
     {
         const std::scoped_lock held{board_.lock};
         const auto* is = board_.table.find(id);
         if (!is || is->state != State::running || is->term != r->term) return refused(of(id), "was stopped meanwhile");
         board_.change(id, [&](Record& r) {
             r.lies_down = true;
-            if (how->itself) r.saved = saved_for(r.term + 1);
+            if (how->itself) r.saved = saved_for(r.coming());
         });
     }
     if (auto left = leaves(id, r->term, !how->itself); !left) {
@@ -483,13 +480,13 @@ std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector
     const auto how = r ? how_it_goes_on(*r) : std::unexpected(Problems{{of(id), "is not there", {}}});
     if (!how) return std::unexpected(how.error());
     if (!how->itself) return refused(of(id), "does not go on by itself any more");
-    const auto next = r->term + 1;
+    const auto next = r->coming();
     if (auto saved = save(id, *how->itself, next); !saved) return saved;
     {
         const std::scoped_lock held{board_.lock};
         const auto* is = board_.table.find(id);
         if (!is || is->state != State::running || is->term != r->term) return refused(of(id), "was stopped meanwhile");
-        board_.change(id, [&](Record& r) { r.next = next, r.saved = saved_for(next); });
+        board_.change(id, [&](Record& r) { r.next = r.given = next, r.saved = saved_for(next); });
         auto& h = board_.held[id].next = std::make_shared<Held>();
         h->anew();
         h->variables = variables.empty() ? os::env::variables() : variables;

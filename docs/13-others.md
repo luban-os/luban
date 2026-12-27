@@ -62,7 +62,7 @@ is worth. Whoever asks for something may have one drawn who does it again: `luba
 **Beside the work.** `luban work place` writes into `wipublic/` of the project what one did in public, what others found of it, one's
 open tasks and the card by which one is written to. Commit it with the work. Whoever has the project finds all of it there, by `luban
 task` and `luban work <name>` in its directory: two who never heard of each other meet by what they work on, and need no list of
-anybody's. To hear of open tasks beyond that, say so to somebody: `luban matter say ada --hears code.fix`.
+anybody's. To hear of open tasks beyond that, say so to somebody, for as long as `--days` says: `luban matter say ada --hears code.fix`.
 
 ## What came from outside
 
@@ -108,8 +108,13 @@ luban at study run --detach -- make test              # it goes on when you are 
 ./dev` over there takes both up: it is the one others know, there and no more here. Without `--with-key` it has all it knows, and
 speaks for nobody. Remove it here once it is there (`luban agent rm dev`).
 
-What strangers write is read by one program. It has one directory and no key, reaches nothing else of this computer where the system
-can hold it so (Linux; `luban node` says where it is not), and has only that signed which somebody here asked to have said.
+What strangers write, in a letter or beside a work, is read by one program. It has one directory and no key, and finds no other file
+of yours where the system can hold it so (Linux; `luban node` says where it is not). It has signed what somebody here asked to have
+said, word for word and once. It goes to other nodes, so it has this computer's network: a service here that answers without asking who
+comes is as open to it as to any program of yours.
+
+Whoever writes much has a share, and no more: of what is kept of open tasks, of proposals nobody here answered, of cards nobody here
+asked for. The share is that of the node it came by, so a thousand names made in a minute have the share of one.
 
 ## Names and keys
 

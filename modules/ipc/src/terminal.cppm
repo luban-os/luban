@@ -24,9 +24,10 @@ std::string no_terminals();
 // The program that is returned ends when `command` has, with its status.
 std::expected<mcpplibs::os::process::process, std::string>
 start_on_a_terminal(const Home& home, const std::string& at, TerminalSize size, const std::vector<std::string>& command);
-// The same on another bus, by the directory of its name; where `command` works, and what its variables are beside those of this program.
+// The same on another bus, by the name of its stream; where `command` works, and what its variables are beside those of this program.
 struct Elsewhere {
-    std::filesystem::path                                          bus, work;
+    std::string                                                     bus;
+    std::filesystem::path                                           work;
     std::vector<std::pair<std::string, std::optional<std::string>>> variables;
 };
 std::expected<mcpplibs::os::process::process, std::string>
@@ -75,7 +76,7 @@ std::string no_terminals() { return !maker().empty() ? "" : std::format("{} is n
 
 std::expected<os::process::process, std::string>
 start_on_a_terminal(const Home& home, const std::string& at, TerminalSize size, const std::vector<std::string>& command) {
-    return start_on_a_terminal(Elsewhere{.bus = home.bus(), .work = home.root, .variables = {}}, at, size, command);
+    return start_on_a_terminal(Elsewhere{.bus = stream_in(home.bus()).where, .work = home.root, .variables = {}}, at, size, command);
 }
 
 std::expected<os::process::process, std::string>
@@ -83,7 +84,7 @@ start_on_a_terminal(const Elsewhere& there, const std::string& at, TerminalSize 
     const auto program = maker();
     if (program.empty()) return std::unexpected(no_terminals());
     os::process::spawn_options how {.program = program,
-                                    .args    = {"--bus", stream_in(there.bus).where, "--as", at, "--size",
+                                    .args    = {"--bus", there.bus, "--as", at, "--size",
                                                 std::format("{}x{}", size.columns, size.rows), "--"}};
     how.args.append_range(command);
     how.cwd      = there.work;

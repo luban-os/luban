@@ -29,6 +29,9 @@ private:
     bool                    said_ { false };
 };
 
+// For so long, or until it is asked to stop: whoever ends is not waited for by whoever asks for the next one.
+void rest(std::stop_token stop, std::chrono::milliseconds most);
+
 struct Serves {
     std::string_view name;
     std::expected<void, std::string> (*serve)(const Home& home, Over& over);    // else why it cannot
@@ -47,6 +50,13 @@ import openkal.stream;
 import openkal.types;
 
 namespace luban {
+
+void rest(std::stop_token stop, std::chrono::milliseconds most) {
+    std::mutex                  none;
+    std::condition_variable_any ends;
+    std::unique_lock            held{none};
+    ends.wait_for(held, stop, most, [] { return false; });
+}
 
 int serve_one_of(std::span<const Serves> all) {
     const auto words = mcpplibs::os::env::arguments();
