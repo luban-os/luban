@@ -403,7 +403,7 @@ void Carriers::sleeps(RunId id) {
     }
     board_.note(luban::journal::Kind::Lifecycle, "sleeps", *r, {{"term", term}});
     needs_.later([this, id, term, terminal = r->terminal] {
-        if (terminal) static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, terminal_of(id, term), kLast))));
+        if (terminal) static_cast<void>(write_passing(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, terminal_of(id, term), kLast))));
         const auto r = find(id);
         if (r && r->state == State::asleep) needs_.close(id);
     });
@@ -529,7 +529,7 @@ void Carriers::takes_its_place(RunId id) {
     auto& h    = board_.held[id];
     auto  next = std::exchange(h.next, nullptr);
     const auto* r = board_.table.find(id);
-    if (r->terminal) needs_.later([this, id, term = r->term] { static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, terminal_of(id, term), kLast)))); });
+    if (r->terminal) needs_.later([this, id, term = r->term] { static_cast<void>(write_passing(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, terminal_of(id, term), kLast)))); });
     board_.change(id, [&](Record& r) {
         r.before_this = r.carried(now());
         r.term        = std::exchange(r.next, 0);

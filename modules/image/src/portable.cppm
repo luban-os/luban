@@ -153,7 +153,7 @@ std::expected<void, std::string> forget_registrations(const fs::path& payloads) 
             if (fs::symlink_status(file, gone).type() != fs::file_type::regular) continue;
             auto json = json_in(file);
             if (json.erase("registered") == 0) continue;
-            if (auto done = write_file(file, json.dump(2) + "\n", true); !done) return done;
+            if (auto done = write_file(file, json.dump(2) + "\n"); !done) return done;
         }
     return {};
 }

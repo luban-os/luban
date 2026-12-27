@@ -373,6 +373,46 @@ UTest Network__OneNodeIsUsedFromAnother{"Network.OneNodeIsUsedFromAnother", clau
     expect(eq(mine.there({"stop", "--all", "--now"}).status, 0) && comes_to_stay(stays));
 }};
 
+// An agent of the laptop's goes on at the computer at home when its owner says so there; and the one here is none any more. With a lease, and
+// with power that is cut, it is in the scenes (tests/nets/scenes).
+UTest Network__AnAgentGoesOnAtItsStandby{"Network.AnAgentGoesOnAtItsStandby", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-STANDBY"}, [] {
+    const OfOneOwner mine;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    const auto counts_ = agent("count", {(mine.lap.here / "counter").string()});
+    Words      sets {"agent", "new", "dev", "--purpose", "counts", "--standby", "study", "--"};
+    sets.append_range(counts_);
+    expect(fatal(eq(mine.lap(sets).status, 0))) << mine.lap.how_it_stands();
+    const auto name = told(mine.lap, {"agent", "keys", "dev"})["name"].get<std::string>();
+    const auto how  = [&] { return mine.lap({"show", "agent/dev"}).out; };
+    expect(fatal(eventually([&] { return how().contains("sent there as it was"); }, 60s))) << how() << mine.lap.how_it_stands() << mine.study.how_it_stands();
+    const auto could = told(mine.study, {"agent", "takeover"});
+    expect(eq(could.size(), 1u) && could[0]["name"] == "dev" && !mine.study({"agent"}).out.contains("counts")) << could.dump() << "it is kept there, and is no agent of it";
+    expect(ne(mine.lap({"agent", "rekey", "dev"}).status, 0)) << "its next key is not here any more";
+    // What it learns goes there.
+    expect(eq(does(mine.lap, "dev", {{"remember", "the third door is the right one", "--about", "doors"}}).status, 0));
+    const auto book = mine.study.home.standby() / "dev" / "self" / "memory.json";
+    expect(eventually([&] { return std::filesystem::exists(book) && read(book).contains("third door"); }, 60s)) << how();
+
+    // One that is said to have none has its key again, and nothing is left there.
+    expect(eq(mine.lap({"agent", "set", "dev", "--standby", "none"}).status, 0));
+    expect(eventually([&] { return told(mine.study, {"agent", "takeover"}).empty(); }, 60s)) << how();
+    expect(eventually([&] { return mine.lap({"agent", "rekey", "dev"}).status == 0; }, 30s)) << how();
+    expect(eq(mine.lap({"agent", "set", "dev", "--standby", "study"}).status, 0));
+    expect(fatal(eventually([&] { return told(mine.study, {"agent", "takeover"}).size() == 1; }, 60s))) << how();
+
+    const auto over = mine.study({"agent", "takeover", "dev"});
+    expect(fatal(eq(over.status, 0))) << over.out << over.err << mine.study.how_it_stands();
+    const auto keys = told(mine.study, {"agent", "keys", "dev"});
+    expect(eq(keys["name"], name) && eq(std::ranges::count(keys["keys"].get<std::string>(), '\n'), 6)) << keys.dump();
+    expect(does(mine.study, "dev", {{"recall", "doors"}}).out.contains("third door"));
+    expect(told(mine.study, {"agent", "takeover"}).empty() && ne(mine.study({"agent", "takeover", "dev"}).status, 0));
+    // Something here is another now: it is sent, and the answer is that it goes on there.
+    expect(eq(mine.lap({"agent", "set", "dev", "--purpose", "counts more"}).status, 0));
+    expect(eventually([&] { return mine.lap({"agent"}).out.contains("goes on at study"); }, 60s)) << how();
+    const auto no = does(mine.lap, "dev", {{"me"}});
+    expect(ne(no.status, 0) && no.err.contains("goes on at study")) << no.out << no.err;
+}};
+
 UTest Network__OneNodeIsUsedAtItsTerminal{"Network.OneNodeIsUsedAtItsTerminal", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {
     const OfOneOwner mine;
     expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));

@@ -229,9 +229,11 @@ std::expected<void, Problems> give_luban(const Kit& of, const fs::path& to) {
     for (const std::string_view name : {"okrun", "luban"})
         if (auto given = give(of.loader, name, true); !given) return given;
     const auto record = std::format("image {}\n", fs::path{file_of(Part::luban)}.filename().string());
-    if (const auto written = write_file(to / "luban.okrun", record); !written) return refused((to / "luban.okrun").string(), written.error());
+    if (const auto written = write_passing(to / "luban.okrun", record); !written) return refused((to / "luban.okrun").string(), written.error());
     return {};
 }
+
+constexpr std::chrono::seconds kLetsGo {3};    // for a disk to be let go of
 
 // The file of an environment's disk, made from the one that has nothing in it where there is none yet; and that no other machine
 // has it.
@@ -246,14 +248,17 @@ std::expected<Disk, Problems> disk_of(const Home& home, const Record& record, co
     std::error_code why;
     fs::create_directories(home.disks(), why);
     Disk out;
-    auto lock = os::fs::lock::acquire(home.disks() / (name + ".lock"), os::fs::lock::kind::exclusive, false);
+    // The machine that had it has ended a moment before its program lets go of it.
+    const auto until = std::chrono::steady_clock::now() + kLetsGo;
+    auto       lock  = os::fs::lock::acquire(home.disks() / (name + ".lock"), os::fs::lock::kind::exclusive, false);
+    for (; !lock && std::chrono::steady_clock::now() < until; lock = os::fs::lock::acquire(home.disks() / (name + ".lock"), os::fs::lock::kind::exclusive, false)) std::this_thread::sleep_for(std::chrono::milliseconds{20});
     if (!lock) return refused(what, std::string{kDiskTaken}, "luban ps");
     out.only = std::move(*lock);
     if (!fs::exists(file, why)) {
         if (auto can = can_begin(of); !can) return std::unexpected(std::move(can.error()));
         const auto empty = read_file(fs::path{of.begins} / kBeginsDisk);
         if (!empty || !*empty) return refused(what, std::format("cannot be made: {}", empty ? "there is none to begin with" : empty.error()));
-        if (const auto made = write_file(file, **empty, true); !made) return refused(what, std::format("cannot be made: {}", made.error()));
+        if (const auto made = write_file(file, **empty); !made) return refused(what, std::format("cannot be made: {}", made.error()));
     }
     if (const auto space = fs::space(home.disks(), why); !why && space.available < kLittleRoom)
         notes.push_back({what, std::format("grows with what is written in it, and {} MB are free where it is: {}", space.available >> 20, plain(home.disks().string())), {}});
@@ -277,7 +282,7 @@ std::expected<void, Problems> write_initial(const std::string& loader, const fs:
     const luban::mvm::InitialFile init[] {{"init", std::as_bytes(std::span{bytes}), true}};
     const auto made = luban::mvm::initial_archive(init);
     if (!made) return refused(archive.string(), made.error());
-    if (const auto written = write_file(archive, {reinterpret_cast<const char*>(made->data()), made->size()}); !written)
+    if (const auto written = write_passing(archive, {reinterpret_cast<const char*>(made->data()), made->size()}); !written)
         return refused(archive.string(), written.error());
     return {};
 }
@@ -762,7 +767,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     if (why) return refused(first.string(), "cannot be made");
     const auto text = first_of(record, home, *shared, record.root ? "0:0" : owner, cache_there);
     if (!text) return std::unexpected(text.error());
-    if (const auto written = write_file(first / "first", *text); !written) return refused(first.string(), written.error());
+    if (const auto written = write_passing(first / "first", *text); !written) return refused(first.string(), written.error());
     if (!put(of.image, first / kInit, false)) return refused(of.image, "cannot be given to the machine");
     if (!of.terminal.empty() && !put(of.terminal, first / kWithinTerminal, true)) return refused(of.terminal, "cannot be given to the machine");
     if (record.disk)

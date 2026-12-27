@@ -552,7 +552,7 @@ void Systems::sweep() const {
         const auto brought = words(json_in(marker), "brought");
         if (brought.empty() || !not_finished(home_.systems(), name)) continue;
         take_back(brought);
-        static_cast<void>(write_file(marker, "{}", true));
+        static_cast<void>(write_file(marker, "{}"));
     }
 }
 
@@ -569,7 +569,7 @@ std::expected<Standing, Problems> Systems::make(const Plan& plan, const std::opt
     // What an import that was not finished brought is taken back before anything is made, which would find it there.
     sweep();
     const auto were = left_over(plan.name);
-    if (const auto said = write_file(marker, "{}", true); !said) return no(marker.string(), said.error());
+    if (const auto said = write_file(marker, "{}"); !said) return no(marker.string(), said.error());
     tell(Progress::Kind::step, std::format("making {} ({})", plan.name, plan.lineage.title()));
     std::vector<std::string> words {"new", plan.name, "--from", plan.from, "--rootfs", "--owner", std::string{kOwner}, "--domain", std::string{kDomain}};
     if (!carried.empty()) words.append_range(std::vector<std::string>{"--offline-from", carried});
@@ -577,7 +577,7 @@ std::expected<Standing, Problems> Systems::make(const Plan& plan, const std::opt
     std::vector<std::string> brought;
     if (done && !carried.empty()) {
         brought = brought_by(carried);
-        if (const auto said = write_file(marker, Json{{"brought", brought}}.dump(), true); !said) done = no(marker.string(), said.error());
+        if (const auto said = write_file(marker, Json{{"brought", brought}}.dump()); !said) done = no(marker.string(), said.error());
     }
     if (done) done = xlings_.subos(words, false, tell_).transform([](const Heard&) {});
     if (done) done = complete(plan, account, tried, then);

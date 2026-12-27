@@ -482,7 +482,7 @@ void Nodes::write_out() const {
     for (const auto& one : out_) all.push_back({{"to", one.to}, {"from", one.from}, {"text", one.text}, {"letter", one.letter}, {"until", one.until}});
     std::error_code ignored;
     std::filesystem::create_directories(home_.node(), ignored);
-    static_cast<void>(write_file(home_.node() / "out.json", all.dump(-1, ' ', false, Json::error_handler_t::replace), true));
+    static_cast<void>(write_file(home_.node() / "out.json", all.dump(-1, ' ', false, Json::error_handler_t::replace)));
 }
 
 // A letter for each that is in none yet, by the newest card there is of whom it is to.
@@ -606,7 +606,7 @@ void Nodes::keep_unjoined(const std::string& cards, const Statement& said) {
         const auto      in = home_.node() / kUnjoined;
         std::error_code none;
         std::filesystem::create_directories(in, none);
-        static_cast<void>(write_file(in / said.from, c.text() + said.text(), true));
+        static_cast<void>(write_file(in / said.from, c.text() + said.text()));
         std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> all;
         for (const auto& one : std::filesystem::directory_iterator{in, none}) all.emplace_back(one.last_write_time(none), one.path());
         std::ranges::sort(all);
@@ -629,7 +629,7 @@ void Nodes::tell_domain() {
     for (const auto& node : is.nodes)
         if (node != is.node) keep_out({node, is.owner, is.said, {}, now() + kGoesFor});
     told_ = is.n;
-    static_cast<void>(write_file(home_.node() / "told", std::to_string(told_)));
+    static_cast<void>(write_passing(home_.node() / "told", std::to_string(told_)));
     send_out();
 }
 
@@ -742,7 +742,7 @@ Answer Nodes::say(const Json& with) {
     if (!number.empty()) {
         std::error_code ignored;
         std::filesystem::create_directories(home_.node() / kDraws, ignored);
-        if (const auto wrote = write_file(home_.node() / kDraws / made->digest, number, true); !wrote) return no("the number that names who does it again", std::format("was not kept: {}", wrote.error()));
+        if (const auto wrote = write_file(home_.node() / kDraws / made->digest, number); !wrote) return no("the number that names who does it again", std::format("was not kept: {}", wrote.error()));
     }
     return Json{{"digest", made->digest}, {"in", made->in.empty() ? made->digest : made->in}};
 }

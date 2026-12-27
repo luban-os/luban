@@ -8,6 +8,7 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'    # a path in a machine is no
 outer=($LUBAN) LUBAN=luban
 outside() { LUBAN_HOME="$NETS_ROOT/luban" "${outer[@]}" "$@"; }
 there() { echo /given/work; }
+home_at() { at "$1" sh -c "echo \$HOME/.luban"; }
 
 # The environment of a computer: `<name> <link or nothing> <more of it>`.
 computer() { printf '[has]\nkernel = "linux"\ndisk = true\n%s\n[bounds]\nmemory = "768M"\nprocessors = 2\n' "$2" > "$NETS_ROOT/luban/environments/$1.toml"; }

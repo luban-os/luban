@@ -246,7 +246,7 @@ luban services start               # those that are there without being asked fo
 
 Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `links.toml`, `programs/`, `runners/`, `agents/`, `may.toml`,
 `secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
-made from; `keys/` and `node/`, who speaks for this system and what was agreed on ([13](13-others.md)); `secrets.key`, what marks
+made from; `keys/` and `node/`, who speaks for this system and what was agreed on ([13](13-others.md)); `standby/`, agents of your other nodes that can go on here; `secrets.key`, what marks
 are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
 such rights; what is kept of a project goes once that is gone. The files of its last branch stay there too, so that the next one is
 made of what changed since: of a project nobody used for a week they go, and before that where all of them take more than 10 GB or

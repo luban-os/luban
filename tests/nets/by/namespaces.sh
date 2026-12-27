@@ -36,7 +36,9 @@ node() {
     for _ in $(seq 100); do pids[$n]=$(inner $u); [ "${pids[$n]}" != "$u" ] && [ "$(cat "/proc/${pids[$n]}/comm" 2> /dev/null)" = sleep ] && break; sleep 0.02; done
     if [ -f "$NETS_ROOT/hosts" ]; then nsenter -t "${pids[$n]}" -m mount --bind "$NETS_ROOT/hosts" /etc/hosts; fi
     where[$n]=$to; [ "$to" = nowhere ] || cable "$n" "$to"
-    if [ "$again" ]; then l "$n" services start; fi    # as a person has it done at each start (docs/13-others.md)
+    # As a person has it done at each start (docs/13-others.md). By the number of its start luban knows that nothing of before is there; here
+    # that number is the same one, and it is told.
+    if [ "$again" ]; then for _ in $(seq 40); do l "$n" stop --all --now > /dev/null 2>&1 && break; sleep 0.2; done; l "$n" services start; fi
 }
 off() { kill -9 "${pids[$1]}"; unplug "$1"; true; }
 unplug() { local n=$1 r=${router[${where[$1]}]:-}; if [ "$r" ]; then nsenter -t "$r" -n ip link del "$n-r"; else ip link del "$n-r"; fi 2> /dev/null; }
@@ -50,3 +52,4 @@ wakes() { [ "${2:-}" ] && where[$1]=$2; cable "$1" "${where[$1]}"; at "$1" bash 
 named() { echo "203.0.113.$((last + 1)) $1" >> "$NETS_ROOT/hosts"; }    # for every node that is switched on from then on
 renumbered() { host[$1]=77; }
 there() { echo "$NETS_ROOT/$1/work"; }
+home_at() { echo "$NETS_ROOT/$1/home"; }

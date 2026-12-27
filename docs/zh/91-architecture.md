@@ -2,7 +2,7 @@
 
 [English](../91-architecture.md) | **简体中文**
 
-给开发者：Luban 是怎样组成的。它是四个程序加十三个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
+给开发者：Luban 是怎样组成的。它是四个程序加十四个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
 一次**运行**，即某个程序在某个环境里为某人工作；有一处知道所有的运行，并决定谁可以做什么。
 
 ## 问题
@@ -31,7 +31,7 @@
                                                       nodes、plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision           做事
-              secrets  ipc
+              secrets  ipc  standby
               environment  authority  run  runner  home                         数据和规则
  ─────────────────────────────────────────────────────────────────────────────────────────────
  接入         subos    xfs    mvm 加 ohal 的设备    agentsys    osal    oself、oanet、oferry
@@ -50,6 +50,7 @@
 | `environment` | 一次运行应当得到什么环境：由要求的、定义的和已知的得出 |
 | `ipc` | 程序之间怎样通信：问题、随问题传递的句柄、流、终端 |
 | `secrets` | 从文字里取出密钥和密码，再放回去 |
+| `standby` | 主人的另一个节点可以接着运行的 agent |
 | `provision` | 把环境变成运行真正得到的：目录、网络、变量 |
 | `machine` | 在自己的机器里的运行 |
 | `supervisor` | 从开始到结束守护一次运行 |
@@ -86,7 +87,7 @@
 | `windows` | `windows/` | 在内存里有窗口的那些运行的窗口，以及为程序选择的文件（[93](93-desktop-pick.md)） | 有程序用到时 |
 | `nodes` | `nodes/` | 这个节点与别的节点：agent 的约定（oanet），去往别的节点的信和通路（oferry） | 与别人来往时一直在；否则最后一个问题之后 5 秒 |
 | `plugins` | `plugins/` | 判据的结论 | 最后一个问题之后 30 秒 |
-| `agents` | `agents/` | agent 是谁、它们的自我、告诉它们什么、它们的 owner 应该知道什么 | 有常驻的 agent 时；否则最后一个问题之后 5 秒 |
+| `agents` | `agents/` | agent 是谁、它们的自我、告诉它们什么、它们的 owner 应该知道什么 | 有常驻的或有备用节点的 agent 时；否则最后一个问题之后 5 秒 |
 
 `luban-init` 启动它们，重启失败的，并持有它们的输入：输入关闭时服务就结束，所以没有服务比它活得久。总线连续 15 秒不回答时会被结束，由新的总线接替。任何一个服务都可以在任何时刻结束：
 每个问题都可以重问，事后需要知道的都在磁盘上，守护者会把自己持有的告诉下一个管理者。服务在做什么，由它在总线上回答
@@ -181,7 +182,7 @@ owner、节点和 agent 的密钥归运行管理（`luban.service.runs.keys`）�
 - `tests/ledgers/requirements.txt`：按名字列出的条款；用例用 `clause{"RUN-…"}` 写明它回答哪一条，没有用例的条款通不过检查。
 - `apps/luban/tests/e2e`：在 Linux、macOS 和 Windows 上真正运行 luban；`tests/e2e`：检查安装后的包。
 - `tests/nets`：每个系统各有自己的网络、地址、进程和家目录。一个场景用几个词（`words.sh`）写明谁在哪里、做什么、应当看到什么；网络是怎样来的
-  是另一个文件（`by/`）：Linux 的命名空间，每座房子一个转换地址的路由器，全部场景约二十秒；或者 luban 自己的 link，每个系统是 luban 启动的一个有磁盘的
+  是另一个文件（`by/`）：Linux 的命名空间，每座房子一个转换地址的路由器，全部场景约两分钟，等租约到期就要这么久；或者 luban 自己的 link，每个系统是 luban 启动的一个有磁盘的
   Linux，断电就是真的断电：`tests/nets/nets.sh --by links`。
 
 ## 限度

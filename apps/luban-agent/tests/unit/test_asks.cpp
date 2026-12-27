@@ -10,5 +10,6 @@ using namespace luban;
 UTest Agents__WhatIsHandedOnIsWhatTheyAnswer{"Agents.WhatIsHandedOnIsWhatTheyAnswer", tag{"run"}, clause{"RUN-AGENTS"}, [] {
     for (const auto word : luban::agentsys::Agents::asks()) expect(ask_of(word) && eq(ask_of(word)->service, "agents")) << word;
     for (const auto& one : asks())
-        if (one.service == "agents") expect(std::ranges::contains(luban::agentsys::Agents::asks(), one.asked)) << one.asked;
+        // What nodes say to each other of an agent the service answers itself.
+        if (one.service == "agents" && one.asked != "standby") expect(std::ranges::contains(luban::agentsys::Agents::asks(), one.asked)) << one.asked;
 }};

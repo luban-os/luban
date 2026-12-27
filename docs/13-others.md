@@ -122,6 +122,33 @@ set <node>` for each of the two.
 ./dev` over there takes both up: it is the one others know, there and no more here. Without `--with-key` it has all it knows, and
 speaks for nobody. Remove it here once it is there (`luban agent rm dev`).
 
+### An agent whose computer is lost
+
+Another node of yours can be the **standby** of an agent. It has to let you do there what you may (`luban node set --lets domain`, said
+at that node).
+
+```bash
+luban agent set dev --standby study                # after each step what dev is goes there: its self, and the last its program wrote down
+luban at study agent takeover                      # what could go on there
+luban at study agent takeover dev                  # this computer is lost: dev goes on there
+luban agent set dev --standby study --lease 10m    # and by itself, where the two do not reach each other for that long
+```
+
+The first time, its next key goes with it, and is nowhere else from then on. Whoever goes on with the agent takes that key up, and by it
+others know the one that holds: what the one before it signs is taken by nobody. The first computer is told when it is there again, and
+the agent does nothing there any more; what it did there after it was last sent stays there. To have it back, make that node its standby
+and say `luban agent takeover dev` there.
+
+With a lease nobody has to say anything, and the two are not at work at once. Where the standby was not reached for the time of the
+lease the agent is held still here; it goes on over there half as long again after it was last heard of, and a minute later at least. Is
+the standby reached before that, it goes on here where it was held. So a lease has a price: while the standby is away the agent does nothing
+after that time. `luban agent takeover dev` at the node it is at lets it go on alone. A computer that slept for longer holds its agent still
+within about a second of waking, and what the agent signs in that second is taken by nobody.
+
+What goes over is what `luban agent export` gives, and the last eight sessions in the home of the agent; not its working directory, nor what
+its program keeps elsewhere. It is sent when something changed, every half a minute at most while it is at work. What it did in between
+is lost with the computer.
+
 What strangers write, in a letter or beside a work, is read by one program. It has one directory and no key, and finds no other file
 of yours where the system can hold it so (Linux; `luban node` says where it is not). It has signed what somebody here asked to have
 said, word for word and once. It goes to other nodes, so it has this computer's network: a service here that answers without asking who

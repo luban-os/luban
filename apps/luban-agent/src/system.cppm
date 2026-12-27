@@ -14,6 +14,11 @@ namespace agents = luban::agentsys;
 class Agents_system final : public agents::System {
 public:
     Agents_system(Home home, std::shared_ptr<xbus::Node> node) : home_(std::move(home)), node_(std::move(node)) {}
+    // Who says that an agent is not to act here (luban.agent.standbys): before anything else is asked.
+    void keeps_back(std::function<std::string(std::string_view agent)> says) { says_ = std::move(says); }
+
+    // One question to the manager, as any program asks it, or in the place of a run.
+    agents::Answer       ask(std::string_view asked, agents::Json with, agents::As as = {}) const;
 
     agents::Result<void> judge(const agents::Asker& who, const agents::Would& would) override;
     bool                 sees(const agents::Asker& who, std::string_view place) override;
@@ -24,6 +29,7 @@ public:
     agents::Result<agents::RunId>     start(const agents::Start& start) override;
     agents::Result<void>              sleep(agents::RunId run) override;
     agents::Result<void>              wake(agents::RunId run, const agents::Start& as) override;
+    std::string                       kept_back(std::string_view agent) override { return says_ ? says_(agent) : std::string{}; }
     bool                              attended(agents::RunId run) override;
     std::shared_ptr<agents::Terminal> terminal(agents::RunId run) override;
     agents::Result<agents::RunId>     run_skill(const std::filesystem::path& program, const std::filesystem::path& work, agents::As as) override;
@@ -44,11 +50,11 @@ public:
     std::optional<luban::oself::Statement> sign(std::string_view subject, luban::oself::Statement what) override;
 
 private:
-    agents::Answer ask(std::string_view asked, agents::Json with, agents::As as = {}) const;
-    void           carried(const agents::Json& record);    // by which of its terms a run is reached
+    void carried(const agents::Json& record);    // by which of its terms a run is reached
 
     Home                        home_;
     std::shared_ptr<xbus::Node> node_;
+    std::function<std::string(std::string_view)> says_;
     std::mutex                             lock_;
     std::map<agents::RunId, std::uint64_t> terms_;    // of the runs that were told of last
     std::map<agents::RunId, agents::Run>   runs_;     // every one, as it was at the mark

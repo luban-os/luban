@@ -133,7 +133,7 @@ struct Subjects::Impl {
         const auto line = keys.begin(is, {});
         if (!line) return std::unexpected(line.error());
         const auto name = KeyLine::read(*line)->name();
-        if (const auto wrote = write_file(file, name, true); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
+        if (const auto wrote = write_file(file, name); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
         noted("a subject was made", name);
         return name;
     }
@@ -215,7 +215,7 @@ struct Subjects::Impl {
             return is ? is->signature : std::string{};
         }});
         if (!made) return std::unexpected(why.empty() ? Problems{{short_of(name), "cannot sign its card", {}}} : std::move(why));
-        if (const auto wrote = write_file(file, made->text(), true); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
+        if (const auto wrote = write_file(file, made->text()); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
         return made->text();
     }
 
@@ -360,7 +360,7 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         }
         const auto reads = read_node_settings(anew);
         if (!reads) return std::unexpected(reads.error());
-        if (const auto wrote = write_file(file, anew, true); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
+        if (const auto wrote = write_file(file, anew); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
         return Json{{"settings", reads->print}};
     }
     if (asked == "node-domain") {
@@ -384,7 +384,7 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         if (cards.empty() || cards.front().keys.subject() != openself::Subject::person) return no("what was given", "is no card of an owner", "luban node card --owner, at a node of theirs");
         if (cards.front().name() == *owner) return Json{{"owner", *owner}};
         if (const auto known = domain(); known && known->nodes.size() > 1) return no("this node", "is of an owner with other nodes already", "take it out there first: luban node rm");
-        if (const auto wrote = write_file(home.keys() / kOwner, cards.front().name(), true); !wrote) return no("this node", std::format("cannot be given to them: {}", wrote.error()));
+        if (const auto wrote = write_file(home.keys() / kOwner, cards.front().name()); !wrote) return no("this node", std::format("cannot be given to them: {}", wrote.error()));
         std::error_code none;
         std::filesystem::remove(home.keys() / kDomain, none);
         noted("this node is another owner's", cards.front().name());

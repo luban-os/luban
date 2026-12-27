@@ -154,7 +154,7 @@ struct Keys::Impl {
         std::error_code ec;
         fs::create_directories(root, ec);
         if (ec) return no(root.string(), std::format("cannot be made: {}", ec.message()));
-        if (const auto done = write_file(to, text, true); !done) return no(to.string(), std::format("cannot be written: {}", done.error()));
+        if (const auto done = write_file(to, text); !done) return no(to.string(), std::format("cannot be written: {}", done.error()));
         return {};
     }
 

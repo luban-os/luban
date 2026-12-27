@@ -74,7 +74,7 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     // It is there with the others while it has to do with others.
     const auto stays = home.stays("nodes");
     std::error_code ignored;
-    if (settings->on) static_cast<void>(write_file(stays, ""));
+    if (settings->on) static_cast<void>(write_passing(stays, ""));
     else std::filesystem::remove(stays, ignored);
     // Other settings are for another program, which luban-init starts.
     std::jthread looks {[&](std::stop_token stop) {

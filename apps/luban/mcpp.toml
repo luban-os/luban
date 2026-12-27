@@ -23,6 +23,7 @@ luban.supervisor           = { path = "../../modules/supervisor" }
 luban.changes              = { path = "../../modules/changes" }
 luban.systems              = { path = "../../modules/systems" }
 luban.image                = { path = "../../modules/image" }
+luban.standby              = { path = "../../modules/standby" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true

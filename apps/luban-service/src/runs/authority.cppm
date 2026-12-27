@@ -172,7 +172,7 @@ std::expected<void, Problems> Authority::keep(Book book) {
     std::erase_if(book.all, [&](const Question& q) { return !open(q) && closed > static_cast<std::ptrdiff_t>(kClosed) && closed-- > 0; });
     Json out {{"next", book.next}, {"questions", Json::array()}, {"written", book.written}};
     for (const auto& q : book.all) out["questions"].push_back(to_json(q));
-    if (const auto kept = write_file(file_, out.dump(1, ' ', false, Json::error_handler_t::replace), true); !kept) {
+    if (const auto kept = write_file(file_, out.dump(1, ' ', false, Json::error_handler_t::replace)); !kept) {
         luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "what was let is not written"}, {"why", kept.error()}}});
         return refused(file_.string(), std::format("cannot be written, and nothing is done: {}", kept.error()));
     }

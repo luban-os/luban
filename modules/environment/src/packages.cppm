@@ -205,7 +205,7 @@ void by_record(const Program& p, const fs::path& bin, const std::string& loader,
         const bool list = name.ends_with("PATH") || name.ends_with("DIRS");
         record += std::format("{} {}={}\n", list ? "prepend" : "set", name, with_root(value, root));
     }
-    if (!write_file(bin / (p.name + ".okrun"), record)) return;
+    if (!write_passing(bin / (p.name + ".okrun"), record)) return;
     const fs::path  from {loader}, at = bin / (p.name + from.extension().string());
     std::error_code ec;
     fs::create_symlink(from, at, ec);

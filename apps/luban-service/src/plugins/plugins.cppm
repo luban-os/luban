@@ -167,7 +167,7 @@ Answer redone(const Json& with, const Handles& handles) {
         if (!text) return no("the criterion", text.error());
         if (sha256::hex(*text) != digest) return no("the criterion", "is another than the one the work names", std::format("the file whose digest is {}", digest));
         file = brought.emplace().in / (text->starts_with("okb") ? "criterion.okb" : "criterion.okso");
-        if (const auto wrote = write_file(file, *text); !wrote) return no("the criterion", std::format("cannot be written: {}", wrote.error()));
+        if (const auto wrote = write_passing(file, *text); !wrote) return no("the criterion", std::format("cannot be written: {}", wrote.error()));
     } else {
         for (const auto& one : plugin::find<openanet::Criterion>())
             if (digest_of(one.file) == digest) file = one.file;

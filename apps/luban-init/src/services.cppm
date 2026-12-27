@@ -314,7 +314,7 @@ std::expected<void, std::string> Keeper::run() {
     kal_process itself {};
     kal_program_info self {.self_size = sizeof(kal_program_info)};
     if (kal_process_self(&itself) == kal_ok && kal_process_info(itself, kal::process::info::id, &self) == kal_ok)
-        static_cast<void>(write_file(home_.bus() / "init", std::to_string(self.id)));
+        static_cast<void>(write_passing(home_.bus() / "init", std::to_string(self.id)));
 
     const std::jthread listening{[this](std::stop_token enough) { listens(enough); }};
     std::unique_lock   held{lock_};

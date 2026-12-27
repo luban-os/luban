@@ -89,7 +89,7 @@ std::expected<void, Problems> prepare(const std::string& home) {
     if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}); !done) return done;
     if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates", "bwrap"}); !done) return done;
     fs::create_directories(marked(home).parent_path(), why);
-    if (const auto written = write_file(marked(home), text_of(begins("xlings/.xlings.json")), true); !written) return refused(marked(home).string(), written.error());
+    if (const auto written = write_file(marked(home), text_of(begins("xlings/.xlings.json"))); !written) return refused(marked(home).string(), written.error());
     return {};
 }
 

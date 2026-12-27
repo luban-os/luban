@@ -285,7 +285,7 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     // Its terminal is there for a moment more.
     if (r.terminal) later([this, id, at = terminal_of(id, r.term)] {
-        if (auto text = written_last(*board_.node, at, kLast); !text.empty()) static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, text)));
+        if (auto text = written_last(*board_.node, at, kLast); !text.empty()) static_cast<void>(write_passing(board_.home.last(id), without_secrets(board_.home, text)));
     });
     // What an environment had of its own goes with the last run in it, and what the run was given of its parent's
     // limit is the parent's again.
@@ -439,6 +439,11 @@ void Manager::settle(RunId id, bool by_its_supervisor) {
 }
 
 void Manager::look() {
+    const auto loose = [&] {
+        const std::scoped_lock held{board_.lock};
+        return board_.table.loose();
+    }();
+    for (const auto& record : loose) static_cast<void>(make_lasting(record));    // one that is gone meanwhile needs it no more
     const auto found = board_.node->resolve("supervisor/**", {}, 2s);
     if (const int met = met_; !found || met != looked_) {
         // A bus that does not answer says nothing of them, and one that took its place is met by each in its own time.

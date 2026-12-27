@@ -81,14 +81,6 @@ ohal=${OHAL_DIR:-}
 if [[ -z "$ohal" ]]; then
     ohal="$work/ohal"
     bash "$root/tools/ci/ohal.sh" "$ohal"
-    # ohal states its own build tools (xlings.toml), which need not be at this repository's versions.
-    if command -v xlings >/dev/null; then
-        for attempt in 1 2 3; do
-            if (cd "$ohal" && xlings install -y); then break; fi
-            [[ "$attempt" != 3 ]] || fail "the tools of ohal's xlings.toml could not be installed"
-            sleep 30
-        done
-    fi
 fi
 built=()
 ohal_program() {    # package, the target's directory under target/, mcpp's options for it

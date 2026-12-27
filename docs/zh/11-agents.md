@@ -32,6 +32,8 @@ tick    = "30m"           # 这么久没有事件，就自己看一看；`never`
 wake    = ["message", "run failed", "every 6h"]    # 什么叫醒它，或启动它
 limit   = "40/day"        # 一天最多醒这么多次
 idle    = "10m"           # 手里没有事这么久，就休眠
+standby = "study"         # 你的另一个节点，可以接着运行它（13）
+lease   = "10m"           # 两边这么久没有联系，它就自动在那边继续
 trusts  = 5               # 三十天里不问 owner 就可以与别人约定的次数，最多这么多
 hide_secrets_in = [".env"]    # 这些文件里的密钥，它看到的是标记
 ```

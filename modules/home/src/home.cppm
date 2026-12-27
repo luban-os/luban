@@ -44,6 +44,7 @@ struct Home {
     std::filesystem::path environments() const { return root / "environments"; }
     std::filesystem::path programs() const { return root / "programs"; }
     std::filesystem::path agents() const { return root / "agents"; }
+    std::filesystem::path standby() const { return root / "standby"; }    // agents of the owner's other nodes, to go on with (luban.standby)
     std::filesystem::path skills() const { return root / "skills"; }    // the system's
     // The keys of this system's subjects (luban.service.runs.keys), and all that is known of others: what was agreed on with them, letters, cards.
     std::filesystem::path keys() const { return root / "keys"; }
@@ -60,8 +61,8 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 25> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
-                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "systems", "versions"};
+inline constexpr std::array<std::string_view, 26> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "standby", "systems", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
 // that looks after the system is there without one. Small letters, digits, `-` and `_`.
@@ -77,9 +78,13 @@ std::string beneath(std::string name, std::string_view directory);
 
 // A file whole, or what kept it from being read; nothing where there is none.
 std::expected<std::optional<std::string>, std::string> read_file(const std::filesystem::path& file);
-// Replaces it as a whole: a reader finds the old text or the new, whenever the writer ends. `lasting`: it is on
-// the disk when this returns, and outlasts the loss of power as well.
-std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text, bool lasting = false);
+// Replaces it as a whole: a reader finds the old text or the new, whenever the writer ends or the power goes, and it is on the disk when
+// this returns.
+std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text);
+// The same for what is of no use after the power was gone, or is made again: not waited for, and then it may be there with nothing in it.
+std::expected<void, std::string> write_passing(const std::filesystem::path& file, std::string_view text);
+// What was written so is on the disk after all.
+std::expected<void, std::string> make_lasting(const std::filesystem::path& file);
 
 std::int64_t now();    // milliseconds since 1970
 
@@ -146,13 +151,20 @@ std::expected<std::optional<std::string>, std::string> read_file(const std::file
     return std::unexpected(text.error().message());
 }
 
-std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text, bool lasting) {
-    if (lasting) {
-        if (const auto written = os::fs::write_atomic(file, text); !written) return std::unexpected(written.error().message());
-        // What is in it is; that it has this name is the directory's.
-        if (const auto named = os::fs::sync(file.parent_path().empty() ? "." : file.parent_path()); !named) return std::unexpected(named.error().message());
-        return {};
-    }
+std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text) {
+    if (const auto written = os::fs::write_atomic(file, text); !written) return std::unexpected(written.error().message());
+    // What is in it is; that it has this name is the directory's.
+    if (const auto named = os::fs::sync(file.parent_path().empty() ? "." : file.parent_path()); !named) return std::unexpected(named.error().message());
+    return {};
+}
+
+std::expected<void, std::string> make_lasting(const std::filesystem::path& file) {
+    if (const auto held = os::fs::sync(file); !held) return std::unexpected(held.error().message());
+    if (const auto named = os::fs::sync(file.parent_path().empty() ? "." : file.parent_path()); !named) return std::unexpected(named.error().message());
+    return {};
+}
+
+std::expected<void, std::string> write_passing(const std::filesystem::path& file, std::string_view text) {
     // A name nobody can foresee: beside a file of a project somebody else may have laid a link, and it would be written through.
     const std::filesystem::path beside {std::format("{}.{:08x}.new", file.string(), std::random_device{}())};
     auto done = os::fs::write(beside, text);

@@ -33,6 +33,8 @@ tick    = "30m"                   # it looks around after so long without an eve
 wake    = ["message", "run failed", "every 6h"]    # what brings it back, or starts it
 limit   = "40/day"                # how often that may be
 idle    = "10m"                   # it sleeps after so long with nothing in hand
+standby = "study"                 # another node of yours that can go on with it (13)
+lease   = "10m"                   # it goes on there by itself, after so long without a word between the two
 trusts  = 5                       # how often in thirty days it may come to agree with somebody unasked, at most
 hide_secrets_in = [".env"]        # files whose secrets it is given as marks
 ```
@@ -56,7 +58,7 @@ luban agent import ./dev                           # there; one that went on els
 A fork is given nothing dev was let, and nothing it keeps to itself (`luban remember --private`). A copy that did not
 go on from the one that is here is refused; `--as <name>` is for one whose name is taken by another. What is brought does
 not act by itself: of its definition come what it is for, its program and its `tick`, and where it runs and whether it is
-always there are said here. The self of an admin becomes the admin of this system only with `--as admin`, and with the
+always there are said here. How one goes on where a computer was lost is said [there](13-others.md#an-agent-whose-computer-is-lost). The self of an admin becomes the admin of this system only with `--as admin`, and with the
 program that is chosen here.
 
 ### It sleeps

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh/91-architecture.md)
 
-For developers: how Luban is put together. It is four programs over thirteen modules, and the one place where subsystems that
+For developers: how Luban is put together. It is four programs over fourteen modules, and the one place where subsystems that
 do not know each other are joined. The idea it is built on: whatever is started is a **run**, a program in an environment
 for somebody, and there is one place that knows all runs and decides who may what.
 
@@ -35,7 +35,7 @@ for somebody, and there is one place that knows all runs and decides who may wha
                                                     nodes, plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision              do something
-              secrets  ipc
+              secrets  ipc  standby
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
  joined       subos    xfs    mvm with ohal's devices    agentsys    osal    oself, oanet, oferry
@@ -54,6 +54,7 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | `environment` | what environment a run is to have: from what is asked, defined and known |
 | `ipc` | how the programs speak: questions, the handles beside them, streams, terminals |
 | `secrets` | keys and passwords taken out of text, and put back |
+| `standby` | an agent that another node of its owner's can go on with |
 | `provision` | that environment as a run is given it: its directories, its network, its variables |
 | `machine` | a run in a machine of its own |
 | `supervisor` | holds one run from its start to its end |
@@ -93,7 +94,7 @@ two alone.
 | `windows` | `windows/` | the windows of runs that have them in memory, and files that are chosen for programs ([93](93-desktop-pick.md)) | while a program has one |
 | `nodes` | `nodes/` | this node among others: what agents agreed on (oanet), letters and paths to other nodes (oferry) | while it has to do with others, else 5 s after the last question |
 | `plugins` | `plugins/` | what a criterion finds | 30 s after the last question |
-| `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
+| `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there or has a standby, else 5 s after the last question |
 
 `luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it. A
 bus that has answered nobody for 15 s is ended, and another takes its place. Any of them may end at any point. Each question
@@ -206,7 +207,7 @@ make, enter and upgrade a system.
 - `apps/luban/tests/e2e`: luban run for real, on Linux, macOS and Windows; `tests/e2e`: the package as it is installed.
 - `tests/nets`: systems of which each has a network, an address, programs and a home of its own. A scene says who is where, what is
   done and what is to be seen, in a few words (`words.sh`); what makes the networks is another file (`by/`): Linux's namespaces with
-  a router that translates addresses for each house, in about twenty seconds for all of them; or luban's own links, where each is a Linux
+  a router that translates addresses for each house, in about two minutes for all of them, which is what a lease takes to end; or luban's own links, where each is a Linux
   with a disk that luban starts, so that a cut of its power is one: `tests/nets/nets.sh --by links`.
 
 ## Limits

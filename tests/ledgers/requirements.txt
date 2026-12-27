@@ -196,6 +196,10 @@ RUN-AGENTS
 # what is passed on; what went its own way is not taken for it
 RUN-SELF
 
+# an agent whose node is lost goes on at another of its owner's, which is sent what it is after each step and has its next key: when they say
+# so, or by itself where the two have a lease. By what either has on its disk, and by its key, there is one of it at a time
+RUN-STANDBY
+
 # an agent tells its owner what they should know without waiting; it is there until they have seen it, and for nobody else
 RUN-NOTICES
 

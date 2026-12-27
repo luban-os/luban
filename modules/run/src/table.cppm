@@ -1,7 +1,7 @@
 // luban.run.table: every run there is, in files. One program writes them, the manager; each is whole at every
 // moment, so that the manager may end at any point and the next one goes on from there. How a run's program ended
 // is written by its supervisor, in a file of the run's own, and needs no manager. No program outlasts the loss of
-// power, so a record is not waited for until it is on the disk; one that has ended is.
+// power, so a record is not waited for until it is on the disk; one that has ended is, and `loose` names the others, which the manager sees to.
 export module luban.run.table;
 
 import std;
@@ -24,13 +24,16 @@ public:
     // Reads what there is. A record that does not read is left where it is and named in `unread`.
     static std::expected<Table, std::string> open(Home home);
 
-    // The next number, which no other run ever has: written down before it is given, so that it is taken for good.
+    // The next number, which no other run ever has: written down before it is given. Its directory holds it from then on; where the power goes in
+    // that moment nobody was told of it.
     std::expected<RunId, std::string> take();
     RunId                             next() const { return last_ + 1; }    // what `take` would give now
     // Makes the directory of a run whose number was taken for it, and writes it.
     std::expected<void, std::string> add(Record record);
     // Changes one with `change` and writes it.
     std::expected<void, std::string> change(RunId id, const std::function<void(Record&)>& change);
+    // The records that were written since this was asked last and may not be on the disk: what a run changed is found by its record.
+    std::vector<std::filesystem::path> loose() { return std::exchange(loose_, {}) | std::views::filter([&](RunId id) { return runs_.contains(id); }) | std::views::transform([&](RunId id) { return home_.record(id); }) | std::ranges::to<std::vector>(); }
     // Removes one that has ended, with its directory.
     void forget(RunId id);
 
@@ -50,6 +53,7 @@ private:
     std::map<RunId, Record>  runs_;
     std::vector<std::string> unread_;
     RunId                    last_ { 0 };
+    std::set<RunId>                loose_;
     std::uint64_t                  changes_ { 0 };
     std::map<RunId, std::uint64_t> changed_;      // of those that changed at all, when they did last
     std::map<std::uint64_t, RunId> forgotten_;
@@ -88,7 +92,7 @@ std::expected<void, std::string> write_ending(const Home& home, RunId id, const 
     text["over"] = ended.over;
     text["left"] = ended.left;
     text["term"] = ended.term;
-    return write_file(home.ending(id), text.dump(-1, ' ', false, Json::error_handler_t::replace));
+    return write_passing(home.ending(id), text.dump(-1, ' ', false, Json::error_handler_t::replace));
 }
 
 std::optional<Ended> read_ending(const Home& home, RunId id) {
@@ -124,7 +128,7 @@ std::expected<Table, std::string> Table::open(Home home) {
 }
 
 std::expected<RunId, std::string> Table::take() {
-    if (const auto w = write_file(home_.runs() / "last", std::to_string(last_ + 1)); !w) return std::unexpected(w.error());
+    if (const auto w = write_passing(home_.runs() / "last", std::to_string(last_ + 1)); !w) return std::unexpected(w.error());
     return ++last_;
 }
 
@@ -132,7 +136,8 @@ std::expected<void, std::string> Table::add(Record record) {
     std::error_code ec;
     fs::create_directories(home_.door(record.id), ec);
     if (ec) return std::unexpected(std::format("{} cannot be made: {}", home_.door(record.id).string(), ec.message()));
-    if (const auto w = write_file(home_.record(record.id), to_json(record).dump(1, ' ', false, Json::error_handler_t::replace)); !w) return std::unexpected(w.error());
+    if (const auto w = write_passing(home_.record(record.id), to_json(record).dump(1, ' ', false, Json::error_handler_t::replace)); !w) return std::unexpected(w.error());
+    loose_.insert(record.id);
     changed_[record.id] = ++changes_;
     runs_.emplace(record.id, std::move(record));
     return {};
@@ -143,7 +148,10 @@ std::expected<void, std::string> Table::change(RunId id, const std::function<voi
     if (it == runs_.end()) return std::unexpected(std::format("there is no run {}", id));
     change(it->second);
     changed_[id] = ++changes_;
-    return write_file(home_.record(id), to_json(it->second).dump(1, ' ', false, Json::error_handler_t::replace), !it->second.active());
+    const auto text = to_json(it->second).dump(1, ' ', false, Json::error_handler_t::replace);
+    if (it->second.active()) return loose_.insert(id), write_passing(home_.record(id), text);
+    loose_.erase(id);
+    return write_file(home_.record(id), text);
 }
 
 void Table::forget(RunId id) {

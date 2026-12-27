@@ -84,7 +84,8 @@ All made() {
         {"--purpose <TEXT>", "What it is for, as it is told"}, {"--in <ENVIRONMENT>", "Where it runs: branch, confined, or one you have written"},
         {"--when <WHEN>", "asked (default), or always: it is there whenever luban is"}, {"--tick <TIME>", "It looks around after so long without an event, as in 30m; or never"},
         more("--wake <EVENT>", "What brings it back, or starts it: message, \"run failed\", \"every 30m\"; more than once"),
-        more("--limit <N/day>", "How often that may be, as in 40/day (default)"), more("--idle <TIME>", "It sleeps after so long with nothing in hand, as in 10m")};
+        more("--limit <N/day>", "How often that may be, as in 40/day (default)"), more("--idle <TIME>", "It sleeps after so long with nothing in hand, as in 10m"),
+        more("--standby <NODE>", "Another node of yours that can go on with it: it is sent there after each step; or none"), more("--lease <TIME>", "It goes on there by itself, where the two do not reach each other for so long, as in 10m; or none")};
     // Of what is agreed on with others: in which matter, what is said, and for whom.
     const spec::ArgSpec matter {"matter", "How its name begins, as `luban matter` lists it", true}, words {"words", "What is said with it", false, true};
     const spec::OptionSpec by {"--agent <NAME>", "An agent of yours says it, and not you"}, class_ {"--about <CLASS>", "What it is about, from the general to the special: code.c++.fix"},
@@ -165,6 +166,8 @@ All made() {
                     {"rekey", {"agent.rekey", {name}}},
                     {"export", {"agent.export", {name, {"directory", "An empty one, or none yet", true}}, {{"--with-key", "With its next key: where it is brought it speaks as the one others know, and here no more"}}}},
                     {"import", {"agent.import", {{"directory", "That was given", true}}, {{"--as <NAME>", "The name it has here; else the one it had"}}}},
+                    {"takeover", {"agent.takeover", {{"name", "Its name; without one, those that can go on here"}}, {{"--as <NAME>", "The name it has here; else the one it had"}}}},
+                    {"receive", {"agent.standby", {}, {}, Level::More}},
                     {"rm", {"agent.remove", {name}, {{"--yes", "Without asking"}}}}}}},
         {"matter", {"matter.list", {{"matter", "One of them, by how its name begins: all that was said in it"}},
                     {whose_matters, {"--save <DIRECTORY>", "Of one: the files that came with it go there"}}, Level::More,

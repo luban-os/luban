@@ -102,6 +102,28 @@ Linux 和 macOS 上在 `crontab -e` 里写一行 `@reboot luban services start`�
 **把 agent 搬到另一台计算机。** `luban agent export dev ./dev --with-key` 交出它的自我和下一把密钥，在那边 `luban agent import ./dev` 把两样都接上：
 在那边它就是别人认识的那一个，在这边不再是。没有 `--with-key` 时，它记得的都在，但不能代表谁说话。到了那边以后，在这边删除它（`luban agent rm dev`）。
 
+### agent 所在的计算机丢了
+
+你的另一个节点可以做一个 agent 的**备用节点**（standby）。那个节点要先允许你在那里做你能做的事（在那边执行 `luban node set --lets domain`）。
+
+```bash
+luban agent set dev --standby study                # 每一步之后把 dev 送过去：它的自我，和它的程序最近写下的会话
+luban at study agent takeover                      # 哪些 agent 可以在那边继续
+luban at study agent takeover dev                  # 这台计算机丢了：dev 在那边继续
+luban agent set dev --standby study --lease 10m    # 两边这么久联系不上时，自动在那边继续
+```
+
+第一次送过去时带着它的下一把密钥，此后这把密钥只在那边。谁接着运行它，谁就启用这把密钥；别人凭它认出有效的那一个，前一个再签的内容没有人接受。
+原来的计算机恢复后会得知这件事，agent 在那里不再做任何事；最后一次送出之后它在那里做的，留在那里。要让它回来，就把原来的节点设为它的备用节点，再到那里执行
+`luban agent takeover dev`。
+
+有了租约（lease），不需要谁说话，两边也不会同时工作。备用节点有一个租约那么久联系不上，agent 在这边就静止；那边从最后一次收到消息算起，再多等半个租约（至少一分钟）才继续。
+在那之前恢复了联系，它就在这边从静止的地方接着做。所以租约是有代价的：备用节点不在时，过了这段时间 agent 就不做事。在它所在的节点上执行 `luban agent takeover dev`，它就独自继续。
+计算机睡眠超过这段时间后醒来，约一秒之内让它的 agent 静止；这一秒里它签的内容没有人接受。
+
+送过去的是 `luban agent export` 交出的内容，加上 agent 家目录里最近的八个会话；不包括它的工作目录，也不包括它的程序放在别处的内容。有变化才送，工作期间最多半分钟一次；
+两次之间做的事会随计算机一起丢失。
+
 陌生人写的内容，无论在信里还是在作品旁边，都由一个程序读。它只有一个目录，没有密钥；系统做得到时，它找不到你的任何其他文件（Linux；做不到时 `luban node` 会写明）。
 为它签名的只有这里有人要说的话，逐字相同，只签一次。它要去找别的节点，所以用的是这台计算机的网络：本机上不问来者是谁就应答的服务，对它和对你的任何程序一样敞开。
 
