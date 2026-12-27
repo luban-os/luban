@@ -150,10 +150,9 @@ jobs:
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
 
       - name: The build tools, and the loader (xlings.toml)
-        run: |
-          bash tools/ci/tools.sh mcpp okrun
-          # A package that was released a moment ago is in the index as it is now.
-          mcpp index update
+        run: bash tools/ci/tools.sh mcpp okrun
+      - name: The index as it is now, with a package that was released a moment ago
+        run: mcpp index update
 
       - name: The package
         run: |
