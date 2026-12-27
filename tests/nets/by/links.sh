@@ -4,6 +4,7 @@
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then exec bash "$@"; fi
 
 declare -A where=() alias=()
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'    # a path in a machine is none of this system's
 outer=($LUBAN) LUBAN=luban
 outside() { LUBAN_HOME="$NETS_ROOT/luban" "${outer[@]}" "$@"; }
 there() { echo /given/work; }

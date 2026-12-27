@@ -320,6 +320,22 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bash tests/e2e/luban_package_system.sh package/luban-*
 
+      # Systems that have to do with one another: at home, on the way, behind routers, and after their power was cut. On a Linux in
+      # its own networks; and by luban's links, where each is a machine, as on Windows.
+      - name: Among other systems, in networks of this Linux (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo modprobe -a veth bridge nf_tables nf_nat nft_chain_nat nft_masq sch_netem || true
+          command -v nft > /dev/null || { sudo apt-get update; sudo apt-get install -y --no-install-recommends nftables; }
+          bash tests/e2e/luban_package_nets.sh package/luban-* namespaces
+      - name: Among other systems, each a machine on a link (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: bash tests/e2e/luban_package_nets.sh package/luban-* links
+      - name: Among other systems, each a machine on a link (Windows)
+        if: matrix.host == 'windows-x86_64'
+        run: bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers
+
   installed-macos:
     name: installed (${{ matrix.host }})
     needs: [images, package-macos]
