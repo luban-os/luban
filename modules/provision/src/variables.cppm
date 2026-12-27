@@ -19,6 +19,7 @@ import luban.home;
 import luban.home.devices;
 import luban.home.finding;
 import luban.provision.proxy;
+import luban.provision.zone;
 import mcpplibs.os.env;
 
 namespace luban {
@@ -37,6 +38,8 @@ bool holds_a_key(std::string_view variable) {
 // network is reached, and what is named.
 std::vector<std::string> as_in(const std::string& system, const Record& record, std::vector<std::string> variables) {
     static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", kOutside, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
+    const auto tz   = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with("TZ="); });
+    const auto zone = zone_rule(tz == variables.end() ? std::string_view{} : std::string_view{*tz}.substr(3));
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('='));
         return !std::ranges::contains(passed, name) && !std::ranges::contains(record.keys, name);
@@ -52,6 +55,7 @@ std::vector<std::string> as_in(const std::string& system, const Record& record, 
     variables.push_back("PATH=" + finds);
     variables.push_back("PWD=" + record.work);
     variables.push_back("LANG=C.UTF-8");
+    if (!zone.empty()) variables.push_back(std::format("{}={}", kZone, zone));
     // As the files of a system read it: its prompt says where one is, and its xlings whose it is.
     variables.push_back("LUBAN_KIND=sandbox");
     variables.push_back(std::format("LUBAN_PERSIST={}", record.environment.changes == subos::Changes::keep ? "all" : "none"));

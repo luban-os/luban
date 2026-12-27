@@ -295,7 +295,7 @@ struct Visits::Impl {
         const auto is   = who();
         const auto self = proof(is.node);
         auto       path = oferry::answer_path(std::make_unique<Local>(std::move(by)), *self, luban::now(), kSoon);
-        if (!path) return note("a node that came did not prove its name", {}, path.error());
+        if (!path) return note("a node that came did not prove its name", {}, path.error().why);
         const auto peer = (*path)->name();
         if (!lets || !std::ranges::contains(is.nodes, peer)) return note("a node that is not the owner's came", peer);
         Bus bus {home, "host/visit"};
@@ -349,7 +349,7 @@ struct Visits::Impl {
         if (!by || !*by) return refused(peer->substr(0, 12), "was reached, and the way there did not come");
         const auto self = proof(who().node);
         auto path = oferry::open_path(std::make_unique<Local>(std::move(**by)), *self, [&](const oself::Card& one) { return one.name() == *peer; }, luban::now(), kSoon);
-        if (!path) return refused(peer->substr(0, 12), std::format("does not answer as that node: {}", path.error()));
+        if (!path) return refused(peer->substr(0, 12), std::format("does not answer as that node: {}", path.error().why));
         // The bus of whoever asked, joined to the one over there: it goes with them.
         const auto way = std::shared_ptr<oferry::Path>(std::move(*path));
         const auto bus = std::make_shared<Bus>(home, "host/here");

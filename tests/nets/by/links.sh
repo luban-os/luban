@@ -65,6 +65,7 @@ later() {
     for n in "${nodes[@]}"; do [ ! "$(run_of "$n")" ] || off "$n"; computer "$n" "clock = \"+${days}d\""; done
     for n in "${nodes[@]}"; do node "$n"; done
 }
+clock() { off "$1"; computer "$1" "clock = \"$2\""; node "$1"; }
 goes() { [ "$2" = nowhere ] || where[$1]=$2; outside link move "$(run_of "$1")" "$([ "$2" = nowhere ] && echo none || echo "$2")" || fails "$1 goes to $2"; }
 at() { local n=$1; shift; (cd "$NETS_ROOT/$n/work" && outside run --in "$n" -- timeout "${WAIT:-20}" "$@"); }
 renumbered() { :; }    # whoever comes back has another there

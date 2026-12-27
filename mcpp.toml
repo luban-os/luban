@@ -47,7 +47,7 @@ openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "1cbec7
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
-luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "1d1818c43f28d1ca56445813fb23eebc3420dc8d" }
+luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "510199d8c973590922791c9912657ccc3183815a" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "c68628b96cb0665ce29c6a7d1cf969d2e8e5c47f" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "c68628b96cb0665ce29c6a7d1cf969d2e8e5c47f" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "c68628b96cb0665ce29c6a7d1cf969d2e8e5c47f" }
@@ -57,7 +57,7 @@ luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "c68628
 openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "9bc406f9d27440e4b91152d2f8c5e1a75268b830" }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "182b80eec5c0a6e6aac0c30a9ed057c7c312baef" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "86b29abb14be93af565a7ea29831cfe839b50d8f" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "4e3a225335974cbf0a0039a03044e197d056ae60" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "5fb6e3b1ee3481583630df8764c8c5ca173d4deb" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.2"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "5d8cd6886e4b7db99381e858f5fffcbb4841f16c" }

@@ -206,7 +206,9 @@ struct Subjects::Impl {
             const auto part = [](const oself::Json& of, const char* one) { const auto it = of.find(one); return it == of.end() ? oself::Json{} : oself::Json(*it); };
             const bool same = last->called == says.called && last->answers == says.answers && last->introduce == says.introduce && last->keys.text() == line->text()
                            && std::ranges::all_of(std::array{"seal", "inbox", "at"}, [&](const char* one) { return part(last->statement.body, one) == part(says.more, one); });
-            if (same && last->statement.until.value_or(0) - now() > std::chrono::milliseconds{kGood}.count() / 2) return last->statement.text();
+            // One of a time to come was made while the clock was ahead.
+            const bool anew = last->statement.when > now() + openself::apart.count() || last->statement.until.value_or(0) - now() <= std::chrono::milliseconds{kGood}.count() / 2;
+            if (same && !anew) return last->statement.text();
         }
         Problems   why;
         const auto made = oself::write_card(*line, says, now(), kGood, {.key = {}, .sign = [&](std::string_view text) {

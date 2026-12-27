@@ -685,6 +685,7 @@ Answer Nodes::shown() {
     if (!ferry_) return out;
     const auto stands = ferry_->stands();
     out["kept"] = stands.kept, out["paths"] = stands.paths, out["inboxes"] = stands.inboxes;
+    for (const auto& [node, ahead] : stands.clocks) out["clocks"].push_back({{"node", node}, {"ahead", std::chrono::round<std::chrono::seconds>(ahead).count()}});
     for (const auto& [to, why] : stands.why) out["held_up"].push_back({{"to", to}, {"node", why.node}, {"why", why.why}});
     if (door_) out["listens"] = std::format("{}:{}", settings_.listen.substr(0, settings_.listen.rfind(':')), door_->port());
     else if (!no_door_.empty()) out["no_door"] = no_door_;
@@ -1030,7 +1031,9 @@ Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& br
         if (!contacts().find(name)) static_cast<void>(ferry_->ask(name));
         auto way = ferry_->open(name, openferry::For::bus);
         const auto it = std::format("node {}", name.substr(0, 12));
-        if (!way) return way.error() == openferry::no::unknown ? no(it, "lets nobody do anything there from another node", "there: luban node set --lets domain") : no(it, std::format("is not to be reached: {}", way.error()));
+        if (!way && way.error() == openferry::no::unknown) return no(it, "lets nobody do anything there from another node", "there: luban node set --lets domain");
+        if (!way && way.error() == openferry::no::clock) return no(it, "has another time than this node, and neither lets the other in", "luban node    whose clock is how far apart; set the one that is wrong");
+        if (!way) return no(it, std::format("is not to be reached: {}", way.error()));
         std::thread([this, at = word(with, "at"), way = std::move(*way)] { static_cast<void>(pass_on(home_, at, *way)); }).detach();
         return nothing();
     }

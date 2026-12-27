@@ -31,6 +31,7 @@ std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<
 module :private;
 
 import luban.home;
+import luban.provision.zone;
 import mcpplibs.os.channel;
 import openkal.types;
 
@@ -94,6 +95,13 @@ User user_here() {
 }
 
 std::vector<std::string> as_user(const User& user, const std::string& work, std::vector<std::string> variables) {
+    // The zone of the person outside, where the system says none itself.
+    if (const auto zone = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with(kZone); }); zone != variables.end()) {
+        std::error_code none;
+        const bool said = std::ranges::any_of(variables, [](const std::string& v) { return v.starts_with("TZ="); });    // its environment names it
+        if (said || fs::exists("/etc/localtime", none)) variables.erase(zone);
+        else *zone = "TZ" + zone->substr(kZone.size());
+    }
     const std::pair<std::string_view, std::string_view> all[] {{"HOME", user.home}, {"USER", user.name}, {"LOGNAME", user.name}, {"SHELL", user.shell}, {"PWD", work}};
     std::erase_if(variables, [&](std::string_view v) { return std::ranges::contains(all | std::views::keys, v.substr(0, v.find('='))); });
     for (const auto& [name, value] : all) variables.push_back(std::format("{}={}", name, value));

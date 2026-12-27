@@ -119,6 +119,10 @@ RUN-KNOWN
 # way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
 RUN-CONFINED
 
+# the time of day is that of whoever is at this computer also where a run finds no zone of this system's: in a system that says none
+# itself, and in a machine; also where this system keeps its zone as no other does
+RUN-ZONE
+
 # a run may be in a system of the person's, a root of its own that `luban new` made: it finds what programs of that system find,
 # with the packages of the generation in effect, and of the host the project alone, unless the system has something at that
 # name; it is somebody there, with a home; what it writes stays, or goes with it where that is said; no other system is seen,

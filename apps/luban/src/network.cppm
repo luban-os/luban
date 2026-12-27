@@ -417,9 +417,17 @@ std::string held_up(const Json& one) {
     const auto why = word(one, "why"), node = short_of(word(one, "node"));
     if (node.empty()) return "nobody is known who takes letters for them";
     if (why == "away") return std::format("node {} was not reached", node);
+    if (why == "clock") return std::format("node {} has another time than this one", node);
     if (why == "nobody") return std::format("node {} takes no letters for them", node);
     if (why == "full") return std::format("node {} has no room for more", node);
     return std::format("node {} did not take it: {}", node, why);
+}
+
+// How far another clock is from this one: what is told of it is so much at least.
+std::string apart(std::int64_t seconds) {
+    const auto minutes = std::abs(seconds) / 60;
+    const auto [n, unit] = minutes >= 2 * 1440 ? std::pair{minutes / 1440, "days"} : minutes >= 120 ? std::pair{minutes / 60, "hours"} : std::pair{minutes, "minutes"};
+    return std::format("{} {} or more {}", n, unit, seconds > 0 ? "ahead of" : "behind");
 }
 
 int show_node(const Typed& t, const Json& n) {
@@ -441,6 +449,10 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"joins to one another", word(n, "relays")});
         rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
+        for (std::string_view head = "clocks"; const auto& one : n.value("clocks", Json::array())) {
+            const auto node = word(one, "node"), called = word(n.value("names", Json::object()), node.c_str());
+            rows.push_back({std::string{std::exchange(head, "")}, std::format("that of {} is {} this one's: the two do not reach each other until the wrong one is set", called.empty() ? short_of(node) : called, apart(one.value("ahead", std::int64_t{0})))});
+        }
         for (std::string_view head = "held up"; const auto& one : n.value("held_up", Json::array())) rows.push_back({std::string{std::exchange(head, "")}, std::format("for {}: {}", short_of(word(one, "to")), held_up(one))});
     } else {
         rows.push_back({"others", "none: what is agreed on here stays here"});

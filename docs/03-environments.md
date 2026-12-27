@@ -169,7 +169,8 @@ person's, and what is only read stays so.
 
 Its clock is this computer's. `clock = "+40d"` beneath `[has]` sets it forty days ahead, `"-90m"` ninety minutes behind, so that what
 happens after some days can be seen now: a certificate that has run out, or what a program does that was not used for a month. The
-time of its Linux is brought back to that clock within ten seconds where the two are apart, as after this computer slept.
+time of its Linux is brought back to that clock within ten seconds where the two are apart, as after this computer slept. The time of
+day there, and in a [system](12-systems.md), is that of this computer's zone, unless the system says one itself (`/etc/localtime`).
 
 On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
 runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no

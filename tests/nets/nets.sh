@@ -15,7 +15,7 @@ if [ "${NETS_SCENE:-}" ]; then    # one of them, in its nets
     . "$here/scenes/$NETS_SCENE.sh"
     exit $((failed > 0))
 fi
-[ $# -gt 0 ] || set -- $(cd "$here/scenes" && if [ "$by" = links ]; then ls *.sh; else grep -L '^ *later ' *.sh; fi | sed 's/\.sh$//')    # nobody has a clock of their own in a namespace
+[ $# -gt 0 ] || set -- $(cd "$here/scenes" && if [ "$by" = links ]; then ls *.sh; else grep -LE '^ *(later|clock) ' *.sh; fi | sed 's/\.sh$//')    # nobody has a clock of their own in a namespace
 root=$(mktemp -d "${TMPDIR:-/tmp}/nets-XXXXXX"); if command -v cygpath > /dev/null; then root=$(cygpath -m "$root"); fi
 trap 'chmod -R u+rwx "$root" 2>/dev/null; rm -rf "$root"' EXIT
 export LUBAN=${LUBAN:-luban}

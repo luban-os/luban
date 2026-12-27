@@ -6,6 +6,7 @@
 #   node <name> <net>              a computer is switched on there; `node <name>`: again, where it was
 #   off <name>                     its power is gone
 #   later <days>                   the power of all is gone, and comes back after so many days; by links alone, whose computers have clocks
+#   clock <name> <+1h>             it is switched off, and on again with a clock that is so far from the others'; likewise
 #   goes <name> <net>              it is carried to another network; `goes <name> nowhere`: it has none
 #   sleeps <name>, wakes <name>    its lid is shut and opened
 #   at <name> <command...>         a command there; `l <name> <words...>`: luban's

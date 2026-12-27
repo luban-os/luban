@@ -113,7 +113,9 @@ macOS, or `schtasks /create /tn luban /sc onlogon /tr "luban services start"` on
 house has (`--at 192.168.1.10:7411`) finds nobody from elsewhere, so such a node takes its letters where others can come to as well.
 A file goes from the node that has it to the one that wants it: where neither can be come to, a node both reach has to join them, which
 it does for the nodes of its owner; and for others where that one says so there, `luban node set --relays related` and `luban relation
-set <node>` for each of the two.
+set <node>` for each of the two. Two whose clocks are more than ten minutes apart do not let each other in, since what proves who
+somebody is holds for a time: `luban node` says at either whose clock is how far ahead or behind, and they reach each other once the
+wrong one is set.
 
 **How many are remembered.** 1,000 others, and none with whom nothing passed for 90 days in which this node was there: `luban node set
 --knows 5000 --forgets 30`. Never forgotten are your own nodes and whoever something is agreed on with.
@@ -143,7 +145,7 @@ With a lease nobody has to say anything, and the two are not at work at once. Wh
 lease the agent is held still here; it goes on over there half as long again after it was last heard of, and a minute later at least. Is
 the standby reached before that, it goes on here where it was held. So a lease has a price: while the standby is away the agent does nothing
 after that time. `luban agent takeover dev` at the node it is at lets it go on alone. A computer that slept for longer holds its agent still
-within about a second of waking, and what the agent signs in that second is taken by nobody.
+within about a second of waking, in a machine (`kernel = "linux"`) within ten, and what the agent signs in that second is taken by nobody.
 
 What goes over is what `luban agent export` gives, and the last eight sessions in the home of the agent; not its working directory, nor what
 its program keeps elsewhere. It is sent when something changed, every half a minute at most while it is at work. What it did in between

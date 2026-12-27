@@ -374,7 +374,8 @@ std::expected<Keys::Seal, Problems> Keys::seal(std::string_view subject) {
     constexpr auto millis = [](auto time) { return std::chrono::milliseconds{time}.count(); };
     const auto     at     = now();
     auto           all    = impl_->seals(subject);
-    if (all.empty() || all.back().until - at < millis(kSealed - kAnew)) {
+    // One that lasts longer than any does was made while the clock was ahead.
+    if (all.empty() || all.back().until - at < millis(kSealed - kAnew) || all.back().until - at > millis(kSealed) + millis(openself::apart)) {
         all.push_back({oferry::new_seal_key(), at + millis(kSealed)});
         // One that was replaced is kept until the last letter that was sealed with it has ended. The current one stays, however long
         // nobody was here.

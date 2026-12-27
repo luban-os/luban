@@ -331,15 +331,17 @@ UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"mac
 }};
 
 // A machine has a clock, as far from this computer's as its environment says.
-UTest Machine__ItsClockIsAsFarAsIsSaid{"Machine.ItsClockIsAsFarAsIsSaid", tag{"machine"}, clause{"RUN-CLOCK"}, [] {
-    const Anywhere me;
+UTest Machine__ItsClockIsAsFarAsIsSaid{"Machine.ItsClockIsAsFarAsIsSaid", tag{"machine"}, clause{"RUN-CLOCK"}, clause{"RUN-ZONE"}, [] {
+    Anywhere me;
+    me.more.emplace_back("TZ", "CST-8");
     const auto     now = [] { return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())); };
     for (const auto& [clock, by] : {std::pair{"", 0}, {"clock = \"+40d\"\n", 40 * 86400}, {"clock = \"-90m\"\n", -90 * 60}}) {
         write(me.home.environments() / "box.toml", std::format("{}{}", kMachine, clock));
         const auto from = now();
-        const auto said = me.there(agent("does", {"date"}));
+        const auto said = me.there(agent("does", {"date", ";", "variable", "TZ"}));
         expect(fatal(eq(said.status, 0))) << said.out << said.err;
         const auto there = std::strtoll(said.out.c_str(), nullptr, 10) - by;
+        expect(eq(lines(said.out).back(), "CST-8")) << "and the zone is the person's";
         expect(there >= from - 2 && there <= now() + 2) << clock << there << " and " << from;
         auto words = agent("does", {"date"});
         words.insert_range(words.begin(), Words{"--explain", "--in", "box", "--"});

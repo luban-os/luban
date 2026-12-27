@@ -56,6 +56,7 @@ import luban.home.devices;
 import luban.home.programs;
 import luban.ipc.terminal;
 import luban.ipc.wire;
+import luban.provision.zone;
 import luban.subos.core.path;
 import luban.xbus.raw;
 import mcpplibs.os.channel;
@@ -151,15 +152,24 @@ std::string person() {
     return number("-u") + ":" + number("-g");
 }
 
-constexpr std::string_view kEverywhere[] = {"TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE", "TZ"};
+constexpr std::string_view kEverywhere[] = {"TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE"};
+
+// The person's zone, by a rule: neither the name of one nor the file of this system's is known there.
+void say_zone(std::vector<std::string>& variables, std::string_view as) {
+    const auto it   = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with("TZ="); });
+    const auto rule = zone_rule(it == variables.end() ? std::string_view{} : std::string_view{*it}.substr(3));
+    std::erase_if(variables, [](const std::string& v) { return v.starts_with("TZ="); });
+    if (!rule.empty()) variables.push_back(std::format("{}={}", as, rule));
+}
 
 // What a program there is told where this system is no Linux: what the environment names, and what its terminal and its
 // language are. All else speaks of this system's programs and places.
 std::vector<std::string> meant_there(const Record& record, const Home& home, std::vector<std::string> variables) {
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('=', 1));
-        return !std::ranges::contains(kEverywhere, name) && !std::ranges::contains(record.keys, name);
+        return name != "TZ" && !std::ranges::contains(kEverywhere, name) && !std::ranges::contains(record.keys, name);
     });
+    say_zone(variables, "TZ");
     variables.push_back(std::format("PATH={}/usr/local/bin:/usr/bin:/bin", record.tools.empty() ? std::string{} : in_a_machine(record.tools) + ":"));
     if (!home.person_home.empty()) variables.push_back("HOME=" + in_a_machine(home.person_home));
     return variables;
@@ -167,7 +177,8 @@ std::vector<std::string> meant_there(const Record& record, const Home& home, std
 
 // What a program on a machine's own disk is told: what the terminal and the language of whoever asks are.
 std::vector<std::string> meant_everywhere(std::vector<std::string> variables) {
-    std::erase_if(variables, [](const std::string& v) { return !std::ranges::contains(kEverywhere, v.substr(0, v.find('=', 1))); });
+    say_zone(variables, kZone);
+    std::erase_if(variables, [](const std::string& v) { const auto name = v.substr(0, v.find('=', 1)); return name != kZone && !std::ranges::contains(kEverywhere, name); });
     return variables;
 }
 

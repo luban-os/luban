@@ -312,12 +312,15 @@ jobs:
       - name: Among other systems, each a machine on a link (Linux x86_64)
         if: matrix.host == 'linux-x86_64'
         run: |    # in parts: each computer of a scene is a machine with memory of its own
+          sudo timedatectl set-timezone America/St_Johns    # a zone of half an hour, that changes twice a year
           bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers chain
           bash tests/e2e/luban_package_nets.sh package/luban-* links standby lease lid power
-          bash tests/e2e/luban_package_nets.sh package/luban-* links guests forgets days
+          bash tests/e2e/luban_package_nets.sh package/luban-* links guests forgets days clock
       - name: Among other systems, each a machine on a link (Windows)
         if: matrix.host == 'windows-x86_64'
-        run: bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers days
+        run: |
+          tzutil //s "Newfoundland Standard Time"
+          bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers days
 
   installed-macos:
     name: installed (${{ matrix.host }})

@@ -95,7 +95,8 @@ Linux 和 macOS 上在 `crontab -e` 里写一行 `@reboot luban services start`�
 
 **有东西过不去的时候。** `luban node` 逐封写明等着的信为什么没有送出。只有自己家里才有的地址（`--at 192.168.1.10:7411`）在别处找不到人，
 所以这样的节点也在别人到得了的地方收信。文件从有它的节点直接到要它的节点：两边都到不了时，要由两边都到得了的一个节点把它们接在一起；它替自己 owner 的节点这样做，
-替别人要由它的主人在那里说明：`luban node set --relays related`，再对两个节点各说一次 `luban relation set <node>`。
+替别人要由它的主人在那里说明：`luban node set --relays related`，再对两个节点各说一次 `luban relation set <node>`。两台计算机的时钟相差超过十分钟时互不接纳，
+因为身份证明有时限：在任何一边执行 `luban node`，都会说明哪一个的时钟快多少或慢多少；把错的那个调对，两边就重新连上。
 
 **记得多少人。** 1,000 个；在这个节点运行着的 90 天里都没有往来的，就忘掉。`luban node set --knows 5000 --forgets 30` 可以改。自己的节点和还有约定的人从不忘。
 
