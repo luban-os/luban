@@ -5,6 +5,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then    # what follows is run in nets
 fi
 
 declare -A net_is=([pub]=203.0.113 [home]=192.168.1 [cafe]=192.168.1 [office]=10.9.0 [abroad]=172.20.0) router=() where=() host=() pids=()
+apart=()
 last=10
 
 inner() { local p=$1 c; while c=$(tr -d ' ' < "/proc/$p/task/$p/children" 2>/dev/null); [ -n "$c" ]; do p=$c; done; echo "$p"; }
@@ -20,12 +21,16 @@ net() {
         ip link set lo up; ip addr add 203.0.113.$((200 + ${#router[@]}))/24 dev wan; ip link set wan up; ip route add default via 203.0.113.1
         ip link add lan type bridge; ip link set lan up; ip addr add ${net_is[$n]}.1/24 dev lan; echo 1 > /proc/sys/net/ipv4/ip_forward
         nft 'table ip nat { chain out { type nat hook postrouting priority 100; oifname wan masquerade; }; }; table ip keep { chain in { type filter hook forward priority 0; iifname wan ct state new drop; }; }'" || fails "the router of $n"
+    case ${2:-} in
+        forgets) nsenter -t "$r" -n sh -c "echo $3 > /proc/sys/net/netfilter/nf_conntrack_tcp_timeout_established; echo 0 > /proc/sys/net/netfilter/nf_conntrack_tcp_loose" || fails "the router of $n forgets" ;;
+        apart) apart+=("$n") ;;
+    esac
     if [ "${2:-}" = slow ]; then nsenter -t "$r" -n tc qdisc add dev wan root netem delay 60ms 20ms loss 2% 2> /dev/null || echo "  (without loss: no tc here)"; fi
 }
 cable() {    # <node> <net>
     local n=$1 to=$2 r=1 bridge=pub; ip link del "$n-r" 2> /dev/null; [ "$to" = pub ] || { net "$to"; r=${router[$to]}; bridge=lan; }
     ip link add "$n-r" type veth peer name "$n-n" && ip link set "$n-n" netns "${pids[$n]}" || return
-    if [ "$to" != pub ]; then ip link set "$n-r" netns "$r" && nsenter -t "$r" -n ip link set "$n-r" master lan up; else ip link set "$n-r" master pub up; fi
+    if [ "$to" != pub ]; then ip link set "$n-r" netns "$r" && nsenter -t "$r" -n ip link set "$n-r" master lan up; case " ${apart[*]} " in *" $to "*) nsenter -t "$r" -n ip link set "$n-r" type bridge_slave isolated on ;; esac; else ip link set "$n-r" master pub up; fi
     nsenter -t "${pids[$n]}" -n bash -c "ip link set lo up; ip link set $n-n address 02:00:00:00:00:${host[$n]} name eth0 && ip addr add ${net_is[$to]}.${host[$n]}/24 brd + dev eth0 && ip link set eth0 up && ip route add default via ${net_is[$to]}.1"
 }
 node() {

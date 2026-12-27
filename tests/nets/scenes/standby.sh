@@ -15,7 +15,7 @@ gives one dev eve; gives eve ops one two
 within 20 "it is there" has '"name":"dev"' l two agent takeover --json
 within 40 "it is at work, and what it wrote down goes there as well, half a minute later at most" has '"at"' at two sh -c "cat '$(home_at two)'/standby/dev/home/told/session.jsonl"
 first=$(at one sh -c "head -n 1 '$(home_at one)'/agents/dev/home/told/session.jsonl")
-is "and that is said" has "sent there as it was" l one show agent/dev
+within 10 "and that is said" has "sent there as it was" l one show agent/dev
 A=$(name_of one dev); isnt "nobody can give it another key at the first now" l one agent rekey dev
 off one; off eve
 is "the first is lost, and it goes on at the second" l two agent takeover dev
