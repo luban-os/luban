@@ -896,6 +896,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     made_of.memory = (memory + (2u << 20) - 1) & ~std::uint64_t{(2u << 20) - 1};
     made_of.cpus = record.environment.limits.processors.value_or(std::clamp(std::thread::hardware_concurrency(), 1u, kProcessors));
     made_of.command_line = kCommandLine;
+    made_of.ahead = record.ahead;
     made_of.owner = owner;
     made_of.network = record.environment.network != subos::Network::none || record.linked;
     made_of.joined  = record.linked.has_value();

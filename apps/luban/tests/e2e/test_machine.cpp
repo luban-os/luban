@@ -330,6 +330,38 @@ UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"mac
     static_cast<void>(works.wait());
 }};
 
+// A machine has a clock, as far from this computer's as its environment says.
+UTest Machine__ItsClockIsAsFarAsIsSaid{"Machine.ItsClockIsAsFarAsIsSaid", tag{"machine"}, clause{"RUN-CLOCK"}, [] {
+    const Anywhere me;
+    const auto     now = [] { return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())); };
+    for (const auto& [clock, by] : {std::pair{"", 0}, {"clock = \"+40d\"\n", 40 * 86400}, {"clock = \"-90m\"\n", -90 * 60}}) {
+        write(me.home.environments() / "box.toml", std::format("{}{}", kMachine, clock));
+        const auto from = now();
+        const auto said = me.there(agent("does", {"date"}));
+        expect(fatal(eq(said.status, 0))) << said.out << said.err;
+        const auto there = std::strtoll(said.out.c_str(), nullptr, 10) - by;
+        expect(there >= from - 2 && there <= now() + 2) << clock << there << " and " << from;
+        auto words = agent("does", {"date"});
+        words.insert_range(words.begin(), Words{"--explain", "--in", "box", "--"});
+        const auto shown = me.runs(words).out;
+        expect(eq(shown.contains("40 days ahead of"), by > 0) && eq(shown.contains("90 minutes behind"), by < 0)) << shown;
+    }
+}};
+
+// Its kernel counts from what the clock said when it started, and is told nothing where the computer slept meanwhile: it is set right
+// within seconds. A time set there by its root is as wrong as that.
+UTest Machine__ItsTimeIsKeptAtItsClocks{"Machine.ItsTimeIsKeptAtItsClocks", tag{"machine"}, clause{"RUN-CLOCK"}, [] {
+    const Inside me;
+    me.defines("apart", std::format("{}user = \"root\"\nclock = \"+40d\"\n", kMachine));
+    const auto now  = [] { return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())); };
+    const auto said = me({"run", "--in", "apart", "--", "sh", "-c", "date -s @1000000 > /dev/null; date +%s; for i in $(seq 40); do sleep 0.5; [ $(date +%s) -lt 2000000 ] || break; done; date +%s"});
+    const auto told = lines(said.out);
+    expect(fatal(eq(told.size(), 2uz))) << said.out << said.err;
+    expect(std::strtoll(told[0].c_str(), nullptr, 10) < 1000010) << "it was set: " << said.err;
+    const auto then = std::strtoll(told[1].c_str(), nullptr, 10) - 40 * 86400;
+    expect(then >= now() - 10 && then <= now() + 2) << then << " and " << now();
+}};
+
 // A machine that is ended from outside, with no word to the programs in it, is over at once: nobody waits for what they
 // would have said.
 UTest Machine__OneThatIsEndedOutrightIsOver{"Machine.OneThatIsEndedOutrightIsOver", tag{"machine"}, clause{"RUN-MACHINE"}, [] {

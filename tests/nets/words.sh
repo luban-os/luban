@@ -1,8 +1,11 @@
 # The words of a scene.
 #
 #   net <name> [slow]              home, cafe, office, abroad: each behind a router that lets nobody in; pub: everybody comes there
+#   net <name> forgets <seconds>   its router forgets a connection that nothing passed on for so long, and tells nobody
+#   net <name> apart               whoever is there sees nobody else there, as guests of a network do
 #   node <name> <net>              a computer is switched on there; `node <name>`: again, where it was
 #   off <name>                     its power is gone
+#   later <days>                   the power of all is gone, and comes back after so many days; by links alone, whose computers have clocks
 #   goes <name> <net>              it is carried to another network; `goes <name> nowhere`: it has none
 #   sleeps <name>, wakes <name>    its lid is shut and opened
 #   at <name> <command...>         a command there; `l <name> <words...>`: luban's

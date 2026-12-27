@@ -41,7 +41,9 @@ delay  = 60'
     for _ in $(seq 900); do [ -f "$first" ] || [ -f "$first.failed" ] && break; sleep 0.1; done
     [ -f "$first" ] || { echo "no disk was prepared"; return 1; }
 }
-net() { :; }    # each is there once somebody is on it
+net() {    # each is there once somebody is on it
+    case ${2:-} in forgets) sed -i "/^\[$1\]/a forgets = \"$3s\"" "$NETS_ROOT/luban/links.toml" ;; apart) sed -i "/^\[$1\]/a apart = true" "$NETS_ROOT/luban/links.toml" ;; esac
+}
 node() {
     local n=$1 to=${2:-${where[$1]}} again=${where[$1]:-}
     if [ ! "$again" ]; then
@@ -58,6 +60,11 @@ its() { outside link --json | grep -o "{[^{}]*\"environment\":\"$1\"[^{}]*}"; }
 run_of() { its "$1" | grep -o '"run":[0-9]*' | cut -d: -f2; }
 address() { its "$1" | field address; }
 off() { outside stop --now "$(run_of "$1")" > /dev/null; }
+later() {
+    local n; days=$((${days:-0} + $1))
+    for n in "${nodes[@]}"; do [ ! "$(run_of "$n")" ] || off "$n"; computer "$n" "clock = \"+${days}d\""; done
+    for n in "${nodes[@]}"; do node "$n"; done
+}
 goes() { [ "$2" = nowhere ] || where[$1]=$2; outside link move "$(run_of "$1")" "$([ "$2" = nowhere ] && echo none || echo "$2")" || fails "$1 goes to $2"; }
 at() { local n=$1; shift; (cd "$NETS_ROOT/$n/work" && outside run --in "$n" -- timeout "${WAIT:-20}" "$@"); }
 renumbered() { :; }    # whoever comes back has another there

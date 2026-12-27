@@ -36,6 +36,7 @@ struct Definition {
     std::string        base { kBaseHost };
     std::string        like;                  // the preset it begins with
     bool               root { false };        // its programs are root, on the kernel of their own
+    std::chrono::seconds ahead {};            // of this computer's time, its machine's clock is; below 0: behind
     // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
     bool               disk { false };
     std::string        link;                  // the network with other machines it is on (luban.environment.links); empty: none
@@ -124,6 +125,8 @@ Wants read_wants(Written& table) {
     return out;
 }
 
+constexpr std::chrono::seconds kFarthest = std::chrono::days{14'600};    // as mvm has it: within it every clock a machine has can say the date
+
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name) {
     using namespace subos;
     if (toml.size() > kLongestText) return std::unexpected(Problems{{"size", std::format("is {} bytes: a definition of at most {} is read", toml.size(), kLongestText), {}}});
@@ -144,6 +147,12 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         static constexpr std::string_view users[] = {"person", "root"};
         out.root = has.one_of("user", users) == 1u;
         if (out.root && e.kernel == Kernel::outer) has.say("user", "is `root`, which a run is on no kernel but its own", "kernel = \"linux\"");
+        if (const auto clock = has.word("clock")) {
+            const auto by = clock->starts_with('+') || clock->starts_with('-') ? read_time(std::string_view{*clock}.substr(1)) : std::nullopt;
+            if (!by || *by > kFarthest) has.say("clock", std::format("is `{}`, which does not say how far from this computer's it is", in_short(*clock, 64)), "+40d or -90m: at most forty years");
+            else if (e.kernel == Kernel::outer) has.say("clock", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
+            else out.ahead = clock->starts_with('-') ? -*by : *by;
+        }
         out.disk = has.yes("disk").value_or(false);
         if (out.disk && e.kernel == Kernel::outer) has.say("disk", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
         out.link = has.word("link").value_or("");

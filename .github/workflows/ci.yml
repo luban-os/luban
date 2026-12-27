@@ -311,12 +311,13 @@ jobs:
           bash tests/e2e/luban_package_nets.sh package/luban-* namespaces
       - name: Among other systems, each a machine on a link (Linux x86_64)
         if: matrix.host == 'linux-x86_64'
-        run: |    # in two parts: each computer of a scene is a machine with memory of its own
+        run: |    # in parts: each computer of a scene is a machine with memory of its own
           bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers chain
           bash tests/e2e/luban_package_nets.sh package/luban-* links standby lease lid power
+          bash tests/e2e/luban_package_nets.sh package/luban-* links guests forgets days
       - name: Among other systems, each a machine on a link (Windows)
         if: matrix.host == 'windows-x86_64'
-        run: bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers
+        run: bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers days
 
   installed-macos:
     name: installed (${{ matrix.host }})

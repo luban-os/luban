@@ -58,10 +58,18 @@ std::vector<std::string> places_of(const subos::Environment& e) {
     return out;
 }
 
+// How far a machine's clock is apart, in the largest unit that says it whole.
+std::string clock_of(std::int64_t ahead) {
+    constexpr std::pair<std::int64_t, std::string_view> kUnits[] = {{86400, "days"}, {3600, "hours"}, {60, "minutes"}, {1, "seconds"}};
+    const auto& [unit, name] = *std::ranges::find_if(kUnits, [&](const auto& u) { return ahead % u.first == 0; });
+    return std::format("{} {} {} this computer's", std::abs(ahead / unit), name, ahead > 0 ? "ahead of" : "behind");
+}
+
 // What the environment gives.
 void of_environment(Rows& rows, const Record& record, const std::function<std::string(const char*)>& by) {
     const auto& e = record.environment;
     if (e.kernel != subos::Kernel::outer) rows.push_back({"kernel", std::format("a Linux of its own{}{}", record.root ? ", whose root it is" : "", record.disk ? ", with all its files on a disk that others who work there share" : "")});
+    if (record.ahead) rows.push_back({"clock", clock_of(record.ahead)});
     if (e.limits.memory_bytes) rows.push_back({"memory", std::format("{}  ({})", bytes(*e.limits.memory_bytes), by("memory"))});
     if (e.limits.processors) rows.push_back({"processors", std::to_string(*e.limits.processors)});
     if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});

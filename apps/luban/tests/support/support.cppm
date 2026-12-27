@@ -610,6 +610,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (const auto& n : names) std::println("{}", n);
         } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
+        else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
         else if (what == "holds") {

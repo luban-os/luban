@@ -122,6 +122,7 @@ struct Record {
     std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
     bool                     root { false };    // its programs are root in the machine it has, where its files stay the person's
     bool                     disk { false };    // its machine has a disk for its files, by the environment's name (Home::disks)
+    std::int64_t             ahead { 0 };       // seconds, of this computer's time, its machine's clock is
     std::optional<On_a_link> linked;       // its machine is on a network with others
     std::string              tools;        // where its environment's tools are started by their names; empty where it names none
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
@@ -553,6 +554,7 @@ Json to_json(const Record& r) {
     if (!r.proxy.empty()) out["proxy"] = r.proxy;
     if (r.root) out["root"] = true;
     if (r.disk) out["disk"] = true;
+    if (r.ahead) out["ahead"] = r.ahead;
     if (r.linked) out["linked"] = {{"link", r.linked->link}, {"as", r.linked->as}, {"address", r.linked->address}};
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
@@ -638,6 +640,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("proxy", out.proxy);
     r.take("root", out.root);
     r.take("disk", out.disk);
+    r.take("ahead", out.ahead);
     if (const auto* linked = r.at("linked")) {
         Reading of {*linked};
         auto&   is = out.linked.emplace();

@@ -23,6 +23,7 @@ struct Machinery {
     std::uint64_t      memory { 0 };
     std::uint32_t      cpus { 1 };
     std::string        command_line;
+    std::int64_t       ahead { 0 };    // seconds, its clock is, of this computer's time
     std::string        owner;    // `<uid>:<gid>`: whom the files of the shares are said to be
     std::optional<kal_handle> card;    // the machine has a graphics card, and this is a connection to a provider of it (openhal §11)
     std::optional<kal_handle> display, sound;    // it has a screen with what is typed and pointed with, and a sound card: the same of theirs (§6, §5)
@@ -352,6 +353,7 @@ std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
     }
     if (m.network) body.add("network", "1");
     if (m.joined) body.add("datagrams", "1");
+    if (m.ahead) body.add("clock", std::to_string(m.ahead));
     return s.call("machine/start", body, handles);
 }
 
