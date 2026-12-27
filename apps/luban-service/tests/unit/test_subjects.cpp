@@ -58,6 +58,8 @@ UTest Subjects__NothingIsSaidThatNobodyHereAskedFor{"Subjects.NothingIsSaidThatN
     // Of its own it says who it is on a path, and that it is where letters for those here go; nothing for another node.
     expect(eq(s.signs(node, "path"), "") && eq(s.signs(dev, "takes", {}, {{"node", node}}), ""));
     expect(s.signs(dev, "path").contains("asked for by nobody") && s.signs(dev, "takes", {}, {{"node", std::string(64, 'a')}}).contains("asked for by nobody"));
+    // One that is for the bus, by which others do what the owner may, is for whoever is trusted with that.
+    expect(s.signs(node, "path", {}, {{"static", std::string(64, 'a')}, {"for", "bus"}}).contains("asked for by nobody"));
     // What an agent says it may have signed where that was to come, in that matter, and of that kind.
     const std::string matter(64, '1');
     for (const auto* kind : {"say", "propose", "accept", "work", "attest", "domain", "card"}) expect(s.signs(dev, kind).contains("asked for by nobody")) << kind;

@@ -194,7 +194,8 @@ struct Subjects::Impl {
         if (!node) return std::unexpected(node.error());
         const auto kind = oself::text_in(line, "kind").value_or(""), in = oself::text_in(line, "in").value_or("");
         const auto body = line.find("body");
-        const bool its_own = subject == *node && kind == openferry::kind::path;
+        // Of a path as such: one inside of it that is for the bus is between programs that are trusted with more (openferry 5.6).
+        const bool its_own = subject == *node && kind == openferry::kind::path && body != line.end() && !body->contains("for");
         const bool fetches = kind == openferry::kind::takes && body != line.end() && oself::text_in(*body, "node") == *node;
         if (!its_own && !fetches) {
             const auto at = std::chrono::steady_clock::now();
@@ -263,7 +264,7 @@ Answer Subjects::Impl::about(std::string_view asked, const Json& with) {
         noted("the next key of a subject was taken out", subject);
         return Json{{"key", *key}};
     }
-    if (const auto done = keys.bring(word(with, "keys"), word(with, "key")); !done) return std::unexpected(done.error());
+    if (const auto done = keys.bring(word(with, "keys"), word(with, "key"), word(with, "called")); !done) return std::unexpected(done.error());
     return nothing();
 }
 
@@ -310,9 +311,10 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
             if (!next) return no(file.string(), "does not read", "put it right, or `luban node set --off` and begin again");
             anew = std::move(*next);
         }
-        if (const auto reads = read_node_settings(anew); !reads) return std::unexpected(reads.error());
+        const auto reads = read_node_settings(anew);
+        if (!reads) return std::unexpected(reads.error());
         if (const auto wrote = write_file(file, anew, true); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
-        return nothing();
+        return Json{{"settings", reads->print}};
     }
     if (asked == "node-domain") {
         // From the owner of this node, whom a person named here, and later than what is known.

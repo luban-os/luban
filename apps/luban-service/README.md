@@ -8,7 +8,7 @@ The services of the system, one program with a process for each: `luban-service 
 | `runs/` | `runs`, the manager: the table of runs (`manager`, `live_runs`), how many start at once (`gate`), who may ask for what (`admission`, `authority`), their files (`files`), the systems a run asks for (`systems`), the system (`system`), what carries a run while it has a program (`carriers`), and who speaks: keys (`keys`) and who may have what signed (`subjects`) |
 | `versions/` | `versions`: the histories of directories over xfs (`versions`), files with their secrets hidden (`hidden_files`, `symlinks`, `git_index`) |
 | `network.cppm` | `network`: connections to the hosts an environment names |
-| `nodes/` | `nodes`: this node and others, over oanet and oferry (`nodes`), in a place of its own (`apart`) |
+| `nodes/` | `nodes`: this node and others, over oanet and oferry (`nodes`), in a place of its own (`apart`); and beside it, one node of an owner used from another (`visits`) |
 | `plugins/` | `plugins`: whether a work holds by a criterion, and the versions of a file joined by a plugin, each plugin in a program of its own |
 | `windows.cppm` | `windows`: the windows of runs that have them in memory, over osal, and files that are chosen for programs |
 

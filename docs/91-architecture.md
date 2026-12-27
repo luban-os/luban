@@ -156,6 +156,10 @@ are kept apart (`luban.service.runs.subjects`):
 
 A mistake in how a letter is read gives nobody a key or a file, and lets nobody say more than somebody here was about to.
 
+`luban at` uses the same way, and what comes by it does what the owner may do. So the reader of letters only passes its bytes on.
+The program beside it, which reads no letter, and the one at the other node prove their names once more inside of the way
+(openferry 5.6), by a statement the reader cannot have signed; then the two speak openbus over it (`luban.service.nodes.visits`).
+
 ### A part that works something out
 
 A plugin (`openkal.plugin`) is an image that provides an interface and has nothing but what it is handed: two versions of a file to be

@@ -82,9 +82,11 @@ inline constexpr Verb kVerbs[] = {
     {"work.publish",    openas::Effect::irreversible, "Say that something was done, how, and by what others can check it: it is in one's record from then on", false, false, true},
     {"work.note",       openas::Effect::irreversible, "Keep in one's record that something was done, and tell nobody what it was"},
     {"work.redo",       openas::Effect::reversible,   "Find out by its criterion whether the work of another holds"},
+    {"work.place",      openas::Effect::reversible,   "Write what was done in public beside the work itself, with one's open tasks and where one is written to"},
     {"work.attest",     openas::Effect::irreversible, "Say of the work of another that it was there, that one answers for it, or what came of doing it again", false, false, true},
     {"node.show",       openas::Effect::read,         "This node: its name, its owner, the others of the owner, and how it is reached"},
     {"node.card",       openas::Effect::read,         "The card of this node, of its owner or of an agent: whoever has it can write to them"},
+    {"node.use",        openas::Effect::external,     "Do at another node of yours what you would do there", true},
     {"node.set",        openas::Effect::external,     "Have this node reach others, or be reached by them", true},
     {"node.meet",       openas::Effect::reversible,   "Know somebody from then on, by the card they gave", true},
     {"node.add",        openas::Effect::external,     "Have another node be of the same owner as this one", true},
@@ -155,9 +157,10 @@ constexpr Ask kAsks[] = {
     {"agent-keys", "agent.keys", kAgents},     {"agent-rekey", "agent.rekey", kAgents}, {"key-out", "agent.rekey", kRuns, true},     {"key-in", "agent.rekey", kRuns, true},
     {"relations", "relation.list", kAgents},   {"relation-set", "relation.set", kAgents}, {"relation-forget", "relation.forget", kAgents},
     {"matters", "matter.list", kAgents},       {"matter-say", "matter.say", kAgents},   {"matter-keep", "matter.deliver", kNodes},   {"matter-part", "matter.list", kNodes},      {"tasks", "task.list", kAgents},
-    {"works", "work.list", kAgents},           {"work-did", "work.publish", kAgents},   {"work-attest", "work.attest", kAgents},
+    {"works", "work.list", kAgents},           {"work-did", "work.publish", kAgents},   {"work-attest", "work.attest", kAgents},   {"work-place", "work.place", kAgents},   {"place-read", "task.list", kNodes},
     {"work-redo", "work.redo", "plugins"},
     {"node", "node.show", kNodes, true},       {"card", "node.card", kNodes, true},     {"node-meet", "node.meet", kNodes, true},    {"node-set", "node.set", kRuns, true},
+    {"node-reach", "node.use", kNodes, true},
     {"node-add", "node.add", kRuns, true},     {"node-join", "node.join", kRuns, true}, {"node-rm", "node.remove", kRuns, true},
 };
 

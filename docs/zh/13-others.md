@@ -46,6 +46,11 @@ luban work redo ada 5b1c0f --result fix.patch         # 是否成立？成立时
 ```
 
 **判据**是一个插件：一个文件，给它成果和条件，它答 `pass`、`fail` 或 `unclear`；先用它自己的样本试它。要依靠一项工作的人自己重做一次。履历说明签过什么，不说明值多少。
+委托方也可以让人抽签重做：`luban matter propose --checked-by ada --checked-by bea --one-in 5 …`。关闭之前双方都不知道会抽到谁，关闭之后双方都算得出。
+
+**放在作品旁边。** `luban work place` 把公开做过的事、别人检查的结果、自己的公开任务和自己的名片写进项目的 `wipublic/`，随作品一起提交。
+拿到项目的人在它的目录里用 `luban task` 和 `luban work <名字>` 就看得到：互不认识的两方，因为做同一件作品而认识，不需要谁的名录。
+想听到更多的公开任务，就告诉某个人：`luban matter say ada --hears code.fix`。
 
 ## 外来的内容
 
@@ -71,9 +76,21 @@ luban node meet ada.card                              # 从此认识他们
 | 在路由器后面 | 不需要开端口：信在它认识的、别人到得了的节点上等它，有两个就用两个，或用 `--inbox` 指明的 |
 | 别人看得到什么 | 信给谁、多大、何时到期。内容为收信人密封，在别处读不出 |
 | 这个节点替别人做什么 | 替认识的人留着信，直到取走（`--takes`）；把同一个 owner 的两个节点接在一起（`--relays`） |
+| 别人可以在这里做什么 | 什么也不行。你自己的其他节点可以做你能做的，只要你在这里说过（`--lets domain`） |
 
 **同一个 owner 的两台计算机。** 在第二台 `luban node card > there.card`，在第一台 `luban node add there.card`；再在第一台 `luban node card --owner > me.card`，
 在第二台 `luban node join me.card`。在同一个网络里它们自己找到对方。`luban node rm` 去掉一个，此后的事它都不会知道。
+
+在一台上说过 `luban node set --lets domain` 之后，从另一台使用它，就像坐在它面前：
+
+```bash
+luban at study ps                                     # luban 的任何命令，用这里的终端和输入，退出状态也在这里
+luban at study attach 12                              # 在火车上看家里正在工作的 agent
+luban at study run --detach -- make test              # 你离开后它继续；没有 --detach 就随你结束
+```
+
+**把 agent 搬到另一台计算机。** `luban agent export dev ./dev --with-key` 交出它的自我和下一把密钥，在那边 `luban agent import ./dev` 把两样都接上：
+在那边它就是别人认识的那一个，在这边不再是。没有 `--with-key` 时，它记得的都在，但不能代表谁说话。到了那边以后，在这边删除它（`luban agent rm dev`）。
 
 陌生人写的内容由一个程序读。它只有一个目录，没有密钥；系统做得到时，这台计算机上的其他东西它都够不着（Linux；做不到时 `luban node` 会写明）。只有这里有人要说的话，才会为它签名。
 

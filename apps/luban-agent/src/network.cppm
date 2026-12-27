@@ -20,6 +20,7 @@ public:
     agentsys::Answer did(std::string_view subject, const agentsys::Json& work) override;
     agentsys::Answer attest(std::string_view subject, const agentsys::Json& says) override;
     agentsys::Answer record(std::string_view subject) override;
+    agentsys::Answer place(std::string_view subject) override;
     agentsys::Answer known(std::string_view subject) override;
     void             changed(std::string_view subject) override;
 
@@ -84,6 +85,7 @@ agentsys::Answer Agents_network::attest(std::string_view subject, const agentsys
     return signs(subject, "attest", {}, [&] { return ask("attest", says, subject); });
 }
 agentsys::Answer Agents_network::record(std::string_view subject) { return ask("record", agentsys::Json::object(), subject); }
+agentsys::Answer Agents_network::place(std::string_view subject) { return ask("place", agentsys::Json::object(), subject); }
 agentsys::Answer Agents_network::known(std::string_view subject) { return ask("known", agentsys::Json::object(), subject); }
 
 // Where nobody asked for that service yet, there is nobody to tell.

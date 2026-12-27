@@ -24,6 +24,13 @@ std::string no_terminals();
 // The program that is returned ends when `command` has, with its status.
 std::expected<mcpplibs::os::process::process, std::string>
 start_on_a_terminal(const Home& home, const std::string& at, TerminalSize size, const std::vector<std::string>& command);
+// The same on another bus, by the directory of its name; where `command` works, and what its variables are beside those of this program.
+struct Elsewhere {
+    std::filesystem::path                                          bus, work;
+    std::vector<std::pair<std::string, std::optional<std::string>>> variables;
+};
+std::expected<mcpplibs::os::process::process, std::string>
+start_on_a_terminal(const Elsewhere& there, const std::string& at, TerminalSize size, const std::vector<std::string>& command);
 
 // This program's terminal while it is another program's: what is typed goes there as it is, and what that writes is shown
 // as it is, on a system that must be asked to obey control sequences as well. It is left as it was.
@@ -68,13 +75,19 @@ std::string no_terminals() { return !maker().empty() ? "" : std::format("{} is n
 
 std::expected<os::process::process, std::string>
 start_on_a_terminal(const Home& home, const std::string& at, TerminalSize size, const std::vector<std::string>& command) {
+    return start_on_a_terminal(Elsewhere{.bus = home.bus(), .work = home.root, .variables = {}}, at, size, command);
+}
+
+std::expected<os::process::process, std::string>
+start_on_a_terminal(const Elsewhere& there, const std::string& at, TerminalSize size, const std::vector<std::string>& command) {
     const auto program = maker();
     if (program.empty()) return std::unexpected(no_terminals());
     os::process::spawn_options how {.program = program,
-                                    .args    = {"--bus", stream_in(home.bus()).where, "--as", at, "--size",
+                                    .args    = {"--bus", stream_in(there.bus).where, "--as", at, "--size",
                                                 std::format("{}x{}", size.columns, size.rows), "--"}};
     how.args.append_range(command);
-    how.cwd      = home.root;
+    how.cwd      = there.work;
+    how.env      = there.variables;
     how.in       = os::process::stdio::null;
     how.own_unit = true;
     auto started = os::process::process::spawn(how);

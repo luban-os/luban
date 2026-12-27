@@ -56,7 +56,13 @@ luban work redo ada 5b1c0f --result fix.patch         # does it hold? 0 where it
 
 A **criterion** is a plugin: one file, which is given the result and the conditions and finds `pass`, `fail` or `unclear`. It
 is tried on its own samples first. Whoever is about to rely on a work does it again; a record says what was signed, not what
-is worth.
+is worth. Whoever asks for something may have one drawn who does it again: `luban matter propose --checked-by ada --checked-by bea
+--one-in 5 …`. Neither side knows who before the matter is closed, and both can tell then.
+
+**Beside the work.** `luban work place` writes into `wipublic/` of the project what one did in public, what others found of it, one's
+open tasks and the card by which one is written to. Commit it with the work. Whoever has the project finds all of it there, by `luban
+task` and `luban work <name>` in its directory: two who never heard of each other meet by what they work on, and need no list of
+anybody's. To hear of open tasks beyond that, say so to somebody: `luban matter say ada --hears code.fix`.
 
 ## What came from outside
 
@@ -84,10 +90,23 @@ luban node meet ada.card                              # know them from then on
 | who is behind a router | needs no port: its letters wait at a node it knows and others can come to, two of them where there are, or those `--inbox` names |
 | what others see | who a letter is to, how large it is and when it ends. It is sealed for its receiver, and reads nowhere else |
 | what this node does for others | keeps letters for those it knows until they are fetched (`--takes`); joins two nodes of its owner to one another (`--relays`) |
+| what others may do here | nothing. Your own other nodes what you may, where you said so here (`--lets domain`) |
 
 **Two computers of one owner.** `luban node card > there.card` at the second, `luban node add there.card` at the first; then
 `luban node card --owner > me.card` at the first, `luban node join me.card` at the second. They find each other on the same
 network by themselves. `luban node rm` takes one out, and it learns nothing of what comes after.
+
+From one of them the other is used as if you were there, once `luban node set --lets domain` was said at that one:
+
+```bash
+luban at study ps                                     # any command of luban's, with this terminal, its input and its status
+luban at study attach 12                              # an agent that works at home, from a train
+luban at study run --detach -- make test              # it goes on when you are gone; without --detach it ends with you
+```
+
+**An agent at another computer.** `luban agent export dev ./dev --with-key` gives its self with its next key, and `luban agent import
+./dev` over there takes both up: it is the one others know, there and no more here. Without `--with-key` it has all it knows, and
+speaks for nobody. Remove it here once it is there (`luban agent rm dev`).
 
 What strangers write is read by one program. It has one directory and no key, reaches nothing else of this computer where the system
 can hold it so (Linux; `luban node` says where it is not), and has only that signed which somebody here asked to have said.

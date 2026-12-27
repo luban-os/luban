@@ -23,6 +23,7 @@ import luban.ipc.client;
 import luban.provision.places;
 import luban.service.nodes;
 import luban.service.nodes.settings;
+import luban.service.nodes.visits;
 import luban.subos.core;
 import luban.xbus.node;
 import mcpplibs.os.env;
@@ -88,6 +89,7 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     auto way = xbus::Node::connect({.name = "luban-nodes-door", .router = name_in(home.bus()), .patient = true, .welcomed = [&met] { ++met; }});
     if (!way) return std::unexpected(way.error());
     node = std::move(*way);
+    const Visits visits{home, node, settings->lets};
     const auto open = [&]() -> std::expected<void, std::string> {
         const auto said = node->call("doors/open", Json{{"nodes", true}}.dump(), 5s);
         const auto is   = said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : refused("the bus", said.error().message);

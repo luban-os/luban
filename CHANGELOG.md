@@ -12,6 +12,10 @@ What a person who has luban finds changed, the newest first. A release has the s
   agent goes with somebody unasked. Two agents of one system do it without any connection.
 - **`luban node`**: this installation among others. Two that know each other's card need no server, though nobody can come to one of
   them; what goes between them is sealed for whoever it is to.
+- **`luban at study ps`**: any command of luban's at another computer of yours, with this terminal, once `luban node set --lets domain` was
+  said there. An agent goes to another computer with its key: `luban agent export dev ./dev --with-key`, `luban agent import ./dev`.
+- **What was done in public lies beside the work**: `luban work place` writes `wipublic/` into the project, and whoever has the project
+  finds its open tasks, its works and whom to write to.
 - **What came from outside is told as that**, and whoever read it asks for what others would have of it: `model` in `may.toml` is `open`,
   `guarded` (without a word) or `strict`, and `[models]` narrower for one agent. `outside = true` in an environment says it from the start.
 - The owner, the node and each agent sign by keys of their own: `luban agent keys` and `rekey`.

@@ -8,6 +8,7 @@
 //                                     of those it knows do
 //   takes  = "known"                  whose letters it keeps until they are fetched: none, domain, related, known
 //   relays = "domain"                 whom it joins to one another: none, domain, related
+//   lets   = "none"                   whose people may do here what its owner may, from another node (`luban at`): none, domain
 //   link   = true                     it finds the nodes of its owner on the same network
 //   introduce = false                 it is told of, and those here, to whoever asks for them by name
 export module luban.service.nodes.settings;
@@ -24,7 +25,9 @@ struct Node_settings {
     std::string              called, listen;
     std::vector<std::string> at, inbox;
     openferry::TakesFor      takes { openferry::TakesFor::known }, relays { openferry::TakesFor::domain };
+    bool                     lets { false };
     bool                     link { true }, introduce { false };
+    std::string              print;           // of the text: which settings somebody keeps to
 };
 std::expected<Node_settings, Problems> read_node_settings(std::string_view toml);
 std::expected<Node_settings, Problems> node_settings(const Home& home);
@@ -39,6 +42,7 @@ module :private;
 import tomlplusplus;
 import luban.home.config;
 import luban.oferry.tcp;
+import luban.sha.sha256;
 import openself;
 
 namespace luban {
@@ -80,11 +84,13 @@ std::expected<Node_settings, Problems> read_node_settings(std::string_view text)
         else if (name == "relays") {
             who(key, word, out.relays);
             if (out.relays == openferry::TakesFor::known) say(key, "costs what it carries, and is not for everybody who is known", "none, domain, related");
-        } else if (name == "link" && node.is_boolean()) out.link = *node.value<bool>();
+        } else if (name == "lets" && (word == "none" || word == "domain")) out.lets = word == "domain";
+        else if (name == "link" && node.is_boolean()) out.link = *node.value<bool>();
         else if (name == "introduce" && node.is_boolean()) out.introduce = *node.value<bool>();
-        else say(key, "is not known, or of another kind", "called, listen, at, inbox, takes, relays, link, introduce");
+        else say(key, "is not known, or of another kind", "called, listen, at, inbox, takes, relays, lets, link, introduce");
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    out.print = sha256::hex(text).substr(0, 16);
     return out;
 }
 

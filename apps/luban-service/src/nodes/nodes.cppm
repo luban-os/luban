@@ -22,14 +22,17 @@ import luban.ipc.files;
 import luban.oanet;
 import luban.oferry;
 import luban.service.nodes.settings;
+import luban.service.nodes.visits;
 import luban.sha.sha256;
 import luban.xbus.node;
+import mcpplibs.os.random;
 import openself;
 
 namespace luban {
 
 namespace {
 
+namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 using oself::Statement;
@@ -44,10 +47,16 @@ constexpr std::size_t kInboxes = 2, kLooksAt = 200;        // nodes that take le
 constexpr int         kMisses  = 3;
 constexpr const char* const kOwn = "parts";
 constexpr const char* const kTheirs = "theirs";    // files that go with what somebody here said, and with what others did
+constexpr const char* const kUnjoined = "unjoined";
+constexpr const char* const kDraws  = "draws";     // of each matter in which one is drawn, the number that names who, until it is told
+constexpr std::string_view  kBeside = "beside";    // whoever brought what lay beside a work, as one neighbour among the others
+constexpr std::size_t kPlace = 4 << 20;            // the most of a file that lies there
 constexpr std::uint64_t kPart  = 64 << 20;                 // the most of a file that goes with a statement; and of all that are kept
 constexpr std::uint64_t kRoom  = std::uint64_t{2} << 30;
 constexpr auto        kKeeps   = std::chrono::days{90};    // as long as a statement may be good for
-constexpr std::string_view kAsks[] = {"node", "card", "node-meet", "say", "matters", "matter-keep", "matter-part", "tasks", "did", "attest", "record", "known", "changed", "hello"};
+constexpr std::string_view kAsks[] = {"node", "card", "node-meet", "say", "matters", "matter-keep", "matter-part", "tasks", "did", "attest", "record", "place", "place-read", "path", "known", "changed", "hello"};
+// What the one beside it answers where it has to do with others (luban.service.nodes.visits).
+constexpr std::string_view kReach = "node-reach";
 
 std::unexpected<Problems> no(std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); }
 std::string word(const Json& with, const char* name) { return with.value(name, std::string{}); }
@@ -91,6 +100,7 @@ public:
     void                         went(const oferry::Letter& letter, std::string_view node) override;
     void                         stays(const oferry::Letter& letter, std::string_view card) override;
     std::optional<oferry::Content> content(std::string_view peer, std::string_view digest) override;
+    std::function<void(oferry::Way)> bus(std::string_view peer) override;
 
 private:
     // Who is of this system, as the manager of runs said it last.
@@ -103,9 +113,10 @@ private:
         std::optional<oself::Bytes32>                           secret;
         std::string                                             said;        // the owner's statement of them
     };
-    // A statement on its way to one of another system.
+    // A statement on its way to one of another system; it goes with the newest card of whoever says it. Without one the card is all there
+    // is to tell.
     struct Out {
-        std::string  to, text, letter;    // of the letter it is in; empty: it is in none yet
+        std::string  to, from, text, letter;    // of the letter it is in; empty: it is in none yet
         std::int64_t until { 0 };
     };
 
@@ -130,6 +141,9 @@ private:
     Answer                   say(const Json& with);
     Answer                   matters(const std::string& subject, std::string_view digest);
     Answer                   record(const std::string& subject);
+    Answer                   place(const std::string& subject);
+    Answer                   read_place(const Json& with, const Handles& brought);
+    Json                     drawn(std::span<const Statement> said) const;
     Answer                   meet(const std::string& cards);
     Answer                   keep(const Handles& brought);
     Answer                   part(const Json& with, Handles& out);
@@ -141,11 +155,13 @@ private:
     void                     later(std::function<void()> what);
     void                     keep_out(Out one);
     void                     send_out();
-    bool                     seal_and_send(Out& one, const std::string& card);
+    bool                     seal_and_send(Out& one, const std::string& theirs);    // by the card of whom it is to
     void                     write_out() const;
     void                     tell_domain();
     void                     look();
     void                     choose_inboxes();
+    void                     met_some();
+    bool                     is_of_domain(const std::string& cards, const std::string& text);
 
     Home                               home_;
     std::shared_ptr<xbus::Node>        node_;
@@ -177,7 +193,7 @@ Nodes::Nodes(const Home& home, std::shared_ptr<xbus::Node> node, Node_settings s
     : home_(home), node_(std::move(node)), settings_(std::move(settings)), root_(xbus::host_root()), keeper_(home.node() / "matters", *this) {
     const auto text = read_file(home_.node() / "out.json").value_or(std::nullopt);
     for (const auto& one : text ? read_json(*text) : Json::array())
-        if (one.is_object()) out_.push_back({word(one, "to"), word(one, "text"), word(one, "letter"), one.value("until", std::int64_t{0})});
+        if (one.is_object()) out_.push_back({word(one, "to"), word(one, "from"), word(one, "text"), word(one, "letter"), one.value("until", std::int64_t{0})});
     if (const auto told = read_file(home_.node() / "told").value_or(std::nullopt)) std::from_chars(told->data(), told->data() + told->size(), told_);
     worker_ = std::jthread{[this] { works_off(); }};
     if (!settings_.on) {
@@ -335,6 +351,15 @@ void Nodes::choose_inboxes() {
         cards_.clear();    // they say where letters go
     }
     ferry_->changed();
+    // Whoever has something to do with one of those here is told where that one is found now.
+    std::set<std::pair<std::string, std::string>> whom;
+    for (const auto& [subject, called] : is.subjects)
+        for (const auto& line : keeper_.matters(subject))
+            if (!openanet::over(line.matter.state) && !line.with.empty() && !is.subjects.contains(line.with)) whom.emplace(subject, line.with);
+    const std::scoped_lock held{lock_};
+    for (const auto& [subject, with] : whom)
+        if (std::ranges::none_of(out_, [&](const Out& one) { return one.from == subject && one.to == with && one.letter.empty(); })) out_.push_back({with, subject, {}, {}, now() + kGoesFor});
+    if (!whom.empty()) write_out();
 }
 
 // ── what comes, and what goes ────────────────────────────────────────
@@ -355,7 +380,7 @@ void Nodes::post(const Statement& what, std::span<const oanet::Name> to) {
     for (const auto& one : to) {
         // Without others there is nobody it could go to now; it is said as it stands, and goes when there are.
         const auto until = std::min(what.until.value_or(std::numeric_limits<std::int64_t>::max()), what.when + kGoesFor);
-        keep_out({one, card(what.from) + what.text(), {}, until});
+        keep_out({one, what.from, what.text(), {}, until});
     }
     later([this] { send_out(); });
 }
@@ -369,7 +394,7 @@ void Nodes::keep_out(Out one) {
 // Under the lock.
 void Nodes::write_out() const {
     Json all = Json::array();
-    for (const auto& one : out_) all.push_back({{"to", one.to}, {"text", one.text}, {"letter", one.letter}, {"until", one.until}});
+    for (const auto& one : out_) all.push_back({{"to", one.to}, {"from", one.from}, {"text", one.text}, {"letter", one.letter}, {"until", one.until}});
     std::error_code ignored;
     std::filesystem::create_directories(home_.node(), ignored);
     static_cast<void>(write_file(home_.node() / "out.json", all.dump(-1, ' ', false, Json::error_handler_t::replace)));
@@ -388,19 +413,23 @@ void Nodes::send_out() {
     }
     for (auto& one : these) {
         const auto known = ferry_->ask(one.to);
-        if (!known || !seal_and_send(one, known->card().statement.text())) continue;
+        if (!known) continue;
+        // Whoever was met on the way may take letters for those here, and that is said in the card that goes with this one.
+        if (inbox().empty()) choose_inboxes();
+        if (!seal_and_send(one, known->card().statement.text())) continue;
         const std::scoped_lock held{lock_};
         for (auto& it : out_)
-            if (it.letter.empty() && it.to == one.to && it.text == one.text) it.letter = one.letter;
+            if (it.letter.empty() && it.to == one.to && it.from == one.from && it.text == one.text) it.letter = one.letter;
         write_out();
     }
 }
 
-bool Nodes::seal_and_send(Out& one, const std::string& card) {
-    const auto is    = oself::read_card(card, now());
+bool Nodes::seal_and_send(Out& one, const std::string& theirs) {
+    const auto is    = oself::read_card(theirs, now());
     const auto reach = is ? oferry::read_reach(is->statement.body, now()) : oferry::Result<oferry::Reach>{std::unexpected(openferry::Fault::closed)};
-    if (!reach || reach->key.empty()) return false;
-    const auto letter = oferry::seal(one.text, one.to, reach->key, std::min(one.until, now() + static_cast<std::int64_t>(openferry::kept.count())));
+    const auto own   = card(one.from);
+    if (!reach || reach->key.empty() || own.empty()) return false;
+    const auto letter = oferry::seal(own + one.text, one.to, reach->key, std::min(one.until, now() + static_cast<std::int64_t>(openferry::kept.count())));
     if (!letter || !ferry_->send(*letter)) return false;
     one.letter = letter->digest();
     return true;
@@ -435,10 +464,9 @@ oferry::Given Nodes::given(const oferry::Letter& letter, std::string_view from) 
             cards += s.text();
             static_cast<void>(contacts().take(s.text(), now()));
         } else if (s.kind == openferry::kind::domain) {
-            if (const auto done = ask("node-domain", {{"cards", cards}, {"text", s.text()}}); done && done->value("anew", false)) {
-                forget_who();
-                later([this] { ferry_->changed(); });
-            }
+            // Somebody else's word that this node is theirs is kept, the last one, until its person says so too: `add` there may come
+            // before `join` here.
+            if (!is_of_domain(cards, s.text())) static_cast<void>(write_file(home_.node() / kUnjoined, cards + s.text()));
         } else {
             contacts().passed(s.from);
             static_cast<void>(keeper_.take(s.text(), from));    // one that is not good is told to nobody
@@ -463,14 +491,29 @@ std::optional<oferry::Content> Nodes::content(std::string_view, std::string_view
     }};
 }
 
+// The owner's word of which nodes are theirs, with their card. Whether it was the owner's.
+bool Nodes::is_of_domain(const std::string& cards, const std::string& text) {
+    const auto done = ask("node-domain", {{"cards", cards}, {"text", text}});
+    if (done && done->value("anew", false)) {
+        forget_who();
+        later([this] { ferry_->changed(); });
+    }
+    return done.has_value();
+}
+
+// What comes by it is not read here: it is passed on to the program beside this one, where whoever opened it proves the name again.
+std::function<void(oferry::Way)> Nodes::bus(std::string_view peer) {
+    if (!settings_.lets || !std::ranges::contains(who().nodes, peer)) return {};
+    return [this](oferry::Way way) { static_cast<void>(pass_on(home_, kCame, *way)); };
+}
+
 // The owner's nodes are told by the owner who they are; each is a letter to that node.
 void Nodes::tell_domain() {
     const auto is = who();
     if (!ferry_ || is.said.empty() || is.n <= told_ || !is.subjects.contains(is.owner)) return;
-    const auto from = card(is.owner);
-    if (from.empty()) return;
+    if (card(is.owner).empty()) return;
     for (const auto& node : is.nodes)
-        if (node != is.node) keep_out({node, from + is.said, {}, now() + kGoesFor});
+        if (node != is.node) keep_out({node, is.owner, is.said, {}, now() + kGoesFor});
     told_ = is.n;
     static_cast<void>(write_file(home_.node() / "told", std::to_string(told_)));
     send_out();
@@ -493,7 +536,7 @@ void Nodes::look() {
 Answer Nodes::shown() {
     const auto is = who();
     if (is.node.empty()) return no("this node", "cannot be told: the manager of runs does not say it");
-    Json out {{"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", settings_.on ? read_file(home_.node() / "held").value_or(std::nullopt).value_or("") : ""}, {"nodes", is.nodes}, {"on", settings_.on},
+    Json out {{"settings", settings_.print}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", settings_.on ? read_file(home_.node() / "held").value_or(std::nullopt).value_or("") : ""}, {"nodes", is.nodes}, {"on", settings_.on},
               {"contacts", contacts().size()}, {"takes", openferry::name_of(settings_.takes)}, {"relays", openferry::name_of(settings_.relays)}, {"inbox", inbox()}, {"at", settings_.at}};
     std::size_t waits = 0;
     {
@@ -501,6 +544,9 @@ Answer Nodes::shown() {
         waits = out_.size();
     }
     out["waiting"] = waits;
+    out["names"] = Json::object();
+    for (const auto& one : is.nodes)
+        if (const auto known = contacts().find(one); known && !known->card().called.empty()) out["names"][one] = known->card().called;
     if (!ferry_) return out;
     const auto stands = ferry_->stands();
     out["kept"] = stands.kept, out["paths"] = stands.paths, out["inboxes"] = stands.inboxes;
@@ -544,8 +590,24 @@ Answer Nodes::say(const Json& with) {
         if (none || !openself::is_digest(digest)) return no("a file", "is not kept here: it is given before it is named");
         says.parts.push_back({word(one, "kind"), size, digest});
     }
+    // Who does it again is drawn by a number that nobody knows but whoever gives the matter, and by what came of it, which that one
+    // did not know when it was chosen (openanet 5.7).
+    std::string number;
+    if (const auto draw = says.body.find("draw"); kind == openanet::kind::propose && draw != says.body.end() && draw->is_object()) {
+        std::array<std::byte, 32> bytes {};
+        if (!os::random::fill(bytes)) return no("who does it again", "cannot be drawn: this system gives no numbers");
+        number         = hex_of({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+        (*draw)["of"]  = oanet::wipublic::promised(number);
+    }
+    if (kind == openanet::kind::close && oself::text_in(says.body, "outcome") == "accepted")
+        if (const auto kept = read_file(home_.node() / kDraws / says.in).value_or(std::nullopt)) says.body["nonce"] = *kept;
     const auto made = keeper_.say(subject, std::move(says));
     if (!made) return no(std::format("`{}`", kind), made.error());
+    if (!number.empty()) {
+        std::error_code ignored;
+        std::filesystem::create_directories(home_.node() / kDraws, ignored);
+        if (const auto wrote = write_file(home_.node() / kDraws / made->digest, number); !wrote) return no("the number that names who does it again", std::format("was not kept: {}", wrote.error()));
+    }
     return Json{{"digest", made->digest}, {"in", made->in.empty() ? made->digest : made->in}};
 }
 
@@ -594,6 +656,7 @@ Answer Nodes::matters(const std::string& subject, std::string_view digest) {
             if (task.digest == *is) said.push_back(task);
     if (said.empty()) return no(std::format("matter {}", is->substr(0, 12)), "is not there", "luban matter");
     if (!out.contains("state")) out.update({{"with", said.front().from}, {"state", said.front().kind == openanet::kind::propose ? "open" : "said"}, {"about", class_of(said.front().body)}, {"what", oself::text_in(said.front().body, "what").value_or("")}, {"when", said.front().when}, {"gives", said.front().from == subject}});
+    if (auto who = drawn(said); !who.empty()) out["drawn"] = std::move(who);
     out["said"] = Json::array();
     for (const auto& s : said) {
         Json one {{"digest", s.digest}, {"kind", s.kind}, {"from", s.from}, {"when", s.when}, {"body", plain_json(s.body)}};
@@ -613,6 +676,74 @@ Answer Nodes::record(const std::string& subject) {
     return out;
 }
 
+// Of each who did the matter and had it accepted, who is to do it again, as anybody can tell who has all that was said in it: `name` is
+// empty where nobody is, and `broken` says that the number is not the one that was promised.
+Json Nodes::drawn(std::span<const Statement> said) const {
+    Json out = Json::array();
+    const auto draw = said.empty() ? oself::Json{} : said.front().body.value("draw", oself::Json{});
+    if (!draw.is_object() || !draw.contains("from") || !draw["from"].is_array()) return out;
+    const auto from   = draw["from"] | std::views::filter([](const oself::Json& one) { return one.is_string(); }) | std::views::transform([](const oself::Json& one) { return one.get<std::string>(); }) | std::ranges::to<std::vector>();
+    const auto one_in = oself::number_in(draw, "one_in").value_or(1);
+    for (const auto& close : said) {
+        const auto number = close.kind == openanet::kind::close ? oself::text_in(close.body, "nonce") : std::nullopt;
+        if (!number || close.to.empty() || one_in <= 0) continue;
+        const Statement* gave = nullptr;
+        for (const auto& s : said)
+            if (s.kind == openanet::kind::deliver && s.from == close.to.front()) gave = &s;
+        if (!gave) continue;
+        // What came of it is what the work says, or the one file that was given.
+        std::string result = gave->parts.size() == 1 ? gave->parts.front().digest : std::string{};
+        for (const auto& w : keeper_.record_of(gave->from).works)
+            if (w.work.digest == oself::text_in(gave->body, "work")) result = oself::text_in(w.says, "result").value_or(result);
+        if (result.empty()) continue;
+        const bool broken = oself::text_in(draw, "of") != oanet::wipublic::promised(*number);
+        out.push_back({{"by", gave->from}, {"result", result}, {"name", broken ? std::string{} : oanet::wipublic::draw(*number, result, from, static_cast<std::uint64_t>(one_in))}});
+        if (broken) out.back()["broken"] = true;
+    }
+    return out;
+}
+
+// What lies beside the works of one of this system (openanet 5.8), each file's text by its name.
+Answer Nodes::place(const std::string& subject) {
+    if (!is_here(subject)) return no("what was done in public", "is written down by whoever did it");
+    auto       all   = keeper_.place_of(subject);
+    const auto cards = ferry_ ? ferry_->cards_of(subject) : card(subject) + card(who().node);
+    all.cards        = oself::read_all(cards).value_or(std::vector<Statement>{});
+    for (auto& task : keeper_.tasks({}))
+        if (task.from == subject) all.tasks.push_back(std::move(task));
+    Json out = Json::object();
+    for (auto& [name, text] : oanet::wipublic::written(all)) out[name] = std::move(text);
+    return out;
+}
+
+// What lay beside a work somebody here has: it is known from then on, as far as it is good. All of it came by one neighbour.
+Answer Nodes::read_place(const Json& with, const Handles& brought) {
+    const auto               names = with.value("names", std::vector<std::string>{});
+    oanet::wipublic::Files   files;
+    for (std::size_t i = 0; i < std::min(names.size(), brought.size()); ++i)
+        if (auto text = read_whole(brought[i], kPlace)) files.emplace(names[i], std::move(*text));
+    const auto  there = oanet::wipublic::read_place(files);
+    std::size_t cards = 0, tasks = 0;
+    for (const auto& s : there.cards) {
+        // One that has ended still says where its subject takes letters, which is asked for the newest before anything goes there.
+        const auto at = std::min(now(), s.until.value_or(0));
+        if (const auto one = oself::read_card(s, at); one && !is_here(one->name())) cards += contacts().take(s.text(), at, kBeside).has_value();
+    }
+    if (cards != 0) met_some();
+    const auto works = keeper_.learn(there);
+    for (const auto& s : there.tasks) tasks += keeper_.take(s.text(), kBeside).transform([](oanet::Took how) { return how == oanet::Took::passed; }).value_or(false);
+    return Json{{"cards", cards}, {"works", works}, {"tasks", tasks}};
+}
+
+// Others are known than before. Where letters go to those here is settled before this returns: it is in the card that goes with what they
+// say next, and whoever has an older one could not answer.
+void Nodes::met_some() {
+    contacts().save();
+    choose_inboxes();
+    if (ferry_) ferry_->changed();
+    later([this] { send_out(); });
+}
+
 // Cards somebody gave to a person here: from then on they are known.
 Answer Nodes::meet(const std::string& cards) {
     Json out = Json::array();
@@ -624,12 +755,7 @@ Answer Nodes::meet(const std::string& cards) {
         out.push_back({{"name", one->name()}, {"called", one->called}, {"is", openself::name_of(one->keys.subject())}});
     }
     if (out.empty()) return no("what was given", "has no card in it");
-    contacts().save();
-    if (ferry_) ferry_->changed();
-    later([this] {
-        choose_inboxes();
-        send_out();
-    });
+    met_some();
     return out;
 }
 
@@ -699,7 +825,7 @@ Answer Nodes::part(const Json& with, Handles& out) {
 void Nodes::forget_files() {
     std::error_code none;
     const auto      until = std::filesystem::file_time_type::clock::now() - kKeeps;
-    for (const auto* where : {kOwn, kTheirs})
+    for (const auto* where : {kOwn, kTheirs, kDraws})
         for (const auto& one : std::filesystem::directory_iterator{home_.node() / where, none})
             if (one.last_write_time(none) < until) std::filesystem::remove(one.path(), none);
 }
@@ -718,7 +844,20 @@ Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& br
     }
     if (asked == "changed") {
         forget_who();
+        if (const auto file = home_.node() / kUnjoined; const auto kept = read_file(file).value_or(std::nullopt)) {
+            const auto all = oself::read_all(*kept).value_or(std::vector<Statement>{});
+            std::string cards;
+            for (const auto& s : all)
+                if (s.kind == openself::kind::card) cards += s.text();
+            std::error_code none;
+            if (all.empty() || is_of_domain(cards, all.back().text())) std::filesystem::remove(file, none);
+        }
         if (ferry_) ferry_->changed();
+        later([this] {
+            choose_inboxes();
+            tell_domain();
+            send_out();
+        });
         return nothing();
     }
     if (asked == "say") return say(with);
@@ -731,6 +870,19 @@ Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& br
     if (asked == "matter-keep") return keep(brought);
     if (asked == "matter-part") return part(with, out);
     if (asked == "record") return record(subject_in(with));
+    if (asked == "place") return place(subject_in(with));
+    if (asked == "place-read") return read_place(with, brought);
+    if (asked == kReach) return no("this node", "has to do with no others", "luban node set");
+    if (asked == "path") {
+        const auto name = word(with, "node");
+        if (!ferry_) return no("this node", "has to do with no others", "luban node set");
+        static_cast<void>(ferry_->ask(name));    // where it is now
+        auto way = ferry_->open(name, openferry::For::bus);
+        const auto it = std::format("node {}", name.substr(0, 12));
+        if (!way) return way.error() == openferry::no::unknown ? no(it, "lets nobody do anything there from another node", "there: luban node set --lets domain") : no(it, std::format("is not to be reached: {}", way.error()));
+        std::thread([this, at = word(with, "at"), way = std::move(*way)] { static_cast<void>(pass_on(home_, at, *way)); }).detach();
+        return nothing();
+    }
     if (asked == "known") {
         const auto name = subject_in(with);
         const auto is   = known(name);
@@ -772,7 +924,9 @@ void Nodes::attend(xbus::Call call, std::string_view asked) {
 
 void Nodes::run(Over& over) {
     std::vector<std::string> offered;
-    for (const auto asked : kAsks) {    // `hello` last: who hears that may ask for the rest
+    std::vector<std::string_view> asks {std::from_range, kAsks};    // `hello` last: who hears that may ask for the rest
+    if (!settings_.on) asks.insert(asks.begin(), kReach);
+    for (const auto asked : asks) {
         offered.push_back(std::format("nodes/{}", asked));
         static_cast<void>(node_->offer(offered.back(), {}, [this, asked](xbus::Call call) { attend(std::move(call), asked); }));
     }

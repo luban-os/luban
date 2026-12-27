@@ -60,9 +60,10 @@ public:
     std::expected<void, Problems> put(std::string_view name, std::string_view text);
     std::optional<std::string>    get(std::string_view name);
 
-    // The next key of a subject as text, which is nowhere here then; and brought back.
+    // The next key of a subject as text, which is nowhere here then; and brought back, or to a system that did not have this subject
+    // until now, which is `called` so there: it speaks from here once it has taken up that key (`next`).
     std::expected<std::string, Problems> take_out(std::string_view subject);
-    std::expected<void, Problems>        bring(std::string_view line, std::string_view text);
+    std::expected<void, Problems>        bring(std::string_view line, std::string_view text, std::string_view called = {});
 
     enum class Kept : std::uint8_t { nowhere, store, file };
     Kept kept() const;    // the key of this home
@@ -126,6 +127,8 @@ std::optional<std::string> opened(const Bytes32& with, std::string_view text) {
     if (crypto_secretbox_open_easy(raw(out), raw(*bytes) + kNonce, bytes->size() - kNonce, raw(*bytes), with.data()) != 0) return std::nullopt;
     return out;
 }
+// What is kept beside the keys of a subject for people.
+std::string words_on(openself::Subject subject, std::string_view called) { return Json{{"is", openself::name_of(subject)}, {"called", called}}.dump(-1, ' ', false, Json::error_handler_t::replace); }
 std::string_view text_of(const Bytes32& bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
 
 }  // namespace
@@ -269,7 +272,7 @@ std::expected<std::string, Problems> Keys::begin(openself::Subject subject, std:
     if (auto kept = impl_->keep(line->name(), kNext, next); !kept) return std::unexpected(kept.error());
     if (auto kept = impl_->keep(line->name(), {}, first); !kept) return std::unexpected(kept.error());
     if (auto kept = impl_->write(impl_->file(line->name(), kLine), line->text()); !kept) return std::unexpected(kept.error());
-    if (auto kept = impl_->write(impl_->file(line->name(), kWho), Json{{"is", openself::name_of(subject)}, {"called", called}}.dump(-1, ' ', false, Json::error_handler_t::replace)); !kept) return std::unexpected(kept.error());
+    if (auto kept = impl_->write(impl_->file(line->name(), kWho), words_on(subject, called)); !kept) return std::unexpected(kept.error());
     impl_->known.insert_or_assign(line->name(), first);
     return line->text();
 }
@@ -318,7 +321,7 @@ std::expected<std::string, Problems> Keys::take_out(std::string_view subject) {
     return oself::hex(is->bytes);
 }
 
-std::expected<void, Problems> Keys::bring(std::string_view text, std::string_view key) {
+std::expected<void, Problems> Keys::bring(std::string_view text, std::string_view key, std::string_view called) {
     const auto line = oself::KeyLine::read(text);
     if (!line) return no("the keys", "do not read");
     while (key.ends_with('\n') || key.ends_with('\r')) key.remove_suffix(1);
@@ -329,6 +332,9 @@ std::expected<void, Problems> Keys::bring(std::string_view text, std::string_vie
     const auto promised = oself::text_in(line->statements().back().body, "next");
     if (!is || promised != oself::sha256({reinterpret_cast<const char*>(pub.data()), pub.size()})) return no("what was brought", std::format("is not the next key of {}", line->name().substr(0, 12)));
     const std::scoped_lock held{impl_->lock};
+    std::error_code none;
+    if (const auto who = impl_->file(line->name(), kWho); !fs::exists(who, none))
+        if (auto kept = impl_->write(who, words_on(line->subject(), called)); !kept) return kept;
     return impl_->keep(line->name(), kNext, seed);
 }
 

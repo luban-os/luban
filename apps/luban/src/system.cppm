@@ -217,12 +217,25 @@ int history(const Typed& t, const std::string& name) {
 }
 
 // Another agent from one; or the self of one, given into a directory and brought from there.
+constexpr std::string_view kItsKey = "key";    // beside it, where it was asked for
 int handed_on(const Typed& t, std::string_view what) {
     if (what == "export") {
-        const auto to = path_here(t.words.at(1));
-        return asks(t, "agent-export", {{"name", t.words.front()}, {"to", to}}, "nothing was given", [&](Outside&, const Json& said) {
+        const auto to = path_here(t.words.at(1)), name = t.words.front();
+        return asks(t, "agent-export", {{"name", name}, {"to", to}}, "nothing was given", [&](Outside& outside, const Json& said) {
+            if (t.has("--with-key")) {
+                constexpr std::string_view kNot = "its self was given, and its key was not";
+                const auto keys = outside.ask("agent-keys", {{"name", name}});
+                const auto key  = keys ? outside.ask("key-out", {{"subject", word(*keys, "name")}}) : keys;
+                if (!key) return refuse(kNot, key.error(), t.json());
+                const auto file = std::filesystem::path{to} / kItsKey;
+                if (const auto wrote = write_file(file, key->value("key", std::string{}) + "\n", true); !wrote) {
+                    static_cast<void>(outside.ask("key-in", {{"keys", (*keys)["keys"]}, {"key", (*key)["key"]}}));    // it is where it was
+                    return refuse(kNot, {{file.string(), wrote.error(), {}}}, t.json());
+                }
+            }
             if (t.json()) return give(said);
             std::println("{}", to);
+            if (t.has("--with-key")) std::println(std::cerr, "Whoever has this directory can speak as agent {}: give it to nobody else, and remove the agent here once it is there.", name);
             tell_notes(said);
             return 0;
         });
@@ -236,7 +249,19 @@ int handed_on(const Typed& t, std::string_view what) {
         if (const auto purpose = t.value("--purpose")) with["purpose"] = *purpose;
         if (t.words.size() > 2) with["program"] = std::vector<std::string>(t.words.begin() + 2, t.words.end());
     }
-    return asks(t, what == "import" ? "agent-import" : "agent-fork", with, "no agent was made", [&](Outside&, const Json& a) {
+    return asks(t, what == "import" ? "agent-import" : "agent-fork", with, "no agent was made", [&](Outside& outside, const Json& a) {
+        // With its next key it is the one others know, from here on: that key is taken up at once, and nothing the one before it signs
+        // holds any more.
+        const auto file = std::filesystem::path{path_here(t.words.front())} / kItsKey;
+        if (const auto key = what == "import" ? read_file(file).value_or(std::nullopt) : std::nullopt) {
+            const auto name = word(a, "name");
+            const auto keys = outside.ask("agent-keys", {{"name", name}});
+            const auto in   = keys ? outside.ask("key-in", {{"keys", (*keys)["keys"]}, {"key", *key}, {"called", name}}) : keys;
+            const auto has  = in ? outside.ask("agent-rekey", {{"name", name}}) : in;
+            if (!has) return refuse(std::format("agent {} is here, and does not speak as the one others know", name), has.error(), t.json());
+            std::error_code none;
+            std::filesystem::remove(file, none);    // it is the current one now, and is kept with the others
+        }
         if (t.json()) return give(a, next_of_agent(a));
         show_agent(a);
         tell_notes(a);

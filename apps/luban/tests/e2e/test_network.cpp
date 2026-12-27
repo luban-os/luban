@@ -2,6 +2,7 @@
 // person gave the other. What somebody outside wrote is told as that, and whoever read it asks for more.
 import std;
 import luban.test;
+import luban.test.terminal;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import mcpplibs.os.net;
@@ -172,4 +173,151 @@ UTest Network__TwoSystemsAgreeAndWhatComesIsFromOutside{"Network.TwoSystemsAgree
     expect(eq(parts[0]["size"], fix.size()) && read(away.here / "had" / parts[0]["digest"].get<std::string>()) == fix);
     expect(eq(asks(away, "ops", {"matter", "close", begins}).value("in", std::string{}).substr(0, 12), begins));
     expect(eventually([&] { return told(home, {"matter", begins, "--agent", "dev"})["state"] == "closed"; }, 30s)) << home.how_it_stands();
+}};
+
+// What was done in public and what is open lies beside the work: whoever has the work finds it, and needs to be told by nobody.
+UTest Network__WhatLiesBesideAWorkIsFound{"Network.WhatLiesBesideAWorkIsFound", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-OUTSIDE"}, [] {
+    const Luban home, away;
+    const auto  at = std::format("127.0.0.1:{}", Port{}.is);
+    expect(eq(home({"agent", "new", "dev"}).status, 0) && eq(away({"agent", "new", "ops"}).status, 0));
+    expect(fatal(eq(home({"node", "set", "--listen", at, "--at", at, "--link", "no"}).status, 0)));
+    expect(fatal(eq(away({"node", "set", "--link", "no"}).status, 0)));
+    write(home.here / "patch", "a change\n");
+    expect(eq(home({"work", "publish", "--agent", "dev", "--result", "patch", "--about", "code.fix", "the first fix"}).status, 0));
+    const auto dev  = told(home, {"agent", "keys", "dev"})["name"].get<std::string>();
+    // Of those who are named one is drawn who does it again.
+    const auto task = told(home, {"matter", "propose", "--agent", "dev", "--about", "code.fix", "--checked-by", dev, "the port is wrong"});
+    const auto id   = task["in"].get<std::string>();
+    expect(eq(home({"work", "place", "--agent", "dev"}).status, 0));
+    const auto beside = home.here / "wipublic";
+    for (const auto* name : {"cards", "works", "tasks"}) expect(!read(beside / name).empty()) << name;
+    const auto works = read(beside / "works");
+    // Said again it is as it was, and what others wrote there stays.
+    write(beside / "tasks", read(beside / "tasks") + "no statement\nat all\n");
+    expect(eq(home({"work", "place", "--agent", "dev"}).status, 0) && eq(read(beside / "works"), works));
+
+    std::filesystem::copy(beside, away.here / "wipublic");
+    const auto tasks = asks(away, "ops", {"task"});
+    expect(fatal(eq(tasks.size(), 1u))) << tasks.dump() << away.how_it_stands();
+    expect(eq(tasks[0]["matter"], id) && eq(tasks[0]["from"], dev) && tasks[0].value("outside", false)) << tasks.dump();
+    const auto record = told(away, {"work", dev});
+    expect(eq(record["works"].size(), 1u) && record["all"].get<bool>() && eq(record["works"][0]["standing"], "stated") && record.value("outside", false)) << record.dump();
+
+    // Who takes it was known to nobody over there, and what they give comes with who they are.
+    write(away.here / "fixed", "the right port\n");
+    for (const auto& words : {Words{"matter", "accept", id.substr(0, 12), "--agent", "ops"}, {"matter", "deliver", id.substr(0, 12), "--agent", "ops", "--file", "fixed", "here it is"}})
+        expect(eq(away(words).status, 0)) << words[1] << away(words).err;
+    expect(fatal(eventually([&] { return told(home, {"matter", id, "--agent", "dev"})["state"] == "delivered"; }, 30s))) << home({"matter", id, "--agent", "dev"}).out << home.how_it_stands() << away.how_it_stands();
+    expect(eq(home({"matter", "close", id, "--agent", "dev"}).status, 0));
+    const auto closed = told(home, {"matter", id, "--agent", "dev"});
+    expect(fatal(eq(closed["drawn"].size(), 1u))) << closed.dump();
+    expect(eq(closed["drawn"][0]["name"], dev) && !closed["drawn"][0].contains("broken")) << closed.dump();
+    expect(eventually([&] { return told(away, {"matter", id, "--agent", "ops"}).value("drawn", Json::array()).size() == 1; }, 30s)) << "whoever has all that was said can tell as well" << away.how_it_stands();
+
+    // To hear of what is open from now on, somebody says so once.
+    expect(eq(away({"matter", "say", dev, "--hears", "code", "--agent", "ops"}).status, 0));
+    expect(eventually([&] { return std::filesystem::exists(home.home.node() / "matters" / "hears"); }, 30s)) << home.how_it_stands();
+    const auto next = told(home, {"matter", "propose", "--agent", "dev", "--about", "code.docs", "say why"})["in"].get<std::string>();
+    expect(eventually([&] { return std::ranges::contains(told(away, {"task"}) | std::views::transform([](const Json& one) { return one["matter"].get<std::string>(); }) | std::ranges::to<std::vector>(), next); }, 30s)) << away.how_it_stands();
+}};
+
+// An agent goes to another system with its key, and is the one others know, there and no more here.
+UTest Network__AnAgentIsTheSameElsewhere{"Network.AnAgentIsTheSameElsewhere", tag{"agents"}, clause{"RUN-NETWORK"}, [] {
+    const Luban home, away;
+    expect(eq(home({"agent", "new", "dev"}).status, 0) && eq(away({"agent", "new", "ops"}).status, 0));
+    const auto name = told(home, {"agent", "keys", "dev"})["name"].get<std::string>();
+    // Without its key it is there with all it knows, and speaks for nobody.
+    const auto plain = (away.here / "plain").string(), whole = (away.here / "whole").string();
+    expect(eq(home({"agent", "export", "dev", plain}).status, 0) && eq(away({"agent", "import", plain, "--as", "silent"}).status, 0));
+    expect(ne(away({"matter", "say", "ops", "hello", "--agent", "silent"}).status, 0));
+    expect(eq(away({"agent", "rm", "silent", "--yes"}).status, 0));
+
+    const auto given = home({"agent", "export", "dev", whole, "--with-key"});
+    expect(eq(given.status, 0) && given.err.contains("give it to nobody else")) << given.err;
+    expect(ne(home({"agent", "rekey", "dev"}).status, 0)) << "its next key is not here any more";
+    const auto brought = away({"agent", "import", whole});
+    expect(fatal(eq(brought.status, 0))) << brought.out << brought.err << away.how_it_stands();
+    expect(!std::filesystem::exists(std::filesystem::path{whole} / "key")) << "what it speaks by is with the other keys";
+    const auto keys = told(away, {"agent", "keys", "dev"});
+    expect(eq(keys["name"], name) && eq(std::ranges::count(keys["keys"].get<std::string>(), '\n'), 4)) << keys.dump();
+    expect(eq(away({"matter", "say", "ops", "I am here now", "--agent", "dev"}).status, 0)) << away.how_it_stands();
+    expect(eq(matter_of(away, "ops", "I am here now")["with"], name));
+}};
+
+namespace {
+
+// Two nodes of one owner, who is at the second: nobody can come to that one.
+struct OfOneOwner {
+    const Luban       study;
+    const AtATerminal lap;
+
+    OfOneOwner() {
+        const auto at = std::format("127.0.0.1:{}", Port{}.is);
+        expect(fatal(eq(study({"node", "set", "--called", "study", "--listen", at, "--at", at, "--link", "no"}).status, 0)));
+        expect(fatal(eq(lap({"node", "set", "--called", "lap", "--link", "no"}).status, 0)));
+        write(study.here / "lap.card", lap({"node", "card"}).out);
+        expect(fatal(eq(study({"node", "add", "lap.card"}).status, 0)));
+        write(lap.here / "me.card", study({"node", "card", "--owner"}).out);
+        expect(fatal(eq(lap({"node", "join", "me.card", "--yes"}).status, 0)));
+        expect(fatal(eventually([&] { return told(lap, {"node"})["nodes"].size() == 2; }, 30s))) << lap.how_it_stands() << study.how_it_stands();
+    }
+    Said there(Words words, std::string_view typed = {}) const {
+        words.insert_range(words.begin(), Words{"at", "study"});
+        const auto done = os::process::run(lap.how(words), typed);
+        expect(fatal(done.has_value()));
+        return {done->status.shell_code(), done->out, done->err};
+    }
+};
+
+Words run(std::string_view name, Words words, Words options = {}) {
+    Words out {"run"};
+    out.append_range(options);
+    out.push_back("--");
+    out.append_range(agent(name, std::move(words)));
+    return out;
+}
+
+}  // namespace
+
+// A person's other computer is used from this one as if they were there, once they said so there.
+UTest Network__OneNodeIsUsedFromAnother{"Network.OneNodeIsUsedFromAnother", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
+    const OfOneOwner mine;
+    const auto       no = mine.there({"ps"});
+    expect(ne(no.status, 0) && no.err.contains("lets nobody do anything there")) << no.err;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    const auto made = mine.there({"agent", "new", "dev"});
+    expect(eq(made.status, 0) && mine.study({"agent"}).out.contains("dev")) << made.err << mine.study.how_it_stands() << mine.lap.how_it_stands();
+    // Its streams, its input and how it ended are here; and a run it asks for is one there.
+    const auto said = mine.there(run("tell", {"a", "b"}), "one\ntwo\n");
+    expect(eq(said.status, 5) && said.out.contains("[a]\n[b]") && said.out.contains("<one>\n<two>") && said.err.contains("said")) << said.out << said.err;
+    expect(eq(mine.study.runs(true).size(), 1u) && mine.lap.runs(true).empty());
+    // The other way nobody said anything.
+    expect(eventually([&] { return mine.study({"at", "lap", "ps"}).err.contains("lets nobody"); }, 30s)) << "it is reached where it waits for its letters: " << mine.study({"at", "lap", "ps"}).err;
+    expect(mine.lap({"at", "nowhere", "ps"}).err.contains("none of the owner's other nodes"));
+
+    // When whoever asked is gone, so is what was asked for; what goes on by itself does.
+    const auto counter = mine.study.here / "counter", stays = mine.study.here / "stays";
+    auto       words   = run("count", {counter.string()});
+    words.insert_range(words.begin(), Words{"at", "study"});
+    auto asks = process::spawn(mine.lap.how(words));
+    expect(fatal(asks.has_value()));
+    expect(counts(counter)) << mine.study.how_it_stands();
+    asks->kill();
+    expect(comes_to_stay(counter)) << mine.study.how_it_stands();
+    expect(eq(mine.there(run("count", {stays.string()}, {"--detach"})).status, 0) && counts(stays));
+    expect(eq(mine.there({"stop", "--all", "--now"}).status, 0) && comes_to_stay(stays));
+}};
+
+UTest Network__OneNodeIsUsedAtItsTerminal{"Network.OneNodeIsUsedAtItsTerminal", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {
+    const OfOneOwner mine;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    auto words = run("talks", {});
+    words.insert_range(words.begin(), Words{"at", "study"});
+    auto screen = mine.lap.at({70, 20}, words);
+    expect(fatal(screen.shows("at a terminal: true", 30s))) << screen.shown() << mine.study.how_it_stands();
+    screen.types("one\r");
+    expect(screen.shows("<one> 70x20")) << screen.shown();
+    screen.types("end\r");
+    expect(screen.shows("<end>")) << screen.shown();
+    expect(eq(screen.ends(), 7)) << "as it ended there";
 }};

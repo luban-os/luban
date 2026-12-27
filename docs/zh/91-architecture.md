@@ -139,6 +139,9 @@ owner、节点和 agent 的密钥归运行管理（`luban.service.runs.keys`）�
 
 读信的地方出了错，也不会让谁得到密钥或文件，不会让谁多说一句这里没有人要说的话。
 
+`luban at` 用的是同一条通路，而从它来的人能做 owner 能做的事。所以读信的程序只转交字节；它旁边那个不读信的程序，和对方节点上的同一个程序，在通路里再证明一次各自的名字
+（openferry 5.6），用的陈述读信的程序请不到签名；然后两边在上面说 openbus（`luban.service.nodes.visits`）。
+
 ### 只算一件事的零件
 
 插件（`openkal.plugin`）是提供一个接口的镜像，除了交给它的东西什么也没有：待合并的两个版本（`luban.xfs.merging`），待判断的成果（`openlifa.openanet.criterion`）。

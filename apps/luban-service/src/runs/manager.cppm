@@ -1328,10 +1328,12 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (Subjects::answers(asked)) {
         if (from) return refused("a key", "is a system's to use");
         auto said = subjects_.answer(asked, with);
-        // Whose node this is, and which others there are, the service of the nodes is to know at once, where it is there.
+        // Whose node this is, and which others there are, the service of the nodes is to know at once, where it is there; and by the
+        // cards that were given where they are.
         if (said && (asked == "node-add" || asked == "node-rm" || asked == "node-join"))
-            this->later([this] {
+            this->later([this, cards = with.value("cards", std::string{})] {
                 if (is_there(*board_.node, "nodes")) static_cast<void>(board_.ask_service("nodes", "changed", Json::object()));
+                if (!cards.empty()) static_cast<void>(board_.ask_service("nodes", "node-meet", Json{{"cards", cards}}));
             });
         return said;
     }

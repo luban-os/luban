@@ -16,6 +16,8 @@ std::optional<int> of_the_network(const Typed& t);
 module :private;
 
 import luban.cli.asking;
+import luban.cli.at;
+import luban.cli.place;
 import luban.home;
 import luban.ipc.files;
 import luban.sha.sha256;
@@ -71,6 +73,9 @@ Steps next_of_matter(const Json& m) {
     else if (!gives && (state == "working" || state == "waiting")) out = {say("give what came of it", "deliver", {"--file", "FILE"}), say("say how it goes", "report", {"WORDS"})};
     else if (gives && (state == "delivered")) out = {say("it is what was asked for", "close"), say("it is not", "close", {"--failed", "WHY"})};
     else if (gives && (state == "proposed" || state == "working" || state == "waiting")) out = {say("it is needed no more", "withdraw", {"WHY"})};
+    else if (gives)
+        for (const auto& one : m.value("drawn", Json::array()))
+            if (const auto name = word(one, "name"); !name.empty()) out.push_back({"have it done again", {"luban", "matter", "propose", "--to", name, "do again what is in", id}});
     return out;
 }
 
@@ -92,6 +97,12 @@ int show_matter(const Typed& t, const Json& m) {
                 std::println("{}{}", std::string_view{name} == "what" || std::string_view{name} == "text" ? "" : std::format("{}: ", name), text);
             }
         for (const auto& p : s.value("parts", Json::array())) std::println("[{} {}, {}]", word(p, "kind"), bytes(p.value("size", std::uint64_t{0})), short_of(word(p, "digest")));
+    }
+    for (const auto& one : m.value("drawn", Json::array())) {
+        const auto who = who_in(one, "name");
+        if (one.value("broken", false)) std::println("Who does it again was to be drawn, and the number given is not the one that was promised.");
+        else if (word(one, "name").empty()) std::println("Nobody was drawn to do again what {} did.", short_of(word(one, "by")));
+        else std::println("Drawn to do again what {} did: {}", short_of(word(one, "by")), who);
     }
     for (const auto& step : next_of_matter(m)) std::println("next: {}    {}", line_of(step), step.why);
     return 0;
@@ -163,10 +174,13 @@ int say_in_matter(const Typed& t, const std::string& kind) {
     const auto rest   = joined_words({t.words.begin() + (kind == "propose" ? 0 : 1), t.words.end()});
     if (!begins) with["in"] = t.words.front();
     if (kind == "say") {
-        if (rest.empty()) return misunderstood("what is said is missing", t.command);
+        if (rest.empty() && !t.has("--hears")) return misunderstood("what is said is missing", t.command);
         with["to"] = {t.words.front()};
         if (const auto in = t.value("--in")) with["in"] = *in;
-        body["text"] = rest;
+        if (!rest.empty()) body["text"] = rest;
+        if (t.has("--hears")) body["hears"] = Json::array();
+        for (const auto& of : t.values("--hears"))
+            if (of != "none") body["hears"].push_back(class_in(of));
     } else if (kind == "propose") {
         body["what"] = rest;
         if (const auto of = t.value("--about")) body["class"] = class_in(*of);
@@ -176,6 +190,13 @@ int say_in_matter(const Typed& t, const std::string& kind) {
             body["accepts"] = *times;
         }
         if (const auto digest = t.value("--criterion")) body["criterion"] = {{"digest", *digest}};
+        if (t.has("--checked-by")) {
+            const auto seldom = number<std::uint32_t>(t.value("--one-in").value_or("1"));
+            if (!seldom) return misunderstood("--one-in is a number", t.command);
+            body["draw"] = {{"from", t.values("--checked-by")}, {"one_in", *seldom}};
+        } else if (t.has("--one-in")) {
+            return misunderstood("--checked-by: among whom is drawn who does it again", t.command);
+        }
         if (const auto n = t.value("--days")) {
             const auto days = number<std::uint32_t>(*n);
             if (!days || *days > 90) return misunderstood("--days is from 1 to 90", t.command);
@@ -202,7 +223,8 @@ int say_in_matter(const Typed& t, const std::string& kind) {
     if (!parts->empty()) with["parts"] = std::move(*parts);
     with["body"] = std::move(body);
     return asks(t, "matter-say", with, kNothingSaid, [&](Outside&, const Json& said) {
-        const Steps next {{"all that was said in it", {"luban", "matter", short_of(word(said, "in"))}}};
+        Steps next {{"all that was said in it", {"luban", "matter", short_of(word(said, "in"))}}};
+        if (kind == "propose" && !t.has("--to")) next.push_back({"it lies beside the work, where whoever has that finds it", {"luban", "work", "place"}});
         if (t.json()) return give(said, next);
         std::println("{}", word(said, "in"));
         tell_notes(said);
@@ -215,6 +237,7 @@ int matter(const Typed& t) { return t.command == "matter" ? list_matters(t) : sa
 int task(const Typed& t) {
     Json with = Json::object();
     if (const auto of = t.value("--about")) with["about"] = class_in(*of);
+    if (auto outside = Outside::here()) known_here(*outside);
     return asks(t, "tasks", with, "the open tasks are not known", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
         Rows rows {{"MATTER", "FROM", "ABOUT", "UNTIL", "WHAT"}};
@@ -319,6 +342,9 @@ int redo(const Typed& t) {
 }
 
 int work(const Typed& t) {
+    if (t.command == "work place") return place(t);
+    if (t.command == "work" || t.command == "work redo")
+        if (auto outside = Outside::here()) known_here(*outside);
     if (t.command == "work") return list_works(t);
     if (t.command == "work redo") return redo(t);
     if (t.command != "work attest") return write_down(t, t.command == "work note");
@@ -393,14 +419,17 @@ int show_node(const Typed& t, const Json& n) {
     if (t.json()) return give(n, next);
     const auto nodes = n.value("nodes", std::vector<std::string>{});
     Rows rows {{"node", word(n, "node")}, {"called", word(n, "called")}, {"owner", std::format("{}{}", word(n, "owner"), n.value("owns", false) ? "" : ", whose key is at another node")}, {"keys", "kept " + word(n, "keys")}};
-    for (std::string_view head = "the owner's others"; const auto& one : nodes)
-        if (one != word(n, "node")) rows.push_back({std::string{std::exchange(head, "")}, one});
+    for (std::string_view head = "the owner's others"; const auto& one : nodes) {
+        const auto called = word(n.value("names", Json::object()), one.c_str());
+        if (one != word(n, "node")) rows.push_back({std::string{std::exchange(head, "")}, called.empty() ? one : std::format("{}, {}", called, one)});
+    }
     if (n.value("on", false)) {
         rows.push_back({"others come in", n.contains("listens") ? "at " + word(n, "listens") : n.contains("no_door") ? "nowhere: " + word(n, "no_door") : "nowhere: this node goes to them"});
         for (std::string_view head = "is found at"; const auto& one : words_of(n, "at")) rows.push_back({std::string{std::exchange(head, "")}, one});
         for (std::string_view head = "letters go to"; const auto& one : words_of(n, "inbox")) rows.push_back({std::string{std::exchange(head, "")}, short_of(one)});
         rows.push_back({"keeps letters for", word(n, "takes")});
         rows.push_back({"joins to one another", word(n, "relays")});
+        rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
         if (word(n, "held") != "kernel") rows.push_back({"", "what others write is read by a program this system does not hold to its own files"});
     } else {
@@ -421,10 +450,14 @@ int set_node(const Typed& t) {
         else words[option.substr(2)].push_back(value);
     }
     if (t.has("--off") && !words.empty()) return misunderstood("--off is all there is to say with it", t.command);
-    return asks(t, "node-set", {{"words", words}, {"off", t.has("--off")}}, "this node is as it was", [&](Outside& outside, const Json&) {
-        // Another program is about to answer for this node.
-        const auto now = outside.ask("node");
-        return now ? show_node(t, *now) : refuse("it is written down, and does not answer yet", now.error(), t.json());
+    return asks(t, "node-set", {{"words", words}, {"off", t.has("--off")}}, "this node is as it was", [&](Outside& outside, const Json& said) {
+        // Another program answers for this node from then on.
+        for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{15};; std::this_thread::sleep_for(std::chrono::milliseconds{50})) {
+            const auto now   = outside.ask("node");
+            const bool is_it = now && word(*now, "settings") == word(said, "settings");
+            if (!is_it && std::chrono::steady_clock::now() < until) continue;
+            return is_it ? show_node(t, *now) : refuse("it is written down, and does not answer yet", now ? Problems{{"this node", "goes by its settings from before", "luban services restart nodes"}} : now.error(), t.json());
+        }
     });
 }
 
@@ -466,7 +499,7 @@ int node(const Typed& t) {
 
 std::optional<int> of_the_network(const Typed& t) {
     using Does = int (*)(const Typed&);
-    constexpr std::pair<std::string_view, Does> all[] = {{"matter", matter}, {"task", task}, {"work", work}, {"relation", relation}, {"node", node}};
+    constexpr std::pair<std::string_view, Does> all[] = {{"matter", matter}, {"task", task}, {"work", work}, {"relation", relation}, {"node", node}, {"at", at}};
     const auto first = std::string_view{t.command}.substr(0, t.command.find(' '));
     const auto one   = std::ranges::find(all, first, &std::pair<std::string_view, Does>::first);
     return one == std::end(all) ? std::nullopt : std::optional{one->second(t)};
