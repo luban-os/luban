@@ -10,8 +10,9 @@ import mcpplibs.os.terminal;
 
 export namespace luban {
 
-// Where the terminal of a run is offered; what is asked of it (its size) goes to `/control` beneath.
-std::string terminal_of(RunId run);
+// Where the terminal of a run is offered, which is another one in each term; what is asked of it (its size) goes to `/control`
+// beneath.
+std::string terminal_of(RunId run, std::uint64_t term = 1);
 
 struct TerminalSize {
     std::uint16_t columns { 120 }, rows { 40 };
@@ -22,7 +23,7 @@ std::string no_terminals();
 // Starts `command` on a terminal offered at that name, and returns once it can be come to; else why there is none.
 // The program that is returned ends when `command` has, with its status.
 std::expected<mcpplibs::os::process::process, std::string>
-start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::vector<std::string>& command);
+start_on_a_terminal(const Home& home, const std::string& at, TerminalSize size, const std::vector<std::string>& command);
 
 // This program's terminal while it is another program's: what is typed goes there as it is, and what that writes is shown
 // as it is, on a system that must be asked to obey control sequences as well. It is left as it was.
@@ -37,7 +38,7 @@ private:
 
 // What was written on it last, as text and at most so many bytes, from the start of a line. It is there for a moment after
 // the run has ended; empty where nothing was written, or nobody offers it.
-std::string written_last(xbus::Node& node, RunId run, std::size_t most);
+std::string written_last(xbus::Node& node, const std::string& at, std::size_t most);
 // What a terminal was sent, as lines: without colours and without what a line held before it was written over.
 std::string as_text(std::string_view written);
 
@@ -61,16 +62,16 @@ std::string maker() { return Finding{}.program(kMaker, {kMaker, "openhal-termina
 
 }  // namespace
 
-std::string terminal_of(RunId run) { return std::format("device/terminal/{}", run); }
+std::string terminal_of(RunId run, std::uint64_t term) { return of_term(std::format("device/terminal/{}", run), term); }
 
 std::string no_terminals() { return !maker().empty() ? "" : std::format("{} is not here, which makes terminals", kMaker); }
 
 std::expected<os::process::process, std::string>
-start_on_a_terminal(const Home& home, RunId run, TerminalSize size, const std::vector<std::string>& command) {
+start_on_a_terminal(const Home& home, const std::string& at, TerminalSize size, const std::vector<std::string>& command) {
     const auto program = maker();
     if (program.empty()) return std::unexpected(no_terminals());
     os::process::spawn_options how {.program = program,
-                                    .args    = {"--bus", stream_in(home.bus()).where, "--as", terminal_of(run), "--size",
+                                    .args    = {"--bus", stream_in(home.bus()).where, "--as", at, "--size",
                                                 std::format("{}x{}", size.columns, size.rows), "--"}};
     how.args.append_range(command);
     how.cwd      = home.root;
@@ -102,9 +103,9 @@ std::expected<Passing, std::string> Passing::begin() {
     return out;
 }
 
-std::string written_last(xbus::Node& node, RunId run, std::size_t most) {
+std::string written_last(xbus::Node& node, const std::string& at, std::size_t most) {
     constexpr std::size_t kAll = 1024 * 1024;
-    auto stream = node.open(terminal_of(run));
+    auto stream = node.open(at);
     if (!stream) return {};
     std::string written;
     // What was kept comes at once; a program that still writes is not waited for.

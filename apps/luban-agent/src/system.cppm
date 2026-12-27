@@ -22,6 +22,8 @@ public:
 
     agents::Result<std::vector<agents::Run>> runs(bool ended, agents::As as) override;
     agents::Result<agents::RunId>     start(const agents::Start& start) override;
+    agents::Result<void>              sleep(agents::RunId run) override;
+    agents::Result<void>              wake(agents::RunId run, const agents::Start& as) override;
     bool                              attended(agents::RunId run) override;
     std::shared_ptr<agents::Terminal> terminal(agents::RunId run) override;
     agents::Result<agents::RunId>     run_skill(const std::filesystem::path& program, const std::filesystem::path& work, agents::As as) override;
@@ -36,11 +38,18 @@ public:
     std::optional<agents::Tail> end_of(const std::filesystem::path& directory, std::string_view beneath, std::size_t most) override;
     std::string      without_secrets(std::string_view text) override;
 
+    agents::Result<std::string>            new_subject(openself::Subject subject, const agents::Json& more) override;
+    agents::Result<std::string>            next_key(std::string_view keys, std::span<const std::string> holds) override;
+    std::optional<luban::oself::Statement> sign(std::string_view subject, luban::oself::Statement what) override;
+
 private:
     agents::Answer ask(std::string_view asked, agents::Json with, agents::As as = {}) const;
+    void           carried(const agents::Json& record);    // by which of its terms a run is reached
 
     Home                        home_;
     std::shared_ptr<xbus::Node> node_;
+    std::mutex                             lock_;
+    std::map<agents::RunId, std::uint64_t> terms_;    // of the runs that were told of last
 };
 
 // Who asked, as the manager says it with each question it hands on.
@@ -60,6 +69,7 @@ import luban.environment.contents;
 import luban.ipc.terminal;
 import luban.environment.launch;
 import luban.secrets.unsaid;
+import luban.ipc.signing;
 import luban.journal;
 import luban.subos.core;
 import mcpplibs.os.env;
@@ -93,7 +103,7 @@ agents::Problems theirs(const Problems& problems) {
 
 agents::Run theirs(const Record& r) {
     return {.id = r.id, .who = openas::parse(r.actor).value_or(openas::Actor{openas::Kind::program, {}, {}}), .path = r.path, .arguments = r.arguments, .in = r.environment.name,
-            .state = std::string{name_of(r.state)}, .active = r.active(), .paused = r.state == State::paused, .beside = r.shares.has_value(), .terminal = r.terminal, .stopped = r.stopped,
+            .state = std::string{name_of(r.state)}, .active = r.active(), .paused = r.state == State::paused, .asleep = r.state == State::asleep, .beside = r.shares.has_value(), .terminal = r.terminal, .stopped = r.stopped,
             .status = r.ending && r.ending->how == How::returned ? std::optional{r.ending->status} : std::nullopt, .began = r.started, .ended = r.over};
 }
 
@@ -134,23 +144,42 @@ bool Agents_system::comes_to_terminals(const agents::Asker& who) {
 }
 
 bool Agents_system::sees(const agents::Asker& who, std::string_view place) {
-    const auto said = ask("sees", {{"place", place}}, who.run);
+    agents::Json with {{"place", place}};
+    // An agent that is not there now is asked about by its name.
+    if (!who.run && !who.owns && who.who.kind == openas::Kind::agent) with["who"] = openas::format(who.who);
+    const auto said = ask("sees", std::move(with), who.run);
     return said && said->value("sees", false);
 }
 
 agents::Result<std::vector<agents::Run>> Agents_system::runs(bool ended, agents::As as) {
-    return ask("list", {{"all", ended}, {"use", false}}, as).transform([](const Json& said) {
+    return ask("list", {{"all", ended}, {"use", false}}, as).transform([&](const Json& said) {
         std::vector<agents::Run> out;
+        std::map<agents::RunId, std::uint64_t> terms;
         for (const auto& one : said)
-            if (const auto record = read_record(one)) out.push_back(theirs(*record));
+            if (const auto record = read_record(one)) out.push_back(theirs(*record)), terms.emplace(record->id, record->term);
+        if (!as) {
+            const std::scoped_lock held{lock_};
+            terms_ = std::move(terms);
+        }
         return out;
     });
+}
+
+void Agents_system::carried(const agents::Json& record) {
+    const std::scoped_lock held{lock_};
+    terms_[record.value("run", RunId{0})] = record.value("term", std::uint64_t{1});
+}
+
+agents::Result<void> Agents_system::sleep(agents::RunId run) { return ask("sleep", {{"run", run}}).transform([](const Json&) {}); }
+
+agents::Result<void> Agents_system::wake(agents::RunId run, const agents::Start& as) {
+    return ask("wake", {{"run", run}, {"arguments", as.arguments}, {"variables", as.variables.empty() ? os::env::variables() : as.variables}}).transform([&](const Json& said) { carried(said); });
 }
 
 agents::Result<agents::RunId> Agents_system::start(const agents::Start& s) {
     auto       variables = s.variables.empty() ? os::env::variables() : s.variables;
     Request asks {.path = {}, .arguments = s.arguments, .work = s.work, .finds = finds_in(variables), .person = persons_name(), .line = {},
-                  .definition = Text{std::format("agents/{}/agent.toml", s.agent), s.description}, .otherwise = s.otherwise};
+                  .definition = Text{std::format("agents/{}/agent.toml", s.agent), s.description}, .otherwise = s.otherwise, .again = s.again};
     asks.line.as       = s.agent;
     asks.line.detached = true;
     const auto request = found(std::move(asks), home_);
@@ -167,7 +196,12 @@ bool Agents_system::attended(agents::RunId run) {
 }
 
 std::shared_ptr<agents::Terminal> Agents_system::terminal(agents::RunId run) {
-    auto met = node_->open(terminal_of(run), {}, {}, 1s);
+    std::uint64_t term = 1;
+    {
+        const std::scoped_lock held{lock_};
+        if (const auto it = terms_.find(run); it != terms_.end()) term = it->second;
+    }
+    auto met = node_->open(terminal_of(run, term), {}, {}, 1s);
     return met ? std::make_shared<At>(std::move(*met)) : nullptr;
 }
 
@@ -252,5 +286,16 @@ std::optional<agents::Tail> Agents_system::end_of(const std::filesystem::path& d
     return luban::end_of(plain(directory.string()), beneath, most).transform([](End end) { return agents::Tail{std::move(end.text), end.whole}; });
 }
 std::string Agents_system::without_secrets(std::string_view text) { return luban::without_secrets(home_, text); }
+
+// The keys are with whoever decides who may what.
+agents::Result<std::string> Agents_system::new_subject(openself::Subject subject, const agents::Json& more) {
+    return ask("subject-new", {{"subject", openself::name_of(subject)}, {"more", more}}).transform([](const Json& said) { return said.at("keys").get<std::string>(); });
+}
+
+agents::Result<std::string> Agents_system::next_key(std::string_view keys, std::span<const std::string> holds) {
+    return ask("subject-next", {{"keys", keys}, {"holds", std::vector(holds.begin(), holds.end())}}).transform([](const Json& said) { return said.at("keys").get<std::string>(); });
+}
+
+std::optional<oself::Statement> Agents_system::sign(std::string_view subject, oself::Statement what) { return oself::signed_by(std::move(what), signer_of(*node_, home_, subject)); }
 
 }  // namespace luban

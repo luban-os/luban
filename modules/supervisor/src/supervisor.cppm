@@ -54,6 +54,7 @@ import luban.environment.launch;
 import luban.run.usage;
 import luban.provision.variables;
 import luban.subos.core;
+import luban.xbus.handover;
 import luban.xbus.node;
 import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
@@ -366,6 +367,25 @@ private:
     bool                    to_end_ { false }, never_ { false };
 };
 
+// Whether a run is over with its program. Once that has ended nobody says any more that it goes on without it.
+class Stays {
+public:
+    bool without() {    // whether that can be said still
+        const std::scoped_lock held{lock_};
+        without_ = !ended_;
+        return without_;
+    }
+    bool ended() {      // whether it was said before
+        const std::scoped_lock held{lock_};
+        ended_ = true;
+        return without_;
+    }
+
+private:
+    std::mutex lock_;
+    bool       without_ { false }, ended_ { false };
+};
+
 Ending ending_of(const subos::Exit& exit) {
     using How_ = subos::Exit::How;
     const auto how = exit.how == How_::returned ? How::returned : exit.how == How_::memory ? How::memory : exit.how == How_::time ? How::time : How::terminated;
@@ -377,7 +397,7 @@ Ending ending_of(const subos::Exit& exit) {
 int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables) {
     auto& manager = post.manager();
     post.while_there(home.record(record.id));
-    const Json which {{"run", record.id}};
+    const Json which {{"run", record.id}, {"term", record.term}};
     // What it is told last, whatever became of it: written down first.
     Json found = which;
     const auto over = [&](const Ended& ended) {
@@ -390,21 +410,24 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     // Taken over before anything starts, so that a request that comes now is not missed.
     const auto asked = os::interrupt::token();
     const auto by_the_bus = std::make_shared<Asked>();
-    static_cast<void>(manager.node()->offer(std::format("supervisor/{}", record.id), {}, [by_the_bus](xbus::Call call) { by_the_bus->take(std::move(call)); }));
+    static_cast<void>(manager.node()->offer(supervisor_of(record.id, record.term), {}, [by_the_bus](xbus::Call call) { by_the_bus->take(std::move(call)); }));
     const auto refuse = [&](int status, const Problems& why) {
         say("nothing was started", why);
         by_the_bus->never();
-        return over({{How::refused, status, why}, now(), false});
+        return over({{How::refused, status, why}, now(), false, record.term});
     };
     if (const auto may = manager.ask("try", which); !may) return refuse(kFailed, may.error());
-    std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "="); });
+    std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "=") || v.starts_with(std::string{xbus::kHandoverVariable} + "="); });
     // Where the desktop is that its devices are of. What a run says of it is no person's word.
     std::vector<std::string> desktop;
     if (!record.environment.devices.empty() && !record.parent && !record.beside)
         std::ranges::copy_if(variables, std::back_inserter(desktop), [](const std::string& v) { return std::ranges::contains(kDesktop, v.substr(0, v.find('=', 1))); });
     const auto proxies = record.proxy.empty() ? proxies_of(variables) : Proxies{record.proxy, record.proxy, record.proxy, {}};
     const auto door = door_of(record.environment);
+    const auto at_the_door = door.empty() ? plain(home.door(record.id).string()) : door;
     variables.push_back(std::format("{}={}", kOutside, door.empty() ? home.door(record.id).string() : door));
+    // What the one before it left for it (openbus 13.3).
+    if (!record.saved.empty()) variables.push_back(std::format("{}={}/{}", xbus::kHandoverVariable, at_the_door, record.saved));
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.
     if (!record.branches.empty())
         if (const auto much = manager.ask("look", which, {}, nullptr, kLong); much)
@@ -465,8 +488,9 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         Handles hand;
         if (given) hand.push_back(Handle::lent(static_cast<std::intptr_t>(unit->job().h), kal::kind::job));
         const auto told = manager.ask("hold", holds, std::move(hand));
-        // Asked to end before it had started: it does now.
-        if (told && told->value("state", std::string{}) == name_of(State::stopping)) static_cast<void>(unit->stop());
+        // Asked to end before it had started: it does now. And so does one in whose place another carries the run.
+        const auto state = told ? told->value("state", std::string{}) : std::string{};
+        if (state == name_of(State::stopping) || state == kAnothers) static_cast<void>(unit->stop());
     };
     // The first program where only what is named is given is luban's own: it is asked by the bus, and passes on
     // what it is asked for to the run's.
@@ -478,12 +502,15 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             if (const auto said = node->call(inside, "{}", 2s); said) return {};
         return unit.ask_stop();
     };
-    const auto look = std::make_shared<Look>();
-    by_the_bus->started([unit = *unit, &places, ask_to_end, machine, look](xbus::Call call) mutable {
+    const auto look  = std::make_shared<Look>();
+    const auto stays = std::make_shared<Stays>();
+    by_the_bus->started([unit = *unit, &places, ask_to_end, machine, look, stays](xbus::Call call) mutable {
         const auto json = read_json(call.body());
         const auto what = json.is_object() ? json.value("do", std::string{}) : std::string{};
         if (what == "ask" || what == "end") look->enough();
-        if (what == "ask") {
+        // Its program is asked to end, or ended, and the run goes on without it. One that has ended by itself did not leave.
+        if ((what == "leave" || what == "go") && !stays->without()) return answer_call(call, refused("the run", "is ending by itself"));
+        if (what == "ask" || what == "leave") {
             // On a thread of its own: it asks by the node this is called on.
             std::thread([call, ask_to_end]() mutable {
                 const auto done = ask_to_end();
@@ -504,7 +531,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         else if (what == "limit") done = unit.limit_memory(json.value("memory", std::uint64_t{0}));
         else if (what == "pause") done = unit.pause();
         else if (what == "resume") done = unit.resume();
-        else if (what == "end") done = unit.stop();
+        else if (what == "end" || what == "go") done = unit.stop();
         else if (what == "use") said = use_json(unit);
         else if (what == "files") said = places->given_away(out);
         else said = refused("the supervisor", std::format("does not know `{}`", what));
@@ -537,6 +564,16 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         changed.notify_all();
     }
     if (ending.joinable()) ending.join();
+
+    // The run goes on without this program: what its program left of itself does not, and what became of the run is nobody's
+    // to find yet.
+    if (stays->ended()) {
+        static_cast<void>(unit->stop());
+        post.on_another({});
+        static_cast<void>(manager.ask("left", which));
+        manager.node()->withdraw(supervisor_of(record.id, record.term));
+        return 0;
+    }
 
     // What it started and left goes on where the manager has it in its hand, and ends where nobody would. What is
     // about to end by itself was not left.
@@ -579,8 +616,8 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             end = {How::refused, end.status, end.status == kNotFound ? read_problems(*why) : Problems{what_it_is(started_through(record.through, record.path, record.arguments).path, home)}};
             say("the program was not started", end.why);
         }
-    const int status = over({end, now(), left});
-    manager.node()->withdraw(std::format("supervisor/{}", record.id));
+    const int status = over({end, now(), left, record.term});
+    manager.node()->withdraw(supervisor_of(record.id, record.term));
     return status;
 }
 

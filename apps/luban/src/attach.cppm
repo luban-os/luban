@@ -27,6 +27,7 @@ module :private;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.xbus.node;
+import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.terminal;
 import openkal.stream;
@@ -156,14 +157,19 @@ int attach(Outside& manager, RunId run, bool json) {
     if (record->active() && !record->terminal)
         return refuse({{of, "has no terminal to join: it was started at one, or nothing here makes them", "start it with luban run --detach"}});
     if (!record->active()) return refuse({{of, "has ended", std::format("luban show {}", run)}});
+    // Whoever comes to one that sleeps wakes it.
+    if (record->state == State::asleep) {
+        if (const auto woken = manager.ask("wake", {{"run", run}, {"variables", os::env::variables()}}); !woken) return refuse(woken.error());
+        if (record = known(); !record) return refuse(record.error());
+    }
     if (!os::terminal::interactive(os::terminal::stream::in) || !os::terminal::interactive(os::terminal::stream::out))
         return refuse({{"this program", "is not at a terminal itself", {}}});
 
     auto&      node = *manager.node();
-    const auto path = terminal_of(run), control = path + "/control";
+    auto       path = terminal_of(run, record->term);
     auto       size = os::terminal::size();
     const auto resize = [&] {
-        if (size) static_cast<void>(node.call(control, Json{{"op", "resize"}, {"cols", size->columns}, {"rows", size->rows}}.dump(), 2s));
+        if (size) static_cast<void>(node.call(path + "/control", Json{{"op", "resize"}, {"cols", size->columns}, {"rows", size->rows}}.dump(), 2s));
     };
     std::optional<Passing> passing;
     if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
@@ -177,7 +183,8 @@ int attach(Outside& manager, RunId run, bool json) {
     std::thread(type, typed).detach();
 
     // The way there may be cut while the run goes on: it is taken again, from a cleared screen.
-    while (!typed->left && !asked.stop_requested() && record && record->active()) {
+    while (!typed->left && !asked.stop_requested() && record && record->carried()) {
+        path = terminal_of(run, record->term);
         resize();
         auto met = node.open(path);
         if (!met) {
@@ -205,7 +212,7 @@ int attach(Outside& manager, RunId run, bool json) {
         typed->at(nullptr);
         stream->close();
         // The terminal ends a moment before the run is known to have.
-        for (int k = 0; k < 50 && !typed->left && (record = known()) && record->active() && !node.resolve(path).transform([](const auto& all) { return !all.empty(); }).value_or(false); ++k)
+        for (int k = 0; k < 50 && !typed->left && (record = known()) && record->carried() && !node.resolve(terminal_of(run, record->term)).transform([](const auto& all) { return !all.empty(); }).value_or(false); ++k)
             std::this_thread::sleep_for(100ms);
     }
     show(kAsItWas);
@@ -215,7 +222,7 @@ int attach(Outside& manager, RunId run, bool json) {
         std::println(std::cerr, "luban: run {} has ended", run);
         return status_of(*record->ending);
     }
-    std::println(std::cerr, "luban: run {0} goes on: luban attach {0}", run);
+    std::println(std::cerr, "luban: run {0} {1}: luban attach {0}", run, record && record->state == State::asleep ? "sleeps" : "goes on");
     return 0;
 }
 

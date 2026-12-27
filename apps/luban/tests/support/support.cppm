@@ -18,6 +18,7 @@ import mcpplibs.os.net;
 import mcpplibs.os.terminal;
 import mcpplibs.tinyhttps;
 import luban.subos.core;
+import luban.xbus.handover;
 import openkal.fs;
 import openkal.process;
 import openkal.terminal;
@@ -496,6 +497,58 @@ const child kResident{"resident", [](std::vector<std::string> a) {
     return 8;
 }};
 
+// Counts in a file, one line `<number> <term>` after another, and goes on where the one before it was: it saves its number
+// itself (openbus 13). By files beside: `fails`, it cannot go on from what is there; `busy`, it does not save now; `dies`, it is
+// gone once it has.
+const child kOnward{"onward", [](std::vector<std::string> a) {
+    namespace xbus = luban::xbus;
+    const fs::path log {a.at(0)};
+    const auto way  = os::env::get("LUBAN_OUTSIDE");
+    auto       node = way ? xbus::Node::connect({.name = "onward", .router = luban::name_in(*way), .patient = true}) : std::unexpected(std::string{});
+    if (!node) return 9;
+    std::mutex lock;
+    int  number = 0;
+    std::uint64_t term = 1;
+    bool acts = true;
+    if (const auto from = xbus::handed_over()) {
+        if (fs::exists(log.string() + ".fails")) return 4;
+        acts   = false;
+        number = std::stoi(read(*from / "number"));
+    }
+    const auto offered = xbus::offer_handover(**node, {.writes = "onward-1", .reads = {"onward-1"},
+        .save = [&](const fs::path& into, xbus::Moment) -> std::expected<void, std::string> {
+            const std::scoped_lock held{lock};
+            if (fs::exists(log.string() + ".busy")) return std::unexpected("it is in the middle of something");
+            acts = false;
+            std::ofstream{into / "number"} << number;
+            if (fs::exists(log.string() + ".dies")) std::thread([] { std::this_thread::sleep_for(20ms); std::_Exit(5); }).detach();
+            return {};
+        },
+        .resume = [&] { const std::scoped_lock held{lock}; acts = true; },
+        .begin  = [&](std::uint64_t is) { const std::scoped_lock held{lock}; acts = true, term = is; }});
+    if (!offered) return 8;
+    for (int i = 0; i < 24000 && !os::interrupt::requested(); ++i) {
+        {
+            const std::scoped_lock held{lock};
+            if (acts) std::ofstream{log, std::ios::app} << std::format("{} {}\n", ++number, term);
+            if (acts && fs::exists(log.string() + std::string{kEnough})) return 0;
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    return 3;
+}};
+
+// Writes down each time how it was started, and how it was told to end; and works until then.
+const child kSession{"session", [](std::vector<std::string> a) {
+    std::ofstream{a.at(0), std::ios::app} << (a.size() > 1 ? a.at(1) : "anew") << '\n';
+    while (!os::interrupt::requested()) {
+        if (fs::exists(a.at(0) + std::string{kEnough})) return 0;
+        std::this_thread::sleep_for(5ms);
+    }
+    std::ofstream{a.at(0), std::ios::app} << "ends\n";
+    return 0;
+}};
+
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
@@ -706,8 +759,8 @@ public:
         std::map<RunId, Record> out;
         for (const auto& one : listed(all)) {
             const auto r = luban::read_record(one);
-            expect(fatal(r.has_value())) << one.dump();
-            out.emplace(r->id, *r);
+            expect(fatal(r.has_value())) << one.dump() << (r ? "" : r.error());
+            if (r) out.emplace(r->id, *r);
         }
         return out;
     }

@@ -39,6 +39,18 @@ RUN-LEFT
 # a run goes on without the terminal it was asked for in
 RUN-DETACHED
 
+# a run sleeps with nothing left of it but its record and what its program saved, where that can go on; it is woken as the same
+# run with a carrier of the next term, goes on where it was, or is said to be as it was; what cannot go on is refused and runs on
+RUN-SLEEP
+
+# one carrier takes the place of another while the run goes on: never do two act, no number is done twice or left out, and where
+# the next one cannot be, or anything ends on the way, the one that acted goes on
+RUN-RENEW
+
+# the keys of this system's subjects are made here and given to nobody: whoever wants something signed gives its text; the key
+# that comes next can be kept elsewhere and is taken only where it is the one that was promised
+RUN-KEYS
+
 # any of luban's services may end at any time: the runs go on, and it is there again for the next question; none is left
 # where nothing runs. One that cannot serve is not started for ever, and whoever needs it is told why. Without the program
 # that holds a run, it is still found, paused and stopped; where both are gone nothing is claimed

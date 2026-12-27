@@ -25,10 +25,7 @@ namespace luban {
 using namespace std::chrono_literals;
 
 std::expected<void, std::string> serve_bus(const Home& home, Over& over) {
-    xbus::Router router {{.root = xbus::host_root(), .listen = {name_in(home.bus()), stream_in(home.bus())}, .log = {},
-                          .allow = [](const xbus::PeerInfo& peer, std::string_view, std::string_view path) {
-                              return peer.scope.empty() || (path.starts_with(peer.scope) && path.substr(peer.scope.size()).starts_with('/'));
-                          }}};
+    xbus::Router router {{.root = xbus::host_root(), .listen = {name_in(home.bus()), stream_in(home.bus())}, .permissions = xbus::Permissions::all(), .log = {}}};
     if (const auto heard = router.listen(); !heard) return std::unexpected(heard.error());
     std::atomic<bool> stop {false};
     std::thread routing {[&] { router.run(stop); }};
@@ -44,7 +41,8 @@ std::expected<void, std::string> serve_bus(const Home& home, Over& over) {
         offer("open", [&](RunId id) -> Answer {
             const std::scoped_lock held{lock};
             if (doors.contains(id)) return nothing();
-            if (const auto open = router.listen(name_in(home.door(id)), std::format("run/{}", id)); !open)
+            const auto place = std::format("run/{}", id);
+            if (const auto open = router.listen(name_in(home.door(id)), place, xbus::Permissions::under(std::format("{}/{}", xbus::host_root(), place))); !open)
                 return refused(std::format("run {}", id), std::format("has no door: {}", open.error()));
             doors.insert(id);
             return nothing();

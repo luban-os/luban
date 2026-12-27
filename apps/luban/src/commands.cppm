@@ -147,6 +147,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         const auto is = outside ? outside->ask("as", {{"name", *r.line.as}, {"program", r.arguments}}) : Answer{std::unexpected(outside.error())};
         if (!is) return say("nothing was started", is.error()), std::unexpected(kFailed);
         r.arguments  = is->at("arguments").get<std::vector<std::string>>();
+        r.again      = is->value("again", std::vector<std::string>{});
         r.definition = Text{is->at("file").get<std::string>(), is->at("description").get<std::string>()};
         r.otherwise  = is->value("otherwise", std::string{});
     }
@@ -325,14 +326,16 @@ int run(const Typed& t) {
 }
 
 // The supervisor of a run asked for elsewhere.
-int supervisor_of(const std::string& number) {
+int supervisor_of(const std::string& number, const std::string& term) {
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
     RunId id = 0;
     std::from_chars(number.data(), number.data() + number.size(), id);
     auto post = post_of(*home, id);
     if (!post) return post.error();
-    const auto taken = post->manager().ask("take", {{"run", id}});
+    std::uint64_t which = 1;
+    std::from_chars(term.data(), term.data() + term.size(), which);
+    const auto taken = post->manager().ask("take", {{"run", id}, {"term", which}});
     if (!taken) return say(std::format("run {} is not there", number), taken.error()), kFailed;
     const auto record = read_record(*taken);
     if (!record) return kFailed;
@@ -492,7 +495,12 @@ int act(const Typed& t) {
     if (!outside) return refuse("nothing was done", outside.error(), t.json());
     Json with = all ? Json{{"all", true}} : Json{{"run", *id}};
     if (t.has("--now")) with["grace"] = 0;
-    const auto done = outside->ask(t.command, with);
+    // What begins again has what whoever asks has now: of what it had before nothing is kept.
+    if (t.command == "wake" || t.command == "renew") {
+        with["variables"] = variables();
+        if (const auto size = os::terminal::size()) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
+    }
+    const auto done = outside->ask(t.command, with, {}, nullptr, std::chrono::minutes{3});
     if (!done) return refuse(t.command == "stop" ? "not everything has ended" : "not everything was done", done.error(), t.json());
     if (t.json()) std::println("{}", body_of(done));
     else if (all) std::println("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
@@ -614,7 +622,7 @@ int stop_in(std::span<const std::string> rest) {
 }  // namespace
 
 int luban(std::vector<std::string> words) {
-    if (words.size() == 2 && words.front() == "__supervise") return supervisor_of(words[1]);
+    if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__systems") return systems_asked_for({words.begin() + 1, words.end()});

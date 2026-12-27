@@ -23,23 +23,24 @@ Record full() {
               .undo = Undo{{{"/work", "refs/heads/main", "", "a1"}}, 40}, .going = true, .uncounted = true,
               .state = State::lost, .before = State::paused, .tried = true,
               .reference = "R;1", .belonging = "kept", .asked = 10, .started = 20, .over = 30,
-              .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}};
+              .ending = Ending{How::terminated, 9, {{"a", "b", "c"}}}, .term = 4, .next = 5, .again = {"omp", "--continue"}, .saved = "saved-5", .lies_down = true, .before_this = 7, .since = 25};
     return r;
 }
 
 const std::map<State, std::set<Happened>>& may() {
     using enum Happened;
     static const std::map<State, std::set<Happened>> all {
-        {State::preparing, {started, found, stop_asked, ended, not_told}},
-        {State::running, {started, found, paused, stop_asked, ended, not_told}},
-        {State::paused, {started, found, resumed, stop_asked, ended, not_told}},
-        {State::stopping, {started, found, stop_asked, ended, not_told}},
+        {State::preparing, {started, found, slept, stop_asked, ended, not_told}},
+        {State::running, {started, found, paused, slept, stop_asked, ended, not_told}},
+        {State::paused, {started, found, resumed, slept, stop_asked, ended, not_told}},
+        {State::asleep, {woken, stop_asked, ended}},
+        {State::stopping, {started, found, slept, stop_asked, ended, not_told}},
         {State::ended, {}},
     };
     return all;
 }
 
-constexpr Happened kAll[] = {Happened::started, Happened::paused, Happened::resumed, Happened::stop_asked,
+constexpr Happened kAll[] = {Happened::started, Happened::paused, Happened::resumed, Happened::slept, Happened::woken, Happened::stop_asked,
                              Happened::ended, Happened::not_told, Happened::found};
 
 }  // namespace
@@ -53,6 +54,7 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
     expect(eq(back->environment.places.front().hidden, (std::vector<std::string>{".env"})));
     expect(back->branches == full().branches && back->outcome == Outcome::dropped && eq(back->shares.value_or(0), 2ull) && back->still && back->uncounted);
     expect(back->environment == full().environment && back->terminal && back->detached);
+    expect(eq(back->term, 4u) && eq(back->next, 5u) && eq(back->again, full().again) && eq(back->saved, "saved-5") && back->lies_down);
     expect(eq(back->copies, full().copies) && eq(back->keys, full().keys) && back->elsewhere == full().elsewhere && eq(back->tools, full().tools));
 }};
 
@@ -108,7 +110,7 @@ UTest Record__ItWaitsForAWordOnItsChanges{"Record.ItWaitsForAWordOnItsChanges", 
 UTest Record__WhatDoesNotReadIsSaid{"Record.WhatDoesNotReadIsSaid", tag{"run"}, clause{"RUN-RECORD"}, [] {
     const auto good = to_json(full());
     expect(!read_record(Json::array()).has_value());
-    for (const auto& [name, value] : {std::pair<std::string, Json>{"run", "x"}, {"state", "asleep"}, {"environment", {{"network", 4}}},
+    for (const auto& [name, value] : {std::pair<std::string, Json>{"run", "x"}, {"state", "dreaming"}, {"environment", {{"network", 4}}},
                                       {"environment", {{"places", {{{"at", 1}}}}}}, {"arguments", "omp"}, {"ending", {{"how", "?"}}}}) {
         auto bad = good;
         bad[name] = value;
@@ -119,6 +121,14 @@ UTest Record__WhatDoesNotReadIsSaid{"Record.WhatDoesNotReadIsSaid", tag{"run"}, 
     auto none = good;
     none.erase("run");
     expect(!read_record(none).has_value());
+}};
+
+// Its limit of time is of all the time it had a program, and of no other.
+UTest Record__WhileItSleepsNoTimeIsUsed{"Record.WhileItSleepsNoTimeIsUsed", tag{"run"}, clause{"RUN-SLEEP"}, [] {
+    Record r {.id = 1, .state = State::running, .before_this = 1'000, .since = 5'000};
+    expect(eq(r.carried(7'000), 3'000) && eq(r.carried(4'000), 1'000));
+    expect(r.happen(Happened::slept) && r.active() && !r.carried());
+    expect(eq(r.carried(9'000), 1'000));
 }};
 
 UTest Record__AStateChangesOnlyAsItMay{"Record.AStateChangesOnlyAsItMay", tag{"run"}, clause{"RUN-STATES"}, [] {

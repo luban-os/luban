@@ -1,0 +1,617 @@
+// luban.service.runs.carriers: what carries a run: a supervisor with the run's program, on a terminal where it goes on by
+// itself. The run is what is written down, its environment and its branches; its carrier goes when nothing is in hand and
+// comes when something is, and another one may take its place while it goes on. Each is a term of the run, counted; what
+// one of an earlier term says is not heard any more, so at no moment do two act.
+//
+// What goes from one to the next is content: what the program saves itself (openbus 13), or what it writes anyway and goes
+// on with by its own arguments. Its permissions and its directories the next one gets as they are then.
+export module luban.service.runs.carriers;
+
+import std;
+export import luban.service.runs.live_runs;
+export import luban.ipc.terminal;
+export import luban.run.events;
+import mcpplibs.os.process;
+import luban.xbus.handover;
+
+export namespace luban {
+
+// luban again, with other words and the streams of whoever asked, as a program of its own.
+std::expected<mcpplibs::os::process::process, std::string> luban_again(const Home& home, std::vector<std::string> words, const Handles& streams,
+                                                                       std::vector<std::pair<std::string, std::optional<std::string>>> variables = {});
+
+class Carriers {
+public:
+    // What the rest of the manager does for it.
+    struct Needs {
+        std::function<bool(RunId)>                                                       attended;      // a person is at its terminal
+        std::function<void(RunId)>                                                       open, close;   // the run's way to luban
+        std::function<void(RunId, const Ending&)>                                        finish;        // under the board's lock
+        std::function<void(Weight, std::string_view kind, RunId, std::string what)>      happened;
+        std::function<void(std::function<void()>)>                                       later;
+    };
+    Carriers(Board& board, Gate& gate, Needs needs) : board_(board), gate_(gate), needs_(std::move(needs)) {}
+
+    // Starts one for a run that is written down. `streams`: of whoever waits for it.
+    std::expected<void, Problems> start(RunId id, std::uint64_t term, TerminalSize size, const Handles& streams = {});
+    // The run needs none until it is woken, with `arguments` or those it goes on with. Woken where it does not sleep, it is
+    // there already.
+    std::expected<void, Problems> sleep(RunId id);
+    std::expected<void, Problems> wake(RunId id, std::vector<std::string> arguments, std::vector<std::string> variables, TerminalSize size);
+    // Another one takes the place of the one there is, with the program as it is now. Where that comes to nothing, the one
+    // there is goes on, and nothing has happened.
+    std::expected<void, Problems> renew(RunId id, std::vector<std::string> variables, TerminalSize size);
+
+    // A supervisor says that its program has ended and the run has not.
+    void left(RunId id, std::uint64_t term);
+    // One ended without a word, or never began: whether the run is what it was without it. Under the board's lock.
+    bool goes_on_without(RunId id, const Ending& ending);
+    // By which supervisors there are: what a manager before this one was in the middle of is brought to an end.
+    void look(const std::set<std::string>& supervisors);
+    // Under the board's lock: whether it is of one that carries the run or is about to.
+    static bool is_of(const Record& record, std::uint64_t term) { return term == record.term || (record.next != 0 && term == record.next); }
+
+private:
+    // For as long as it is there this program is in the middle of something about a run.
+    class Moves {
+    public:
+        Moves(Carriers& of, RunId id) : of_(of), id_(id) {
+            const std::scoped_lock held{of_.board_.lock};
+            ++of_.moving_[id_];
+        }
+        ~Moves() {
+            const std::scoped_lock held{of_.board_.lock};
+            if (--of_.moving_[id_] == 0) of_.moving_.erase(id_);
+        }
+        Moves(const Moves&)            = delete;
+        Moves& operator=(const Moves&) = delete;
+
+    private:
+        Carriers& of_;
+        RunId     id_;
+    };
+    struct Goes {    // how its program goes on
+        std::optional<xbus::Handover> itself;
+    };
+    std::expected<Goes, Problems> how_it_goes_on(const Record& record);
+    std::expected<void, Problems> in_its_place(RunId id, const std::vector<std::string>& variables, TerminalSize size);
+    std::optional<xbus::Handover> one_that(RunId id, xbus::Handover::State state, const std::string& but = {}) const;
+    std::expected<void, Problems> save(RunId id, const xbus::Handover& with, std::uint64_t for_term);
+    std::expected<void, Problems> leaves(RunId id, std::uint64_t term, bool asked);
+    std::expected<void, Problems> tell(RunId id, std::uint64_t term, std::string_view what) const;
+    void                          sleeps(RunId id);
+    void                          takes_its_place(RunId id);
+    void                          begins(RunId id, std::uint64_t term);
+    void                          forget_saved(RunId id, const std::string& but = {}) const;
+    void                          call_off(RunId id, std::uint64_t next);
+    std::optional<Record>         find(RunId id) const;
+
+    Board&          board_;
+    Gate&           gate_;
+    Needs           needs_;
+    Turns           turns_;     // what is done about one run is done one thing after another
+    // By the board's lock: whose carriers this program is in the middle of changing. What another one before it was in the
+    // middle of is nobody's, and is seen to by the look.
+    std::map<RunId, int> moving_;
+};
+
+}  // namespace luban
+
+module :private;
+
+import luban.home.programs;
+import luban.ipc.client;
+import luban.run.usage;
+import luban.secrets.unsaid;
+import luban.subos.core;
+import luban.xbus.node;
+import openkal.types;
+import mcpplibs.os.channel;
+import mcpplibs.os.env;
+
+namespace luban {
+
+namespace os = mcpplibs::os;
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+
+namespace {
+
+constexpr auto        kSaves    = 30s;     // what a program is given to write down what it holds
+constexpr auto        kRests    = 90s;     // for how long one waits for the next: then it goes on by itself (openbus 13.5)
+constexpr auto        kEnds     = 10s;     // between asking a program to end and ending it
+constexpr auto        kGone     = 5s;      // for the last of its programs to be gone
+constexpr auto        kReads    = 30s;     // what the next one is given until it has read that
+constexpr auto        kStarting = 2s;      // a run has a place among those that are started for so long
+constexpr std::size_t kLast     = 4000;    // bytes of what it wrote on its terminal last
+
+std::string of(RunId id) { return std::format("run {}", id); }
+std::string saved_for(std::uint64_t term) { return std::format("saved-{}", term); }
+
+Ending slept() { return {How::terminated, 0, {}}; }
+
+bool until(std::chrono::milliseconds most, const std::function<bool()>& holds) {
+    for (const auto end = Clock::now() + most; !holds(); std::this_thread::sleep_for(5ms))
+        if (Clock::now() > end) return false;
+    return true;
+}
+
+}  // namespace
+
+std::expected<os::process::process, std::string> luban_again(const Home& home, std::vector<std::string> words, const Handles& streams,
+                                                             std::vector<std::pair<std::string, std::optional<std::string>>> variables) {
+    const auto command = command_of(Part::luban, std::move(words));
+    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.cwd = home.root;
+    how.in = how.out = how.err = os::process::stdio::null;
+    std::vector<os::channel::stream> given;
+    for (const auto& s : streams) given.push_back(os::channel::stream::view(static_cast<std::uintptr_t>(s.value())));
+    const os::channel::stream** const slots[] = {&how.in_stream, &how.out_stream, &how.err_stream};
+    for (std::size_t i = 0; i < given.size() && i < std::size(slots); ++i) *slots[i] = &given[i];
+    how.own_unit = true;
+    how.env      = std::move(variables);
+    auto started = os::process::process::spawn(how);
+    if (!started) return std::unexpected(started.error().message());
+    return std::move(*started);
+}
+
+std::optional<Record> Carriers::find(RunId id) const {
+    const std::scoped_lock held{board_.lock};
+    const auto* r = board_.table.find(id);
+    return r ? std::optional{*r} : std::nullopt;
+}
+
+// ── one that comes ───────────────────────────────────────────────────
+
+std::expected<void, Problems> Carriers::start(RunId id, std::uint64_t term, TerminalSize size, const Handles& streams) {
+    std::shared_ptr<std::atomic<bool>> there;
+    bool detached = false;
+    const auto its = [&]() -> Held& { return board_.held[id].of(term, *board_.table.find(id)); };
+    {
+        const std::scoped_lock held{board_.lock};
+        detached = board_.table.find(id)->detached;
+        there    = its().begun;
+    }
+    const std::vector<std::string> supervisor {"__supervise", std::to_string(id), std::to_string(term)};
+    std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
+    if (detached) {
+        // One that was called off had this name, and its terminal is there for a moment more.
+        const auto offered = [&](std::string name) { return board_.node->resolve(std::move(name), {}, 1s).transform([](const auto& all) { return !all.empty(); }).value_or(false); };
+        until(kGone, [&] { return !offered(terminal_of(id, term)) && !offered(terminal_of(id, term) + "/control"); });
+        started = start_on_a_terminal(board_.home, terminal_of(id, term), size, command_of(Part::luban, supervisor));
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (started) {
+            if (!r->terminal) board_.change(id, [](Record& r) { r.terminal = true; });
+            // Whoever comes to it later has a terminal of its own kind; one that says nothing of it is one of these.
+            auto& v = its().variables;
+            if (std::ranges::none_of(v, [](const std::string& one) { return one.starts_with("TERM=") && one != "TERM=dumb" && one != "TERM="; })) {
+                std::erase_if(v, [](const std::string& one) { return one.starts_with("TERM="); });
+                v.push_back("TERM=xterm-256color");
+            }
+        } else if (r->tried) {
+            // Its supervisor had begun, and is told of no other. Nobody here sees whether it is there.
+            its().not_seen();
+            return refused("its terminal", started.error());
+        } else {
+            board_.change(id, [&](Record& r) { r.notes.push_back({"the terminal", std::format("is none: {}; what the run writes is not kept", started.error()), {}}); });
+        }
+    }
+    if (!started) started = luban_again(board_.home, supervisor, streams);
+    if (!started) return refused("its supervisor", std::format("cannot be started: {}", started.error()));
+    // Waited for so that nothing of it is left; what it has to say it says itself.
+    std::thread([there, p = std::move(*started)]() mutable {
+        static_cast<void>(p.wait());
+        if (there) *there = false;
+    }).detach();
+    return {};
+}
+
+std::expected<void, Problems> Carriers::wake(RunId id, std::vector<std::string> arguments, std::vector<std::string> variables, TerminalSize size) {
+    const Turns::Turn turn{turns_, of(id)};
+    {
+        const auto r = find(id);
+        if (!r) return refused(of(id), "is not there");
+        if (r->carried()) return {};
+        if (r->state != State::asleep) return refused(of(id), std::format("has {}", name_of(r->state)), std::format("luban show {}", id));
+    }
+    const Moves   moves{*this, id};
+    auto          place = gate_.enter();
+    std::uint64_t term  = 0;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (!r || r->state != State::asleep) return refused(of(id), "was stopped");
+        if (variables.empty()) variables = os::env::variables();
+        board_.change(id, [&](Record& r) {
+            r.happen(Happened::woken);
+            ++r.term;
+            if (r.saved.empty()) r.arguments = !arguments.empty() ? std::move(arguments) : r.again;
+        });
+        term    = r->term;
+        auto& h = board_.held[id];
+        h.anew();
+        h.variables   = std::move(variables);
+        h.place       = std::move(place);
+        h.place_until = Clock::now() + kStarting;
+    }
+    needs_.open(id);
+    if (auto started = start(id, term, size); !started) {
+        const std::scoped_lock held{board_.lock};
+        sleeps(id);
+        return started;
+    }
+    if (const auto r = find(id); r && !r->saved.empty()) needs_.later([this, id, term] { begins(id, term); });
+    return {};
+}
+
+// One that was given what was saved acts once it is told that it is the only one.
+void Carriers::begins(RunId id, std::uint64_t term) {
+    const Moves moves{*this, id};
+    std::optional<xbus::Handover> it;
+    bool acts = false;    // it was told so already
+    const auto is_its = [&] {
+        const auto r = find(id);
+        return r && r->term == term && r->carried();
+    };
+    // Nobody waits for ever: what neither reads that nor ends is not the run.
+    static_cast<void>(until(kUnspoken + kReads, [&] {
+        return !is_its() || (it = one_that(id, xbus::Handover::State::waits)).has_value() || (acts = one_that(id, xbus::Handover::State::acts).has_value());
+    }));
+    if (!is_its()) return;
+    const auto begun = acts ? std::expected<void, std::string>{} : it ? it->begin(term) : std::unexpected(std::string{"it did not say that it has read what was saved"});
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (!r || r->term != term || !r->carried()) return;
+        if (begun) {
+            board_.change(id, [](Record& r) { r.saved.clear(); });
+            board_.note(luban::journal::Kind::Lifecycle, "goes on", *r, {{"term", term}});
+        }
+    }
+    if (begun) return forget_saved(id);
+    needs_.happened(Weight::soon, "wake failed", id, std::format("run {} did not go on from what it had saved, and sleeps again: {}", id, begun.error()));
+    static_cast<void>(tell(id, term, "go"));
+}
+
+// ── one that goes ────────────────────────────────────────────────────
+
+std::optional<xbus::Handover> Carriers::one_that(RunId id, xbus::Handover::State state, const std::string& but) const {
+    for (auto& one : xbus::Handover::among(board_.node, std::format("run/{}/**", id)))
+        if (one.path() != but)
+            if (const auto about = one.about(); about && about->state == state) return std::move(one);
+    return std::nullopt;
+}
+
+std::expected<Carriers::Goes, Problems> Carriers::how_it_goes_on(const Record& r) {
+    if (r.state != State::running) return refused(of(r.id), std::format("is {}", name_of(r.state)), r.state == State::paused ? std::format("luban resume {}", r.id) : std::string{});
+    if (!r.detached || !r.terminal) return refused(of(r.id), "is waited for where it was started, and goes with whoever waits", "luban run --detach");
+    {
+        const std::scoped_lock held{board_.lock};
+        for (const auto& other : board_.table.all() | std::views::values)
+            if (other.carried() && (other.parent == r.id || other.shares == r.id)) return refused(of(r.id), std::format("has run {} at work in it", other.id), std::format("luban wait {}", other.id));
+    }
+    // In a machine what is saved is not where the next one finds it.
+    if (r.environment.kernel == subos::Kernel::outer) {
+        std::vector<xbus::Handover> all;
+        for (auto& one : xbus::Handover::among(board_.node, std::format("run/{}/**", r.id)))
+            if (const auto about = one.about(); about && about->state == xbus::Handover::State::acts) all.push_back(std::move(one));
+        if (all.size() > 1) return refused(of(r.id), std::format("has {} programs that each go on by themselves, and which of them it is cannot be told", all.size()));
+        if (!all.empty()) return Goes{std::move(all.front())};
+    }
+    if (r.again.empty())
+        return refused(of(r.id), "cannot go on where it was: its program neither says how it is started again nor saves what it holds itself",
+                       std::format("`again` in programs/{}.toml: the words it is started with to go on", called(r.path)));
+    return Goes{};
+}
+
+std::expected<void, Problems> Carriers::save(RunId id, const xbus::Handover& with, std::uint64_t for_term) {
+    const auto name = saved_for(for_term);
+    const auto into = board_.home.door(id) / name;
+    std::error_code ec;
+    std::filesystem::remove_all(into, ec);
+    std::filesystem::create_directories(into, ec);
+    if (ec) return refused(into.string(), std::format("cannot be made: {}", ec.message()));
+    std::string seen;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto& places = board_.table.find(id)->environment.places;
+        const auto  door   = std::ranges::find(places, std::string_view{"luban:door"}, &subos::Place::from);
+        const auto* r      = board_.table.find(id);
+        const auto  at     = door == places.end() ? plain(board_.home.door(id).string()) : door->at;
+        const auto  where  = r->elsewhere.find(at);
+        seen = where == r->elsewhere.end() ? at : where->second;
+    }
+    const auto now   = std::chrono::system_clock::now();
+    const auto saved = with.save(std::filesystem::path{seen} / name, now + kSaves, now + kRests);
+    if (saved) return {};
+    std::filesystem::remove_all(into, ec);
+    return refused(of(id), std::format("does not stop now: {}", saved.error()));
+}
+
+std::expected<void, Problems> Carriers::tell(RunId id, std::uint64_t term, std::string_view what) const {
+    const auto said = board_.node->call(supervisor_of(id, term), Json{{"do", what}}.dump(), 10s);
+    if (!said) return refused(of(id), "has no supervisor that answers");
+    return answer_of(*said | std::views::join | std::ranges::to<std::string>()).transform([](const Json&) {});
+}
+
+// Its program ends, by itself where it is `asked`, and the run goes on.
+std::expected<void, Problems> Carriers::leaves(RunId id, std::uint64_t term, bool asked) {
+    const auto gone = [&] {
+        const auto r = find(id);
+        return !r || !r->carried() || r->term != term;
+    };
+    if (auto told = tell(id, term, asked ? "leave" : "go"); !told) return told;
+    if (asked && !until(kEnds, gone)) static_cast<void>(tell(id, term, "go"));
+    if (until(kGone + 2s, gone)) return {};
+    return refused(of(id), "still has a program, or cannot be told to have none");
+}
+
+std::expected<void, Problems> Carriers::sleep(RunId id) {
+    const Turns::Turn turn{turns_, of(id)};
+    const Moves       moves{*this, id};
+    const auto r = find(id);
+    if (!r) return refused(of(id), "is not there");
+    if (r->state == State::asleep) return {};
+    if (needs_.attended(id)) return refused(of(id), "has somebody at its terminal", "Ctrl-\\ leaves it");
+    const auto how = how_it_goes_on(*r);
+    if (!how) return std::unexpected(how.error());
+    if (how->itself)
+        if (auto saved = save(id, *how->itself, r->term + 1); !saved) return saved;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* is = board_.table.find(id);
+        if (!is || is->state != State::running || is->term != r->term) return refused(of(id), "was stopped meanwhile");
+        board_.change(id, [&](Record& r) {
+            r.lies_down = true;
+            if (how->itself) r.saved = saved_for(r.term + 1);
+        });
+    }
+    if (auto left = leaves(id, r->term, !how->itself); !left) {
+        {
+            const std::scoped_lock held{board_.lock};
+            if (const auto* is = board_.table.find(id); is && is->carried()) board_.change(id, [](Record& r) { r.lies_down = false, r.saved.clear(); });
+        }
+        if (how->itself) static_cast<void>(how->itself->resume());
+        return left;
+    }
+    const auto is = find(id);
+    if (is && is->state == State::asleep) return {};
+    return refused(of(id), "was stopped meanwhile");
+}
+
+// Under the board's lock: nothing carries it any more, and it is what it was.
+void Carriers::sleeps(RunId id) {
+    const auto* r = board_.table.find(id);
+    if (!r || !r->carried()) return;
+    const auto term = r->term;
+    board_.change(id, [&](Record& r) {
+        r.before_this = r.carried(now());
+        r.happen(Happened::slept);
+        r.since = 0, r.next = 0;
+        r.lies_down = r.tried = r.still = false;
+        r.reference.clear(), r.belonging.clear();
+        r.ending.reset();
+    });
+    std::error_code ignored;
+    std::filesystem::remove(board_.home.ending(id), ignored);
+    if (const auto it = board_.held.find(id); it != board_.held.end()) {
+        auto& h = it->second;
+        h.anew();
+        h.begun.reset();
+        for (auto& call : std::exchange(h.starting, {})) answer_call(call, to_json(*r));
+        std::erase_if(h.waiting, [](const xbus::Call& c) { return c.cancelled(); });
+        if (h.waiting.empty()) board_.held.erase(it);
+    }
+    board_.note(luban::journal::Kind::Lifecycle, "sleeps", *r, {{"term", term}});
+    needs_.later([this, id, term, terminal = r->terminal] {
+        if (terminal) static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, terminal_of(id, term), kLast))));
+        const auto r = find(id);
+        if (r && r->state == State::asleep) needs_.close(id);
+    });
+}
+
+void Carriers::left(RunId id, std::uint64_t term) {
+    std::optional<subos::Unit> unit;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (!r || !r->carried() || r->term != term) return;
+        if (const auto it = board_.held.find(id); it != board_.held.end()) unit = it->second.unit;
+    }
+    // Before anybody else begins, nothing of it is left. A program that will not go is not taken for one that did.
+    if (unit && !until(kGone, [&] { return unit->empty(); })) {
+        const std::scoped_lock held{board_.lock};
+        board_.change(id, [](Record& r) { r.happen(Happened::not_told); });
+        return needs_.happened(Weight::now, "run lost", id, std::format("run {} did not go: a program of it is left", id));
+    }
+    bool next = false;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (!r || !r->carried() || r->term != term) return;
+        if (r->stopped) return needs_.finish(id, slept());
+        next = r->next != 0;
+        if (next) takes_its_place(id);
+        else sleeps(id);
+    }
+    if (next) needs_.later([this, id, term = find(id)->term] { begins(id, term); });
+}
+
+bool Carriers::goes_on_without(RunId id, const Ending& ending) {
+    const auto* r = board_.table.find(id);
+    if (!r || r->stopped || !r->carried()) return false;
+    // It was lying down; or it was woken and did not come to where it was.
+    const bool woken = (r->term > 1 && ending.how == How::refused) || !r->saved.empty();
+    if (!r->lies_down && !woken) return false;
+    // The next one is there already, and has read what was saved or is about to.
+    if (const auto it = board_.held.find(id); r->next != 0 && it != board_.held.end() && it->second.next && it->second.next->supervised) {
+        takes_its_place(id);
+        needs_.later([this, id, term = board_.table.find(id)->term] { begins(id, term); });
+        return true;
+    }
+    if (!r->lies_down) {
+        std::string why = ending.how == How::returned ? std::format("its program returned {}", ending.status) : std::string{name_of(ending.how)};
+        for (const auto& p : ending.why) why += std::format("; {} {}", p.where, p.what);
+        needs_.happened(Weight::soon, "wake failed", id, std::format("run {} could not be woken, and sleeps still: {}", id, why));
+    }
+    sleeps(id);
+    return true;
+}
+
+// ── one in the place of another ──────────────────────────────────────
+
+std::expected<void, Problems> Carriers::renew(RunId id, std::vector<std::string> variables, TerminalSize size) {
+    auto done = in_its_place(id, variables, size);
+    // The first ended by itself with what it holds saved: the run is there without it.
+    if (const auto r = done ? std::nullopt : find(id); r && r->state == State::asleep && !r->saved.empty()) return wake(id, {}, std::move(variables), size);
+    return done;
+}
+
+std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector<std::string>& variables, TerminalSize size) {
+    {
+        const auto r = find(id);
+        if (!r) return refused(of(id), "is not there");
+        const auto how = how_it_goes_on(*r);
+        if (!how) return std::unexpected(how.error());
+        // One that goes on by its arguments writes to one place: the first has ended before the next begins.
+        if (!how->itself) return sleep(id).and_then([&] { return wake(id, {}, variables, size); });
+    }
+    const Turns::Turn turn{turns_, of(id)};
+    const Moves       moves{*this, id};
+    const auto r = find(id);
+    const auto how = r ? how_it_goes_on(*r) : std::unexpected(Problems{{of(id), "is not there", {}}});
+    if (!how) return std::unexpected(how.error());
+    if (!how->itself) return refused(of(id), "does not go on by itself any more");
+    const auto next = r->term + 1;
+    if (auto saved = save(id, *how->itself, next); !saved) return saved;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* is = board_.table.find(id);
+        if (!is || is->state != State::running || is->term != r->term) return refused(of(id), "was stopped meanwhile");
+        board_.change(id, [&](Record& r) { r.next = next, r.saved = saved_for(next); });
+        auto& h = board_.held[id].next = std::make_shared<Held>();
+        h->anew();
+        h->variables = variables.empty() ? os::env::variables() : variables;
+    }
+    const auto back = [&](Problems why) -> std::expected<void, Problems> {
+        call_off(id, next);
+        static_cast<void>(how->itself->resume());
+        return std::unexpected(std::move(why));
+    };
+    if (auto started = start(id, next, size); !started) return back(started.error());
+    // It has read what was saved, or has ended, or takes too long.
+    std::optional<xbus::Handover> reads;
+    std::optional<Problems>       refused_;
+    until(kUnspoken + kReads, [&] {
+        {
+            const std::scoped_lock held{board_.lock};
+            const auto it = board_.held.find(id);
+            if (it == board_.held.end() || !it->second.next) return refused_ = Problems{{of(id), "was stopped meanwhile", {}}}, true;
+            if (const auto& h = *it->second.next; !h.refused.empty() || (h.begun && !*h.begun))
+                return refused_ = !h.refused.empty() ? h.refused : Problems{{"the next one", "ended before it had read what was saved", {}}}, true;
+        }
+        reads = one_that(id, xbus::Handover::State::waits, how->itself->path());
+        return reads.has_value();
+    });
+    if (refused_) return back(std::move(*refused_));
+    if (!reads) return back({{"the next one", "did not say that it has read what was saved", {}}});
+    // From here on nothing goes back: the first one ends, and the next is told so.
+    if (auto left = leaves(id, r->term, false); !left) return back(left.error());
+    until(kReads, [&] { const auto is = find(id); return !is || !is->carried() || is->saved.empty(); });
+    const auto is = find(id);
+    if (is && is->term == next && is->carried() && is->saved.empty()) return {};
+    return refused(of(id), is && is->state == State::asleep ? "did not go on from what it had saved, and sleeps" : "was stopped meanwhile", std::format("luban show {}", id));
+}
+
+// Under the board's lock: the first has ended.
+void Carriers::takes_its_place(RunId id) {
+    auto& h    = board_.held[id];
+    auto  next = std::exchange(h.next, nullptr);
+    const auto* r = board_.table.find(id);
+    if (r->terminal) needs_.later([this, id, term = r->term] { static_cast<void>(write_file(board_.home.last(id), without_secrets(board_.home, written_last(*board_.node, terminal_of(id, term), kLast)))); });
+    board_.change(id, [&](Record& r) {
+        r.before_this = r.carried(now());
+        r.term        = std::exchange(r.next, 0);
+        r.since       = next ? next->started : now();
+        if (next) r.reference = next->reference, r.belonging = next->belonging;
+        r.lies_down   = false;
+    });
+    if (next) {
+        h.unit       = std::move(next->unit);
+        h.begun      = std::move(next->begun);
+        h.supervised = next->supervised;
+        h.patience   = next->patience;
+        h.variables.clear();
+    }
+    board_.note(luban::journal::Kind::Lifecycle, "carried on", *r, {{"term", r->term}});
+}
+
+// The next one is ended, and what was saved for it dropped.
+void Carriers::call_off(RunId id, std::uint64_t next) {
+    static_cast<void>(tell(id, next, "end"));
+    std::shared_ptr<Held> it;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (!r || r->next != next) return;
+        board_.change(id, [](Record& r) { r.next = 0, r.saved.clear(); });
+        if (const auto h = board_.held.find(id); h != board_.held.end()) it = std::exchange(h->second.next, nullptr);
+    }
+    if (it && it->unit) static_cast<void>(it->unit->stop());
+    forget_saved(id);
+}
+
+void Carriers::forget_saved(RunId id, const std::string& but) const {
+    std::error_code ignored;
+    for (std::filesystem::directory_iterator it {board_.home.door(id), ignored}, end; !ignored && it != end; it.increment(ignored))
+        if (const auto name = it->path().filename().string(); name.starts_with("saved-") && name != but) {
+            std::error_code none;
+            std::filesystem::remove_all(it->path(), none);
+        }
+}
+
+void Carriers::look(const std::set<std::string>& supervisors) {
+    struct Between { RunId id; std::uint64_t term, next; bool first, second; };
+    std::vector<Between> all;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto there = [&](RunId id, std::uint64_t term) { return supervisors.contains(std::format("{}/{}", board_.node->root(), supervisor_of(id, term))); };
+        for (const auto& [id, r] : board_.table.all())
+            if (r.carried() && (r.next != 0 || r.lies_down || !r.saved.empty()) && !moving_.contains(id)) all.push_back({id, r.term, r.next, there(id, r.term), there(id, r.next)});
+    }
+    for (const auto& one : all) {
+        if (one.next == 0) {
+            if (!one.first) continue;
+            bool goes_on = false;
+            {
+                const std::scoped_lock held{board_.lock};
+                const auto* r = board_.table.find(one.id);
+                if (!r || !r->carried() || r->term != one.term || r->state == State::preparing) continue;
+                goes_on = r->lies_down;    // else it was given what was saved, and nobody told it to begin
+                if (goes_on) board_.change(one.id, [](Record& r) { r.lies_down = false, r.saved.clear(); });
+            }
+            if (!goes_on) needs_.later([this, one] { begins(one.id, one.term); });
+            else for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", one.id))) static_cast<void>(it.resume());
+            continue;
+        }
+        // The first one is there: it goes on, by itself where nobody tells it.
+        if (one.first) {
+            call_off(one.id, one.next);
+            for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", one.id))) static_cast<void>(it.resume());
+            continue;
+        }
+        if (!one.second) continue;    // neither: what is found of it is found by the look at the runs
+        {
+            const std::scoped_lock held{board_.lock};
+            const auto* r = board_.table.find(one.id);
+            if (!r || !r->carried() || r->term != one.term || r->next != one.next) continue;
+            const auto seen = r->reference.empty() ? subos::Seen::empty : subos::observe(r->reference).value_or(subos::Seen::unknown);
+            if (seen != subos::Seen::empty) continue;    // something of it is left, or that cannot be told
+            takes_its_place(one.id);
+        }
+        begins(one.id, one.next);
+    }
+}
+
+}  // namespace luban

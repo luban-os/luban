@@ -99,6 +99,8 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     const auto defined = told.value("defined", std::string{});
     Rows rows {{"program", record.path}};
     if (!record.through.empty()) rows.push_back({"through", by_names(record.through)});
+    // Which words it is given beside its own once it has slept.
+    if (record.again.size() > record.arguments.size()) rows.push_back({"goes on with", listed(std::span{record.again}.subspan(record.arguments.size()))});
     if (!record.work.empty()) rows.push_back({"starts in", record.work});
     rows.push_back({"in", std::format("{}  ({}){}", record.environment.name, by("in"), defined.empty() ? "" : ", defined by " + defined)});
     if (record.shares) rows.push_back({"", std::format("the environment of run {}", *record.shares)});

@@ -22,8 +22,8 @@ struct Asked {
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
     Wants                               needs;      // of an environment that gives only what it names
-    // Of a program that is the body of an agent, for whoever knows the agents (luban.agentsys): the arguments by which it
-    // is told who it is and by which it goes on. Nothing here reads them.
+    // The arguments by which a program is told who it is, for whoever knows the agents (luban.agentsys), and those by which it
+    // goes on with what it did before: such a run can sleep.
     std::vector<std::string>            told, again;
     std::optional<std::string>          sessions;   // the directory it writes its sessions to
     bool operator==(const Asked&) const = default;
@@ -60,6 +60,7 @@ struct Description {
     Wants                                     needs;    // what every source says, the first ones first
     std::vector<std::string>                  hide_secrets_in;
     std::optional<Said<std::string>>          sessions;
+    std::vector<std::string>                  again;    // by which the program goes on, as the first that says it does
 };
 
 // Those items of a TOML text, `needs` a table of its own.
@@ -135,9 +136,11 @@ Description described(std::span<const Source> sources) {
                      .time     = first(sources, &Asked::time),
                      .needs    = {},
                      .hide_secrets_in = {},
-                     .sessions = first(sources, &Asked::sessions)};
+                     .sessions = first(sources, &Asked::sessions),
+                     .again    = {}};
     for (const auto& s : sources) {
         if (out.program.empty()) out.program = s.asked.program;
+        if (out.again.empty()) out.again = s.asked.again;
         add(out.needs, s.asked.needs);
         for (const auto& one : s.asked.hide_secrets_in)
             if (!std::ranges::contains(out.hide_secrets_in, one)) out.hide_secrets_in.push_back(one);

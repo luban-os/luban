@@ -19,6 +19,7 @@ luban.authority              = { path = "../../modules/authority" }
 luban.environment            = { path = "../../modules/environment" }
 luban.ipc                    = { path = "../../modules/ipc" }
 luban.secrets                = { path = "../../modules/secrets" }
+luban.keys                   = { path = "../../modules/keys" }
 luban.provision              = { path = "../../modules/provision" }
 mcpplibs.openkal.workspace   = true
 mcpplibs.os.workspace        = true
@@ -29,6 +30,7 @@ luban.xbus.workspace         = true
 luban.journal.workspace      = true
 luban.sha.workspace          = true
 luban.subos-core.workspace   = true
+luban.oself.workspace        = true
 luban.xfs.workspace          = true
 osal.headless.workspace      = true
 osal.server.workspace        = true

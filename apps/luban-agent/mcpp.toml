@@ -28,6 +28,7 @@ luban.xbus.workspace       = true
 luban.journal.workspace    = true
 luban.subos-core.workspace = true
 luban.agentsys.workspace   = true
+luban.oself.workspace      = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

@@ -341,7 +341,7 @@ int within(std::vector<std::string> words) {
     if (const auto carried = carry_port(dir); !carried) return lost(std::format("there is no way out of this machine: {}", carried.error()));
 
     // Kept until this program has gone.
-    static xbus::Router router {{.root = "host/machine", .listen = {{"unix", (dir / "luban.sock").string()}, name_in(dir)}}};
+    static xbus::Router router {{.root = "host/machine", .listen = {{"unix", (dir / "luban.sock").string()}, name_in(dir)}, .permissions = xbus::Permissions::all()}};
     if (const auto heard = router.listen(); !heard) return lost(std::format("nothing can listen here: {}", heard.error()));
     static std::atomic<bool> stop {false};
     std::thread([] { router.run(stop); }).detach();

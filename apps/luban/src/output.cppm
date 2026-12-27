@@ -98,6 +98,7 @@ Steps next_of(const Record& r) {
     Steps out;
     if (r.active() && r.terminal && r.state == State::running) out.push_back({"see it at its terminal", {"luban", "attach", id}});
     if (r.state == State::paused) out.push_back({"let it go on", {"luban", "resume", id}});
+    if (r.state == State::asleep) out.push_back({"let it go on where it was", {"luban", "wake", id}});
     if (r.state == State::lost) out.push_back({"mark it as ended, once its programs are gone", {"luban", "stop", "--now", id}});
     else if (r.active()) out.push_back({"end it", {"luban", "stop", id}});
     if (r.waits()) {

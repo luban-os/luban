@@ -33,6 +33,7 @@ struct Request {
     std::string              otherwise;    // what holds where that says nothing: no person's word
     bool                     beside { false };     // not beneath the run it is asked for in, but as its owner would start it
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
+    std::vector<std::string> again {};     // the arguments it goes on with where it was, where whoever asks knows them
     bool operator==(const Request&) const = default;
 };
 std::vector<std::string>            finds_in(const std::vector<std::string>& variables);
@@ -147,7 +148,7 @@ std::optional<Text> read_text(const Json& json, const char* name) {
 // What of a request is longer than is looked through.
 std::optional<std::string> too_much(const Request& r) {
     std::vector<std::pair<std::string_view, std::size_t>> lists {
-        {"arguments", r.arguments.size()}, {"finds", r.finds.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
+        {"arguments", r.arguments.size()}, {"finds", r.finds.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"again", r.again.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
     for (const auto& one : r.through) lists.emplace_back("through.command", one.command.size());
     for (const auto& [name, entries] : lists)
         if (entries > kMostListed) return std::format("`{}` lists {} entries: at most {} are taken", name, entries, kMostListed);
@@ -309,6 +310,9 @@ public:
         r.files     = from.files.value;
         r.hide_secrets_in = secrets_hidden();
         r.detached  = from.detached.value;
+        // It is the same program with more words, whoever says how it goes on.
+        r.again     = std::ranges::starts_with(request_.again, r.arguments) ? request_.again : std::vector<std::string>{};
+        if (r.again.empty() && !from.again.empty()) r.again = r.arguments, r.again.append_range(from.again);
         return std::move(out_);
     }
 
@@ -781,6 +785,7 @@ Json to_json(const Request& r) {
     if (!r.otherwise.empty()) out["otherwise"] = r.otherwise;
     if (r.beside) out["beside"] = true;
     if (!r.may.empty()) out["may"] = r.may;
+    if (!r.again.empty()) out["again"] = r.again;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
     if (r.environment) out["environment"] = {{"name", r.environment->name}, {"text", r.environment->text}};
     return out;
@@ -792,7 +797,7 @@ std::expected<Request, std::string> read_request(const Json& json) {
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .finds = json.value("finds", std::vector<std::string>{}), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
-                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
+                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{})};
         if (auto more = too_much(out)) return std::unexpected(std::move(*more));
         return out;
     } catch (const Json::exception& e) {

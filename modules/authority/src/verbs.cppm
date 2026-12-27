@@ -25,6 +25,9 @@ inline constexpr Verb kVerbs[] = {
     {"run.show",        openas::Effect::read,         "One thing, whole: a run by its number, agent/<name>, service/<name> or environment/<name>"},
     {"run.pause",       openas::Effect::reversible,   "Hold every program of a run still, and of those it asked for"},
     {"run.resume",      openas::Effect::reversible,   "Let a paused run go on"},
+    {"run.sleep",       openas::Effect::reversible,   "Let a run that has nothing in hand go without a program: it is what it was when it is woken"},
+    {"run.wake",        openas::Effect::external,     "Let a run that sleeps go on where it was"},
+    {"run.renew",       openas::Effect::external,     "Let a run go on with its program as it is now, a newer one: nothing it has in hand is lost"},
     {"run.stop",        openas::Effect::irreversible, "Ask a run to end, and end it: every program of it and of those it asked for", false, true},
     {"run.attach",      openas::Effect::external,     "Come to the terminal of a run that goes on by itself; Ctrl-\\ leaves it"},
     {"run.windows",     openas::Effect::external,     "See the windows of a run that has them in memory, and use them as a person would: `windows = \"virtual\"`"},
@@ -105,7 +108,7 @@ namespace {
 constexpr std::string_view kAgents = "agents";
 constexpr Ask kAsks[] = {
     {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
-    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
+    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"}, {"sleep", "run.sleep"}, {"wake", "run.wake"}, {"renew", "run.renew"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
     {"system-list", "system.list"},       {"system-show", "system.show"},       {"system-history", "system.history"}, {"system-search", "system.search"},     {"system-config", "system.config"},
     {"system-new", "system.new"},         {"system-upgrade", "system.upgrade"}, {"system-rollback", "system.rollback"}, {"system-remove", "system.remove"},
     {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"}, {"bring", "run.take"},

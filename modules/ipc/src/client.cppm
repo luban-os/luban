@@ -23,6 +23,12 @@ inline constexpr std::string_view kAnother = "runs/another";
 inline constexpr std::string_view kLook = "LUBAN_LOOK";
 // What it says of each thing an agent that has a name was let do: `agent`, `verb`, `place`.
 inline constexpr std::string_view kActs = "runs/acts";
+// The names of what a run has once for each term it was carried: its supervisor (and its terminal, luban.ipc.terminal). Of the
+// first one the number alone.
+std::string of_term(std::string path, std::uint64_t term);
+std::string supervisor_of(RunId run, std::uint64_t term);
+// What a supervisor is told of a run that another one carries now: its program is to end, and the run is not.
+inline constexpr std::string_view kAnothers = "another's";
 
 using Handle  = xbus::Handle;
 using Handles = std::vector<Handle>;
@@ -171,6 +177,9 @@ constexpr std::string_view kKept[] = {
     "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles"};
 
 }  // namespace
+
+std::string of_term(std::string path, std::uint64_t term) { return term > 1 ? std::format("{}/{}", path, term) : path; }
+std::string supervisor_of(RunId run, std::uint64_t term) { return of_term(std::format("supervisor/{}", run), term); }
 
 std::unexpected<Problems> refused(std::string where, std::string what, std::string help) {
     return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}});

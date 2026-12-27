@@ -59,6 +59,27 @@ struct Held {
     std::vector<xbus::Call>    starting;     // and that it has started, or will not
     std::optional<bool>        nothing;      // whether its supervisor, which looked, found nothing changed on its branches
     Taking                     taking;
+    // One that is about to carry the run in the place of the one there is: what is held of it, until it does.
+    std::shared_ptr<Held>      next;
+    std::string                reference, belonging;    // of that one alone, as those of a record
+    std::int64_t               started { 0 };
+
+    // Of one that comes, whatever there was of the one before.
+    void anew() {
+        unit.reset(), nothing.reset(), next.reset();
+        supervised = running = false;
+        begun      = std::make_shared<std::atomic<bool>>(true);
+        patience   = std::chrono::steady_clock::now() + kUnspoken;
+        looks      = 0;
+        place.reset(), variables.clear(), refused.clear();
+    }
+    // Its supervisor is given a time until it speaks: it may never come.
+    void not_seen() {
+        begun.reset();
+        patience = std::chrono::steady_clock::now() + kUnspoken;
+    }
+    // Of the term that is meant.
+    Held& of(std::uint64_t term, const Record& record) { return term != record.term && next ? *next : *this; }
 };
 
 class Board {
@@ -83,6 +104,8 @@ public:
     // By this program's hand on the unit where it has one, which needs no supervisor; else by the supervisor's. Asking a
     // program to end is the supervisor's alone: it started the program.
     std::expected<void, std::string> act(RunId id, std::string_view what);
+    // The name of the supervisor a run has now.
+    std::string                      supervisor(RunId id) const;
     Json                             use_of(RunId id);
     // The run at the top that a run comes of: the one that asked for it, beneath or beside, and so on up.
     RunId at_the_top(RunId id) const;
@@ -99,8 +122,6 @@ public:
     }
 };
 
-std::string supervisor_of(RunId id);
-
 }  // namespace luban
 
 module :private;
@@ -113,8 +134,6 @@ namespace luban {
 
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
-
-std::string supervisor_of(RunId id) { return std::format("supervisor/{}", id); }
 
 void Board::change(RunId id, const std::function<void(Record&)>& what) {
     if (const auto written = table.change(id, what); !written)
@@ -140,13 +159,19 @@ std::optional<subos::Unit> Board::reached(RunId id, bool by_a_hand) {
     return unit;
 }
 
+std::string Board::supervisor(RunId id) const {
+    const std::scoped_lock one{lock};
+    const auto* r = table.find(id);
+    return supervisor_of(id, r ? r->term : 1);
+}
+
 std::expected<void, std::string> Board::act(RunId id, std::string_view what) {
     if (auto unit = reached(id, what != "ask")) {
         const auto done = what == "pause" ? unit->pause() : what == "resume" ? unit->resume() : unit->stop();
         if (!done) return std::unexpected(done.error().what);
         return {};
     }
-    const auto said = node->call(supervisor_of(id), Json{{"do", what}}.dump(), 10s);
+    const auto said = node->call(supervisor(id), Json{{"do", what}}.dump(), 10s);
     if (!said) return std::unexpected("its supervisor does not answer, and nothing else has a hand on its programs");
     if (const auto done = answer_of(*said | std::views::join | std::ranges::to<std::string>()); !done)
         return std::unexpected(text_of(done.error()));
@@ -163,7 +188,7 @@ Json Board::use_of(RunId id) {
         if (!unit && !it->second.supervised) return nullptr;
     }
     if (!unit) {
-        const auto said = node->call(supervisor_of(id), Json{{"do", "use"}}.dump(), 2s);
+        const auto said = node->call(supervisor(id), Json{{"do", "use"}}.dump(), 2s);
         if (!said) return nullptr;
         return answer_of(*said | std::views::join | std::ranges::to<std::string>()).value_or(nullptr);
     }
@@ -195,7 +220,7 @@ std::uint64_t Board::given(RunId id) const {
     const auto    it  = held.find(id);
     std::uint64_t all = it == held.end() ? 0 : it->second.looks;
     for (const auto& other : table.all() | std::views::values)
-        if (other.active() && other.parent == id) all += other.environment.limits.memory_bytes.value_or(0);
+        if (other.carried() && other.parent == id) all += other.environment.limits.memory_bytes.value_or(0);
     return all;
 }
 
@@ -204,7 +229,7 @@ std::expected<void, std::string> Board::share_out(RunId id) {
     {
         const std::scoped_lock one{lock};
         const auto* r = table.find(id);
-        if (!r || !r->active() || !r->environment.limits.memory_bytes) return {};
+        if (!r || !r->carried() || !r->environment.limits.memory_bytes) return {};
         own = *r->environment.limits.memory_bytes;
         own -= std::min(own, given(id));
     }
@@ -212,7 +237,7 @@ std::expected<void, std::string> Board::share_out(RunId id) {
     if (const auto use = use_of(id); use.is_object() && use.value("memory", std::uint64_t{0}) >= own)
         return std::unexpected(std::format("run {} uses {} bytes now, and would be left with {}", id, use.value("memory", std::uint64_t{0}), own));
     static_cast<void>(reached(id, false));
-    const auto said = node->call(supervisor_of(id), Json{{"do", "limit"}, {"memory", own}}.dump(), 10s);
+    const auto said = node->call(supervisor(id), Json{{"do", "limit"}, {"memory", own}}.dump(), 10s);
     if (!said) return std::unexpected("its supervisor does not answer");
     if (const auto done = answer_of(*said | std::views::join | std::ranges::to<std::string>()); !done) return std::unexpected(text_of(done.error()));
     return {};

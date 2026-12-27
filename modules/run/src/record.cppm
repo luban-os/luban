@@ -12,12 +12,13 @@ enum class State : std::uint8_t {
     preparing,    // its environment is put together; nothing has started
     running,      // it has a program
     paused,       // its programs are held still
+    asleep,       // it is what it was, and nothing carries it: it has no program until it is woken
     stopping,     // it was asked to end, and starts nothing new
     ended,        // it has no program left
     lost          // whether it has one cannot be told; never to be taken for ended
 };
 
-enum class Happened : std::uint8_t { started, paused, resumed, stop_asked, ended, not_told, found };
+enum class Happened : std::uint8_t { started, paused, resumed, slept, woken, stop_asked, ended, not_told, found };
 
 enum class How : std::uint8_t {
     returned,      // its program ended itself, with a status
@@ -131,7 +132,20 @@ struct Record {
     std::int64_t             asked { 0 }, started { 0 }, over { 0 };    // milliseconds since 1970; 0: not yet
     std::optional<Ending>    ending;
 
+    // What carries it, a supervisor with its program, goes when nothing is in hand, and another one comes: the run is the same.
+    std::uint64_t            term { 1 };          // how many there were, with the one there is: who is of an earlier one says nothing any more
+    std::uint64_t            next { 0 };          // the term of one that is started beside it, to go on in its place; 0: none
+    std::vector<std::string> again;               // the arguments its program goes on with where it was; none: it cannot, or saves what it holds itself
+    std::string              saved;               // what its program saved for the next one, a directory beneath `Home::door`; empty: nothing waits there
+    bool                     lies_down { false }; // it is about to sleep: its program ends, and the run does not
+    std::int64_t             before_this { 0 };   // milliseconds it was carried for before the present term, and when that one's program
+    std::int64_t             since { 0 };         // started; 0: it has not
+
     bool active() const { return state != State::ended; }
+    // Whether something carries it, or is about to.
+    bool carried() const { return active() && state != State::asleep; }
+    // For how long it had a program, in milliseconds: that counts for its limit of time.
+    std::int64_t carried(std::int64_t now) const { return before_this + (since && carried() ? std::max<std::int64_t>(0, now - since) : 0); }
     // Whether something is still to become of its branches; and whether that is somebody's to say.
     bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
     bool waits() const { return undecided() && !decided_already(); }
@@ -206,7 +220,7 @@ using namespace subos;
 template <class E>
 struct Word { E value; std::string_view word; };
 
-constexpr Word<State>     kStates[]    = {{State::preparing, "preparing"}, {State::running, "running"}, {State::paused, "paused"},
+constexpr Word<State>     kStates[]    = {{State::preparing, "preparing"}, {State::running, "running"}, {State::paused, "paused"}, {State::asleep, "asleep"},
                                           {State::stopping, "stopping"}, {State::ended, "ended"}, {State::lost, "lost"}};
 constexpr Word<How>       kHows[]      = {{How::returned, "returned"}, {How::terminated, "terminated"}, {How::memory, "memory"},
                                           {How::time, "time"}, {How::refused, "refused"}, {How::not_known, "not known"}};
@@ -357,18 +371,20 @@ std::optional<Outcome> Record::decided_already() const {
 bool Record::happen(Happened what) {
     const auto to = [&](State next) { state = next; return true; };
     // One that was lost is what it was, once its supervisor or its unit is found again.
-    if (state == State::lost && what != Happened::not_told && what != Happened::ended) state = before;
+    if (state == State::lost && what != Happened::not_told && what != Happened::ended && what != Happened::slept) state = before;
     switch (what) {
         case Happened::started:
             if (state == State::preparing) return to(State::running);
-            return state != State::ended;    // said again by a supervisor that found the manager again
-        case Happened::found: return state != State::ended;
+            return carried();    // said again by a supervisor that found the manager again
+        case Happened::found: return carried();
         case Happened::paused: return state == State::running && to(State::paused);
         case Happened::resumed: return state == State::paused && to(State::running);
+        case Happened::slept: return carried() && to(State::asleep);
+        case Happened::woken: return state == State::asleep && to(State::preparing);
         case Happened::stop_asked: return state != State::ended && to(State::stopping);
         case Happened::ended: return state != State::ended && to(State::ended);
         case Happened::not_told:
-            if (state == State::ended) return false;
+            if (!carried()) return false;
             if (state != State::lost) before = state;
             return to(State::lost);
     }
@@ -524,6 +540,13 @@ Json to_json(const Record& r) {
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
+    if (r.term > 1) out["term"] = r.term;
+    if (r.next) out["next"] = r.next;
+    if (!r.again.empty()) out["again"] = r.again;
+    if (!r.saved.empty()) out["saved"] = r.saved;
+    if (r.lies_down) out["lies_down"] = true;
+    if (r.before_this) out["before_this"] = r.before_this;
+    if (r.since) out["since"] = r.since;
     if (!r.branches.empty()) {
         Json branches = Json::array();
         for (const auto& b : r.branches) {
@@ -582,6 +605,13 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);
+    r.take("term", out.term);
+    r.take("next", out.next);
+    r.take("again", out.again);
+    r.take("saved", out.saved);
+    r.take("lies_down", out.lies_down);
+    r.take("before_this", out.before_this);
+    r.take("since", out.since);
     r.take("outcome", kOutcomes, out.outcome);
     if (const auto* branches = r.at("branches"); branches && branches->is_array())
         for (const auto& one : *branches) {

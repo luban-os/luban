@@ -15,7 +15,7 @@ class Screen {
 public:
     Screen(xbus::Node& bus, const luban::Home& home, RunId number, luban::TerminalSize size, const std::vector<std::string>& command)
         : bus_(bus), at_(luban::terminal_of(number)) {
-        auto started = luban::start_on_a_terminal(home, number, size, command);
+        auto started = luban::start_on_a_terminal(home, luban::terminal_of(number), size, command);
         if (!started) skip(started.error());
         program_ = std::move(*started);
         expect(fatal(eventually([&] { return there(); })));

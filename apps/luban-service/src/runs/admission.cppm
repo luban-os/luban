@@ -71,7 +71,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
     }
     if (const auto all = parent.environment.limits.time) {
-        const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
+        const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.carried(now())});
         const auto left  = *all - std::min(*all, spent);
         const bool said  = !choice.derived_time && limits.time && (choice.from.time || defined);
         if (!said) limits.time = left, choice.derived_time = true;
@@ -130,6 +130,7 @@ std::string all_of(const Choice& choice, bool beside) {
     auto out = std::format("start {}{}{}", word_of(r.path.empty() ? r.arguments.front() : r.path), r.arguments.size() > 1 ? " " : "", words_of(std::span{r.arguments}.subspan(std::min(r.arguments.size(), 1uz))));
     if (!r.path.empty() && called(r.arguments.front()) != called(r.path)) out += std::format(", called {}", word_of(r.arguments.front()));
     for (const auto& one : r.through) out += std::format(", through {}", words_of(one.command));
+    if (r.again.size() > r.arguments.size()) out += std::format(", and with {} where it is woken", words_of(std::span{r.again}.subspan(r.arguments.size())));
     out += std::format(", in {}", word_of(r.work));
     if (choice.agent) out += std::format(", as agent {}", *choice.agent);
     if (beside) out += ", beside what asks for it and not within that";
@@ -285,8 +286,9 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
         // One that has a name does one thing at a time.
         for (const auto& r : board.table.all() | std::views::values) {
             const auto one = openas::parse(r.actor);
-            if (r.active() && one && one->kind == openas::Kind::agent && one->name == *choice->agent)
-                return refused(std::format("agent {}", *choice->agent), std::format("is at work already, in run {}", r.id));
+            if (!r.active() || !one || one->kind != openas::Kind::agent || one->name != *choice->agent) continue;
+            const auto called = std::format("agent {}", *choice->agent);
+            return r.state == State::asleep ? refused(called, std::format("sleeps, in run {}", r.id), std::format("luban wake {}", r.id)) : refused(called, std::format("is at work already, in run {}", r.id));
         }
     }
     if (!beside)

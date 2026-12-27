@@ -14,6 +14,7 @@ struct Ended {
     Ending       ending;            // of the run's program
     std::int64_t over { 0 };
     bool         left { false };    // others it started go on, in the manager's hand
+    std::uint64_t term { 1 };       // whose program it was
 };
 std::expected<void, std::string> write_ending(const Home& home, RunId id, const Ended& ended);
 std::optional<Ended>             read_ending(const Home& home, RunId id);
@@ -79,6 +80,7 @@ std::expected<void, std::string> write_ending(const Home& home, RunId id, const 
     Json text = to_json(as)["ending"];
     text["over"] = ended.over;
     text["left"] = ended.left;
+    text["term"] = ended.term;
     return write_file(home.ending(id), text.dump(-1, ' ', false, Json::error_handler_t::replace));
 }
 
@@ -89,7 +91,7 @@ std::optional<Ended> read_ending(const Home& home, RunId id) {
     if (!json) return std::nullopt;
     const auto record = read_record({{"run", id}, {"ending", *json}, {"over", json->value("over", std::int64_t{0})}});
     if (!record || !record->ending) return std::nullopt;
-    return Ended{*record->ending, record->over, json->value("left", false)};
+    return Ended{*record->ending, record->over, json->value("left", false), json->value("term", std::uint64_t{1})};
 }
 
 std::expected<Table, std::string> Table::open(Home home) {
