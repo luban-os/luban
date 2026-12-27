@@ -195,6 +195,7 @@ luban 为查看一次运行的文件而启动的程序（例如比较提交内�
 luban services                     # 哪些在运行
 luban show service/runs            # 其中一个在做什么、应答要多久，以及它日志的末尾
 luban services restart runs        # 换一个新的
+luban services start               # 不用人要就该在的那些：给计算机启动时用
 ```
 
 ## 文件

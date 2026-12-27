@@ -168,6 +168,12 @@ UTest Settings__OneWordIsSaidAnew{"Settings.OneWordIsSaidAnew", tag{"agents"}, c
     const auto is = read_node_settings(*text);
     expect(fatal(is.has_value()));
     expect(is->on && text->starts_with("# mine\n") && eq(is->listen, "0.0.0.0:7411") && eq(is->at.size(), 1u) && is->takes == openferry::TakesFor::known && is->relays == openferry::TakesFor::domain && !is->introduce);
+    expect(eq(read_node_settings("")->knows, 1000u) && eq(read_node_settings("")->forgets, std::chrono::days{90}));
+    const auto more = read_node_settings(with_setting(*with_setting(*text, "knows", {"5000"}), "forgets", {"30"}).value_or(""));
+    expect(fatal(more.has_value())) << (more ? "" : more.error().front().what);
+    expect(eq(more->knows, 5000u) && eq(more->forgets, std::chrono::days{30}));
+    for (const auto* bad : {"knows = 3", "knows = \"many\"", "forgets = 0", "forgets = 1.5"}) expect(!read_node_settings(bad)) << bad;
+    expect(!read_node_settings(with_setting("", "knows", {"many"}).value_or("knows = 1")));
     expect(!read_node_settings(*with_setting(*text, "link", {"no"}))->link && read_node_settings(*with_setting(*text, "at", {}))->at.empty());
     // What does not read is said where it stands, and to carry for everybody is not let.
     for (const auto& [wrong, says] : {std::pair{"listen = \"here\"\n", "listen"}, {"takes = \"all\"\n", "takes"}, {"relays = \"known\"\n", "relays"}, {"inbox = [\"x\"]\n", "inbox"}, {"port = 1\n", "port"}, {"link = \"yes\"\n", "link"}}) {

@@ -28,7 +28,7 @@ namespace {
 
 // Of the one that reads what strangers write: it answers what is asked of this node, and asks for what it needs by these names.
 const xbus::Permissions kNodesMay {.offer = {"nodes/**"},
-                                   .call  = {"runs/hello", "runs/node-who", "runs/node-card", "runs/node-sign", "runs/node-open", "runs/node-domain", "agents/hello", "agents/came", "agents/related", "init/start"},
+                                   .call  = {"runs/hello", "runs/node-who", "runs/node-card", "runs/node-sign", "runs/node-open", "runs/node-domain", "nodes/node-address", "agents/hello", "agents/came", "agents/related", "init/start"},
                                    .open = {}, .subscribe = {}, .publish = {}};
 
 }  // namespace

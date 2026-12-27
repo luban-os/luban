@@ -79,7 +79,8 @@ luban node meet ada.card                              # 从此认识他们
 | 别人可以在这里做什么 | 什么也不行。你自己的其他节点可以做你能做的，只要你在这里说过（`--lets domain`） |
 
 **同一个 owner 的两台计算机。** 在第二台 `luban node card > there.card`，在第一台 `luban node add there.card`；再在第一台 `luban node card --owner > me.card`，
-在第二台 `luban node join me.card`。在同一个网络里它们自己找到对方。`luban node rm` 去掉一个，此后的事它都不会知道。
+在第二台 `luban node join me.card`。在同一个网络里它们自己找到对方，换了地址也会重新找到。在别处，它们在一个人人到得了的节点上碰头：owner 自己的，或认识的。
+`luban node rm` 去掉一个，此后的事它都不会知道。
 
 在一台上说过 `luban node set --lets domain` 之后，从另一台使用它，就像坐在它面前：
 
@@ -88,6 +89,15 @@ luban at study ps                                     # luban 的任何命令，
 luban at study attach 12                              # 在火车上看家里正在工作的 agent
 luban at study run --detach -- make test              # 你离开后它继续；没有 --detach 就随你结束
 ```
+
+**一直在的节点。** 计算机启动以后，luban 的服务从第一条命令开始运行。要让它们随计算机一起开始，就让系统启动 `luban services start`：
+Linux 和 macOS 上在 `crontab -e` 里写一行 `@reboot luban services start`；Windows 上执行 `schtasks /create /tn luban /sc onlogon /tr "luban services start"`。
+
+**有东西过不去的时候。** `luban node` 逐封写明等着的信为什么没有送出。只有自己家里才有的地址（`--at 192.168.1.10:7411`）在别处找不到人，
+所以这样的节点也在别人到得了的地方收信。文件从有它的节点直接到要它的节点：两边都到不了时，要由两边都到得了的一个节点把它们接在一起；它替自己 owner 的节点这样做，
+替别人要由它的主人在那里说明：`luban node set --relays related`，再对两个节点各说一次 `luban relation set <node>`。
+
+**记得多少人。** 1,000 个；在这个节点运行着的 90 天里都没有往来的，就忘掉。`luban node set --knows 5000 --forgets 30` 可以改。自己的节点和还有约定的人从不忘。
 
 **把 agent 搬到另一台计算机。** `luban agent export dev ./dev --with-key` 交出它的自我和下一把密钥，在那边 `luban agent import ./dev` 把两样都接上：
 在那边它就是别人认识的那一个，在这边不再是。没有 `--with-key` 时，它记得的都在，但不能代表谁说话。到了那边以后，在这边删除它（`luban agent rm dev`）。

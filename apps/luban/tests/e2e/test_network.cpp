@@ -233,6 +233,59 @@ UTest Network__WhatLiesBesideAWorkIsFound{"Network.WhatLiesBesideAWorkIsFound", 
     expect(ne(refused.status, 0) && refused.err.contains("is no file of this work") && eq(read(own), "mine\n")) << refused.err;
 }};
 
+// What is asked of all is passed on by those who hear of it, each to whom it knows: the last of three hears of it from the second, and
+// the first and the last never met.
+UTest Network__WhatIsAskedOfAllIsPassedOn{"Network.WhatIsAskedOfAllIsPassedOn", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-OUTSIDE"}, [] {
+    const std::array<Luban, 3>       three;
+    const std::array<std::string, 3> called {"first", "second", "third"};
+    std::array<std::string, 3>       names;
+    for (int i = 0; i < 3; ++i) {
+        const auto at = std::format("127.0.0.1:{}", Port{}.is);
+        expect(fatal(eq(three[i]({"node", "set", "--listen", at, "--at", at, "--link", "no"}).status, 0))) << three[i].how_it_stands();
+        // Its card is there as soon as it is: nobody waits until somebody has heard of it.
+        expect(eq(three[i]({"agent", "new", called[i]}).status, 0));
+        write(three[i].here / "own.card", three[i]({"node", "card", called[i]}).out);
+        expect(fatal(!read(three[i].here / "own.card").empty())) << called[i];
+        names[i] = told(three[i], {"agent", "keys", called[i]})["name"].get<std::string>();
+    }
+    for (const auto& [one, other] : {std::pair{0, 1}, std::pair{1, 0}, std::pair{1, 2}, std::pair{2, 1}}) {
+        write(three[one].here / "their.card", read(three[other].here / "own.card"));
+        expect(fatal(eq(three[one]({"node", "meet", "their.card"}).status, 0))) << called[one];
+    }
+    for (int i = 1; i < 3; ++i) expect(eq(three[i]({"matter", "say", names[i - 1], "--hears", "code", "--agent", called[i]}).status, 0));
+    for (int i = 0; i < 2; ++i) expect(eventually([&] { return std::filesystem::exists(three[i].home.node() / "matters" / "hears"); }, 30s)) << three[i].how_it_stands();
+    const auto task = told(three[0], {"matter", "propose", "--agent", "first", "--about", "code.fix", "the port is wrong"})["in"].get<std::string>();
+    const auto heard = [&] { return std::ranges::contains(told(three[2], {"task"}) | std::views::transform([](const Json& one) { return one["matter"].get<std::string>(); }) | std::ranges::to<std::vector>(), task); };
+    expect(fatal(eventually(heard, 30s))) << three[1].how_it_stands() << three[2].how_it_stands();
+    // Whose it is came with it: they can be answered.
+    write(three[2].here / "fixed", "the right port\n");
+    for (const auto& words : {Words{"matter", "accept", task, "--agent", "third"}, {"matter", "deliver", task, "--agent", "third", "--file", "fixed", "here it is"}}) expect(eq(three[2](words).status, 0)) << words[1];
+    expect(eventually([&] { return told(three[0], {"matter", task, "--agent", "first"})["state"] == "delivered"; }, 30s)) << three[2].how_it_stands() << three[0].how_it_stands();
+}};
+
+// A computer that was off: what it starts with is `luban services start`, and a node that has to do with others is there from then on.
+// One whose directory takes no sockets says that it does not, instead of that nobody answers.
+UTest Network__ANodeIsThereWithItsComputer{"Network.ANodeIsThereWithItsComputer", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
+    const Luban luban;
+    const auto  at = std::format("127.0.0.1:{}", Port{}.is);
+    expect(fatal(eq(luban({"node", "set", "--listen", at, "--at", at, "--link", "no"}).status, 0)));
+    luban.end_services();
+    expect(eq(told(luban, {"services"}).size(), 0u));
+    expect(eq(luban({"services", "start"}).status, 0)) << luban.how_it_stands();
+    const auto there = [&] { return std::ranges::any_of(told(luban, {"services"}), [](const Json& one) { return one["name"] == "nodes" && one["running"].get<bool>(); }); };
+    expect(eventually(there, 30s)) << luban({"services"}).out << luban.how_it_stands();
+    expect(eventually([&] { return os::net::connect(*os::net::endpoint::parse(at)).has_value(); }, 30s)) << "and others come in";
+    luban.end_services();
+
+    const Luban other;
+    std::filesystem::create_directories(other.home.bus() / "luban" / "in the way");
+    const auto from   = std::chrono::steady_clock::now();
+    const auto failed = other({"ps"});
+    std::filesystem::remove_all(other.home.bus() / "luban");
+    if (failed.status == 0) skip("a name of this system's sockets is in no directory");
+    expect(failed.err.contains("cannot listen at") && std::chrono::steady_clock::now() - from < 11s) << failed.err;
+}};
+
 // An agent goes to another system with its key, and is the one others know, there and no more here.
 UTest Network__AnAgentIsTheSameElsewhere{"Network.AnAgentIsTheSameElsewhere", tag{"agents"}, clause{"RUN-NETWORK"}, [] {
     const Luban home, away;

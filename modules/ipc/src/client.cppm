@@ -389,6 +389,16 @@ void for_its_person_alone(const Home& home) {
     static_cast<void>(os::process::run(how, os::process::bounds{.hard = 5s}));
 }
 
+// The last that luban-init wrote of its own end, of what was written after `from`.
+std::string why_it_ended(const Home& home, std::uintmax_t from) {
+    std::ifstream in {home.journal(), std::ios::binary};
+    in.seekg(static_cast<std::streamoff>(from));
+    std::string out;
+    for (std::string line; std::getline(in, line);)
+        if (const auto one = read_json(line); one.is_object() && one.value("what", std::string{}) == "luban-init ended") out = one.value("why", std::string{});
+    return out;
+}
+
 // Until the bus of a home is met; luban-init is started for it, and again if it went at that moment.
 std::expected<void, Problems> met(const Home& home) {
     const auto at = name_in(home.bus());
@@ -397,12 +407,19 @@ std::expected<void, Problems> met(const Home& home) {
     if (const auto held = os::file::open(home.held(), {.write = true, .create = true}); !held)
         return refused("luban's directory", std::format("{} cannot be written: {}", home.held().string(), held.error().message()),
                        held.error().code == os::errc::permission ? std::format("what `sudo luban` made there is root's: make {} yours again, with all in it", home.root.string()) : std::string{});
+    std::error_code none;
+    const auto      from = std::filesystem::exists(home.journal(), none) ? std::filesystem::file_size(home.journal(), none) : 0;
+    std::string     why;
     for (const auto until = Clock::now() + kPatience; Clock::now() < until;) {
         if (const auto s = start_services(home); !s) return refused("luban-init", std::format("cannot be started: {}", s.error()));
         for (const auto again = Clock::now() + 3s; Clock::now() < again; std::this_thread::sleep_for(2ms))
             if (xbus::RawConnection::connect(at)) return {};
+        // It wrote down why it ended. Where that is the same once more, a third will end so too.
+        const auto said = why_it_ended(home, from);
+        if (!said.empty() && said == why) break;
+        why = said;
     }
-    return refused("the bus", "nobody answers", std::format("see the end of {}", home.journal().string()));
+    return refused("the bus", why.empty() ? "nobody answers" : why, std::format("see the end of {}", home.journal().string()));
 }
 
 }  // namespace

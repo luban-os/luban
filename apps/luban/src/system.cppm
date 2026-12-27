@@ -645,6 +645,14 @@ int list_services(const Json& listed) {
 }
 
 int services(const Typed& t) {
+    if (t.command == "services start") {
+        if (Outside::of_this_run()) return refuse("nothing was started", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
+        const auto home = Home::of_this_person();
+        if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, t.json());
+        // Whoever is asked anything sees to it that they are there.
+        const auto there = Outside::manager(*home);
+        return there ? 0 : refuse("nothing was started", there.error(), t.json());
+    }
     const bool again = t.command != "services";
     if (again && !service(t.words.front())) return misunderstood(std::format("`{}` is none of luban's services: `luban services` lists them", t.words.front()), t.command);
     if (os::env::get(kOutside)) {

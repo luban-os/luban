@@ -43,6 +43,7 @@ import luban.xbus.router;
 import mcpplibs.os.env;
 import mcpplibs.os.ipc;
 import mcpplibs.os.process;
+import mcpplibs.tinyhttps;
 
 namespace luban {
 
@@ -258,7 +259,7 @@ struct Visits::Impl {
     std::shared_ptr<xbus::Node> node;
     bool                        lets;
     std::atomic<bool>           over { false };
-    std::atomic<std::size_t>    now_there { 0 };
+    std::atomic<std::size_t>    now_there { 0 }, names { 0 };    // visits; names that are looked up
     std::thread                 listens;
 
     Answer ask(std::string_view service, std::string_view what, const Json& with = Json::object()) const { return ask_service(*node, home, service, what, with); }
@@ -373,6 +374,23 @@ Visits::Visits(const Home& home, std::shared_ptr<xbus::Node> node, bool lets) : 
     static_cast<void>(impl_->node->offer("nodes/node-reach", {}, [is = impl_](xbus::Call call) {
         std::thread([is, call = std::move(call)] { answer_call(call, answered(call.body(), [&](const Json& with) { return is->reach(with); })); }).detach();
     }));
+    // What a name of the DNS is an address of: the system's own word for that is in files that the one that asks does not find.
+    static_cast<void>(impl_->node->offer("nodes/node-address", {}, [is = impl_](xbus::Call call) {
+        if (is->names >= kAtOnce) return answer_call(call, refused("a name", "is looked for later: there are many"));
+        ++is->names;
+        std::thread([is, call = std::move(call)] {
+            answer_call(call, answered(call.body(), [](const Json& with) -> Answer {
+                const auto host = with.value("host", std::string{});
+                const auto is   = host.empty() || host.size() > 253 ? std::vector<unsigned char>{} : mcpplibs::tinyhttps::Socket::resolve_address(host.c_str());
+                if (is.size() == 4) return Json{{"address", std::format("{}.{}.{}.{}", is[0], is[1], is[2], is[3])}};
+                if (is.size() != 16) return refused("a name", "has no address here");
+                std::string out;
+                for (std::size_t i = 0; i < is.size(); i += 2) out += std::format("{}{:x}", i ? ":" : "", is[i] << 8 | is[i + 1]);
+                return Json{{"address", std::move(out)}};
+            }));
+            --is->names;
+        }).detach();
+    }));
     if (!lets) return;
     impl_->listens = std::thread([is = impl_] {
         auto heard = os::ipc::listener::listen(ways(is->home), kCame);
@@ -395,6 +413,7 @@ Visits::~Visits() {
     impl_->over = true;
     if (impl_->listens.joinable()) impl_->listens.join();
     impl_->node->withdraw("nodes/node-reach");
+    impl_->node->withdraw("nodes/node-address");
     for (const auto until = Clock::now() + kEnds; impl_->now_there != 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
 }
 

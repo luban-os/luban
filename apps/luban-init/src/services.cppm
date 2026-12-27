@@ -272,7 +272,10 @@ std::expected<void, std::string> Keeper::run() {
     const auto at = name_in(home_.bus());
     for (const auto until = Clock::now() + 10s; !xbus::RawConnection::connect(at); std::this_thread::sleep_for(2ms)) {
         const auto gone = first.program->try_wait();
-        if (!gone || *gone) return std::unexpected("the bus ended before anybody met it");
+        if (!gone || *gone) {
+            const auto why = last_words(first);
+            return std::unexpected(why.empty() ? "the bus ended before anybody met it" : "the bus " + why);
+        }
         if (Clock::now() > until) return std::unexpected("the bus does not answer");
     }
     auto node = xbus::Node::connect({.name = "luban-init", .router = at, .patient = true});

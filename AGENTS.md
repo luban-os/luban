@@ -9,7 +9,7 @@ subsystems that do not know each other are joined. How it is put together:
 ```
 apps/      the programs, each by its name; the cases that run luban for real are apps/luban/tests/e2e
 modules/   what they share: home runner run authority environment ipc secrets provision machine supervisor changes
-tests/     e2e/ the checks of the installed package; ledgers/ the requirements
+tests/     e2e/ the checks of the installed package; nets/ systems with a network each, in scenes; ledgers/ the requirements
 docs/      for who uses it, in English and in docs/zh/; 91 and those after it are for developers
 tools/     lint.py with allowed.txt; ci/
 ```

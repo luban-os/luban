@@ -196,7 +196,8 @@ All made() {
                              {"--inbox <NODE>", "A node that takes letters for those here while this one is away; more than once"}, more("--takes <WHOSE>", "Whose letters it keeps for them: none, domain, related, known (default)"),
                              more("--relays <WHOM>", "Whom it joins to one another: none, domain (default), related"), more("--lets <WHOM>", "Who may do here what you may, from their node: none (default), domain: your own others, by `luban at`"),
                              more("--link <yes|no>", "It finds the owner's nodes on the same network"),
-                             more("--introduce <yes|no>", "It is told of to whoever asks for it by name"), {"--unset <WORD>", "That is not said any more; more than once"}, {"--off", "It has to do with nobody else"}}}},
+                             more("--introduce <yes|no>", "It is told of to whoever asks for it by name"),
+                             more("--knows <N>", "So many others at most (1000); those that were silent longest are forgotten"), more("--forgets <DAYS>", "After so many days without a word, of those in which it was there (90)"), {"--unset <WORD>", "That is not said any more; more than once"}, {"--off", "It has to do with nobody else"}}}},
                    {"card", {"node.card", {{"agent", "Of this agent; else of this node"}}, {{"--owner", "Of whoever's node this is"}}}},
                    {"meet", {"node.meet", {{"file", "The card they gave; `-`: as it is typed or piped", true}}}},
                    {"add", {"node.add", {{"file", "The card of that node: `luban node card`, there", true}}}},
@@ -220,7 +221,7 @@ All made() {
                     {"reflex", {"skill.reflex", {name}, {{"--off", "No longer"}}}},
                     {"rm", {"skill.remove", {name}, {{"--shared", "The system's"}}}}}}},
         {"sessions", {"sessions", {{"file", "One of them, whose end is shown"}}, {}, Level::More}},
-        {"services", {"service.list", {}, {}, Level::More, {{"restart", {"service.restart", {name}}}}}},
+        {"services", {"service.list", {}, {}, Level::More, {{"restart", {"service.restart", {name}}}, {"start", {"service.start", {}}}}}},
         {"setup", {"setup", {}, {{"--check", "Only say it"}, {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}, Level::More}},
     };
     All all {.tree = {.name = "luban", .description = "Programs and agents: what runs, for whom, and what it may do",

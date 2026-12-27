@@ -412,6 +412,16 @@ int relation(const Typed& t) {
 
 // ── this node ────────────────────────────────────────────────────────
 
+// Why a letter did not go when it was tried last, by a word of openferry.
+std::string held_up(const Json& one) {
+    const auto why = word(one, "why"), node = short_of(word(one, "node"));
+    if (node.empty()) return "nobody is known who takes letters for them";
+    if (why == "away") return std::format("node {} was not reached", node);
+    if (why == "nobody") return std::format("node {} takes no letters for them", node);
+    if (why == "full") return std::format("node {} has no room for more", node);
+    return std::format("node {} did not take it: {}", node, why);
+}
+
 int show_node(const Typed& t, const Json& n) {
     Steps next;
     if (!n.value("on", false)) next.push_back({"have to do with other nodes", {"luban", "node", "set"}});
@@ -431,6 +441,7 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"joins to one another", word(n, "relays")});
         rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
+        for (std::string_view head = "held up"; const auto& one : n.value("held_up", Json::array())) rows.push_back({std::string{std::exchange(head, "")}, std::format("for {}: {}", short_of(word(one, "to")), held_up(one))});
     } else {
         rows.push_back({"others", "none: what is agreed on here stays here"});
     }

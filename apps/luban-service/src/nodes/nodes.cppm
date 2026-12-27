@@ -41,6 +41,10 @@ constexpr auto        kTick    = 500ms;
 constexpr auto        kIdle    = 5s;       // without a question, where it has to do with nobody else
 constexpr auto        kGoing   = 3s;
 constexpr auto        kKnown   = 30s;      // how long what the manager said of this system is taken for so
+constexpr auto        kAnew    = 1s;       // and for how long at least, however often somebody is asked for who is not in it
+constexpr auto        kResolves = 5s;      // for a name of the DNS
+constexpr std::size_t kNames   = 100;      // of these that are known for a while
+constexpr std::size_t kGiven   = 100;      // cards that nobody here asked for
 constexpr auto        kSees    = 1min;     // between looks at what waits, and what is over
 constexpr auto        kKept    = 1h;       // between looks at whom there is something to do with
 constexpr std::int64_t kGoesFor = std::chrono::milliseconds{std::chrono::days{14}}.count();    // a statement that lasts is tried for so long
@@ -87,7 +91,7 @@ public:
     // ── this system, for what is agreed on and for how it gets there ──
     std::int64_t                 now() override { return luban::now(); }
     std::optional<Statement>     sign(std::string_view subject, Statement what) override;
-    bool                         is_here(std::string_view subject) override { return who().subjects.contains(subject); }
+    bool                         is_here(std::string_view subject) override;
     std::optional<oself::Known>  known(std::string_view subject) override;
     void                         post(const Statement& what, std::span<const oanet::Name> to) override;
     void                         came(std::string_view subject, const Statement& what) override;
@@ -95,6 +99,9 @@ public:
     std::vector<std::string>     subjects() override { return who().subjects | std::views::keys | std::ranges::to<std::vector>(); }
     std::string                  card(std::string_view subject) override;
     oferry::Domain               domain() override;
+    std::vector<std::string>     expects() override;
+    void                         seeks() override;
+    void                         found(std::string_view node) override;
     std::vector<std::string>     inbox() override;
     bool                         takes(std::string_view subject) override { return in_reach(settings_.takes, subject); }
     bool                         relays(std::string_view from, std::string_view to) override { return in_reach(settings_.relays, from) && in_reach(settings_.relays, to); }
@@ -125,6 +132,8 @@ private:
     Answer                   ask(std::string_view what, const Json& with) const;    // of the manager of runs
     Who                      who();
     void                     forget_who();
+    static bool              joins(const Who& is);
+    std::vector<std::string> addresses(std::string_view host);
     bool                     in_reach(openferry::TakesFor whom, std::string_view subject);
     oferry::Contacts&        contacts() { return ferry_ ? ferry_->contacts() : *contacts_; }
     // Whether somebody is of another owner: what they wrote may be written to lead whoever reads it, and is told as that.
@@ -173,9 +182,10 @@ private:
     std::string                        held_, root_;    // what holds this program; of the bus
     mutable std::mutex                 lock_;         // of what follows
     std::optional<std::pair<Who, Clock::time_point>>                              who_;
-    std::map<std::string, std::pair<std::string, Clock::time_point>, std::less<>> cards_;
+    std::map<std::string, std::pair<std::string, Clock::time_point>, std::less<>> cards_, names_;    // by a subject; by a host, its address
     std::vector<Out>                   out_;
     Clock::time_point                  kept_ {};      // when those there is something to do with were looked for
+    bool                               looked_ { false };
     std::vector<std::string>           chosen_;       // of the nodes that are known, those that take letters for those here
     std::map<std::string, int, std::less<>> missed_;    // at how many looks in a row one of them did not
     std::uint64_t                      told_ { 0 };   // up to which of the owner's statements the other nodes were sent
@@ -189,7 +199,7 @@ private:
     std::unique_ptr<oferry::Ferry>     ferry_;
     std::unique_ptr<oferry::Door>      door_;
     std::string                        no_door_;      // why there is none that was asked for
-    std::unique_ptr<oferry::Link>      link_;
+    std::shared_ptr<oferry::Link>      link_;         // under the lock: the ferry's threads ask for it as well
     oanet::Keeper                      keeper_;
     std::jthread                       worker_;
 };
@@ -202,23 +212,28 @@ Nodes::Nodes(const Home& home, std::shared_ptr<xbus::Node> node, Node_settings s
     if (const auto told = read_file(home_.node() / "told").value_or(std::nullopt)) std::from_chars(told->data(), told->data() + told->size(), told_);
     worker_ = std::jthread{[this] { works_off(); }};
     if (!settings_.on) {
-        contacts_ = std::make_unique<oferry::Contacts>(home_.node() / "ferry" / "contacts", openferry::contacts, 100);
+        contacts_ = std::make_unique<oferry::Contacts>(home_.node() / "ferry" / "contacts", settings_.knows, kGiven);
         return;
     }
     std::vector<std::unique_ptr<oferry::Maker>> makers;
-    makers.push_back(oferry::tcp());
-    ferry_ = std::make_unique<oferry::Ferry>(home_.node() / "ferry", static_cast<oferry::System&>(*this), std::move(makers));
+    makers.push_back(oferry::tcp([this](std::string_view host) { return addresses(host); }));
+    ferry_ = std::make_unique<oferry::Ferry>(home_.node() / "ferry", static_cast<oferry::System&>(*this), std::move(makers), oferry::Bounds{.contacts = settings_.knows, .given = kGiven, .silent = settings_.forgets});
     if (!settings_.listen.empty()) {
         auto door = oferry::Door::open(settings_.listen, [this](oferry::Way way) { ferry_->came(std::move(way)); });
         if (door) door_ = std::move(*door);
         else no_door_ = door.error();
     }
-    if (settings_.link)
-        link_ = std::make_unique<oferry::Link>(door_ ? door_->port() : std::uint16_t{0}, [this] { return domain().secret; }, [this](std::string at) { ferry_->heard(std::move(at)); });
+    if (!settings_.link) return;
+    auto link = std::make_shared<oferry::Link>(door_ ? door_->port() : std::uint16_t{0}, [this] {
+        const auto is = who();
+        return oferry::Link::Finds{.secret = is.secret, .joins = joins(is), .lacks = is.secret && ferry_->lacks()};
+    }, [this](std::string at) { ferry_->heard(std::move(at)); });
+    const std::scoped_lock one{lock_};
+    link_ = std::move(link);
 }
 
 Nodes::~Nodes() {
-    link_.reset();
+    static_cast<void>([&] { const std::scoped_lock held{lock_}; return std::exchange(link_, nullptr); }());    // ends outside of the lock
     door_.reset();
     {
         const std::scoped_lock held{work_};
@@ -270,13 +285,27 @@ Nodes::Who Nodes::who() {
     for (const auto& one : said->value("subjects", Json::array())) out.subjects.emplace(word(one, "name"), word(one, "called"));
     if (const auto d = said->find("domain"); d != said->end())
         out.n = d->value("n", std::uint64_t{0}), out.nodes = d->value("nodes", std::vector<std::string>{}), out.secret = oself::bytes32(word(*d, "secret")), out.said = word(*d, "text");
+    // One that is new is told of where letters are kept for those here.
+    const bool grew = who_ && std::ranges::any_of(out.subjects | std::views::keys, [&](const std::string& one) { return !who_->first.subjects.contains(one); });
     who_ = {out, Clock::now() + kKnown};
+    if (grew && ferry_) later([this] { ferry_->changed(); });
     return out;
+}
+
+// One that was made a moment ago is here, whatever was known before; that is asked for once in a while, however many names strangers say.
+bool Nodes::is_here(std::string_view subject) {
+    if (who().subjects.contains(subject)) return true;
+    {
+        const std::scoped_lock held{lock_};
+        if (who_ && Clock::now() < who_->second - kKnown + kAnew) return false;
+        if (who_) who_->second = {};
+    }
+    return who().subjects.contains(subject);
 }
 
 void Nodes::forget_who() {
     const std::scoped_lock held{lock_};
-    who_.reset();
+    if (who_) who_->second = {};    // it is what the next is held against, and what holds where nobody can say it
     cards_.clear();
 }
 
@@ -303,6 +332,46 @@ std::string Nodes::card(std::string_view subject) {
 oferry::Domain Nodes::domain() {
     auto is = who();
     return {.nodes = std::move(is.nodes), .secret = is.secret};
+}
+
+// Of an owner who is elsewhere, and whose word of their nodes did not come yet.
+bool Nodes::joins(const Who& is) { return !is.owner.empty() && !is.secret && !is.subjects.contains(is.owner); }
+
+std::vector<std::string> Nodes::expects() {
+    const auto is = who();
+    if (!joins(is)) return {};
+    auto all = contacts().nodes(kLooksAt);
+    std::erase_if(all, [&](const std::string& name) { const auto one = contacts().find(name); return !one || one->card().answers != is.owner; });
+    return all;
+}
+
+void Nodes::seeks() {
+    const auto link = [&] { const std::scoped_lock held{lock_}; return link_; }();
+    if (link) static_cast<void>(link->say(true));
+}
+
+// It may take letters for those here, and there may be something for it.
+void Nodes::found(std::string_view) {
+    later([this] {
+        choose_inboxes();
+        ferry_->changed();
+        send_out();
+    });
+}
+
+// The addresses of a name of the DNS, as the system says it to the program outside: this one finds nothing of the system's.
+std::vector<std::string> Nodes::addresses(std::string_view host) {
+    const std::string name {host};
+    {
+        const std::scoped_lock held{lock_};
+        if (const auto it = names_.find(name); it != names_.end() && Clock::now() < it->second.second) return {it->second.first};
+    }
+    const auto said = node_->call("nodes/node-address", Json{{"host", name}}.dump(), kResolves);
+    const auto is   = said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : refused("a name", said.error().message);
+    if (!is) return {};
+    const std::scoped_lock held{lock_};
+    if (names_.size() >= kNames) names_.clear();
+    return {names_.insert_or_assign(name, std::pair{word(*is, "address"), Clock::now() + kKnown}).first->second.first};
 }
 
 std::optional<oself::Known> Nodes::known(std::string_view subject) {
@@ -332,22 +401,32 @@ std::vector<std::string> Nodes::inbox() {
     return chosen_;
 }
 
-// Where others cannot come to this node, and its person named nobody that takes letters for those here, two do of those it knows:
-// the owner's own first, then the one something passed with last. One that turns out not to makes room for another.
+// Where not everybody can come to this node, and its person named nobody that takes letters for those here, two do of those it knows:
+// one that everybody can come to first, the owner's own before another's, and then the one something passed with last. One that turns
+// out not to makes room for another.
 void Nodes::choose_inboxes() {
-    if (!ferry_ || !settings_.inbox.empty() || !settings_.at.empty()) return;
+    if (!ferry_ || !settings_.inbox.empty() || std::ranges::any_of(settings_.at, oferry::is_for_all)) return;
     const auto is    = who();
     const auto waits = ferry_->stands().inboxes;
-    std::vector<std::string> able;
+    // One of its own that is on this link needs no address in its card.
+    auto own = is.nodes;
+    own.append_range(expects());
+    std::vector<std::string>                 able;
+    std::set<std::string, std::less<>>       to_all;
+    for (const auto& name : ferry_->nearby())
+        if (name != is.node && std::ranges::contains(own, name)) able.push_back(name);
     for (const auto& name : contacts().nodes(kLooksAt))
         if (const auto one = contacts().find(name); one && name != is.node)
-            if (const auto reach = oferry::read_reach(one->card().statement.body, now()); reach && !reach->at.empty()) able.push_back(name);
+            if (const auto reach = oferry::read_reach(one->card().statement.body, now()); reach && !reach->at.empty()) {
+                if (!std::ranges::contains(able, name)) able.push_back(name);
+                if (std::ranges::any_of(reach->at, oferry::is_for_all, &oferry::At::to)) to_all.insert(name);
+            }
     {
         const std::scoped_lock held{lock_};
         for (const auto& one : chosen_) missed_[one] = std::ranges::contains(waits, one) ? 0 : missed_[one] + 1;
         std::ranges::stable_sort(able, {}, [&](const std::string& one) {
             const auto missed = missed_.find(one);
-            return std::tuple{missed != missed_.end() && missed->second >= kMisses, !std::ranges::contains(chosen_, one), !std::ranges::contains(is.nodes, one)};
+            return std::tuple{missed != missed_.end() && missed->second >= kMisses, !to_all.contains(one), !std::ranges::contains(own, one), !std::ranges::contains(chosen_, one)};
         });
         if (able.size() > kInboxes) able.resize(kInboxes);
         std::ranges::sort(able);
@@ -432,9 +511,13 @@ void Nodes::send_out() {
 bool Nodes::seal_and_send(Out& one, const std::string& theirs) {
     const auto is    = oself::read_card(theirs, now());
     const auto reach = is ? oferry::read_reach(is->statement.body, now()) : oferry::Result<oferry::Reach>{std::unexpected(openferry::Fault::closed)};
-    const auto own   = card(one.from);
-    if (!reach || reach->key.empty() || own.empty()) return false;
-    const auto letter = oferry::seal(own + one.text, one.to, reach->key, std::min(one.until, now() + static_cast<std::int64_t>(openferry::kept.count())));
+    // With whose it is goes where that one is found, whoever passes it on; and with the owner's word of their nodes, where these are.
+    auto cards = ferry_->cards_of(one.from);
+    if (!reach || reach->key.empty() || cards.empty()) return false;
+    if (const auto us = who(); one.from == us.owner && one.text == us.said)
+        for (const auto& node : us.nodes)
+            if (const auto known = contacts().find(node); known && node != one.to) cards += known->card().statement.text();
+    const auto letter = oferry::seal(cards + one.text, one.to, reach->key, std::min(one.until, now() + static_cast<std::int64_t>(openferry::kept.count())));
     if (!letter || !ferry_->send(*letter)) return false;
     one.letter = letter->digest();
     return true;
@@ -499,7 +582,14 @@ bool Nodes::is_of_domain(const std::string& cards, const std::string& text) {
     const auto done = ask("node-domain", {{"cards", cards}, {"text", text}});
     if (done && done->value("anew", false)) {
         forget_who();
-        later([this] { ferry_->changed(); });
+        // Where the owner's other nodes are came with it. They are this node's own from now on, and not cards that nobody asked for.
+        for (const auto& c : oself::read_all(cards).value_or(std::vector<Statement>{})) static_cast<void>(contacts().take(c.text(), now(), kBeside));
+        for (const auto& node : who().nodes) contacts().passed(node), contacts().keep(node, true);
+        if (ferry_)
+            later([this] {
+                choose_inboxes();
+                ferry_->changed();
+            });
     }
     return done.has_value();
 }
@@ -561,7 +651,9 @@ void Nodes::keep_those_met() {
 void Nodes::look() {
     keeper_.forget_old();
     forget_files();
-    if (link_) static_cast<void>(link_->say());
+    // Where it was not here before, whoever of its own is there is to say so.
+    const auto link = [&] { const std::scoped_lock held{lock_}; return link_; }();
+    if (link) static_cast<void>(link->say(!std::exchange(looked_, true)));
     const bool keeps = Clock::now() - kept_ >= kKept;
     if (keeps) kept_ = Clock::now();
     later([this, keeps] {
@@ -592,6 +684,7 @@ Answer Nodes::shown() {
     if (!ferry_) return out;
     const auto stands = ferry_->stands();
     out["kept"] = stands.kept, out["paths"] = stands.paths, out["inboxes"] = stands.inboxes;
+    for (const auto& [to, why] : stands.why) out["held_up"].push_back({{"to", to}, {"node", why.node}, {"why", why.why}});
     if (door_) out["listens"] = std::format("{}:{}", settings_.listen.substr(0, settings_.listen.rfind(':')), door_->port());
     else if (!no_door_.empty()) out["no_door"] = no_door_;
     out["link"] = link_ && link_->listening();
@@ -855,14 +948,21 @@ Answer Nodes::part(const Json& with, Handles& out) {
     if (!ferry_) return no(digest.substr(0, 12), "is not here");
     const auto known = ferry_->ask(word(with, "from"));
     const auto reach = known ? oferry::read_reach(known->card().statement.body, now()) : oferry::Result<oferry::Reach>{std::unexpected(openferry::Fault::closed)};
-    std::string why  = "is not to be had: whoever said it is not known here";
-    for (const auto& node : reach ? reach->inbox : std::vector<std::string>{}) {
+    if (!reach) return no(digest.substr(0, 12), "is not to be had: whoever said it is not known here");
+    std::string why = "is not to be had: nobody says where it is", help;
+    for (const auto& node : reach->inbox) {
+        // It lies at a node of whose it is; another that takes their letters has none of it.
+        if (const auto one = contacts().find(node); one && one->card().answers != known->card().answers) continue;
         const auto came = write_down(kTheirs, [&](const auto& into) { return ferry_->fetch(node, digest, kPart, into); });
-        if (came)
+        if (came) {
             if (auto had = give(kTheirs)) return std::move(*had);
-        if (!came) why = std::format("is not to be had: {}", came.error());
+            continue;
+        }
+        const bool apart = came.error() == openferry::no::away;
+        why  = apart ? "is not to be had now: neither of the two nodes can be come to from the other, and none that both reach joins them" : std::format("is not to be had: {}", came.error());
+        help = apart ? "luban node set --listen <ADDRESS> --at <ADDRESS>, at one of the two; or --relays related, at a node both reach" : "";
     }
-    return no(digest.substr(0, 12), why);
+    return no(digest.substr(0, 12), why, help);
 }
 
 // Those that nobody looked at for as long as a statement may be good for.
@@ -876,6 +976,8 @@ void Nodes::forget_files() {
 
 Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& brought, Handles& out) {
     if (asked == "hello") return nothing();
+    // Somebody of this system asks, who may have made that one a moment ago.
+    if (const auto subject = word(with, "subject"); !subject.empty() && !who().subjects.contains(subject)) forget_who();
     if (asked == "node") return shown();
     if (asked == "node-meet") return meet(word(with, "cards"));
     if (asked == "card") {
@@ -897,6 +999,7 @@ Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& br
         }
         if (joined) std::filesystem::remove_all(home_.node() / kUnjoined, none);
         if (ferry_) ferry_->changed();
+        seeks();
         later([this] {
             choose_inboxes();
             tell_domain();
@@ -920,7 +1023,7 @@ Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& br
     if (asked == "path") {
         const auto name = word(with, "node");
         if (!ferry_) return no("this node", "has to do with no others", "luban node set");
-        static_cast<void>(ferry_->ask(name));    // where it is now
+        if (!contacts().find(name)) static_cast<void>(ferry_->ask(name));
         auto way = ferry_->open(name, openferry::For::bus);
         const auto it = std::format("node {}", name.substr(0, 12));
         if (!way) return way.error() == openferry::no::unknown ? no(it, "lets nobody do anything there from another node", "there: luban node set --lets domain") : no(it, std::format("is not to be reached: {}", way.error()));

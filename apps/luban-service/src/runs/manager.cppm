@@ -1332,8 +1332,8 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         // cards that were given where they are.
         if (said && (asked == "node-add" || asked == "node-rm" || asked == "node-join"))
             this->later([this, cards = with.value("cards", std::string{})] {
-                if (is_there(*board_.node, "nodes")) static_cast<void>(board_.ask_service("nodes", "changed", Json::object()));
                 if (!cards.empty()) static_cast<void>(board_.ask_service("nodes", "node-meet", Json{{"cards", cards}}));
+                if (is_there(*board_.node, "nodes")) static_cast<void>(board_.ask_service("nodes", "changed", Json::object()));
             });
         return said;
     }

@@ -96,6 +96,7 @@ inline constexpr Verb kVerbs[] = {
     {"notices",         openas::Effect::read,         "What the owner was told, and what agents did that cannot be taken back"},
     {"service.list",    openas::Effect::read,         "Luban's own services: which run, and since when"},
     {"service.restart", openas::Effect::reversible,   "Start a service of luban's again"},
+    {"service.start",   openas::Effect::reversible,   "Those that are there without being asked for: as a computer starts them"},
     {"memory.recall",   openas::Effect::read,         "What is known of something: the most useful first"},
     {"memory.remember", openas::Effect::reversible,   "Keep something that was learnt, or say whether it helped"},
     {"memory.forget",   openas::Effect::irreversible, "Forget something that was kept", false, false, true},

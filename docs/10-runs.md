@@ -239,6 +239,7 @@ of a right, says why to whoever needs it, and `luban services` shows that.
 luban services                     # which run
 luban show service/runs            # what one does, how long its answers take, and the end of its log
 luban services restart runs        # another in its place
+luban services start               # those that are there without being asked for: for what a computer starts with
 ```
 
 ## Files

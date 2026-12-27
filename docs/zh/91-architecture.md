@@ -180,6 +180,8 @@ owner、节点和 agent 的密钥归运行管理（`luban.service.runs.keys`）�
 - `tools/lint.py`：哪个模块可以用哪个，每个子系统只有一处接入，代码不问自己在哪个系统上。
 - `tests/ledgers/requirements.txt`：按名字列出的条款；用例用 `clause{"RUN-…"}` 写明它回答哪一条，没有用例的条款通不过检查。
 - `apps/luban/tests/e2e`：在 Linux、macOS 和 Windows 上真正运行 luban；`tests/e2e`：检查安装后的包。
+- `tests/nets`：每个系统各有自己的网络、地址、进程和家目录。一个场景用几个词（`words.sh`）写明谁在哪里、做什么、应当看到什么；网络是怎样来的
+  是另一个文件（`by/`）：Linux 的命名空间，每座房子一个转换地址的路由器。`tests/nets/nets.sh` 同时跑全部场景，约二十秒。
 
 ## 限度
 

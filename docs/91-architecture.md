@@ -204,6 +204,9 @@ make, enter and upgrade a system.
 - `tests/ledgers/requirements.txt`: the requirements by name; each has cases that say `clause{"RUN-…"}`, and a name without a case
   fails the check.
 - `apps/luban/tests/e2e`: luban run for real, on Linux, macOS and Windows; `tests/e2e`: the package as it is installed.
+- `tests/nets`: systems of which each has a network, an address, programs and a home of its own. A scene says who is where, what is
+  done and what is to be seen, in a few words (`words.sh`); what makes the networks is another file (`by/`): Linux's namespaces with
+  a router that translates addresses for each house. `tests/nets/nets.sh` runs all of them at once, in about twenty seconds.
 
 ## Limits
 

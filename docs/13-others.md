@@ -94,7 +94,8 @@ luban node meet ada.card                              # know them from then on
 
 **Two computers of one owner.** `luban node card > there.card` at the second, `luban node add there.card` at the first; then
 `luban node card --owner > me.card` at the first, `luban node join me.card` at the second. They find each other on the same
-network by themselves. `luban node rm` takes one out, and it learns nothing of what comes after.
+network by themselves, and again where either has another address there. Elsewhere they meet at a node that everybody can come to:
+one of the owner's own, or one that is known. `luban node rm` takes one out, and it learns nothing of what comes after.
 
 From one of them the other is used as if you were there, once `luban node set --lets domain` was said at that one:
 
@@ -103,6 +104,19 @@ luban at study ps                                     # any command of luban's, 
 luban at study attach 12                              # an agent that works at home, from a train
 luban at study run --detach -- make test              # it goes on when you are gone; without --detach it ends with you
 ```
+
+**A node that is always there.** Luban's services begin with the first command after a computer was started. What starts programs with
+your computer has them begin then: `luban services start`, as a line `@reboot luban services start` of `crontab -e` on Linux and
+macOS, or `schtasks /create /tn luban /sc onlogon /tr "luban services start"` on Windows.
+
+**Where something does not come through.** `luban node` says of each letter that waits why it did not go. An address that only your
+house has (`--at 192.168.1.10:7411`) finds nobody from elsewhere, so such a node takes its letters where others can come to as well.
+A file goes from the node that has it to the one that wants it: where neither can be come to, a node both reach has to join them, which
+it does for the nodes of its owner; and for others where that one says so there, `luban node set --relays related` and `luban relation
+set <node>` for each of the two.
+
+**How many are remembered.** 1,000 others, and none with whom nothing passed for 90 days in which this node was there: `luban node set
+--knows 5000 --forgets 30`. Never forgotten are your own nodes and whoever something is agreed on with.
 
 **An agent at another computer.** `luban agent export dev ./dev --with-key` gives its self with its next key, and `luban agent import
 ./dev` over there takes both up: it is the one others know, there and no more here. Without `--with-key` it has all it knows, and
