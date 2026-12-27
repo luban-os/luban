@@ -15,7 +15,7 @@ int windows(const Typed& t, RunId run);
 module :private;
 
 import luban.home;
-import luban.ipc.client;
+import luban.ipc.files;
 import luban.cli.output;
 import mcpplibs.os.file;
 import openkal.fs;
@@ -67,8 +67,9 @@ std::expected<Handle, std::string> chosen(const std::filesystem::path& file, boo
         if (kal_fs_dir_attenuate(dir, &rights, &read) != kal_ok) return std::unexpected("cannot be given to be read alone");
         return Handle{static_cast<std::intptr_t>(read.h), kal::kind::dir};
     }
+    if (!saves) return to_be_read(file);
     kal_file   one {};
-    const auto how = saves ? kal::fs::open::write | kal::fs::open::create | kal::fs::open::truncate : kal::fs::open::read;
+    const auto how = kal::fs::open::write | kal::fs::open::create | kal::fs::open::truncate;
     const int  r   = kal_fs_open(at.base, rest.data(), rest.size(), how.bits, &one);
     if (r != kal_ok) return std::unexpected(r == kal_err_not_found ? "is not there" : r == kal_err_permission ? "is not yours to open" : "cannot be opened");
     return Handle{static_cast<std::intptr_t>(one.h), kal::kind::file};

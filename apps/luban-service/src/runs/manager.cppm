@@ -119,7 +119,7 @@ private:
     Answer of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later);
     // What another service answers, with who asks.
     Answer explain(const Json& with, From from);
-    Answer hand_on(const Ask& ask, Json with, From from);
+    Answer hand_on(const Ask& ask, Json with, From from, Handles brought, Handles& out);
     void   read_from_outside(RunId id, std::string_view what);
     // What only luban's own services ask, of the system or for somebody who asked them.
     Answer of_services(std::string_view asked, const Json& with, From from);
@@ -1196,13 +1196,13 @@ bool is_from_outside(const Json& said) {
     return is(said) || (said.is_structured() && std::ranges::any_of(said, is));
 }
 
-Answer Manager::hand_on(const Ask& ask, Json with, From from) {
+Answer Manager::hand_on(const Ask& ask, Json with, From from, Handles brought, Handles& out) {
     const auto who   = asker(board_, from);
     const auto may   = read_may(board_.home);
     if (!may) return std::unexpected(may.error());    // whose system this is, is not known: that is said, and not that nothing is there
     with["asks"] = {{"who", openas::format(who)}, {"owner", openas::format(may->owner)}, {"owns", is_owner(*may, who)}};
     if (from) with["asks"]["run"] = *from;
-    auto said = board_.ask_service(ask.service, ask.asked, with);
+    auto said = board_.ask_service(ask.service, ask.asked, with, std::move(brought), &out);
     if (from && said && is_from_outside(*said)) read_from_outside(*from, ask.asked);
     return said;
 }
@@ -1322,7 +1322,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!board_.table.find(*from)) return refused(std::format("run {}", *from), "is not there");
     }
     if (asked == "hello") return Json{{"protocol", kProtocol}, {"version", kVersion}};
-    if (const auto* ask = ask_of(asked); ask && ask->service != "runs") return hand_on(*ask, with, from);
+    if (const auto* ask = ask_of(asked); ask && ask->service != "runs") return hand_on(*ask, with, from, call.take_handles(), out);
     if (std::ranges::contains(of_all, asked)) return of_the_system(asked, with, from, call, later);
     if (std::ranges::contains(of_services_, asked)) return of_services(asked, with, from);
     if (Subjects::answers(asked)) {

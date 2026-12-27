@@ -40,7 +40,10 @@ jobs:
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
       # `mcpp test` builds the programs of the packages it tests; luban starts the others.
       - run: mcpp build --workspace --target x86_64-openkal
+      - name: The plugins luban comes with, beside its services
+        run: bash tools/ci/plugins.sh "$(dirname "$(find target/x86_64-openkal -path '*/bin/service/luban-service.oke' | head -1)")" x86_64
       - name: Test
+        env: { LUBAN_E2E_PLUGINS: '1' }
         # A confined run loads luban by a loader that is one file, as it is released; mcpp's own build of it is not.
         run: RUN_TEST_LOADER="$(command -v okrun)" mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
       - name: Gate (failures and requirements)
@@ -66,7 +69,10 @@ jobs:
       - name: A Linux, mvm, the processors' provider and the maker of terminals
         run: bash tools/ci/kvm.sh
       - run: mcpp build --workspace --target x86_64-openkal
+      - name: The plugins luban comes with, beside its services
+        run: bash tools/ci/plugins.sh "$(dirname "$(find target/x86_64-openkal -path '*/bin/service/luban-service.oke' | head -1)")" x86_64
       - name: Test
+        env: { LUBAN_E2E_PLUGINS: '1' }
         run: mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
       - name: Gate (failures and requirements, those of a machine too)
         run: mtest gate --set full --group "$GITHUB_RUN_ID"

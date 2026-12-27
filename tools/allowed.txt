@@ -52,6 +52,9 @@ depend luban.xfs
 import openself
 import openanet*
 import openferry
+import openlifa.openanet.criterion
+depend luban.xfs-merging
+depend openlifa.openanet-criterion
 import luban.oanet*
 depend luban.oanet
 import luban.oferry*
@@ -60,6 +63,8 @@ import osal.*
 import openhal.client.displays
 depend osal.*
 in mcpp.toml
+depend luban.xfs-merging
+depend openlifa.openanet-criterion
 depend openhal.disk
 depend osal.*
 depend luban.mvm

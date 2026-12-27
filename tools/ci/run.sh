@@ -3,6 +3,7 @@
 # the others from running. The programs beside them (programs/) are the ones the tests start.
 set -uo pipefail
 MCPP_BIN_LUBAN="$(cd "${1:?usage: run.sh <directory>}" && pwd)/programs/luban.oke"; export MCPP_BIN_LUBAN
+export LUBAN_E2E_PLUGINS=1    # they are beside it, and no case of theirs is left out
 # What carried them here keeps no permissions, and a program may start an image by its name.
 find "$1" -name '*.oke' -exec chmod +x {} +
 status=0; ran=0

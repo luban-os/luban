@@ -52,7 +52,7 @@ if [[ -z "$windows" ]]; then
 fi
 image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
 [[ -n "$image" && -f "$top/lib/$image/luban.oke" ]] || fail "the launch record names no image of the package"
-for file in luban-init.oke luban-service.oke luban-agent.oke; do
+for file in luban-init.oke luban-service.oke luban-agent.oke okplug.oke plugins/luban.xfs.merging.Merging/xfs-data.okso plugins/openanet.Criterion/oanet-files.okso; do
     [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
 done
 # What makes a machine: where the system is no Linux, the machine's own programs as well, and what a Linux with a disk of its own

@@ -8,7 +8,8 @@
 #   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
 #   lib/<arch>/luban.oke  the program `luban` (apps/luban), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
-#                         services, and luban-service.oke and luban-agent.oke, the services
+#                         services, luban-service.oke and luban-agent.oke, the services, okplug.oke, which has a plugin in a
+#                         program of its own, and plugins/<interface>/<name>.okso, those luban comes with (tools/ci/plugins.sh)
 #   bin/openhal-terminal  the terminal a program is left on and joined again (luban-os/ohal)
 #   bin/openhal-gpu       the graphics cards' provider (luban-os/ohal), for the system's C library and drivers; what it has
 #                         besides (Vulkan's loader) in lib/ or beside it, with the licenses in share/. Not on Linux on arm64.
@@ -38,7 +39,7 @@ loader=${3:?usage: luban_package.sh <out-dir> <luban.oke> <loader>}
 
 fail() { echo "[luban-package] $*" >&2; exit 1; }
 [[ -f "$image" ]] || fail "no image at $image"
-for other in luban-init luban-service luban-agent mvm osal; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
+for other in luban-init luban-service luban-agent okplug mvm osal; do [[ -f "$(dirname "$image")/$other.oke" ]] || fail "no $other.oke beside $image"; done
 # A packed okrun holds the program as bin/okrun (bin/okrun.exe, or okrun.exe alone on Windows), with a
 # launcher script beside bin/ that is not the loader.
 if [[ -d "$loader" ]]; then
@@ -48,6 +49,7 @@ if [[ -d "$loader" ]]; then
     loader=$found
 fi
 [[ -f "$loader" ]] || fail "no loader at $loader"
+[[ -d "$(dirname "$image")/plugins" ]] || fail "no plugins/ beside $image"
 [[ "$(head -c 2 "$loader")" != "#!" ]] || fail "$loader is a script, not the loader"
 absolute() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 image=$(absolute "$image"); loader=$(absolute "$loader")
@@ -139,6 +141,7 @@ import gzip, io, pathlib, sys, tarfile, zipfile
 outdir, top, arch, exe, loader, image, licenses, license, *programs = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
 loader = pathlib.Path(loader).read_bytes()
+plugins = pathlib.Path(image).with_name("plugins")
 # A program for a Linux, which Windows does not say of a file.
 def runs(file):
     with file.open("rb") as f:
@@ -149,7 +152,8 @@ files = [
     (f"bin/okrun{exe}", 0o755, loader),
     *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
-    *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent")),
+    *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent", "okplug")),
+    *((f"lib/{arch}/plugins/{file.relative_to(plugins).as_posix()}", 0o755, file.read_bytes()) for file in sorted(plugins.rglob("*.okso"))),
     *((f"bin/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("mvm", "osal")),
 ]
 have = {}

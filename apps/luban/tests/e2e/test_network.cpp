@@ -158,7 +158,10 @@ UTest Network__TwoSystemsAgreeAndWhatComesIsFromOutside{"Network.TwoSystemsAgree
     expect(runs.rbegin()->second.outside && !runs.begin()->second.outside);
     // Its owner says how far it goes with them, and it goes on by itself: that is a word given for whoever it is with.
     expect(eq(home({"relation", "set", ops, "--called", "their-ops", "--times", "5", "--effect", "external", "--agent", "dev"}).status, 0));
-    write(home.here / "fix", "the fix\n");
+    // As large as no message is.
+    std::string fix;
+    while (fix.size() < 5'000'000) fix += std::format("the fix, line {}\n", fix.size());
+    write(home.here / "fix", fix);
     const auto goes = does(home, "dev", {{"matter", begins, "--json"}, {"matter", "accept", begins}, {"matter", "deliver", begins, "--file", (home.here / "fix").string(), "done"}});
     expect(!goes.err.contains("word")) << goes.err;
     expect(eventually([&] { return told(away, {"matter", begins, "--agent", "ops"})["state"] == "delivered"; }, 30s)) << away({"matter", begins, "--agent", "ops"}).out << home.how_it_stands() << away.how_it_stands();
@@ -166,7 +169,7 @@ UTest Network__TwoSystemsAgreeAndWhatComesIsFromOutside{"Network.TwoSystemsAgree
     const auto had = away({"matter", begins, "--agent", "ops", "--save", (away.here / "had").string()});
     expect(eq(had.status, 0)) << had.err << home.how_it_stands();
     const auto parts = told(away, {"matter", begins, "--agent", "ops"})["said"].back()["parts"];
-    expect(eq(read(away.here / "had" / parts[0]["digest"].get<std::string>()), "the fix\n"));
+    expect(eq(parts[0]["size"], fix.size()) && read(away.here / "had" / parts[0]["digest"].get<std::string>()) == fix);
     expect(eq(asks(away, "ops", {"matter", "close", begins}).value("in", std::string{}).substr(0, 12), begins));
     expect(eventually([&] { return told(home, {"matter", begins, "--agent", "dev"})["state"] == "closed"; }, 30s)) << home.how_it_stands();
 }};

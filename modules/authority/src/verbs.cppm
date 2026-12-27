@@ -81,6 +81,7 @@ inline constexpr Verb kVerbs[] = {
     {"work.list",       openas::Effect::read,         "What somebody did, and what became of it where others did it again"},
     {"work.publish",    openas::Effect::irreversible, "Say that something was done, how, and by what others can check it: it is in one's record from then on", false, false, true},
     {"work.note",       openas::Effect::irreversible, "Keep in one's record that something was done, and tell nobody what it was"},
+    {"work.redo",       openas::Effect::reversible,   "Find out by its criterion whether the work of another holds"},
     {"work.attest",     openas::Effect::irreversible, "Say of the work of another that it was there, that one answers for it, or what came of doing it again", false, false, true},
     {"node.show",       openas::Effect::read,         "This node: its name, its owner, the others of the owner, and how it is reached"},
     {"node.card",       openas::Effect::read,         "The card of this node, of its owner or of an agent: whoever has it can write to them"},
@@ -153,8 +154,9 @@ constexpr Ask kAsks[] = {
     {"skill-reflex", "skill.reflex", kAgents},
     {"agent-keys", "agent.keys", kAgents},     {"agent-rekey", "agent.rekey", kAgents}, {"key-out", "agent.rekey", kRuns, true},     {"key-in", "agent.rekey", kRuns, true},
     {"relations", "relation.list", kAgents},   {"relation-set", "relation.set", kAgents}, {"relation-forget", "relation.forget", kAgents},
-    {"matters", "matter.list", kAgents},       {"matter-say", "matter.say", kAgents},   {"matter-part", "matter.list", kNodes},      {"tasks", "task.list", kAgents},
+    {"matters", "matter.list", kAgents},       {"matter-say", "matter.say", kAgents},   {"matter-keep", "matter.deliver", kNodes},   {"matter-part", "matter.list", kNodes},      {"tasks", "task.list", kAgents},
     {"works", "work.list", kAgents},           {"work-did", "work.publish", kAgents},   {"work-attest", "work.attest", kAgents},
+    {"work-redo", "work.redo", "plugins"},
     {"node", "node.show", kNodes, true},       {"card", "node.card", kNodes, true},     {"node-meet", "node.meet", kNodes, true},    {"node-set", "node.set", kRuns, true},
     {"node-add", "node.add", kRuns, true},     {"node-join", "node.join", kRuns, true}, {"node-rm", "node.remove", kRuns, true},
 };

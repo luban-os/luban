@@ -16,6 +16,8 @@ std::optional<int> of_the_network(const Typed& t);
 module :private;
 
 import luban.cli.asking;
+import luban.home;
+import luban.ipc.files;
 import luban.sha.sha256;
 
 namespace luban {
@@ -103,10 +105,14 @@ int save_files(const Typed& t, Outside& outside, const Json& m, const std::strin
     for (const auto& s : m.value("said", Json::array()))
         for (const auto& p : s.value("parts", Json::array())) {
             const auto digest = word(p, "digest");
-            const auto part   = outside.ask("matter-part", {{"digest", digest}, {"from", word(s, "from")}});
-            if (!part) return refuse("a file is not there", part.error(), t.json());
-            const auto file = std::filesystem::path{path_here(directory)} / digest;
-            if (const auto wrote = write_file(file, bytes_in(part->value("bytes", std::string{})).value_or("")); !wrote) return refuse("a file was not written", {{file.string(), wrote.error(), {}}}, t.json());
+            Handles    brought;
+            const auto part = outside.ask("matter-part", {{"digest", digest}, {"from", word(s, "from")}}, {}, &brought, kLong);
+            if (!part || brought.empty()) return refuse("a file is not there", part ? Problems{{digest, "did not come", {}}} : part.error(), t.json());
+            const auto    file = std::filesystem::path{path_here(directory)} / digest;
+            std::ofstream into {file, std::ios::binary};
+            const auto    read = read_through(brought.front(), [&](std::string_view piece) { return static_cast<bool>(into.write(piece.data(), static_cast<std::streamsize>(piece.size()))); });
+            into.close();
+            if (!read || !into) return refuse("a file was not written", {{file.string(), read ? "cannot be written" : read.error(), {}}}, t.json());
             out.push_back({{"kind", word(p, "kind")}, {"file", plain(file.string())}});
         }
     if (t.json()) return give(out);
@@ -133,14 +139,20 @@ int list_matters(const Typed& t) {
     });
 }
 
-// Files that go with what is said, each by its name, for the service that sends them.
+// Files that go with what is said: each is given to the service of the nodes, and is named by its digest from then on.
 std::expected<Json, Problems> parts_in(const Typed& t) {
     Json out = Json::array();
+    if (!t.has("--file")) return out;
+    auto outside = Outside::here();
+    if (!outside) return std::unexpected(outside.error());
     for (const auto& file : t.values("--file")) {
-        auto text = text_given(file);
-        if (!text) return std::unexpected(text.error());
-        auto name = std::filesystem::path{file}.filename().string();
-        out.push_back({{"kind", name.empty() || name == "-" ? "file" : name}, {"bytes", hex_of(*text)}});
+        auto one = to_be_read(path_here(file));
+        if (!one) return refused(file, one.error());
+        Handles handles;
+        handles.push_back(std::move(*one));
+        const auto kept = outside->ask("matter-keep", Json::object(), std::move(handles), nullptr, kLong);
+        if (!kept) return std::unexpected(kept.error());
+        out.push_back({{"kind", std::filesystem::path{plain(file)}.filename().string()}, {"digest", (*kept)["digest"]}});
     }
     return out;
 }
@@ -267,8 +279,48 @@ int write_down(const Typed& t, bool hidden) {
     });
 }
 
+// Whether the work of another holds, by the criterion it names, on what came of it as it is here: whoever is to rely on it finds
+// out for themselves. The criterion runs outside of whoever asks, and has nothing but the files (luban.service.plugins).
+int redo(const Typed& t) {
+    constexpr std::string_view kNot = "nothing was found out";
+    const auto file = t.value("--result");
+    if (!file) return misunderstood("--result: what came of the work is a file you have", t.command);
+    return asks(t, "works", for_whom(t, {{"whom", t.words.front()}}), kNot, [&](Outside& outside, const Json& record) {
+        const auto all = record.value("works", Json::array());
+        const auto one = std::ranges::find_if(all, [&](const Json& w) { return word(w, "work").starts_with(t.words[1]); });
+        if (one == all.end()) return refuse(kNot, {{std::format("work {}", t.words[1]), "is not known here", std::format("luban work {}", t.words.front())}}, t.json());
+        const auto says      = one->value("says", Json::object());
+        const auto criterion = says.value("criterion", Json{});
+        if (!criterion.is_object()) return refuse(kNot, {{"the work", says.value("private", false) ? "is told to nobody" : "names no criterion: nobody can do it again", {}}}, t.json());
+        const auto result = digest_of(*file);
+        if (!result) return refuse(kNot, result.error(), t.json());
+        if (*result != word(says, "result")) return refuse(kNot, {{*file, std::format("is not what came of that work, which is {}", word(says, "result")), {}}}, t.json());
+        Handles handles;
+        for (const auto& path : {std::optional{*file}, t.value("--criterion")}) {
+            if (!path) continue;
+            auto handle = to_be_read(path_here(*path));
+            if (!handle) return refuse(kNot, {{*path, handle.error(), {}}}, t.json());
+            handles.push_back(std::move(*handle));
+        }
+        auto found = outside.ask("work-redo", {{"criterion", word(criterion, "digest")}, {"conditions", criterion.value("with", Json{}).dump()}, {"names", {std::filesystem::path{plain(*file)}.filename().string()}}}, std::move(handles), nullptr, kLong);
+        if (!found) return refuse(kNot, found.error(), t.json());
+        if (t.has("--attest")) {
+            const auto said = outside.ask("work-attest", for_whom(t, {{"work", (*one)["work"]}, {"says", "redone"}, {"found", (*found)["found"]}}));
+            if (!said) return refuse(std::format("it was found to be `{}`, and that was not said", word(*found, "found")), said.error(), t.json());
+            (*found)["digest"] = (*said)["digest"];
+        }
+        if (t.json()) give(*found);
+        else {
+            std::println("{}{}", word(*found, "found"), word(*found, "why").empty() ? "" : ": " + word(*found, "why"));
+            if (const auto about = word(*found, "about"); !about.empty()) std::println("by a criterion that says of itself: {}", about);
+        }
+        return word(*found, "found") == "pass" ? 0 : kNo;
+    });
+}
+
 int work(const Typed& t) {
     if (t.command == "work") return list_works(t);
+    if (t.command == "work redo") return redo(t);
     if (t.command != "work attest") return write_down(t, t.command == "work note");
     const auto how = std::ranges::count_if(std::array{"--seen", "--vouched", "--redone"}, [&](const char* one) { return t.has(one); });
     if (how != 1) return misunderstood("one of --seen, --vouched and --redone is what is said of it", t.command);

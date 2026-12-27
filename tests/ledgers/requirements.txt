@@ -51,6 +51,10 @@ RUN-RENEW
 # which nobody can come to; what is said is there for whoever it is to when they look, and what was done is in a record
 RUN-NETWORK
 
+# a part that works something out of what it is given is held to that: it finds nothing of this system, and one that fails, or takes
+# too long, is as if it was not there
+RUN-PLUGINS
+
 # whoever read what came from outside of this system asks for what others would have of them, and so does what they start and what
 # they speak to; how far that goes is said by whose system it is, for all and narrower for one
 RUN-OUTSIDE

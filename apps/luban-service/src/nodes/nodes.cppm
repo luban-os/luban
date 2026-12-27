@@ -18,10 +18,11 @@ std::expected<void, std::string> serve_the_nodes(const Home& home, Over& over, c
 
 module :private;
 
-import luban.ipc.client;
+import luban.ipc.files;
 import luban.oanet;
 import luban.oferry;
 import luban.service.nodes.settings;
+import luban.sha.sha256;
 import luban.xbus.node;
 import openself;
 
@@ -41,8 +42,12 @@ constexpr auto        kSees    = 1min;     // between looks at what waits, and w
 constexpr std::int64_t kGoesFor = std::chrono::milliseconds{std::chrono::days{14}}.count();    // a statement that lasts is tried for so long
 constexpr std::size_t kInboxes = 2, kLooksAt = 200;        // nodes that take letters for those here, of so many that are known
 constexpr int         kMisses  = 3;
-constexpr std::size_t kPart    = 512 * 1024;               // the most of a file that goes with a statement
-constexpr std::string_view kAsks[] = {"node", "card", "node-meet", "say", "matters", "matter-part", "tasks", "did", "attest", "record", "known", "changed", "hello"};
+constexpr const char* const kOwn = "parts";
+constexpr const char* const kTheirs = "theirs";    // files that go with what somebody here said, and with what others did
+constexpr std::uint64_t kPart  = 64 << 20;                 // the most of a file that goes with a statement; and of all that are kept
+constexpr std::uint64_t kRoom  = std::uint64_t{2} << 30;
+constexpr auto        kKeeps   = std::chrono::days{90};    // as long as a statement may be good for
+constexpr std::string_view kAsks[] = {"node", "card", "node-meet", "say", "matters", "matter-keep", "matter-part", "tasks", "did", "attest", "record", "known", "changed", "hello"};
 
 std::unexpected<Problems> no(std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); }
 std::string word(const Json& with, const char* name) { return with.value(name, std::string{}); }
@@ -120,13 +125,16 @@ private:
     std::string              subject_in(const Json& with, const char* name = "subject") { const auto is = word(with, name); return is.empty() ? who().owner : is; }
 
     void                     attend(xbus::Call call, std::string_view asked);
-    Answer                   answer(std::string_view asked, const Json& with);
+    Answer                   answer(std::string_view asked, const Json& with, const Handles& brought, Handles& out);
     Answer                   shown();
     Answer                   say(const Json& with);
     Answer                   matters(const std::string& subject, std::string_view digest);
     Answer                   record(const std::string& subject);
     Answer                   meet(const std::string& cards);
-    Answer                   part(const Json& with);
+    Answer                   keep(const Handles& brought);
+    Answer                   part(const Json& with, Handles& out);
+    std::expected<std::string, std::string> write_down(const char* where, const std::function<std::expected<void, std::string>(const std::function<bool(std::string_view)>&)>& from);
+    void                     forget_files();
     std::expected<std::string, Problems> whole(std::string_view digest, const std::string& subject) const;    // of a matter, by how its digest begins
 
     void                     works_off();
@@ -440,12 +448,19 @@ oferry::Given Nodes::given(const oferry::Letter& letter, std::string_view from) 
 }
 
 std::optional<oferry::Content> Nodes::content(std::string_view, std::string_view digest) {
-    // Whoever can name it was told of it: its name is what is in it.
+    // Whoever can name it was told of it: its name is what is in it. What is from others is theirs to give.
     if (!openself::is_digest(digest)) return std::nullopt;
-    const auto text = read_file(home_.node() / "parts" / digest).value_or(std::nullopt);
-    if (!text) return std::nullopt;
-    auto left = std::make_shared<std::string>(*text);
-    return oferry::Content{.size = left->size(), .next = [left] { return std::exchange(*left, {}); }};
+    const auto      file = home_.node() / kOwn / digest;
+    std::error_code none;
+    const auto      size = std::filesystem::file_size(file, none);
+    if (none) return std::nullopt;
+    auto in = std::make_shared<std::ifstream>(file, std::ios::binary);
+    return oferry::Content{.size = size, .next = [in] {
+        std::string piece(1 << 18, '\0');
+        in->read(piece.data(), static_cast<std::streamsize>(piece.size()));
+        piece.resize(static_cast<std::size_t>(in->gcount()));
+        return piece;
+    }};
 }
 
 // The owner's nodes are told by the owner who they are; each is a letter to that node.
@@ -463,6 +478,7 @@ void Nodes::tell_domain() {
 
 void Nodes::look() {
     keeper_.forget_old();
+    forget_files();
     if (link_) static_cast<void>(link_->say());
     later([this] {
         forget_who();
@@ -522,13 +538,11 @@ Answer Nodes::say(const Json& with) {
     }
     if (with.contains("days")) says.good_for = std::chrono::days{std::clamp(with["days"].get<int>(), 1, 90)};
     for (const auto& one : with.value("parts", Json::array())) {
-        const auto text = bytes_in(word(one, "bytes")).value_or("");
-        if (text.size() > kPart) return no("a file", std::format("is larger than the {} bytes that go with a statement", kPart), "a package, or a repository, and its digest in the words");
-        const auto      digest = oself::sha256(text);
-        std::error_code ignored;
-        std::filesystem::create_directories(home_.node() / "parts", ignored);
-        if (const auto wrote = write_file(home_.node() / "parts" / digest, text); !wrote) return no("a file", std::format("cannot be kept: {}", wrote.error()));
-        says.parts.push_back({word(one, "kind"), text.size(), digest});
+        const auto      digest = word(one, "digest");
+        std::error_code none;
+        const auto      size = openself::is_digest(digest) ? std::filesystem::file_size(home_.node() / kOwn / digest, none) : 0;
+        if (none || !openself::is_digest(digest)) return no("a file", "is not kept here: it is given before it is named");
+        says.parts.push_back({word(one, "kind"), size, digest});
     }
     const auto made = keeper_.say(subject, std::move(says));
     if (!made) return no(std::format("`{}`", kind), made.error());
@@ -619,36 +633,78 @@ Answer Nodes::meet(const std::string& cards) {
     return out;
 }
 
-// What goes with a statement: it is of somebody here, or it is had from whoever said it, and is from outside then.
-Answer Nodes::part(const Json& with) {
-    const auto digest = word(with, "digest");
-    if (!openself::is_digest(digest)) return no("a file", "is named by its digest");
-    const auto own = read_file(home_.node() / "parts" / digest).value_or(std::nullopt);
-    if (own) return Json{{"bytes", hex_of(*own)}};
-    const auto file = home_.node() / "theirs" / digest;
-    if (!read_file(file).value_or(std::nullopt)) {
-        if (!ferry_) return no(digest.substr(0, 12), "is not here");
-        const auto known = ferry_->ask(word(with, "from"));
-        const auto reach = known ? oferry::read_reach(known->card().statement.body, now()) : oferry::Result<oferry::Reach>{std::unexpected(openferry::Fault::closed)};
-        std::string why  = "whoever said it is not known here";
-        std::string text;
-        bool        got = false;
-        for (const auto& node : reach ? reach->inbox : std::vector<std::string>{}) {
-            text.clear();
-            const auto done = ferry_->fetch(node, digest, kPart, [&](std::string_view piece) { return text += piece, true; });
-            if ((got = done.has_value())) break;
-            why = done.error();
-        }
-        if (!got) return no(digest.substr(0, 12), why);
-        std::error_code ignored;
-        std::filesystem::create_directories(file.parent_path(), ignored);
-        static_cast<void>(write_file(file, text));
-    }
-    const auto text = read_file(file).value_or(std::nullopt).value_or("");
-    return Json{{"bytes", hex_of(text)}, {"outside", true}};
+// A file beneath one of the two directories there are for those that go with a statement, named by its digest: of this system, or
+// from others. It is written as it comes, and is there whole or not at all.
+std::expected<std::string, std::string> Nodes::write_down(const char* where, const std::function<std::expected<void, std::string>(const std::function<bool(std::string_view)>&)>& from) {
+    std::error_code ignored;
+    const auto      in = home_.node() / where;
+    std::filesystem::create_directories(in, ignored);
+    const auto      beside = in / std::format(".{:08x}{:08x}", std::random_device{}(), std::random_device{}());
+    sha256::Hasher  digest;
+    std::uint64_t   size = 0;
+    std::ofstream   out{beside, std::ios::binary};
+    const auto      came = from([&](std::string_view piece) {
+        if ((size += piece.size()) > kPart || !out.write(piece.data(), static_cast<std::streamsize>(piece.size()))) return false;
+        digest.update(piece.data(), piece.size());
+        return true;
+    });
+    out.close();
+    const auto fails = [&](std::string why) { return std::filesystem::remove(beside, ignored), std::unexpected(std::move(why)); };
+    if (size > kPart) return fails(std::format("is larger than the {} MiB that go with a statement", kPart >> 20));
+    if (!came) return fails(came.error());
+    if (!out) return fails("cannot be kept: there may be no room");
+    auto name = digest.hex_digest();
+    std::filesystem::rename(beside, in / name, ignored);
+    return ignored ? fails(std::format("cannot be kept: {}", ignored.message())) : std::expected<std::string, std::string>{std::move(name)};
 }
 
-Answer Nodes::answer(std::string_view asked, const Json& with) {
+// A file somebody here is about to name.
+Answer Nodes::keep(const Handles& brought) {
+    if (brought.size() != 1) return no("a file", "is given as a handle beside the question");
+    std::uint64_t   all = 0;
+    std::error_code none;
+    for (const auto& one : std::filesystem::directory_iterator{home_.node() / kOwn, none}) all += one.file_size(none);
+    if (all > kRoom) return no("a file", std::format("is not kept: there are {} MiB of them already", all >> 20), "what goes with a statement is forgotten after ninety days");
+    auto digest = write_down(kOwn, [&](const auto& into) { return read_through(brought.front(), into); });
+    if (!digest) return no("a file", digest.error(), "a package, or a repository, and its digest in the words");
+    return Json{{"digest", *digest}, {"size", std::filesystem::file_size(home_.node() / kOwn / *digest, none)}};
+}
+
+// One that goes with a statement: it is of somebody here, or it is had from whoever said it, and is from outside then.
+Answer Nodes::part(const Json& with, Handles& out) {
+    const auto digest = word(with, "digest");
+    if (!openself::is_digest(digest)) return no("a file", "is named by its digest");
+    const auto give = [&](const char* where) -> std::optional<Answer> {
+        auto file = to_be_read(home_.node() / where / digest);
+        if (!file) return std::nullopt;
+        out.push_back(std::move(*file));
+        return Json{{"digest", digest}, {"outside", where != kOwn}};
+    };
+    if (auto own = give(kOwn)) return std::move(*own);
+    if (auto had = give(kTheirs)) return std::move(*had);
+    if (!ferry_) return no(digest.substr(0, 12), "is not here");
+    const auto known = ferry_->ask(word(with, "from"));
+    const auto reach = known ? oferry::read_reach(known->card().statement.body, now()) : oferry::Result<oferry::Reach>{std::unexpected(openferry::Fault::closed)};
+    std::string why  = "is not to be had: whoever said it is not known here";
+    for (const auto& node : reach ? reach->inbox : std::vector<std::string>{}) {
+        const auto came = write_down(kTheirs, [&](const auto& into) { return ferry_->fetch(node, digest, kPart, into); });
+        if (came)
+            if (auto had = give(kTheirs)) return std::move(*had);
+        if (!came) why = std::format("is not to be had: {}", came.error());
+    }
+    return no(digest.substr(0, 12), why);
+}
+
+// Those that nobody looked at for as long as a statement may be good for.
+void Nodes::forget_files() {
+    std::error_code none;
+    const auto      until = std::filesystem::file_time_type::clock::now() - kKeeps;
+    for (const auto* where : {kOwn, kTheirs})
+        for (const auto& one : std::filesystem::directory_iterator{home_.node() / where, none})
+            if (one.last_write_time(none) < until) std::filesystem::remove(one.path(), none);
+}
+
+Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& brought, Handles& out) {
     if (asked == "hello") return nothing();
     if (asked == "node") return shown();
     if (asked == "node-meet") return meet(word(with, "cards"));
@@ -672,7 +728,8 @@ Answer Nodes::answer(std::string_view asked, const Json& with) {
         for (const auto& s : keeper_.tasks(words_of(word(with, "about")))) out.push_back({{"matter", s.digest}, {"from", s.from}, {"about", class_of(s.body)}, {"what", oself::text_in(s.body, "what").value_or("")}, {"when", s.when}, {"until", s.until.value_or(0)}, {"outside", is_outside(s.from)}});
         return out;
     }
-    if (asked == "matter-part") return part(with);
+    if (asked == "matter-keep") return keep(brought);
+    if (asked == "matter-part") return part(with, out);
     if (asked == "record") return record(subject_in(with));
     if (asked == "known") {
         const auto name = subject_in(with);
@@ -703,8 +760,11 @@ Answer Nodes::answer(std::string_view asked, const Json& with) {
 void Nodes::attend(xbus::Call call, std::string_view asked) {
     ++attending_;
     asked_ = Clock::now().time_since_epoch().count();
-    std::thread([this, call = std::move(call), asked] {
-        answer_call(call, answered(call.body(), [&](const Json& with) { return answer(asked, with); }));
+    std::thread([this, call = std::move(call), asked]() mutable {
+        const auto brought = call.take_handles();
+        Handles    out;
+        const auto said = answered(call.body(), [&](const Json& with) { return answer(asked, with, brought, out); });
+        answer_call(call, said, std::move(out));
         asked_ = Clock::now().time_since_epoch().count();
         --attending_;
     }).detach();

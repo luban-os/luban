@@ -179,6 +179,8 @@ All made() {
         {"task", {"task.list", {}, {class_}, Level::More}},
         {"work", {"work.list", {{"who", "Of whom; else your own"}}, {whose_matters}, Level::More,
                   {{"publish", {"work.publish", {{"words", "What was done", true, true}}, of_a_work}}, {"note", {"work.note", {{"words", "What was done", true, true}}, of_a_work}},
+                   {"redo", {"work.redo", {{"who", "Whose work it is", true}, {"work", "How its name begins", true}},
+                             {{"--result <FILE>", "What came of it, as you have it"}, {"--criterion <FILE>", "The one the work names, where it is none of those that are here"}, {"--attest", "Say to everybody what was found"}, by}}},
                    {"attest", {"work.attest", {{"work", "Its name, whole", true}}, {{"--seen", "It was there when this is said"}, {"--vouched", "You answer for it"}, {"--redone <FOUND>", "You did it again by its criterion: pass, fail or unclear"}, by}}}}}},
         {"relation", {"relation.list", {{"who", "One of them"}}, {whose_matters}, Level::More,
                       {{"set", {"relation.set", {{"who", "A name, or your word for them", true}},
