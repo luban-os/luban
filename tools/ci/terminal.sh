@@ -8,7 +8,10 @@ ohal=${1:?usage: terminal.sh <directory>}
 bash "$(dirname "$0")/ohal.sh" "$ohal"
 # Its packages are named by base alone, and mcpp fetches an index only for a package that names one itself.
 mcpp index update
-(cd "$ohal" && mcpp build -p terminal --target x86_64-linux-musl --profile dist)
-made=$(find "$ohal/target" -type f -name openhal-terminal -path '*musl*/bin/*' -print -quit)
+# On a Linux it is of no C library of the system's.
+target=; [ "$(uname -s)" != Linux ] || target=$(uname -m)-linux-musl
+(cd "$ohal" && mcpp build -p terminal ${target:+--target "$target"} --profile dist)
+made=$(find "$ohal/target/$target" -type f \( -name openhal-terminal -o -name openhal-terminal.exe \) -path '*/bin/*' | head -n 1)
 [ -n "$made" ] || { echo "::error::no openhal-terminal beneath $ohal/target"; exit 1; }
-dirname "$made" >> "$GITHUB_PATH"
+at=$(dirname "$made"); if command -v cygpath > /dev/null; then at=$(cygpath -w "$at"); fi
+echo "$at" >> "$GITHUB_PATH"
