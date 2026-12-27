@@ -550,7 +550,7 @@ void Nodes::keep_those_met() {
     for (const auto& line : keeper_.matters()) {
         using enum openanet::State;
         const auto state = line.matter.state;
-        if (openanet::over(state)) continue;
+        if (openanet::over(state) || state == unknown) continue;    // or its time is
         // Not whoever only asked for something, nor all who say that they are at an open task: anybody can.
         const bool gives = is.subjects.contains(line.propose.from);
         if (gives ? !oanet::is_open(line.propose) || state == delivered || state == disputed : state != proposed) names.insert(gives ? line.with : line.propose.from);

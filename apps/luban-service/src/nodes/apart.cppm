@@ -117,15 +117,19 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     auto unit = running->running.start({.path = command.front(), .arguments = command, .variables = std::move(variables), .work = plain(home.node().string())});
     if (!unit) return std::unexpected(std::format("it cannot be started apart: {}", unit.error().what));
     // It reads the same input as this one, and ends when that does.
-    const auto ended = [&](std::chrono::nanoseconds most) { const auto is = unit->wait(most); return !is || is->has_value(); };
-    bool       by_itself = false;
+    bool       by_itself = false, well = false;
+    const auto ended = [&](std::chrono::nanoseconds most) {
+        const auto is = unit->wait(most);
+        if (is && *is) well = (*is)->how == subos::Exit::How::returned && (*is)->status == 0;
+        return !is || is->has_value();
+    };
     while (!over.within(0ms) && !(by_itself = ended(200ms)))
         if (const int now = met; now != opened && open()) opened = now;
     if (!by_itself && !ended(kGoing)) running->running.close();
     static_cast<void>(node->call("doors/close", Json{{"nodes", true}}.dump(), 2s));
     node->close();
     // Where it has to do with nobody else it ends when nobody asks any more, and this one with it.
-    if (by_itself && settings->on) return std::unexpected("the one that reads what others write ended by itself");
+    if (by_itself && (settings->on || !well)) return std::unexpected("the one that reads what others write ended by itself");
     return {};
 }
 
