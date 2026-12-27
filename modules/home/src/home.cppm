@@ -45,7 +45,7 @@ struct Home {
     std::filesystem::path programs() const { return root / "programs"; }
     std::filesystem::path agents() const { return root / "agents"; }
     std::filesystem::path skills() const { return root / "skills"; }    // the system's
-    // The keys of this system's subjects (luban.keys), and all that is known of others: what was agreed on with them, letters, cards.
+    // The keys of this system's subjects (luban.service.runs.keys), and all that is known of others: what was agreed on with them, letters, cards.
     std::filesystem::path keys() const { return root / "keys"; }
     std::filesystem::path node() const { return root / "node"; }
     std::filesystem::path runners() const { return root / "runners"; }

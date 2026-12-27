@@ -19,10 +19,10 @@ luban.authority              = { path = "../../modules/authority" }
 luban.environment            = { path = "../../modules/environment" }
 luban.ipc                    = { path = "../../modules/ipc" }
 luban.secrets                = { path = "../../modules/secrets" }
-luban.keys                   = { path = "../../modules/keys" }
 luban.provision              = { path = "../../modules/provision" }
 mcpplibs.openkal.workspace   = true
 mcpplibs.os.workspace        = true
+mcpplibs.mwrap.workspace     = true
 mcpplibs.tinyhttps.workspace = true
 openlifa.openas.workspace    = true
 openbus.openbus.workspace    = true

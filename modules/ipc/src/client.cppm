@@ -102,6 +102,8 @@ struct Missing {
 };
 // Until a service answers, which luban-init is asked for where it does not.
 std::expected<void, Missing> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience);
+// Whether it is there now, which starts nothing.
+bool is_there(xbus::Node& node, std::string_view name);
 // One service asks another, which luban-init is asked for when nobody answers, and again when it has gone.
 Answer ask_service(xbus::Node& node, const Home& home, std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
 
@@ -314,6 +316,11 @@ std::expected<void, Missing> have_service(xbus::Node& node, std::string_view nam
         if (said && said->contains("fails")) return std::unexpected(Missing{said->value("fails", std::string{}), true});
     }
     return std::unexpected(Missing{why});
+}
+
+bool is_there(xbus::Node& node, std::string_view name) {
+    const auto all = node.resolve(std::format("{}/hello", service(name)->path), {}, 2s);
+    return all && !all->empty();
 }
 
 Turns::Turn::Turn(Turns& of, std::string word) : of_(of), word_(std::move(word)) {

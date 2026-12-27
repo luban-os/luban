@@ -31,7 +31,7 @@ import luban.service.runs.systems;
 import luban.provision.explained;
 import luban.ipc.protocol;
 import luban.service.runs.files;
-import luban.keys;
+import luban.service.runs.keys;
 import luban.provision.places;
 import luban.home.devices;
 import luban.home.programs;
@@ -135,7 +135,8 @@ private:
     Answer try_to(RunId id, std::uint64_t term);
     Answer carry(std::string_view asked, RunId id, const Json& with);    // `sleep`, `wake`, `renew`
     Answer list(const Json& with, From from);
-    Answer since(const std::string& mark, From from);
+    std::vector<Json> uses(std::span<const Record> records, bool soon);
+    Answer since(const std::string& mark, RunId after, From from);
     Json   told(const std::vector<Event>& events, std::uint64_t before) const;
     void   number_events();
     Json   told_of(const Record& record, bool own) const;
@@ -736,8 +737,10 @@ Json Manager::told_of(const Record& r, bool own) const {
 }
 
 // Every run, for whoever asks again and again: what is another since the mark they were given last, and all where that is another
-// manager's.
-Answer Manager::since(const std::string& mark, From from) {
+// manager's. So many at a time; of the rest, those after the run `more` names, is asked with the same mark. The mark of the first
+// answer is the next one: what changes meanwhile is told again.
+Answer Manager::since(const std::string& mark, RunId after, From from) {
+    constexpr std::size_t kAtOnce = 500;
     if (from) return refused("what changed of the runs", "is for whoever sees all of them");
     std::uint64_t       seen  = 0;
     const bool          known = mark.starts_with(marked_) && std::from_chars(mark.data() + marked_.size(), mark.data() + mark.size(), seen).ec == std::errc{};
@@ -746,8 +749,14 @@ Answer Manager::since(const std::string& mark, From from) {
     {
         const std::scoped_lock held{board_.lock};
         const auto& table = board_.table;
-        for (const auto& [id, r] : table.all())
-            if (!known || table.changed_since(id, seen)) records.push_back(r);
+        for (const auto& [id, r] : std::ranges::subrange(table.all().upper_bound(after), table.all().end())) {
+            if (known && !table.changed_since(id, seen)) continue;
+            if (records.size() == kAtOnce) {
+                out["more"] = records.back().id;
+                break;
+            }
+            records.push_back(r);
+        }
         if (known) out["gone"] = table.forgotten_since(seen);
         out["mark"] = std::format("{}{}", marked_, table.changes());
     }
@@ -765,13 +774,38 @@ Answer Manager::list(const Json& with, From from) {
             if (all || r.active() || (lines && r.waits())) records.push_back(r);
     }
     if (!authority_.sees(at::runs, asker(board_, from), passed(board_, from))) std::erase_if(records, [&](const Record& r) { return !is_own(board_, r.id, from); });
+    const auto used = use ? uses(records, lines) : std::vector<Json>(records.size());
     Json out = Json::array();
-    for (const auto& r : records) {
+    for (const auto& [r, its] : std::views::zip(records, used)) {
         auto one = lines ? in_a_line(r, without_secrets(board_.home, command_line(r))) : told_of(r, is_own(board_, r.id, from));
-        if (use && r.carried())
-            if (auto is = board_.use_of(r.id); !is.is_null()) one["use"] = std::move(is);
+        if (!its.is_null()) one["use"] = its;
         out.push_back(std::move(one));
     }
+    return out;
+}
+
+// What each of them uses now. A system that keeps no account for a unit looks through all of its programs for each: where that
+// takes longer than somebody who wants to see a list waits (`soon`), nothing is said of any.
+std::vector<Json> Manager::uses(std::span<const Record> records, bool soon) {
+    constexpr std::size_t kLooking = 8;
+    constexpr auto        kSoon    = 150ms;
+    const auto               until = Clock::now() + kSoon;
+    std::vector<Json>        out(records.size());
+    std::atomic<std::size_t> next {0};
+    std::atomic<bool>        late {false};
+    const auto look = [&] {
+        for (std::size_t i; (i = next++) < records.size() && !late;) {
+            if (!records[i].carried()) continue;
+            if (soon && Clock::now() > until) late = true;
+            else out[i] = board_.use_of(records[i].id);
+        }
+    };
+    {
+        std::vector<std::jthread> others;
+        for (std::size_t i = 1; i < std::min(records.size(), kLooking); ++i) others.emplace_back(look);
+        look();
+    }
+    if (late) std::ranges::fill(out, Json{});
     return out;
 }
 
@@ -1353,7 +1387,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         return nothing();
     }
     if (asked == "hold") return hold(with, call.take_handles());
-    if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), from) : list(with, from);
+    if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), with.value("after", RunId{0}), from) : list(with, from);
     const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
     if (asked == "stop" && with.value("all", false)) return stop_all(grace, from);
 
@@ -1496,7 +1530,7 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
-    constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started"};
+    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened", "sign", "subject-new", "subject-next", "key-out", "key-in"};
     const auto of = [&] {
@@ -1518,6 +1552,23 @@ void Manager::offer(const std::string& prefix, From from) {
     }
     auto& names = of->all;
     names.clear();
+    const auto put = [&](std::string name, xbus::CallHandler answers) {
+        static_cast<void>(board_.node->offer(name, {}, std::move(answers)));
+        names.push_back(std::move(name));
+    };
+    // Of a run it is all at once: many runs with a name for each question of each would be tens of thousands on the bus.
+    if (from) {
+        // By the name a program knows that knows nothing of luban (docs/93-desktop-pick.md).
+        put(std::format("run/{}/desktop/pick", *from), [this, from](xbus::Call c) { attend(std::move(c), "pick", from); });
+        put(prefix + "**", [this, from](xbus::Call c) {
+            const auto asked = c.path().substr(c.path().rfind('/') + 1);
+            if (const auto* one = ask_of(asked); one && !one->persons) return attend(std::move(c), one->asked, from);
+            for (const auto one : everybody)
+                if (one == asked) return attend(std::move(c), one, from);
+            c.fail(openbus::ErrorCode::not_found, std::format("luban answers no `{}` here", asked));
+        });
+        return;
+    }
     const auto add = [&](std::string_view asked) {
         const auto name = prefix + std::string{asked};
         // What it is and does is told on the bus with it.
@@ -1526,17 +1577,10 @@ void Manager::offer(const std::string& prefix, From from) {
         static_cast<void>(board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
         names.push_back(name);
     };
-    for (const auto& ask : asks())
-        if (!from || !ask.persons) add(ask.asked);
-    for (const auto asked : everybody) add(asked);
-    // By the name a program knows that knows nothing of luban (docs/93-desktop-pick.md).
-    if (from) {
-        const auto name = std::format("run/{}/desktop/pick", *from);
-        static_cast<void>(board_.node->offer(name, {}, [this, from](xbus::Call c) { attend(std::move(c), "pick", from); }));
-        names.push_back(name);
-    }
-    if (!from)
-        for (const auto asked : persons) add(asked);
+    for (const auto& ask : asks()) add(ask.asked);
+    for (const auto asked : everybody)
+        if (asked != "hello") add(asked);
+    for (const auto asked : persons) add(asked);
     add("hello");    // last: who hears this may ask for the rest
 }
 

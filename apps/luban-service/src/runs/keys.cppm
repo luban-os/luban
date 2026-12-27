@@ -1,10 +1,10 @@
-// luban.keys: the keys of this system's subjects, its owner, its node, its agents. They are made here, kept here and used here, and
+// luban.service.runs.keys: the keys of this system's subjects, its owner, its node, its agents. They are made here, kept here and used here, and
 // nobody else has them: whoever wants something signed gives its text and has the signature.
 //
 // On the disk each is sealed with one key of this home, which the system keeps for its person (openkal.secret) where it has
-// a place for that; else that is a file beside them, and they are as private as the person's home directory is. The key that comes after the current one is not needed until
-// that one is lost: it can be taken out and kept elsewhere, and is brought back then.
-export module luban.keys;
+// a place for that; else that is a file beside them, and they are as private as the person's home directory is. The key that comes
+// after the current one is not needed until that one is lost: it can be taken out and kept elsewhere, and is brought back then.
+export module luban.service.runs.keys;
 
 import std;
 export import luban.home;

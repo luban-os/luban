@@ -163,15 +163,27 @@ agents::Result<std::vector<agents::Run>> Agents_system::runs(bool ended, agents:
         });
     // They are asked for again and again: only what is another is told again.
     const std::scoped_lock held{lock_};
-    return ask("list", {{"since", mark_}}).transform([&](const Json& said) {
-        if (said.value("whole", true)) runs_.clear(), terms_.clear();
-        for (const auto& id : said.value("gone", std::vector<agents::RunId>{})) runs_.erase(id), terms_.erase(id);
-        for (const auto& one : said.at("runs"))
+    const auto all = [&] { return runs_ | std::views::values | std::views::filter([&](const agents::Run& r) { return ended || r.active; }) | std::ranges::to<std::vector>(); };
+    // Where nothing runs the manager goes, and nothing happens by then: it is not started for a look around.
+    if (!mark_.empty() && !is_there(*node_, "runs")) return all();
+    std::string mark;    // of the first answer
+    for (agents::RunId after = 0;;) {
+        const auto said = ask("list", {{"since", mark_}, {"after", after}});
+        if (!said) return std::unexpected(said.error());
+        if (after == 0) {
+            mark = said->at("mark").get<std::string>();
+            if (said->value("whole", true)) runs_.clear(), terms_.clear();
+        }
+        for (const auto& id : said->value("gone", std::vector<agents::RunId>{})) runs_.erase(id), terms_.erase(id);
+        for (const auto& one : said->at("runs"))
             if (const auto record = read_record(one)) runs_.insert_or_assign(record->id, theirs(*record)), terms_[record->id] = record->term;
-        mark_ = said.at("mark").get<std::string>();
-        return runs_ | std::views::values | std::views::filter([&](const agents::Run& r) { return ended || r.active; }) | std::ranges::to<std::vector>();
-    });
+        if (!said->contains("more")) break;
+        after = said->at("more").get<agents::RunId>();
+    }
+    mark_ = std::move(mark);
+    return all();
 }
+
 
 void Agents_system::carried(const agents::Json& record) {
     const std::scoped_lock held{lock_};
@@ -274,6 +286,7 @@ agents::State Agents_system::state() {
 
 agents::Happened Agents_system::events(std::uint64_t since, agents::As as) {
     agents::Happened out {.last = since, .events = {}};
+    if (since != 0 && !is_there(*node_, "runs")) return out;
     const auto said = ask("events", {{"since", since}}, as);
     if (!said) return out;
     out.last = said->value("last", since);

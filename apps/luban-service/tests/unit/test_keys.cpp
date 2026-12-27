@@ -1,7 +1,7 @@
 // The keys of this system's subjects: what is on the disk tells nobody one, what is signed is good for others, and whatever
 // ends in the middle leaves a subject that goes on.
 import std;
-import luban.keys;
+import luban.service.runs.keys;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;

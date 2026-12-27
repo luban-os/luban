@@ -1,5 +1,5 @@
 // luban.ipc.signing: what another program of luban's signs as a subject of this system. The keys are with the manager of runs
-// (luban.keys), and what is asked for is the signature of a text.
+// (luban.service.runs.keys), and what is asked for is the signature of a text.
 export module luban.ipc.signing;
 
 import std;

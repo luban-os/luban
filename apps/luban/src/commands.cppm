@@ -365,7 +365,7 @@ int ps(const Typed& t) {
         }
     for (const auto& [id, line] : runs)
         if (line.record.parent) beneath[*line.record.parent].push_back(id);
-    bool incomplete = false, lost = false;
+    bool incomplete = false, lost = false, unmeasured = false;
     // Each beneath the one that asked for it.
     const auto show = [&](this auto&& self, RunId id, std::size_t depth) -> void {
         const auto& [r, use, command] = runs.at(id);
@@ -373,6 +373,7 @@ int ps(const Typed& t) {
         const bool  maybe    = r.belonging == "grouped" && r.carried();
         incomplete = incomplete || maybe;
         lost       = lost || r.state == State::lost;
+        unmeasured = unmeasured || (use.empty() && (r.state == State::running || r.state == State::paused));
         rows.push_back({std::string(depth * 2, ' ') + std::to_string(id),
                         r.state == State::ended && r.ending ? how(*r.ending) : std::string{name_of(r.state)}, who_of(r.actor), r.environment.name,
                         since(r.started ? r.started : r.asked, r.over ? r.over : now()),
@@ -389,6 +390,7 @@ int ps(const Typed& t) {
         std::println("waiting for a word on what they changed: {}; luban diff, take or drop", waiting | std::views::transform([](RunId id) { return std::format("run {}", id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
     if (rows.size() == 1) return 0;
     if (incomplete) std::println("+ a program that made itself a background service may have left the run: this system keeps none together");
+    if (unmeasured) std::println("what they use takes long to measure here: luban show <run> says it of one, luban ps --json of all");
     if (lost) std::println("lost: whether a program of it is left cannot be told; luban show says what is known");
     return 0;
 }
