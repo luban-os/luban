@@ -338,7 +338,8 @@ std::expected<void, Problems> Carriers::leaves(RunId id, std::uint64_t term, boo
         const auto r = find(id);
         return !r || !r->carried() || r->term != term;
     };
-    if (auto told = tell(id, term, asked ? "leave" : "go"); !told) return told;
+    // One that ended by itself meanwhile answers nobody.
+    if (auto told = tell(id, term, asked ? "leave" : "go"); !told) return until(kGone, gone) ? std::expected<void, Problems>{} : told;
     if (asked && !until(kEnds, gone)) static_cast<void>(tell(id, term, "go"));
     if (until(kGone + 2s, gone)) return {};
     return refused(of(id), "still has a program, or cannot be told to have none");
@@ -500,9 +501,11 @@ std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector
     // It has read what was saved, or has ended, or takes too long.
     std::optional<xbus::Handover> reads;
     std::optional<Problems>       refused_;
+    bool                          has_it = false;    // the first ended by itself, and the run is the next one's already
     until(kUnspoken + kReads, [&] {
         {
             const std::scoped_lock held{board_.lock};
+            if (const auto* is = board_.table.find(id); is && is->carried() && is->term == next) return has_it = true;
             const auto it = board_.held.find(id);
             if (it == board_.held.end() || !it->second.next) return refused_ = Problems{{of(id), "was stopped meanwhile", {}}}, true;
             if (const auto& h = *it->second.next; !h.refused.empty() || (h.begun && !*h.begun))
@@ -512,9 +515,9 @@ std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector
         return reads.has_value();
     });
     if (refused_) return back(std::move(*refused_));
-    if (!reads) return back({{"the next one", "did not say that it has read what was saved", {}}});
+    if (!reads && !has_it) return back({{"the next one", "did not say that it has read what was saved", {}}});
     // From here on nothing goes back: the first one ends, and the next is told so.
-    if (auto left = leaves(id, r->term, false); !left) return back(left.error());
+    if (auto left = has_it ? std::expected<void, Problems>{} : leaves(id, r->term, false); !left) return back(left.error());
     until(kReads, [&] { const auto is = find(id); return !is || !is->carried() || is->saved.empty(); });
     const auto is = find(id);
     if (is && is->term == next && is->carried() && is->saved.empty()) return {};
@@ -544,9 +547,9 @@ void Carriers::takes_its_place(RunId id) {
     board_.note(luban::journal::Kind::Lifecycle, "carried on", *r, {{"term", r->term}});
 }
 
-// The next one is ended, and what was saved for it dropped.
+// The next one is ended, and what was saved for it dropped. That it is not to come is written down before it is told: one that has
+// the run already, for the first ended by itself, is not the next any more, and is let be.
 void Carriers::call_off(RunId id, std::uint64_t next) {
-    static_cast<void>(tell(id, next, "end"));
     std::shared_ptr<Held> it;
     {
         const std::scoped_lock held{board_.lock};
@@ -555,6 +558,7 @@ void Carriers::call_off(RunId id, std::uint64_t next) {
         board_.change(id, [](Record& r) { r.next = 0, r.saved.clear(); });
         if (const auto h = board_.held.find(id); h != board_.held.end()) it = std::exchange(h->second.next, nullptr);
     }
+    static_cast<void>(tell(id, next, "end"));
     if (it && it->unit) static_cast<void>(it->unit->stop());
     forget_saved(id);
 }
