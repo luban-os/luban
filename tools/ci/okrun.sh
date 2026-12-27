@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The loader of images for a Linux that is a machine's first program, from openkal-image's branch: what it mounts a disk by, and how
-# the names of hosts are found there, are not released yet. Once they are, .xlings.json names it and this file goes.
+# the names of hosts are found there, are not released yet. Once they are, xlings.toml names it and this file goes.
 #   tools/ci/okrun.sh <out> <processor>...     gives <out>/<processor>/okrun
 set -euo pipefail
 out="${1:?usage: okrun.sh <out> <processor>...}"; shift

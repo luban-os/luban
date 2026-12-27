@@ -40,7 +40,7 @@ a directory), [mvm](https://github.com/luban-os/mvm) with [ohal](https://github.
 ## Build and test
 
 ```bash
-xlings install                                    # mcpp, mtest and okrun, as .xlings.json pins them
+xlings install                                    # mcpp, mtest and okrun, as xlings.toml pins them
 mcpp build --workspace --target x86_64-openkal    # the programs, as they are released
 mcpp test --workspace --target x86_64-openkal     # their cases
 ```
