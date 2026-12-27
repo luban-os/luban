@@ -89,6 +89,13 @@ struct Started {
 // The program at `path` by those it is started through, its own runner first.
 Started started_through(std::span<const Through> through, const std::string& path, const std::vector<std::string>& arguments);
 
+// Where a machine is among those it is on a network with (luban.environment.links): the link, which is empty while it is on none; and
+// the name and the address by which the others there find it.
+struct On_a_link {
+    std::string link, as, address;
+    bool operator==(const On_a_link&) const = default;
+};
+
 struct Record {
     RunId                    id { 0 };
     std::optional<RunId>     parent;       // the run whose program asked for this one
@@ -115,6 +122,7 @@ struct Record {
     std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
     bool                     root { false };    // its programs are root in the machine it has, where its files stay the person's
     bool                     disk { false };    // its machine has a disk for its files, by the environment's name (Home::disks)
+    std::optional<On_a_link> linked;       // its machine is on a network with others
     std::string              tools;        // where its environment's tools are started by their names; empty where it names none
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
     std::map<std::string, std::string> elsewhere;
@@ -545,6 +553,7 @@ Json to_json(const Record& r) {
     if (!r.proxy.empty()) out["proxy"] = r.proxy;
     if (r.root) out["root"] = true;
     if (r.disk) out["disk"] = true;
+    if (r.linked) out["linked"] = {{"link", r.linked->link}, {"as", r.linked->as}, {"address", r.linked->address}};
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
@@ -629,6 +638,14 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("proxy", out.proxy);
     r.take("root", out.root);
     r.take("disk", out.disk);
+    if (const auto* linked = r.at("linked")) {
+        Reading of {*linked};
+        auto&   is = out.linked.emplace();
+        of.take("link", is.link);
+        of.take("as", is.as);
+        of.take("address", is.address);
+        if (!of.wrong().empty()) r.wrong("linked");
+    }
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);

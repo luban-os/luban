@@ -25,6 +25,7 @@ import luban.service.nodes.settings;
 import luban.service.nodes.visits;
 import luban.sha.sha256;
 import luban.xbus.node;
+import mcpplibs.os.fs;
 import mcpplibs.os.random;
 import openself;
 
@@ -184,7 +185,7 @@ private:
     std::optional<std::pair<Who, Clock::time_point>>                              who_;
     std::map<std::string, std::pair<std::string, Clock::time_point>, std::less<>> cards_, names_;    // by a subject; by a host, its address
     std::vector<Out>                   out_;
-    Clock::time_point                  kept_ {};      // when those there is something to do with were looked for
+    std::optional<Clock::time_point>   kept_;         // when those there is something to do with were looked for
     bool                               looked_ { false };
     std::vector<std::string>           chosen_;       // of the nodes that are known, those that take letters for those here
     std::map<std::string, int, std::less<>> missed_;    // at how many looks in a row one of them did not
@@ -481,7 +482,7 @@ void Nodes::write_out() const {
     for (const auto& one : out_) all.push_back({{"to", one.to}, {"from", one.from}, {"text", one.text}, {"letter", one.letter}, {"until", one.until}});
     std::error_code ignored;
     std::filesystem::create_directories(home_.node(), ignored);
-    static_cast<void>(write_file(home_.node() / "out.json", all.dump(-1, ' ', false, Json::error_handler_t::replace)));
+    static_cast<void>(write_file(home_.node() / "out.json", all.dump(-1, ' ', false, Json::error_handler_t::replace), true));
 }
 
 // A letter for each that is in none yet, by the newest card there is of whom it is to.
@@ -605,7 +606,7 @@ void Nodes::keep_unjoined(const std::string& cards, const Statement& said) {
         const auto      in = home_.node() / kUnjoined;
         std::error_code none;
         std::filesystem::create_directories(in, none);
-        static_cast<void>(write_file(in / said.from, c.text() + said.text()));
+        static_cast<void>(write_file(in / said.from, c.text() + said.text(), true));
         std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> all;
         for (const auto& one : std::filesystem::directory_iterator{in, none}) all.emplace_back(one.last_write_time(none), one.path());
         std::ranges::sort(all);
@@ -654,7 +655,7 @@ void Nodes::look() {
     // Where it was not here before, whoever of its own is there is to say so.
     const auto link = [&] { const std::scoped_lock held{lock_}; return link_; }();
     if (link) static_cast<void>(link->say(!std::exchange(looked_, true)));
-    const bool keeps = Clock::now() - kept_ >= kKept;
+    const bool keeps = !kept_ || Clock::now() - *kept_ >= kKept;
     if (keeps) kept_ = Clock::now();
     later([this, keeps] {
         forget_who();
@@ -741,7 +742,7 @@ Answer Nodes::say(const Json& with) {
     if (!number.empty()) {
         std::error_code ignored;
         std::filesystem::create_directories(home_.node() / kDraws, ignored);
-        if (const auto wrote = write_file(home_.node() / kDraws / made->digest, number); !wrote) return no("the number that names who does it again", std::format("was not kept: {}", wrote.error()));
+        if (const auto wrote = write_file(home_.node() / kDraws / made->digest, number, true); !wrote) return no("the number that names who does it again", std::format("was not kept: {}", wrote.error()));
     }
     return Json{{"digest", made->digest}, {"in", made->in.empty() ? made->digest : made->in}};
 }
@@ -917,7 +918,10 @@ std::expected<std::string, std::string> Nodes::write_down(const char* where, con
     if (!came) return fails(came.error());
     if (!out) return fails("cannot be kept: there may be no room");
     auto name = digest.hex_digest();
+    // Whoever is told its name may forget the file.
+    if (const auto stays = mcpplibs::os::fs::sync(beside); !stays) return fails(std::format("cannot be kept: {}", stays.error().message()));
     std::filesystem::rename(beside, in / name, ignored);
+    if (!ignored) static_cast<void>(mcpplibs::os::fs::sync(in));
     return ignored ? fails(std::format("cannot be kept: {}", ignored.message())) : std::expected<std::string, std::string>{std::move(name)};
 }
 
@@ -1078,9 +1082,9 @@ void Nodes::run(Over& over) {
         offered.push_back(std::format("nodes/{}", asked));
         static_cast<void>(node_->offer(offered.back(), {}, [this, asked](xbus::Call call) { attend(std::move(call), asked); }));
     }
-    Clock::time_point looked {};
+    std::optional<Clock::time_point> looked;    // no time is before all: a computer that was just switched on has none
     do {
-        if (Clock::now() - looked < kSees) continue;
+        if (looked && Clock::now() - *looked < kSees) continue;
         looked = Clock::now();
         look();
     } while (!over.within(kTick) && (settings_.on || attending_ > 0 || Clock::now().time_since_epoch() - Clock::duration{asked_.load()} < kIdle));

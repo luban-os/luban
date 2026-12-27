@@ -24,6 +24,7 @@ import luban.service.runs.admission;
 import luban.service.runs.carriers;
 import luban.service.runs.devices;
 import luban.ipc.client;
+import luban.service.runs.links;
 import luban.service.runs.live_runs;
 import luban.environment.choice;
 import luban.service.runs.system;
@@ -193,6 +194,7 @@ private:
     Gate gate_ { std::clamp(std::thread::hardware_concurrency(), 4u, 64u) };    // of those that are started
     Carriers                carriers_;
     Subjects                subjects_;
+    On_links                links_;
     // The names by which something is asked, by whom they are for: a run, or whoever is in none. Each name is an answer of
     // the bus that is waited for, so those of one run keep nobody else waiting.
     struct Names { std::mutex lock; std::vector<std::string> all; };
@@ -210,7 +212,7 @@ Manager::Manager(Home home, Table table)
                                 .finish   = [this](RunId id, const Ending& ending) { finish(id, ending); },
                                 .happened = [this](Weight weight, std::string_view kind, RunId id, std::string what) { happened(weight, kind, std::format("{}/{}", at::runs, id), std::move(what)); },
                                 .later    = [this](std::function<void()> what) { later(std::move(what)); }}),
-      subjects_(board_.home) {
+      subjects_(board_.home), links_(board_) {
     number_events();
     authority_.at_the_top = [this](RunId id) { return board_.at_the_top(id); };
     authority_.at_work    = [this](RunId top) { return board_.at_work(top); };
@@ -1076,7 +1078,9 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
         if (!may) return refused(host, std::format("is not a host run {} may reach", id), std::string{kNotNamed});
         proxy = proxy_for(h.proxies, host, with.value("tunnel", true));
     }
-    return board_.ask_service("network", "connect", {{"run", id}, {"host", host}, {"port", port}, {"proxy", proxy}, {"elsewhere", elsewhere}}, {}, &out);
+    auto asked = links_.on_its_way_out(id);
+    asked.update({{"run", id}, {"host", host}, {"port", port}, {"proxy", proxy}, {"elsewhere", elsewhere}});
+    return board_.ask_service("network", "connect", asked, {}, &out);
 }
 
 std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from, bool within) {
@@ -1348,9 +1352,14 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!from) return refused("the network", "is a person's own to use");
         const auto host = with.value("host", std::string{});
         if (!names_a_host(host)) return refused("what was asked for", "is no name of a host");
+        // Whoever is on a link with others was put there with them: nobody is asked for one of those.
+        if (auto there = links_.connect(*from, host, with.value("port", std::uint16_t{0}), out)) return std::move(*there);
         if (const auto yes = judge("connect", host, true, host, std::format("connect to {}", host), from); !yes) return std::unexpected(yes.error());
         return connect(*from, with, out);
     }
+    if (asked == "datagram") return from ? links_.datagram(*from, with) : refused("a datagram", "is a machine's to send");
+    if (asked == "links") return from ? refused("the links", "are a person's to ask for, outside of every run") : links_.list();
+    if (asked == "link-move") return from ? refused("the links", "are a person's to change, outside of every run") : links_.move(with.value("run", RunId{0}), with.value("link", std::string{}));
     if (asked == "device") {
         // Of a run that is held to nothing its supervisor asks: it has no luban of its own in it.
         const auto id = from ? *from : with.value("run", RunId{0});
@@ -1535,7 +1544,7 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
-    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello"};
+    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened"};
     const auto of = [&] {

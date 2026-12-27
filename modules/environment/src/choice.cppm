@@ -76,6 +76,7 @@ module :private;
 
 import luban.environment.catalog;
 import luban.environment.devices;
+import luban.environment.links;
 import luban.home.devices;
 import luban.home.programs;
 import luban.environment.project;
@@ -112,6 +113,7 @@ Json to_json(const Asked& a) {
     if (a.agent) out["agent"] = *a.agent;
     if (a.as) out["as"] = *a.as;
     if (a.detached) out["detached"] = *a.detached;
+    if (a.link) out["link"] = *a.link;
     if (a.temp) out["temp"] = *a.temp;
     if (a.memory) out["memory"] = *a.memory;
     if (a.time) out["time"] = a.time->count();
@@ -131,6 +133,7 @@ Asked read_line(const Json& json) {
     take(json, "agent", a.agent);
     take(json, "as", a.as);
     take(json, "detached", a.detached);
+    take(json, "link", a.link);
     take(json, "temp", a.temp);
     take(json, "memory", a.memory);
     std::optional<std::int64_t> seconds;
@@ -250,6 +253,7 @@ public:
             if (owner->disk) wrong_.push_back({"in", std::format("is run {}, whose machine has its own files: what is started there is started beside its program", owner->id), "without --detach, --branch, --agent and --as"});
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
+            if (from.link) wrong_.push_back({"link", std::format("is said by {}, and the run is in the environment of run {}", from.link->by, owner->id), "--in an environment of its own"});
             out_.record.root   = owner->root;
             out_.record.outside = owner->outside;
             out_.record.tools  = owner->tools;
@@ -412,6 +416,7 @@ private:
         auto& from = out_.from;
         auto& e    = out_.record.environment = definition.environment;
         if (from.temp.value) e.changes = subos::Changes::discard;
+        on_a_link(definition);
         if (definition.disk) return on_its_disk(definition);
         const auto installed = Installed::of(home_.person_home);
         const auto system    = laid_over(definition, installed);
@@ -509,6 +514,25 @@ private:
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
         out_.record.outside = definition.outside;
+    }
+
+    // On a network with other machines: its address there is given with its number. By its environment's name it is found, where
+    // nobody says another.
+    void on_a_link(const Definition& definition) {
+        const auto& said = out_.from.link;
+        if (!said && definition.link.empty()) return;
+        const auto  by   = said ? said->by : out_.defined;
+        const auto  word = said ? said->value : definition.link;
+        const auto  mark = word.find(':');
+        On_a_link   is {.link = word.substr(0, mark), .as = mark == word.npos ? out_.record.environment.name : word.substr(mark + 1), .address = {}};
+        if (mark == word.npos)
+            for (auto& c : is.as) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : is_name_on_a_link(std::string{'x', c}) ? c : '-';
+        const auto refuse = [&](std::string what, std::string help) { wrong_.push_back({"link", std::format("is said by {}, and {}", by, what), std::move(help)}); };
+        if (out_.record.environment.kernel == subos::Kernel::outer) return refuse(std::format("`{}` has the kernel outside: a link is a network of machines", definition.environment.name), "kernel = \"linux\" in its environment");
+        if (held_within()) return refuse(std::format("run {} is held to what it is given, which others on a network are not", before_.parent->id), "--beside");
+        for (const auto& [name, good] : {std::pair{is.link, is_name_on_a_link(is.link)}, {is.as, is_name_of_a_machine(is.as)}})
+            if (!good) return refuse(std::format("`{}` is no name there", name), "small letters, digits, `-` and `_`, as in home:build");
+        out_.record.linked = std::move(is);
     }
 
     // A machine whose disk has all its files: the program is one of those, by the name it has there, and nothing of this system's

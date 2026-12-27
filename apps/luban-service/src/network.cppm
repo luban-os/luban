@@ -1,7 +1,8 @@
 // luban.service.network: the program that connects to hosts for runs whose environment names them. It is asked by the
 // manager alone, which has judged by then; it has the network, and nothing of the runs. What a run is given is the
 // end of a connection within this computer: nothing that could be connected to anywhere else. It is started when it
-// is needed and ends when it carries nothing.
+// is needed and ends when it carries nothing. It joins two machines that are on a network with one another as well: each has an end,
+// and nothing of this computer is between them but this program.
 export module luban.service.network;
 
 import std;
@@ -115,6 +116,44 @@ private:
     std::size_t                  all_ { 0 };
 };
 
+// What each run's connections go over, for as long as they do.
+class Wires {
+public:
+    std::shared_ptr<Wire> between(std::initializer_list<RunId> runs, const Json& with) {
+        auto wire = std::make_shared<Wire>(std::chrono::milliseconds{with.value("delay", 0)}, std::chrono::seconds{with.value("forgets", 0)});
+        const std::scoped_lock held{lock_};
+        for (const auto run : runs) {
+            std::erase_if(of_, [](const auto& one) { return one.second.expired(); });
+            of_.emplace(run, wire);
+        }
+        return wire;
+    }
+    // It is not where it was: what it had open leads nowhere.
+    void part(RunId run) {
+        const std::scoped_lock held{lock_};
+        for (const auto [at, end] = of_.equal_range(run); const auto& wire : std::ranges::subrange(at, end) | std::views::values)
+            if (const auto there = wire.lock()) there->silent = true;
+    }
+
+private:
+    std::mutex                                lock_;
+    std::multimap<RunId, std::weak_ptr<Wire>> of_;
+};
+
+// Two ends within this computer: one is carried here, and the other is the run's alone once it has been sent: its end there is then the
+// end of the connection.
+struct Ends {
+    std::shared_ptr<os::ipc::connection> mine;
+    Handle                               theirs;
+};
+std::optional<Ends> ends() {
+    kal_conn mine {}, theirs {};
+    if (kal_conn_pair(0, &mine, &theirs) != kal_ok) return std::nullopt;
+    const kal_stream stream = kal_stream_of(kal_handle{kal::kind::conn, theirs.h});
+    return Ends{std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(mine.h)),
+                Handle::part_of(Handle(static_cast<std::intptr_t>(theirs.h), kal::kind::conn), static_cast<std::intptr_t>(stream.h), kal::kind::stream)};
+}
+
 struct Counting {
     std::atomic<int>&        n;
     std::atomic<Clock::rep>& last;
@@ -132,6 +171,7 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
     const auto node = std::move(*met);
     std::atomic<int>        carrying {0};
     Shares                  shares;
+    Wires                   wires;
     std::atomic<Clock::rep> last {Clock::now().time_since_epoch().count()};
     const auto connect = [&](xbus::Call call) {
         const Counting count {carrying, last};
@@ -151,19 +191,42 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
         }
         const auto far = connected(to, with.value("port", std::uint16_t{0}), proxy);
         if (!far) return refuse(std::format("{} {}", host, far.error()));
-        kal_conn mine {}, theirs {};
-        if (kal_conn_pair(0, &mine, &theirs) != kal_ok) return refuse("has no room for another connection");
-        auto near = std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(mine.h));
-        // It is the run's alone once it has been sent: its end there is then the end of the connection.
-        const kal_stream stream = kal_stream_of(kal_handle{kal::kind::conn, theirs.h});
-        Handles out;
-        out.push_back(Handle::part_of(Handle(static_cast<std::intptr_t>(theirs.h), kal::kind::conn), static_cast<std::intptr_t>(stream.h), kal::kind::stream));
+        auto near = ends();
+        if (!near) return refuse("has no room for another connection");
+        const auto wire = wires.between({run}, with);
+        Handles    out;
+        out.push_back(std::move(near->theirs));
         answer_call(call, nothing(), std::move(out));
-        relay(side_of(near), side_of(*far));
+        relay(side_of(near->mine), side_of(*far), *wire);
+    };
+    // Two machines, each of which is given an end, that of whoever asked first.
+    const auto join = [&](xbus::Call call) {
+        const Counting count {carrying, last};
+        const auto refuse = [&](std::string what) { answer_call(call, refused("the network", std::move(what))); };
+        const auto with = read_json(call.body());
+        if (!with.is_object()) return refuse("was asked something that does not read");
+        const auto run = with.value("run", RunId{0}), to = with.value("to", RunId{0});
+        if (!shares.takes(run)) return refuse(std::format("has as many connections of run {} open as are left for others", run));
+        const std::unique_ptr<void, std::function<void(void*)>> share {&shares, [&shares, run](void*) { shares.gives(run); }};
+        auto one = ends(), other = ends();
+        if (!one || !other) return refuse("has no room for another connection");
+        const auto wire = wires.between({run, to}, with);
+        Handles    out;
+        out.push_back(std::move(one->theirs)), out.push_back(std::move(other->theirs));
+        answer_call(call, nothing(), std::move(out));
+        relay(side_of(one->mine), side_of(other->mine), *wire);
     };
     static_cast<void>(node->offer("network/connect", {}, [&](xbus::Call call) {
         ++carrying;
         std::thread(connect, std::move(call)).detach();
+    }));
+    static_cast<void>(node->offer("network/join", {}, [&](xbus::Call call) {
+        ++carrying;
+        std::thread(join, std::move(call)).detach();
+    }));
+    static_cast<void>(node->offer("network/part", {}, [&](xbus::Call call) {
+        if (const auto with = read_json(call.body()); with.is_object()) wires.part(with.value("run", RunId{0}));
+        answer_call(call, nothing());
     }));
     static_cast<void>(node->offer("network/hello", {}, [&](xbus::Call call) {
         last = Clock::now().time_since_epoch().count();

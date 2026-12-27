@@ -27,6 +27,7 @@ struct Machinery {
     std::optional<kal_handle> card;    // the machine has a graphics card, and this is a connection to a provider of it (openhal §11)
     std::optional<kal_handle> display, sound;    // it has a screen with what is typed and pointed with, and a sound card: the same of theirs (§6, §5)
     bool               network { false };    // it has a network card, whose connections are asked for (`Asked`)
+    bool               joined { false };     // and is on a network with others: its datagrams are told (`Datagram`)
 };
 
 // What a machine asks for while it runs: a connection to a host, by the name its program looked up, or, without one, to a
@@ -34,6 +35,14 @@ struct Machinery {
 struct Asked {
     std::string   host;
     std::uint16_t port { 0 };
+};
+
+// One of the machine's, which it sends to an address, and may to all.
+struct Datagram {
+    std::uint16_t from_port { 0 };
+    std::string   to;
+    std::uint16_t port { 0 };
+    std::string   bytes;
 };
 
 class Hypervisor {
@@ -46,7 +55,8 @@ public:
     // console says, `control` what comes by its control port, `over` is called once, when there is no machine any
     // more; all three on one thread. `given` is called on threads of its own, several at once, and may still be after this
     // is gone.
-    Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over, Given given);
+    // `sends` is called on the thread that reads, and does not wait.
+    Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over, Given given, std::function<void(Datagram)> sends);
     ~Hypervisor();    // closes
     // The connection ends, and `mvm` turns its machine off; nothing more is heard when this returns, and whoever
     // waits to tell the guest something is let go.
@@ -59,6 +69,10 @@ public:
     bool tell(std::string_view bytes);
     // A directory for a share that has several, by a name of its own there. The handle stays the caller's.
     std::expected<void, std::string> give(const std::string& share, const std::string& name, kal_handle directory);
+    // Somebody comes to the machine: a connection from an address to its `port`, an end of a stream, which stays the caller's; refused
+    // where it takes none there. And a datagram, which may be lost.
+    std::expected<void, std::string> open(const std::string& from, std::uint16_t port, kal_handle connection);
+    void                             datagram(const std::string& from, std::uint16_t from_port, std::uint16_t port, std::string_view bytes);
     std::expected<void, std::string> pause();    // when it returns, no processor of the guest runs
     std::expected<void, std::string> resume();
     bool        over() const;
@@ -109,6 +123,7 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
     Heard                 console, control;
     std::function<void()> ended;
     Given                 given;
+    std::function<void(Datagram)> sends;
     std::thread           reading;
 
     std::mutex                        sending;
@@ -181,6 +196,11 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
             }
             case Kind::event: {
                 const auto envelope = openbus::open_envelope(f.payload);
+                if (envelope && envelope->fields.value("path").ends_with("network/datagram")) {
+                    const auto& said = envelope->fields;
+                    if (sends) sends({static_cast<std::uint16_t>(said.number("from-port")), said.value("to"), static_cast<std::uint16_t>(said.number("port")), std::string{envelope->body}});
+                    return;
+                }
                 if (!envelope || !envelope->fields.value("path").ends_with("machine/ended")) return;
                 const std::scoped_lock held{lock};
                 reason = std::format("{}: {}", envelope->fields.value("how"), envelope->fields.value("reason"));
@@ -278,13 +298,14 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
     }
 };
 
-Hypervisor::Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over, Given given)
+Hypervisor::Hypervisor(std::uintptr_t connection, Heard console, Heard control, std::function<void()> over, Given given, std::function<void(Datagram)> sends)
     : state_(std::make_shared<State>()) {
     state_->connection = kal_conn{connection};
     state_->console    = std::move(console);
     state_->control    = std::move(control);
     state_->ended      = std::move(over);
     state_->given      = std::move(given);
+    state_->sends      = std::move(sends);
     state_->reading    = std::thread([s = state_.get()] { s->read(); });
 }
 
@@ -330,6 +351,7 @@ std::expected<void, std::string> Hypervisor::start(const Machinery& m) {
         handles.push_back(*m.sound);
     }
     if (m.network) body.add("network", "1");
+    if (m.joined) body.add("datagrams", "1");
     return s.call("machine/start", body, handles);
 }
 
@@ -337,6 +359,18 @@ std::expected<void, std::string> Hypervisor::give(const std::string& share, cons
     Fields body;
     body.add("share", share).add("name", name);
     return state_->call("machine/give", body, std::span{&directory, 1});
+}
+
+std::expected<void, std::string> Hypervisor::open(const std::string& from, std::uint16_t port, kal_handle connection) {
+    Fields body;
+    body.add("from", from).add("port", static_cast<std::int64_t>(port));
+    return state_->call("network/open", body, std::span{&connection, 1});
+}
+
+void Hypervisor::datagram(const std::string& from, std::uint16_t from_port, std::uint16_t port, std::string_view bytes) {
+    Fields envelope;
+    envelope.add("path", "network/datagram").add("from", from).add("from-port", static_cast<std::int64_t>(from_port)).add("port", static_cast<std::int64_t>(port));
+    static_cast<void>(state_->send(frame(Kind::event, 0, openbus::address(envelope, bytes), openbus::Codec::raw)));
 }
 
 bool Hypervisor::tell(std::string_view bytes) {

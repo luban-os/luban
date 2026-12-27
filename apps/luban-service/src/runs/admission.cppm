@@ -46,6 +46,7 @@ std::string line_of(const Record& record);
 
 module :private;
 
+import luban.service.runs.links;
 import luban.provision.explained;
 import luban.run.shown;
 import luban.environment.contents;
@@ -134,6 +135,7 @@ std::string all_of(const Choice& choice, bool beside) {
     out += std::format(", in {}", word_of(r.work));
     if (choice.agent) out += std::format(", as agent {}", *choice.agent);
     if (beside) out += ", beside what asks for it and not within that";
+    if (r.linked) out += std::format(", on a network with the machines on the link {}", r.linked->link);
     const auto name = word_of(r.environment.name);
     out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
                                                                : std::format(", in `{}`, held to what that gives it", name);
@@ -302,6 +304,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     choice->record.beside = request.beside ? from : std::nullopt;
     // What it is started with may be what was read.
     choice->record.outside = choice->record.outside || (asks && asks->outside);
+    if (auto put = put_on_its_link(board, choice->record); !put) return std::unexpected(std::move(put.error()));
     if (const auto added = board.table.add(std::move(choice->record)); !added) return refused("the table of runs", added.error());
     board.held[number].begun = std::make_shared<std::atomic<bool>>(true);
     const auto record = *board.table.find(number);

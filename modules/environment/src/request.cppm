@@ -18,6 +18,7 @@ struct Asked {
     std::optional<bool>                 agent;      // a new agent, or none
     std::optional<std::string>          as;         // an agent that has a name
     std::optional<bool>                 detached;
+    std::optional<std::string>          link;       // the network with other machines it is on, and `:<name>` for what it is called there
     std::optional<bool>                 temp;       // what it writes goes with it: its branch, and what it changed of a system
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
@@ -54,6 +55,7 @@ struct Description {
     Said<bool>                                agent;
     std::optional<Said<std::string>>          as;
     Said<bool>                                detached;
+    std::optional<Said<std::string>>          link;
     Said<bool>                                temp;
     std::optional<Said<std::uint64_t>>        memory;
     std::optional<Said<std::chrono::seconds>> time;
@@ -104,6 +106,7 @@ Asked read_asked(Written& table) {
     out.as       = table.word("as");
     out.agent    = table.yes("agent");
     out.detached = table.yes("detached");
+    out.link     = table.word("link");
     out.temp     = table.yes("temp");
     out.memory   = table.bytes("memory");
     out.time     = table.time("time");
@@ -131,6 +134,7 @@ Description described(std::span<const Source> sources) {
                      .agent    = first_or(sources, &Asked::agent, false),
                      .as       = std::nullopt,
                      .detached = first_or(sources, &Asked::detached, false),
+                     .link     = first(sources, &Asked::link),
                      .temp     = first_or(sources, &Asked::temp, false),
                      .memory   = first(sources, &Asked::memory),
                      .time     = first(sources, &Asked::time),

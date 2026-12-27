@@ -5,6 +5,10 @@
 # person does with it are what they are where this system holds a program to the same definition
 RUN-MACHINE
 
+# machines that are on a link find each other there by name and by address, and beyond its router those of the link behind, where nobody
+# comes in; what is said to all stays on the link, and one that is moved is where it was moved to
+RUN-LINK
+
 # an environment that has a disk is one Linux for whoever works in it: it has the project they are in, its files are there the next
 # time, however it ended, and nobody else has its disk meanwhile
 RUN-DISK

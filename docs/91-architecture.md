@@ -89,7 +89,7 @@ two alone.
 | `bus` | `doors/` | the bus (openbus): who is met by which name, and a door for each run | first, and as long as another is |
 | `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the supervisor of a run asked for elsewhere, and for each program that uses a device of its environment (`luban.home.devices`) the provider of that | while there is a run |
 | `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 30 s after the last question |
-| `network` | `network/` | connections to the hosts an environment names | while they are used |
+| `network` | `network/` | connections to the hosts an environment names, and between machines on a link | while they are used |
 | `windows` | `windows/` | the windows of runs that have them in memory, and files that are chosen for programs ([93](93-desktop-pick.md)) | while a program has one |
 | `nodes` | `nodes/` | this node among others: what agents agreed on (oanet), letters and paths to other nodes (oferry) | while it has to do with others, else 5 s after the last question |
 | `plugins` | `plugins/` | what a criterion finds | 30 s after the last question |
@@ -206,7 +206,8 @@ make, enter and upgrade a system.
 - `apps/luban/tests/e2e`: luban run for real, on Linux, macOS and Windows; `tests/e2e`: the package as it is installed.
 - `tests/nets`: systems of which each has a network, an address, programs and a home of its own. A scene says who is where, what is
   done and what is to be seen, in a few words (`words.sh`); what makes the networks is another file (`by/`): Linux's namespaces with
-  a router that translates addresses for each house. `tests/nets/nets.sh` runs all of them at once, in about twenty seconds.
+  a router that translates addresses for each house, in about twenty seconds for all of them; or luban's own links, where each is a Linux
+  with a disk that luban starts, so that a cut of its power is one: `tests/nets/nets.sh --by links`.
 
 ## Limits
 

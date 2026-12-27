@@ -19,8 +19,11 @@ import mcpplibs.os.terminal;
 import mcpplibs.tinyhttps;
 import luban.subos.core;
 import luban.xbus.handover;
+import openkal.conn;
+import openkal.datagram;
 import openkal.fs;
 import openkal.process;
+import openkal.stream;
 import openkal.terminal;
 import openkal.types;
 
@@ -338,10 +341,13 @@ std::string differs(const std::map<std::string, std::string>& a, const std::map<
 }
 
 // The first line a proxy answers a wish for a tunnel to `host` with; and what came back of `text` where it is one.
-// By no proxy: to the host itself, as any program connects.
+// By no proxy: to the host itself, as any program connects; at the port it is said with, or 443.
 std::string sent_to(const std::string& host, const std::string& text) {
     mcpplibs::tinyhttps::Socket way;
-    if (!way.connect(host.c_str(), 443, 20'000)) return "not reached";
+    std::uint16_t port = 443;
+    const auto    colon = host.find(':');
+    if (colon != host.npos) std::from_chars(host.data() + colon + 1, host.data() + host.size(), port);
+    if (!way.connect(host.substr(0, colon).c_str(), port, 20'000)) return "not reached";
     for (std::size_t at = 0; at < text.size();) {
         const int n = way.write(text.data() + at, static_cast<int>(text.size() - at));
         if (n <= 0) return "nothing went";
@@ -620,6 +626,40 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             if (done) std::ofstream{word(1)} << at->port();
             if (auto one = done ? at->accept() : std::unexpected(os::error{})) static_cast<void>(one->write("served"));
             else done = false;
+        } else if (what == "echoes") {
+            // Takes so many connections at port 4430 of every address it has, once the file says so, and tells who each is from.
+            kal_endpoint all {};
+            all.addr_len = 4, all.port = 4430;
+            const auto at = kal::conn::listen(kal::conn::stream, kal::conn::at(all));
+            done = at.e == kal_ok;
+            if (done) std::ofstream{word(1)} << "there";
+            for (int i = done ? std::stoi(word(2)) : 0; i > 0; --i) {
+                const auto one = kal::conn::accept(at.l);
+                if (one.e != kal_ok) break;
+                const auto from = kal::conn::peer(one.c).ep;
+                std::println("{}.{}.{}.{}", from.addr[0], from.addr[1], from.addr[2], from.addr[3]);
+                std::fflush(nullptr);
+                std::array<char, 4096> piece;
+                for (kal_intptr n = 0; (n = kal_stream_read(kal::conn::stream_of(one.c), piece.data(), piece.size())) > 0;)
+                    if (kal_stream_write(kal::conn::stream_of(one.c), piece.data(), static_cast<std::size_t>(n)) != n) break;
+                kal::conn::close(one.c);
+            }
+        } else if (what == "hears" || what == "tells") {
+            // A datagram at port 7412: one that comes, from anybody; or one to the address that is said.
+            kal_endpoint at {};
+            at.addr_len = 4, at.port = 7412;
+            const auto mine = what == "hears" ? kal::datagram::open(at) : kal::datagram::open();
+            done = mine.e == kal_ok;
+            if (what == "tells") {
+                const char* from = step.at(1).data();
+                for (auto& n : std::span{at.addr}.first<4>()) from = std::from_chars(from, step[1].data() + step[1].size(), n).ptr + 1;
+                std::println("{}", done && kal::datagram::send_to(mine.d, step.at(2).data(), step[2].size(), at) == static_cast<kal_intptr>(step[2].size()) ? "told" : "not told");
+            } else if (done) {
+                std::ofstream{word(1)} << "there";
+                std::array<char, 64> bytes;
+                const auto came = kal::datagram::recv_from(mine.d, bytes.data(), bytes.size());
+                std::println("{} from {}.{}.{}.{}", std::string_view{bytes.data(), static_cast<std::size_t>(std::max<kal_intptr>(came.n, 0))}, came.from.addr[0], came.from.addr[1], came.from.addr[2], came.from.addr[3]);
+            }
         } else if (what == "asks") {
             std::uint16_t port = 0;
             const auto text = word(1);

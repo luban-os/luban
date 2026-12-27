@@ -35,6 +35,9 @@ inline constexpr std::chrono::milliseconds kInsideEnds {250}, kInsideTold {500};
 inline constexpr std::string_view kWithinStart = "within/start", kWithinWait = "within/wait", kWithinStop = "within/stop",
                                   kWithinResize = "within/resize", kWithinEnd = "within/end";
 inline constexpr std::string_view kMachineReady = "machine/ready", kMachineStream = "machine/stream";
+// Of a machine on a link, by the manager of runs: somebody comes to it, `from` an address to its `port`, with the end of the connection;
+// and a datagram, `from`, `from_port`, `port` and its `bytes` in hexadecimal.
+inline constexpr std::string_view kMachineOpen = "machine/open", kMachineDatagram = "machine/datagram";
 // The name a machine's Linux has for a path of this system: one that begins with a drive lies beneath `/mnt` there, as
 // `C:/work` at `/mnt/c/work`. Every other is the same.
 std::string in_a_machine(std::string_view path);

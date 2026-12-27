@@ -105,6 +105,7 @@ All made() {
                   more("--hide-secrets-in <PATH>", "On a branch: a file or directory whose secrets it is given as marks, and has back when its changes are taken; more than once"),
                   more("--memory <SIZE>", "What it may use at most, as in 8G"),
                   more("--time <TIME>", "How long it may take at most, as in 30m"),
+                  more("--link <LINK>", "Its machine is on that network with others; as `home:build`, and is called build there"),
                   more("--from <FILE>", "What the options say, from a file"),
                   more("--beside", "In a run: beside it and not within it, which its owner is asked for"),
                   more("--may <GRANT>", "What it may do of what you may: <effect>[@<verb>,...][#<place>,...]"),
@@ -222,6 +223,8 @@ All made() {
                     {"rm", {"skill.remove", {name}, {{"--shared", "The system's"}}}}}}},
         {"sessions", {"sessions", {{"file", "One of them, whose end is shown"}}, {}, Level::More}},
         {"services", {"service.list", {}, {}, Level::More, {{"restart", {"service.restart", {name}}}, {"start", {"service.start", {}}}}}},
+        {"link", {"link.list", {}, {}, Level::More,
+                  {{"move", {"link.move", {run, {"link", "Another one, or `none`: as where its cable is out", true}}}}}}},
         {"setup", {"setup", {}, {{"--check", "Only say it"}, {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}, Level::More}},
     };
     All all {.tree = {.name = "luban", .description = "Programs and agents: what runs, for whom, and what it may do",

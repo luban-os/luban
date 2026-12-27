@@ -644,6 +644,31 @@ int list_services(const Json& listed) {
     return 0;
 }
 
+// ── the networks between machines ────────────────────────────────────
+
+int list_links(const Json& listed) {
+    if (listed.empty()) return std::println("no machine is on a link: `luban run --link home --in <ENVIRONMENT>` puts one there, and links.toml says what a link is like"), 0;
+    Rows rows {{"LINK", "NAME", "ADDRESS", "RUN", "ENVIRONMENT"}};
+    for (const auto& one : listed) {
+        std::vector<std::string> is;
+        if (one.contains("behind")) is.push_back(std::format("behind {}", word(one, "behind")));
+        if (one.contains("delay")) is.push_back(std::format("{} ms", one.value("delay", 0)));
+        if (one.contains("forgets")) is.push_back(std::format("its router forgets after {} s", one.value("forgets", 0)));
+        if (one.value("apart", false)) is.push_back("nobody sees another");
+        const auto name = word(one, "link");
+        rows.push_back({name.empty() ? "none" : name, "", name.empty() ? "" : std::format("{}.*", word(one, "range")), "", is | std::views::join_with(std::string_view{"; "}) | std::ranges::to<std::string>()});
+        for (const auto& m : one["machines"]) rows.push_back({"", word(m, "as"), word(m, "address"), std::to_string(m.value("run", RunId{0})), word(m, "environment")});
+    }
+    return table(rows), 0;
+}
+
+int links(const Typed& t) {
+    if (t.command == "link") return asks(t, "links", Json::object(), "the links are not known", [&](Outside&, const Json& all) { return t.json() ? give(all) : list_links(all); });
+    const auto run = number<RunId>(t.words.front());
+    if (!run) return misunderstood("`luban link move <run> <link>`: its number, as `luban link` lists it", t.command);
+    return asks(t, "link-move", {{"run", *run}, {"link", t.words[1] == "none" ? "" : t.words[1]}}, std::format("run {} was not moved", *run), [&](Outside&, const Json& said) { return done(t, said); });
+}
+
 int services(const Typed& t) {
     if (t.command == "services start") {
         if (Outside::of_this_run()) return refuse("nothing was started", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
@@ -726,7 +751,7 @@ std::optional<int> of_the_system(const Typed& t) {
     using Does = int (*)(const Typed&);
     constexpr std::pair<std::string_view, Does> all[] = {
         {"me", me}, {"may", may}, {"allow", answer}, {"deny", answer}, {"agent", agent}, {"admin", admin}, {"events", events}, {"notify", notify}, {"notices", notices},
-        {"recall", recall}, {"remember", remember}, {"forget", forget}, {"sessions", sessions}, {"skill", skill}, {"services", services}};
+        {"recall", recall}, {"remember", remember}, {"forget", forget}, {"sessions", sessions}, {"skill", skill}, {"services", services}, {"link", links}};
     const auto first = std::string_view{t.command}.substr(0, t.command.find(' '));
     const auto one   = std::ranges::find(all, first, &std::pair<std::string_view, Does>::first);
     return one == std::end(all) ? std::nullopt : std::optional{one->second(t)};

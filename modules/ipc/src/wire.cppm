@@ -24,6 +24,10 @@ private:
     std::string held_;
 };
 
+// Bytes among words, two letters each; what is none of that is nothing.
+std::string in_letters(std::string_view bytes);
+std::string from_letters(std::string_view letters);
+
 // Writes all of it; false where it cannot be written.
 bool write_all(kal_stream to, std::string_view bytes);
 // What a program writes to `from`, written to `to`, until either ends. Once `over` is said, what is there still goes and
@@ -50,6 +54,25 @@ module :private;
 import openkal.timeout;
 
 namespace luban {
+
+std::string in_letters(std::string_view bytes) {
+    constexpr std::string_view kLetters = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const auto b : bytes) out += kLetters[static_cast<unsigned char>(b) >> 4], out += kLetters[static_cast<unsigned char>(b) & 15];
+    return out;
+}
+
+std::string from_letters(std::string_view letters) {
+    std::string out;
+    out.reserve(letters.size() / 2);
+    for (std::size_t i = 0; i + 1 < letters.size(); i += 2) {
+        unsigned one = 0;
+        if (std::from_chars(letters.data() + i, letters.data() + i + 2, one, 16).ptr != letters.data() + i + 2) return {};
+        out += static_cast<char>(one);
+    }
+    return out;
+}
 
 namespace {
 

@@ -82,7 +82,7 @@
 | `bus` | `doors/` | 总线（openbus）：按什么名字找到谁，以及每次运行的一扇门 | 最先启动，只要还有别的服务就在 |
 | `runs` | `runs/`、`run/<n>/outside/` | 运行的表、谁可以要求什么、每个单元的一份引用；从别处要求的运行，由它启动守护者 | 有运行时 |
 | `versions` | `versions/` | 目录的历史（xfs）：分支、改动、合入 | 最后一个问题之后 30 秒 |
-| `network` | `network/` | 到环境所写主机的连接 | 用到时 |
+| `network` | `network/` | 到环境所写主机的连接，以及同一个 link 上机器之间的连接 | 用到时 |
 | `windows` | `windows/` | 在内存里有窗口的那些运行的窗口，以及为程序选择的文件（[93](93-desktop-pick.md)） | 有程序用到时 |
 | `nodes` | `nodes/` | 这个节点与别的节点：agent 的约定（oanet），去往别的节点的信和通路（oferry） | 与别人来往时一直在；否则最后一个问题之后 5 秒 |
 | `plugins` | `plugins/` | 判据的结论 | 最后一个问题之后 30 秒 |
@@ -181,7 +181,8 @@ owner、节点和 agent 的密钥归运行管理（`luban.service.runs.keys`）�
 - `tests/ledgers/requirements.txt`：按名字列出的条款；用例用 `clause{"RUN-…"}` 写明它回答哪一条，没有用例的条款通不过检查。
 - `apps/luban/tests/e2e`：在 Linux、macOS 和 Windows 上真正运行 luban；`tests/e2e`：检查安装后的包。
 - `tests/nets`：每个系统各有自己的网络、地址、进程和家目录。一个场景用几个词（`words.sh`）写明谁在哪里、做什么、应当看到什么；网络是怎样来的
-  是另一个文件（`by/`）：Linux 的命名空间，每座房子一个转换地址的路由器。`tests/nets/nets.sh` 同时跑全部场景，约二十秒。
+  是另一个文件（`by/`）：Linux 的命名空间，每座房子一个转换地址的路由器，全部场景约二十秒；或者 luban 自己的 link，每个系统是 luban 启动的一个有磁盘的
+  Linux，断电就是真的断电：`tests/nets/nets.sh --by links`。
 
 ## 限度
 

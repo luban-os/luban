@@ -120,6 +120,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     r.line.as = t.value("--as");
     if (t.has("--detach")) r.line.detached = true;
     if (t.has("--temp")) r.line.temp = true;
+    r.line.link = t.value("--link");
     r.beside = t.has("--beside");
     for (const auto& [name, value] : t.options)
         if (name == "--may") r.may.push_back(value);

@@ -70,6 +70,8 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
     rows.push_back({"network", e.network == subos::Network::none ? "none" : !record.proxy.empty() ? std::format("{}, through {} alone", e.hosts == std::vector<std::string>{"*"} ? "every host" : listed(e.hosts), record.proxy)
                                : e.network == subos::Network::named ? listed(e.hosts)
                                : asks_for_hosts(e) ? "every host, and nothing that listens on this computer" : "all of it"});
+    if (record.linked) rows.push_back({"link", record.linked->link.empty() ? std::string{"none now, as a computer whose cable is out"}
+                                                                            : std::format("{}: the others there find it as {}{}", record.linked->link, record.linked->as, record.linked->address.empty() ? "" : " and " + record.linked->address)});
     if (!e.devices.empty()) rows.push_back({"devices", listed(e.devices)});
     if (!e.tools.empty()) rows.push_back({"tools", listed(e.tools) + (record.tools.empty() ? "" : std::format("  (in {})", record.tools))});
     rows.push_back({"changes", e.changes == subos::Changes::keep ? "take effect at once"

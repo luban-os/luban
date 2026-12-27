@@ -37,6 +37,8 @@ inline constexpr Verb kVerbs[] = {
     {"run.drop",        openas::Effect::irreversible, "Forget what a run changed on its branch"},
     {"connect",         openas::Effect::external,     "Reach a host the run's environment names"},
     {"device.use",      openas::Effect::external,     "Use a device the run's environment names"},
+    {"link.list",       openas::Effect::read,         "The networks between machines, and who is on each"},
+    {"link.move",       openas::Effect::external,     "Put a machine on another link, as a laptop is carried; or on none"},
     {"system.list",     openas::Effect::read,         "The systems you have"},
     {"system.show",     openas::Effect::read,         "How a system stands: what it is made from, its generation, its packages, its users"},
     {"system.history",  openas::Effect::read,         "The generations of a system: one for each change of its packages"},
@@ -140,6 +142,7 @@ constexpr std::string_view kAgents = "agents", kNodes = "nodes", kRuns = "runs";
 constexpr Ask kAsks[] = {
     {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
     {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"}, {"sleep", "run.sleep"}, {"wake", "run.wake"}, {"renew", "run.renew"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
+    {"links", "link.list", kRuns, true}, {"link-move", "link.move", kRuns, true},
     {"system-list", "system.list"},       {"system-show", "system.show"},       {"system-history", "system.history"}, {"system-search", "system.search"},     {"system-config", "system.config"},
     {"system-new", "system.new"},         {"system-upgrade", "system.upgrade"}, {"system-rollback", "system.rollback"}, {"system-remove", "system.remove"},
     {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"}, {"bring", "run.take"},

@@ -326,6 +326,8 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     std::optional<Ending>                             ending;
     std::thread                                       driving;
     std::vector<std::string>                          offered;
+    bool                                              linked { false };    // it is on a network with others
+    std::atomic<int>                                  telling_others { 0 };
 
     std::string at(std::string_view name) const { return std::format("run/{}/{}", id, name); }
     kal_stream  logged() const { return kal_stream_of(kal_handle{kal::kind::file, log.handle()}); }
@@ -409,6 +411,16 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
         const auto why = answer ? std::string{"the connection did not come"} : std::format("{} {}", answer.error().front().where, answer.error().front().what);
         note(std::format("not connected to {}:{}: {}", to.host, to.port, why));
         return std::unexpected(why);
+    }
+
+    // Told to those it is on a network with, by the manager, as many at a time as a network has room for: more are lost, as there.
+    void sends(Datagram one) {
+        constexpr int kAtOnce = 16;
+        if (++telling_others > kAtOnce) return void(--telling_others);
+        std::thread([self = shared_from_this(), one = std::move(one)] {
+            static_cast<void>(self->node->call(self->at("outside/datagram"), Json{{"from", one.from_port}, {"to", one.to}, {"port", one.port}, {"bytes", in_letters(one.bytes)}}.dump(), 5s));
+            --self->telling_others;
+        }).detach();
     }
 
     // A connection to a provider of a device, which luban outside starts for the machine, or for one program of it, alone.
@@ -678,6 +690,18 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             if (!said) return refused("the program", said.error());
             return nothing();
         });
+        if (linked) {
+            offer_call(kMachineOpen, [this](const Json& with, Handles brought) -> Answer {
+                if (brought.size() != 1) return refused("the machine", "was given no connection");
+                const auto took = hypervisor->open(with.value("from", std::string{}), with.value("port", std::uint16_t{0}), kal_handle{brought.front().kind(), static_cast<std::uintptr_t>(brought.front().value())});
+                if (!took) return refused("the machine", std::format("takes no connection at port {}", with.value("port", 0u)));
+                return nothing();
+            });
+            offer_call(kMachineDatagram, [this](const Json& with, Handles) -> Answer {
+                hypervisor->datagram(with.value("from", std::string{}), with.value("from_port", std::uint16_t{0}), with.value("port", std::uint16_t{0}), from_letters(with.value("bytes", std::string{})));
+                return nothing();
+            });
+        }
         offer_call(kInsideResize, [this](const Json& with, Handles) -> Answer {
             const auto said = ask(kWithinResize, with, 2s);
             if (!said) return refused("the program", said.error());
@@ -692,6 +716,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
                                                                 std::vector<std::string> variables, Problems& notes) {
     auto state = std::make_shared<State>();
     state->id        = record.id;
+    state->linked    = record.linked.has_value();
     std::tie(state->path, state->arguments) = [&] {
         auto [path, arguments] = started_through(record.through, record.path, record.arguments);
         return std::tuple{std::move(path), std::move(arguments)};
@@ -841,6 +866,9 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
         [s = std::weak_ptr{state}](const Asked& asked) -> std::expected<kal_handle, std::string> {
             const auto here = s.lock();
             return here ? here->given(asked) : std::unexpected(std::string{"the run has ended"});
+        },
+        [s = std::weak_ptr{state}](Datagram one) {
+            if (const auto here = s.lock()) here->sends(std::move(one));
         });
 
     state->variables = record.disk ? meant_everywhere(std::move(variables)) : of.of_a_linux ? std::move(variables) : meant_there(record, home, std::move(variables));
@@ -864,7 +892,8 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     made_of.cpus = record.environment.limits.processors.value_or(std::clamp(std::thread::hardware_concurrency(), 1u, kProcessors));
     made_of.command_line = kCommandLine;
     made_of.owner = owner;
-    made_of.network = record.environment.network != subos::Network::none;
+    made_of.network = record.environment.network != subos::Network::none || record.linked;
+    made_of.joined  = record.linked.has_value();
     std::expected<void, std::string> made;
     std::vector<kal_handle> given_away;
     for (const auto* one : by_provider(record.environment.devices)) {

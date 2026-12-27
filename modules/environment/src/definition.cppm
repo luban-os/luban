@@ -38,6 +38,7 @@ struct Definition {
     bool               root { false };        // its programs are root, on the kernel of their own
     // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
     bool               disk { false };
+    std::string        link;                  // the network with other machines it is on (luban.environment.links); empty: none
     // What its programs read is of others from the beginning: whoever may have written it may lead them (luban.authority.may).
     bool               outside { false };
 
@@ -57,6 +58,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
 
 module :private;
 
+import luban.environment.links;
 import luban.home.devices;
 import luban.subos.core.path;
 import luban.subos.core.preset;
@@ -144,6 +146,9 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         if (out.root && e.kernel == Kernel::outer) has.say("user", "is `root`, which a run is on no kernel but its own", "kernel = \"linux\"");
         out.disk = has.yes("disk").value_or(false);
         if (out.disk && e.kernel == Kernel::outer) has.say("disk", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
+        out.link = has.word("link").value_or("");
+        if (!out.link.empty() && e.kernel == Kernel::outer) has.say("link", "is a network of machines, and this has the kernel outside", "kernel = \"linux\"");
+        if (!out.link.empty() && !is_name_on_a_link(out.link)) has.say("link", std::format("is `{}`, which is no name of a link", in_short(out.link, 64)), "small letters, digits, `-` and `_`");
         if (out.disk)
             for (const auto name : {"base", "files", "tools", "copies"})
                 if (has.has(name)) has.say(name, "is stated together with `disk`, on which the machine has all its own files", {});
@@ -199,6 +204,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     say("has the devices", w.devices);
     if (d.root) say("is", {"root in its machine"});
     if (d.disk) say("is in", {"the Linux on its disk, with whoever else works there"});
+    if (!d.link.empty()) say("is on a network with", {std::format("the machines on the link {}", d.link)});
     return out;
 }
 

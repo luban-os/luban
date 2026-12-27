@@ -31,6 +31,7 @@ cable() {    # <node> <net>
 node() {
     local n=$1 to=${2:-${where[$1]}} u again=${host[$1]:-}; mkdir -p "$NETS_ROOT/$n/home" "$NETS_ROOT/$n/work"
     [ "${host[$n]:-}" ] || { last=$((last + 1)); host[$n]=$last; nodes+=("$n"); }
+    echo "$n is here" > "$NETS_ROOT/$n/work/name"
     unshare --net --mount --pid --fork --mount-proc --kill-child unshare --user --map-user=1000 --map-group=1000 sleep infinity & u=$!
     for _ in $(seq 100); do pids[$n]=$(inner $u); [ "${pids[$n]}" != "$u" ] && [ "$(cat "/proc/${pids[$n]}/comm" 2> /dev/null)" = sleep ] && break; sleep 0.02; done
     if [ -f "$NETS_ROOT/hosts" ]; then nsenter -t "${pids[$n]}" -m mount --bind "$NETS_ROOT/hosts" /etc/hosts; fi
@@ -46,4 +47,6 @@ address() { echo "${net_is[${where[$1]}]}.${host[$1]}"; }
 its() { local p; for p in $(at "$1" sh -c 'ls /proc' | grep -E '^[0-9]+$'); do [ "$p" = 1 ] || echo "$p"; done; }
 sleeps() { at "$1" bash -c 'for p in /proc/[0-9]*; do p=${p#/proc/}; [ $p = 1 ] || [ $p = $$ ] || [ $p = $PPID ] || kill -STOP $p; done' 2> /dev/null; unplug "$1"; }
 wakes() { [ "${2:-}" ] && where[$1]=$2; cable "$1" "${where[$1]}"; at "$1" bash -c 'for p in /proc/[0-9]*; do kill -CONT ${p#/proc/}; done' 2> /dev/null; true; }
-named() { echo "$2 $1" >> "$NETS_ROOT/hosts"; }    # a name of the DNS, for every node that is switched on from then on
+named() { echo "203.0.113.$((last + 1)) $1" >> "$NETS_ROOT/hosts"; }    # for every node that is switched on from then on
+renumbered() { host[$1]=77; }
+there() { echo "$NETS_ROOT/$1/work"; }

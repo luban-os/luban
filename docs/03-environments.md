@@ -160,7 +160,7 @@ luban by the name of its host, and is made here where the environment names that
 not named is refused, and written down. A number is a host like any other, which `"all"` has and a list has where it is written
 there. This computer itself is reached by none but one that is named: `connect = ["127.0.0.1"]` is what listens here, which the
 machine has at `10.0.2.2`. There are no other packets: `ping` is not answered, no UDP leaves but the questions for names, and
-nothing connects to it from outside.
+nothing connects to it but the machines it is [on a link with](#machines-on-a-network-with-one-another).
 
 With `base = "box"` beside it the system `box` is the root of that machine: its programs, its users and its files, on a kernel of
 their own. What lies in memory is gone with the machine, `/tmp` and `/run` among it; the packages of the system are changed from
@@ -199,6 +199,40 @@ usual small tools, certificates and xlings, from the web. Its user has a home th
 computer that lost its power does. `rm` of the file with nobody there is all there is to beginning anew.
 
 On macOS and Windows the systems of `luban new` are in such a Linux, `linux` ([Systems](12-systems.md#where-this-system-is-no-linux)).
+
+### Machines on a network with one another
+
+`link = "home"` beneath `[has]`, or `luban run --link home`, puts a machine on the link `home`: a network with the others there, on
+any system luban makes machines on, and with no right of an administrator.
+
+```bash
+luban run --in lab --link home:server -- serve 8080     # it is called server there
+luban run --in try --link home -- curl http://server:8080
+luban link                                              # the links, who is on each, and their addresses
+luban link move 12 cafe                                 # run 12 is carried to another; or to none, as where its cable is out
+```
+
+A machine is found by its name, which is that of its environment where none is said, and by its address. Every port of it can be
+come to; one below 1024 is taken by root there, as on any Linux. A datagram gets to one on the same link or to all of them
+(`255.255.255.255`). Hosts outside are reached by what `connect` says, link or none. Inside, a machine sees the address `10.0.2.15`;
+the one others see is the link's, and moves with it.
+
+What a link is like is said in `~/.luban/links.toml`; one that is not in it is a network by itself.
+
+```toml
+[home]
+behind  = "city"       # its router is on that link: from here one gets there, and nobody comes in
+delay   = 20           # milliseconds, for whatever crosses it
+forgets = "5m"         # its router forgets a connection nothing passed on for so long
+[cafe]
+behind  = "city"
+apart   = true         # who is on it sees nobody else there, as the guests of a network
+range   = "192.168.1"  # its addresses; without it luban gives it some
+```
+
+One that is moved has another address, and what it had open says nothing any more, without a word to either end. So a program for
+several computers is tried on one: how it finds the others, what it does when one is carried elsewhere or loses its power, and what
+nobody behind a router can do. `tests/nets` of luban does that with luban itself.
 
 ## What a program needs
 

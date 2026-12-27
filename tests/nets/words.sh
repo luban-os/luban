@@ -6,7 +6,9 @@
 #   goes <name> <net>              it is carried to another network; `goes <name> nowhere`: it has none
 #   sleeps <name>, wakes <name>    its lid is shut and opened
 #   at <name> <command...>         a command there; `l <name> <words...>`: luban's
-#   address <name>                 what it is found at within its network
+#   address <name>                 what it is found at within its network; `renumbered <name>`: that is another when it is next on one
+#   there <name>                   its directory `work`, as it has it: with a file `name`, by which it is known
+#   named <host> <name>            the DNS has that name for a computer that is about to be switched on
 #
 #   is "<what>" <command...>       it holds now
 #   isnt "<what>" <command...>
