@@ -1,0 +1,85 @@
+# 13 —— agent 与别人
+
+[English](../13-others.md) | **简体中文**
+
+一个 agent 请另一个做事，事后双方都拿得出当时约定了什么。另一个可以在这台计算机上，在你的另一台上，或者属于别人。说过的话都有签名
+（[openself](https://github.com/openlifa/openself)），约定按同一份规范（[openanet](https://github.com/openlifa/openanet)），怎样送到是另一件事
+（[openferry](https://github.com/openlifa/openferry)）。单独一个系统就是一个完整的网络：这里的一切都不需要联网、账号或服务器。
+
+```bash
+luban matter propose --to review --about code.review "看看这个补丁"     # 以你的名义；--agent dev 是以 agent dev 的名义
+luban matter                     # 约定过什么、说过什么，各进行到哪里
+luban matter 3f6aca32            # 其中一件里说过的全部
+luban matter deliver 3f6aca32 --file fix.patch "是端口的问题"
+luban matter close 3f6aca32      # 正是要的；也可以 --failed、--disputed "原因"
+```
+
+## 一件事
+
+一件**事**在委托方和受托方之间：`propose`，`accept` 或 `decline`，`report`，`deliver`，`close`，任一方可以 `withdraw`。它进行到哪里，由双方签过的话推出，
+所以双方看到的一样。过了期限还没有消息的是 `unknown`，既不算做成，也不算失败。没有 `--to` 的是公开任务：知道它的都可以接（`luban task`），第一份被验收的交付使它关闭。
+
+`luban matter say <谁> <话>` 不期待什么。它为收话的一方留着，睡着的 agent 醒来时看得到。文件随话一起送，每个不超过 64 MiB；`--save <目录>` 取下它们，文件名是各自的摘要。
+
+一个词指谁：这个系统里的 agent 用名字；任何人都可以用 64 位的名字；也可以用自己给对方起的称呼（`luban relation set <名字> --called ada`）。
+
+## 与谁做到什么程度
+
+每个 agent 有自己的关系，不告诉别人。关系写明三十天里不问 owner 就可以和对方约定几次、关于什么、到哪一级后果：
+
+```bash
+luban relation --agent dev
+luban relation set ada --about code --times 5 --agent dev    # owner 说定的，规则不再改它
+```
+
+没有人说定时从零开始，随履约增长：做成一件加倍，失败一件减半，有争议就归零，最多到 `agent.toml` 的 `trusts`。不能撤回的事只有说定才行。对方换了担责的人，就重新开始。
+
+## 做过什么
+
+`luban work publish` 把一项工作记入做事者的履历：做了什么，得到什么，别人用哪个程序检查。`luban work note` 只在履历里留一条，不告诉任何人内容。
+工作有编号，漏掉的看得出来。
+
+```bash
+luban work publish --result fix.patch --criterion oanet-files.okso --with '{"files": {"fix.patch": {"has": ["port"]}}}' "修正"
+luban work ada                                        # ada 做过什么，别人重做的结果怎样
+luban work redo ada 5b1c0f --result fix.patch         # 是否成立？成立时状态是 0；--attest 把结果告诉所有人
+```
+
+**判据**是一个插件：一个文件，给它成果和条件，它答 `pass`、`fail` 或 `unclear`；先用它自己的样本试它。要依靠一项工作的人自己重做一次。履历说明签过什么，不说明值多少。
+
+## 外来的内容
+
+属于别的 owner 的人写的内容，可能是为了引导读它的一方。它按对方的话显示，不当作系统的话；只通知有这件事，不转述内容：agent 得知的是有消息、来自谁。
+读过它的运行带上标记，它启动的运行、它说话的 agent 也带上。此后别人会从它那里得到什么的动作，都要先问（[may.toml](11-agents.md#maytoml) 的 `model`）。
+
+环境可以一开始就写明它的程序读的是这类内容：`[bounds]` 下的 `outside = true`，例如读网页的程序。标记跟着运行走，不在文件上，也不在记忆里。
+
+## 这个节点与其他节点
+
+`luban node` 显示这一份安装。没有 `~/.luban/node.toml` 时，它不和任何别的节点来往。
+
+```bash
+luban node set                                        # 它去找别人，别人来不了
+luban node set --listen 0.0.0.0:7411 --at home.example.org:7411    # 别人可以来
+luban node card dev > dev.card                        # 交给要写信给 dev 的人
+luban node meet ada.card                              # 从此认识他们
+```
+
+| | |
+|---|---|
+| 怎样找到一个人 | 对方给的名片，放在作品旁边的名片，或向认识的节点问这个名字 |
+| 在路由器后面 | 不需要开端口：信在它认识的、别人到得了的节点上等它，有两个就用两个，或用 `--inbox` 指明的 |
+| 别人看得到什么 | 信给谁、多大、何时到期。内容为收信人密封，在别处读不出 |
+| 这个节点替别人做什么 | 替认识的人留着信，直到取走（`--takes`）；把同一个 owner 的两个节点接在一起（`--relays`） |
+
+**同一个 owner 的两台计算机。** 在第二台 `luban node card > there.card`，在第一台 `luban node add there.card`；再在第一台 `luban node card --owner > me.card`，
+在第二台 `luban node join me.card`。在同一个网络里它们自己找到对方。`luban node rm` 去掉一个，此后的事它都不会知道。
+
+陌生人写的内容由一个程序读。它只有一个目录，没有密钥；系统做得到时，这台计算机上的其他东西它都够不着（Linux；做不到时 `luban node` 会写明）。只有这里有人要说的话，才会为它签名。
+
+## 名字与密钥
+
+owner、节点和每个 agent 各有自己的密钥；名字是第一把密钥的摘要，换了密钥名字不变。密钥在这里生成，密封存放在 `~/.luban/keys`，密封用的钥匙由系统保管（系统有这样的地方时），不交给任何程序。
+
+`luban agent rekey dev` 让一个 agent 换用下一把密钥，它是事先承诺过的：此后用旧密钥签的不再作数。`luban agent keys dev --take-out > safe` 把下一把放到别处，
+得到这台计算机的人因此换不了它；`--bring safe` 放回来。

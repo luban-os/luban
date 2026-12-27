@@ -6,7 +6,7 @@ is asked of the owner or is refused is a function of the rules, the grants, who 
 | In `src/` | What it holds |
 |---|---|
 | `verbs.cppm` | every verb once: its name, what it does to the world, whether it is the owner's alone; the help, the bus and the ruling read it here |
-| `may.cppm` | `read_may` for a person's file, and `rule`: what is ruled of an act, by the rules of openas |
+| `may.cppm` | `read_may` for a person's file, and `rule`: what is ruled of an act, by the rules of openas, and by the model of one that has read what others wrote |
 
 - It keeps nothing: the questions that wait and the grants given are the service `runs`'.
 - What a program can reach is settled by its environment; no rule here widens that.

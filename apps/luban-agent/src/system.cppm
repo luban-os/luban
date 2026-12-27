@@ -63,6 +63,7 @@ agents::Asker asker_in(const agents::Json& with);
 module :private;
 
 import luban.ipc.client;
+import luban.environment.catalog;
 import luban.environment.choice;
 import luban.environment.request;
 import luban.run.events;
@@ -265,11 +266,16 @@ agents::Result<int> Agents_system::try_apart(const std::filesystem::path& progra
 
 std::map<std::string, agents::Manner> Agents_system::manners() {
     std::map<std::string, agents::Manner> out;
+    for (const auto& name : known_programs())
+        if (const auto known = known_of(name); known && !known->again.empty()) out[name].again = known->again;
     std::error_code none;
     for (const auto& one : std::filesystem::directory_iterator{home_.programs(), none}) {
         const auto text = one.path().extension() == ".toml" ? read_file(one.path()) : std::expected<std::optional<std::string>, std::string>{std::nullopt};
-        if (const auto asked = text && *text ? read_asked(**text) : std::expected<Asked, Problems>{Asked{}}; asked)
-            out[one.path().stem().string()] = {.told = asked->told, .again = asked->again, .sessions = asked->sessions.value_or("")};
+        if (const auto asked = text && *text ? read_asked(**text) : std::expected<Asked, Problems>{Asked{}}; asked) {
+            auto& is = out[one.path().stem().string()];
+            is.told = asked->told, is.sessions = asked->sessions.value_or("");
+            if (!asked->again.empty()) is.again = asked->again;
+        }
     }
     return out;
 }

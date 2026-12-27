@@ -15,6 +15,10 @@ What there is on each system, what has to be there, and what to do when somethin
 | sound for a run | yes | yes | yes |
 | windows, a screen and gamepads for a run | with glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39) | yes | yes |
 | windows nobody sees (`windows = "virtual"`) | yes | yes | yes |
+| a run that sleeps, wakes and is renewed | yes | yes | yes |
+| agreements with others, here and on other computers | yes | yes | yes |
+| what reads the letters of strangers finds nothing else of yours | yes | not yet: `luban node` says so | not yet, as on macOS |
+| plugins | any | those that came with luban | as on macOS |
 | systems (`luban new`) | yes | in a Linux of their own, where a kernel of its own can be had | the same as on macOS |
 
 Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Windows. The same programs run on each of them.

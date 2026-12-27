@@ -4,6 +4,19 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## Next
 
+- **An agent sleeps when it has nothing in hand**, and is there again as the same one when it is spoken to or when something happens
+  that it is woken by: `wake`, `limit` and `idle` in `agent.toml`, or `--wake`, `--limit`, `--idle`. `luban sleep`, `wake` and `renew`
+  do it by hand for a run that goes on by itself; `renew` goes on with a newer program, and nothing it has in hand is lost.
+- **Agents agree with others** ([docs/13-others.md](docs/13-others.md)): `luban matter` asks somebody to do something, takes it on, gives
+  what came of it and says how it went; `luban task` has open tasks, `luban work` a record others can check, `luban relation` how far an
+  agent goes with somebody unasked. Two agents of one system do it without any connection.
+- **`luban node`**: this installation among others. Two that know each other's card need no server, though nobody can come to one of
+  them; what goes between them is sealed for whoever it is to.
+- **What came from outside is told as that**, and whoever read it asks for what others would have of it: `model` in `may.toml` is `open`,
+  `guarded` (without a word) or `strict`, and `[models]` narrower for one agent. `outside = true` in an environment says it from the start.
+- The owner, the node and each agent sign by keys of their own: `luban agent keys` and `rekey`.
+- A JSON or TOML file and a list of packages that both sides changed are joined by what they say when a run is taken.
+- `luban ps` answers in the time of a glance with thousands of runs.
 - **A system is an environment**: `luban enter box`, `luban run box -- make` and `luban run --in box` are runs, with all that a
   run has (`luban ps`, `luban stop`, limits, `--detach`, `--branch`), and start in the project they are asked for in. They start in
   about 0.2 s. `--temp` lets what is written go; a run that has the environment of the one it is asked in has no `--temp`. One's own environment is laid over a system by `base = "box"`.

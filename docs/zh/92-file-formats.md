@@ -9,16 +9,19 @@ qcow2、PNG。
 
 | 文件 | 是什么 | 外壳 | 说明在 |
 |---|---|---|---|
-| `.oke`、`.okso` | ok 镜像：一个程序或程序的库，用于同一种处理器的每个系统 | ELF | [openkal](https://github.com/openkal-org/openkal) 第 12 章；[openkal-image](https://github.com/openkal-org/openkal-image/blob/main/docs/abi.md) |
+| `.oke`、`.okso` | ok 镜像：一个程序，或程序的库、插件，用于同一种处理器的每个系统 | ELF | [openkal](https://github.com/openkal-org/openkal) 第 12 章；[openkal-image](https://github.com/openkal-org/openkal-image/blob/main/docs/abi.md) |
 | `.okb` | 一个程序用于几种处理器的镜像 | ZIP | [openkal-image](https://github.com/openkal-org/openkal-image/blob/main/docs/okb.md) |
 | `.okrun` | 一个程序名启动哪个镜像、带什么启动 | 文本，一行一件事 | [openkal-image](https://github.com/openkal-org/openkal-image/blob/main/docs/names.md) |
 | `.luban` | 一个系统，另一个 luban 由它重新建立 | tar | [05](05-images.md#给另一个-luban)，`modules/image/src/portable.cppm` |
 | `.qcow2` | 机器的磁盘：qcow2 的一部分，加上一个身份 | qcow2 | [ohal](https://github.com/luban-os/ohal/blob/main/docs/disk-format.md) |
 | `versions/` | 目录的各个版本：一个目录，其中有打包的文件 | 文件 | [xfs](https://github.com/luban-os/xfs/blob/main/docs/store.md) |
-| `environments/`、`programs/`、`runners/` | 人写的定义 | TOML | [03](03-environments.md) |
+| 名片、约定、工作 | 陈述，各由说话的一方签名 | 一行 JSON 和一行证明 | [openself](https://github.com/openlifa/openself/blob/main/SPEC.md) 第 4 章；[openanet](https://github.com/openlifa/openanet/blob/main/SPEC.md) |
+| `environments/`、`programs/`、`runners/`、`may.toml`、`node.toml` | 人写的定义 | TOML | [03](03-environments.md)、[11](11-agents.md#maytoml)、[13](13-others.md#这个节点与其他节点) |
+| `keys/` | owner、节点和 agent 的密钥，密封存放；旁边是说明先后次序的那一行 | 文本 | `luban.service.runs.keys` |
+| `node/` | 约定过和做过的事、随它们的文件、认识的人、在路上的信 | openself 的文本、文件 | `luban.oanet.keeper`、`luban.oferry.ferry` |
 | `runs/<n>/run.json`、`ending.json`、`journal.ndjson` | 一次运行是什么、怎样结束，以及做过什么 | JSON | `luban.run.record`、`luban.journal` |
 
-从一台计算机带到另一台的只有前四种和磁盘。其余是 luban 自己的，在 `~/.luban` 里。
+从一台计算机带到另一台的只有前四种、磁盘和签过名的陈述。其余是 luban 自己的，在 `~/.luban` 里。
 
 ## 对所有格式都成立
 

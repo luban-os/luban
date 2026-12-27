@@ -27,8 +27,9 @@ base      = "host"                             # `none`: without the directories
 proxy     = "http://127.0.0.1:8080"            # the only way to those hosts
 
 [bounds]
-memory = "8G"
-time   = "2h"
+memory  = "8G"
+time    = "2h"
+outside = true                                # its programs read what others wrote: more is asked for (11, may.toml)
 ```
 
 `hide` and `read_only` name parts of the project: a name of one part wherever it stands (`keys`, `*.pem`), one of several

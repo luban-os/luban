@@ -27,13 +27,14 @@
 ```
  apps/        luban             luban-init          luban-service <名字>       luban-agent
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
-              运行的守护者       启动各个服务         network、windows
+              运行的守护者       启动各个服务         network、windows、
+                                                      nodes、plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision           做事
               secrets  ipc
               environment  authority  run  runner  home                         数据和规则
  ─────────────────────────────────────────────────────────────────────────────────────────────
- 接入         subos        xfs         mvm 加 ohal 的设备            agentsys       osal
+ 接入         subos    xfs    mvm 加 ohal 的设备    agentsys    osal    oself、oanet、oferry
  ─────────────────────────────────────────────────────────────────────────────────────────────
  之下         openkal：程序向内核要求什么               Linux、macOS、Windows
 ```
@@ -64,6 +65,8 @@
 | [xfs](https://github.com/luban-os/xfs) | 一个目录的各个版本 | `provision`，以及服务 `versions` |
 | [mvm](https://github.com/luban-os/mvm)，设备来自 [ohal](https://github.com/luban-os/ohal) | 给内核用的机器 | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | 一个系统里的 agent | `luban-agent` |
+| [oself](https://github.com/luban-os/oself) | 谁在说话：名字、密钥、签过名的陈述 | 与 openas 一样，是共同的用语 |
+| [oanet](https://github.com/luban-os/oanet)、[oferry](https://github.com/luban-os/oferry) | 约定过什么、做过什么；信怎样送到一个名字 | 服务 `nodes` |
 | [osal](https://github.com/luban-os/osal) | 内存里的窗口 | 服务 `windows`；在桌面上由它的程序 `osal` 给出窗口，它与设备的提供者一样 |
 | [ohal](https://github.com/luban-os/ohal) 的 `disk` | 磁盘怎样放在文件里 | `image` |
 
@@ -81,6 +84,8 @@
 | `versions` | `versions/` | 目录的历史（xfs）：分支、改动、合入 | 最后一个问题之后 30 秒 |
 | `network` | `network/` | 到环境所写主机的连接 | 用到时 |
 | `windows` | `windows/` | 在内存里有窗口的那些运行的窗口，以及为程序选择的文件（[93](93-desktop-pick.md)） | 有程序用到时 |
+| `nodes` | `nodes/` | 这个节点与别的节点：agent 的约定（oanet），去往别的节点的信和通路（oferry） | 与别人来往时一直在；否则最后一个问题之后 5 秒 |
+| `plugins` | `plugins/` | 判据的结论 | 最后一个问题之后 30 秒 |
 | `agents` | `agents/` | agent 是谁、它们的自我、告诉它们什么、它们的 owner 应该知道什么 | 有常驻的 agent 时；否则最后一个问题之后 5 秒 |
 
 `luban-init` 启动它们，重启失败的，并持有它们的输入：输入关闭时服务就结束，所以没有服务比它活得久。总线连续 15 秒不回答时会被结束，由新的总线接替。任何一个服务都可以在任何时刻结束：
@@ -116,6 +121,29 @@
 时间的函数，结果是做、要问、拒绝，或者不存在。`luban.service.runs.authority` 保管问题和答复，答复就是 openas 写法的授权。
 关于 agent 的问题也到运行管理那里，它知道是谁在问，再转过去。
 
+### 由什么承载一次运行
+
+记录就是运行；某一刻承载它的是守护者和它的程序（`luban.service.runs.carriers`）。每个载体有一个任期，比上一个大一；任期更早的说什么都不接受，所以不会有两个同时行动。
+休眠时，程序存下自己持有的内容，或已知它能自己接着做；确认它的单元已空，状态才是 `asleep`。更换时，下一个载体在存下内容的一份拷贝上启动，说"好了"，然后第一个结束，再让下一个开始：
+在那之前任何一步失败，第一个继续运行。总线上的名字带有任期，句柄和权限重新给，不保存内存。运行休眠时管理者可以离开，叫醒运行的一方会请它回来。
+
+### 谁在说话，谁可以请人签名
+
+owner、节点和 agent 的密钥归运行管理（`luban.service.runs.keys`），不交给任何人。三个程序分开（`luban.service.runs.subjects`）：
+
+| | 有什么 | 可以 |
+|---|---|---|
+| 陌生人写的内容由它读 | `nodes`：一个目录，和总线上一扇只有所需名字的门 | 请求证明一条通路、制作名片、打开一封信；请求为已经预告过的话签名 |
+| agent 想说的话由它判断 | `agents`：知道是谁在要求 | 预告某个主体即将说某一种话，十五秒内有效 |
+| 由它签名 | `runs` | |
+
+读信的地方出了错，也不会让谁得到密钥或文件，不会让谁多说一句这里没有人要说的话。
+
+### 只算一件事的零件
+
+插件（`openkal.plugin`）是提供一个接口的镜像，除了交给它的东西什么也没有：待合并的两个版本（`luban.xfs.merging`），待判断的成果（`openlifa.openanet.criterion`）。
+`luban.service.plugins` 在单独的程序里打开每个插件，限制在它自己的目录、256 MiB 和 20 秒之内；系统做不到这种限制时，随 luban 带来的照样运行，别的不运行。插件失败就当它不在：文件按行合并，结论是 `unclear`。
+
 ### 任何系统的程序
 
 格式说明一个文件是写给谁的（`linux-x86_64`、`windows-x86_64`、`ok`）。运行器启动某些格式，它自己也属于一种格式；所以从一个文件到
@@ -131,6 +159,10 @@
 
 | 决定 | 因为 | 而不是 |
 |---|---|---|
+| 运行和承载它的东西是两回事 | 几千个在等待的 agent 不需要程序；换掉程序不结束任何事 | 进程就是 agent |
+| 程序自己存下持有的内容，并写明格式 | 新版本的程序、另一个内核都能接着做，也不会带出内存里的密钥 | 保存进程的内存 |
+| 别人写的内容使读它的运行带上标记 | 一段文字会不会引导模型，从文字看不出来；之后做什么可以管住 | 过滤坏词 |
+| 网络没有中心 | 一个节点就是网络，每个节点知道自己和谁共事过 | 别人那里的索引或账号 |
 | 运行的守护者就是人输入的那个 `luban` | 程序直接使用人的终端和流，状态码直接返回，中间没有别的东西 | 由一个服务启动一切 |
 | 服务有人要时才来，随时可以结束 | 空闲的系统上没有 luban 的程序在跑；服务失败不丢东西 | 一个永远在的程序 |
 | 改动靠前后比较得出 | 任何程序都能像在普通目录里那样在分支上工作，不需要库，也不需要钩子 | 截获每次写入 |

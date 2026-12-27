@@ -26,8 +26,9 @@ base      = "host"                             # `none`：没有本机系统的�
 proxy     = "http://127.0.0.1:8080"            # 通向那些主机的唯一途径
 
 [bounds]
-memory = "8G"
-time   = "2h"
+memory  = "8G"
+time    = "2h"
+outside = true                                # 它的程序读的是别人写的内容：更多的事要先问（11，may.toml）
 ```
 
 `hide` 和 `read_only` 写的是项目里的名字：只有一段的（`keys`、`*.pem`）不论在哪一层都算，有几段的（`docs/api`）从项目顶层算起；一段里

@@ -20,6 +20,7 @@ for somebody, and there is one place that knows all runs and decides who may wha
 |---|---|
 | run | a program, the environment it is in and whoever asked; with a number, a state and an end. A run asked for in a run is beneath it |
 | environment | data: what is there, how strong the boundary is, what becomes of changes ([opensubos](https://github.com/openlifa/opensubos)) |
+| carrier | what a run has at a moment to go on: a supervisor with its program. It comes and goes, counted by the run's *term*; a run without one is asleep |
 | branch | the project's files as the run has them; what changed waits until it is taken or dropped |
 | actor | who asks: a person, an agent, a program, and for whom ([openas](https://github.com/openlifa/openas)) |
 | owner, admin | who has the last word; who looks after the system from day to day |
@@ -30,13 +31,14 @@ for somebody, and there is one place that knows all runs and decides who may wha
 ```
  apps/        luban             luban-init          luban-service <name>        luban-agent
               command, and      first program;      bus, runs, versions,        the service agents
-              supervisor        starts services     network, windows
+              supervisor        starts services     network, windows,
+                                                    nodes, plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision              do something
               secrets  ipc
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
- joined       subos        xfs         mvm with ohal's devices       agentsys       osal
+ joined       subos    xfs    mvm with ohal's devices    agentsys    osal    oself, oanet, oferry
  ─────────────────────────────────────────────────────────────────────────────────────────────
  below        openkal: what a program asks of a kernel          Linux, macOS, Windows
 ```
@@ -68,6 +70,8 @@ in one place, which `tools/allowed.txt` names and the lint holds to:
 | [xfs](https://github.com/luban-os/xfs) | the versions of a directory | `provision`, and the service `versions` |
 | [mvm](https://github.com/luban-os/mvm), with [ohal](https://github.com/luban-os/ohal)'s devices | a machine for a kernel | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | the agents of a system | `luban-agent` |
+| [oself](https://github.com/luban-os/oself) | who says something: names, keys, statements that are signed | the words of all, as openas |
+| [oanet](https://github.com/luban-os/oanet), [oferry](https://github.com/luban-os/oferry) | what was agreed on and done; how a letter gets to a name | the service `nodes` |
 | [osal](https://github.com/luban-os/osal) | windows, in memory | the service `windows`; on a desktop its program `osal` gives them, a provider like those of devices |
 | [ohal](https://github.com/luban-os/ohal)'s `disk` | how a disk lies in a file | `image` |
 
@@ -87,6 +91,8 @@ two alone.
 | `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 30 s after the last question |
 | `network` | `network/` | connections to the hosts an environment names | while they are used |
 | `windows` | `windows/` | the windows of runs that have them in memory, and files that are chosen for programs ([93](93-desktop-pick.md)) | while a program has one |
+| `nodes` | `nodes/` | this node among others: what agents agreed on (oanet), letters and paths to other nodes (oferry) | while it has to do with others, else 5 s after the last question |
+| `plugins` | `plugins/` | what a criterion finds | 30 s after the last question |
 | `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
 `luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it. A
@@ -128,6 +134,35 @@ Every question is a verb (`luban.authority.verbs`, which the help and the bus ha
 refused, or not there. `luban.service.runs.authority` keeps the questions and the answers, which are grants as openas writes
 them. A question about agents comes to the manager as well, which knows who asks, and hands it on.
 
+### What carries a run
+
+The record is the run; a supervisor with its program is what carries it at a moment (`luban.service.runs.carriers`). Each carrier has a
+term, one more than the last, and what is said by one of an earlier term is refused, so no two act. To sleep, a program saves what it
+holds or is known to go on by itself; its unit is seen to be empty, and then the state is `asleep`. To renew, the next carrier is
+started beside the first on a copy of what was saved, says that it is ready, the first ends, and the next is told to begin: whatever
+fails before that leaves the first one running. Names on the bus carry the term, handles and rights are given anew, and no memory is
+kept. The manager may go while runs sleep; what wakes one asks for it.
+
+### Who says something, and who may have it said
+
+The keys of the owner, the node and the agents are the manager's (`luban.service.runs.keys`), and leave it for nobody. Three programs
+are kept apart (`luban.service.runs.subjects`):
+
+| | Has | May |
+|---|---|---|
+| what strangers write is read by | `nodes`, in one directory, with a door on the bus that has the names it needs and no others | have a path proved, a card made and a letter opened; have a statement signed that was announced |
+| what an agent wants to say is judged by | `agents`, with who asks | announce that a subject is about to say something of a kind, for fifteen seconds |
+| what is signed is signed by | `runs` | |
+
+A mistake in how a letter is read gives nobody a key or a file, and lets nobody say more than somebody here was about to.
+
+### A part that works something out
+
+A plugin (`openkal.plugin`) is an image that provides an interface and has nothing but what it is handed: two versions of a file to be
+joined (`luban.xfs.merging`), a result to be judged (`openlifa.openanet.criterion`). `luban.service.plugins` opens each in a program of its
+own that is held to its directory, to 256 MiB and to 20 s; where the system can hold no program so, one that came with luban runs all
+the same, and no other does. One that fails is as one that is not there: files are joined by their lines, and a finding is `unclear`.
+
 ### A program of any system
 
 A format is what a file is written for (`linux-x86_64`, `windows-x86_64`, `ok`). A runner starts formats and is itself of one,
@@ -145,6 +180,10 @@ make, enter and upgrade a system.
 
 | Decision | Because | Instead of |
 |---|---|---|
+| a run and what carries it are two things | thousands of agents that wait need no program, and a program that is replaced ends nothing | a process that is the agent |
+| a program saves what it holds, in a format it names | that goes on with a newer program, on another kernel, and shows no secret of a memory | a picture of the process |
+| what others wrote marks the run that read it | whether a text leads a model cannot be told from the text; what is done afterwards can be held | a filter for bad words |
+| nobody is the network's middle | one node is a network, and each knows whom it worked with | an index or an account at somebody's |
 | the supervisor of a run is the `luban` that was typed | the program has the person's terminal and streams, and its status comes back, with nothing in between | a service that starts everything |
 | services come when they are asked for and may end at any point | a system at rest runs nothing of luban's, and a service that fails loses nothing | one program that is always there |
 | changes are compared before and after | every program works on the branch as on any directory, with no library and no hook | catching each write |

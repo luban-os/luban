@@ -23,10 +23,7 @@ for program in ${programs//,/ }; do
   esac
   rev=$(sed -n "s/^$pinned *=.*rev *= *\"\\([0-9a-f]*\\)\".*/\\1/p" "$root/mcpp.toml")
   [ -n "$rev" ] || { echo "::error::$root/mcpp.toml names no rev of $program"; exit 1; }
-  if [ ! -d "$work/$of" ]; then
-    git clone -q "https://github.com/luban-os/$of.git" "$work/$of"
-    git -C "$work/$of" checkout -q "$rev"
-  fi
+  [ -d "$work/$of" ] || bash "$root/tools/ci/clone.sh" "$of" "$rev" "$work/$of"
   for arch in "$@"; do
     (cd "$work/$of/apps/$program" && mcpp build --target "$arch-openkal" --profile dist)
     image=$(find "$work/$of" -type f -name "$program.oke" -path "*/$arch-openkal/*/bin/*" -print -quit)

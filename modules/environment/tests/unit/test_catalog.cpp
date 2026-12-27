@@ -37,6 +37,8 @@ UTest Known__AProgramThatIsKnownNeedsWhatThereIs{"Known.AProgramThatIsKnownNeeds
         for (const auto& h : asked->needs.hosts) expect(h.contains('.') || known().hosts.contains(h)) << name << h;
         expect(!asked->needs.every_host) << name;
     }
+    // The words by which one goes on with its last session, so that an agent of it can sleep.
+    for (const auto* name : {"omp", "codex", "gemini", "claude"}) expect(!known_of(name)->again.empty()) << name;
     expect(!known_of("ls") && !known_of(""));
 }};
 
