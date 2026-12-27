@@ -48,6 +48,7 @@ struct Home {
     // The keys of this system's subjects (luban.service.runs.keys), and all that is known of others: what was agreed on with them, letters, cards.
     std::filesystem::path keys() const { return root / "keys"; }
     std::filesystem::path node() const { return root / "node"; }
+    std::filesystem::path node_settings() const { return root / "node.toml"; }    // what a person says of this node and the others
     std::filesystem::path runners() const { return root / "runners"; }
     // What luban knows of the systems of this person's beside their files: what was agreed to, which edition each generation was made from.
     std::filesystem::path systems() const { return root / "systems"; }
@@ -58,7 +59,7 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 23> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "log", "may.toml", "memory.json", "node", "notices.json",
+inline constexpr std::array<std::string_view, 24> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
                                                           "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "systems", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one

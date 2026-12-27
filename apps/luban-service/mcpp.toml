@@ -32,6 +32,9 @@ luban.sha.workspace          = true
 luban.subos-core.workspace   = true
 luban.oself.workspace        = true
 luban.xfs.workspace          = true
+luban.oferry.workspace       = true
+luban.oanet.workspace        = true
+marzer.tomlplusplus.workspace = true
 osal.headless.workspace      = true
 osal.server.workspace        = true
 

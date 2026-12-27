@@ -119,6 +119,7 @@ struct Record {
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
     std::map<std::string, std::string> elsewhere;
     bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
+    bool                     outside { false };  // it has what came from outside of this system, which may lead it: more is asked for (may.toml)
     Outcome                  outcome { Outcome::undecided };
     std::optional<Undo>      undo;                  // of what was taken into a person's directory
     bool                     going { false };       // they were decided about, and are still to go
@@ -544,6 +545,7 @@ Json to_json(const Record& r) {
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
+    if (r.outside) out["outside"] = true;
     if (r.term > 1) out["term"] = r.term;
     if (r.next) out["next"] = r.next;
     if (!r.again.empty()) out["again"] = r.again;
@@ -626,6 +628,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);
+    r.take("outside", out.outside);
     r.take("term", out.term);
     r.take("next", out.next);
     r.take("again", out.again);

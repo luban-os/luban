@@ -47,19 +47,18 @@ namespace fs = std::filesystem;
 
 bool Desk::sees(From from, std::string_view place) {
     const auto rest = [&](std::string_view of) { return place.starts_with(of) && place.size() > of.size() ? std::optional{place.substr(of.size() + 1)} : std::nullopt; };
-    const auto who  = asker(board_, from);
     if (const auto text = rest(at::runs)) {
         RunId id = 0;
         std::from_chars(text->data(), text->data() + text->size(), id);
         if (id != 0 && is_own(board_, id, from)) return true;
     }
-    const auto passes = passed(board_, from);
+    const auto by = whoever(board_, from);
     if (const auto text = rest(at::questions)) {
         std::uint32_t id = 0;
         std::from_chars(text->data(), text->data() + text->size(), id);
-        return id != 0 && authority_.one(id, who, passes).has_value();
+        return id != 0 && authority_.one(id, by).has_value();
     }
-    return authority_.sees(place, who, passes);
+    return authority_.sees(place, by);
 }
 
 Snapshot Desk::snapshot() {
@@ -71,7 +70,7 @@ Snapshot Desk::snapshot() {
             else if (r.waits()) ++out.undecided;
         }
     }
-    if (const auto asked = authority_.list({openas::Kind::person, {}, {}}, {}))
+    if (const auto asked = authority_.list({.who = {openas::Kind::person, {}, {}}}))
         for (const auto& q : (*asked)["questions"])
             if (q["state"] == "waits") ++out.questions;
     std::error_code ec;
@@ -86,15 +85,15 @@ Snapshot Desk::snapshot() {
 }
 
 Answer Desk::me(From from) {
-    const auto who    = asker(board_, from);
-    const auto passes = passed(board_, from);
+    const auto  by  = whoever(board_, from);
+    const auto& who = by.who;
     Json out {{"who", openas::format(who)}, {"kind", openas::name(who.kind)}, {"name", who.name}, {"for", who.via}};
-    auto rights = authority_.list(who, passes);
+    auto rights = authority_.list(by);
     if (!rights) return rights;
     out["may"] = std::move(*rights);
     const auto may = read_may(board_.home);
     const bool owner = may && is_owner(*may, who);
-    const bool all   = owner || authority_.sees(at::runs, who, passes);
+    const bool all   = owner || authority_.sees(at::runs, by);
     out["owner"]     = owner;
     if (from) {
         const std::scoped_lock held{board_.lock};

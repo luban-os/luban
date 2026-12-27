@@ -49,6 +49,9 @@ depend luban.xfs
 in apps/luban-service
 import luban.xfs*
 depend luban.xfs
+import openself
+import openanet*
+import openferry
 import luban.oanet*
 depend luban.oanet
 import luban.oferry*

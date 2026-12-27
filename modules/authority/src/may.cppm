@@ -24,15 +24,29 @@ struct Admin {
     std::vector<std::string> never;                               // not let at all; both name verbs, or `<word>.*`
 };
 
+// What a program may still do of itself once it has read what somebody outside wrote, who may have written it to lead it. The
+// later one is the narrower.
+enum class Model : std::uint8_t {
+    open,       // as before; that it read such a thing is written down
+    guarded,    // what goes to others or cannot be had back is asked for, but where a grant names it
+    strict      // that is asked for wherever it is done, whatever was granted beforehand
+};
+inline constexpr std::string_view kModels[] = {"open", "guarded", "strict"};
+
 // `may.toml` of luban's directory, which a person writes and luban does not: `owner`, whose system this is (`person`,
 // or an agent that has a name); `cap`, the highest effect anybody but a person who is the owner may have, or `none`;
-// `[admin]`; `grants`, each as openas writes one.
+// `[admin]`; `grants`, each as openas writes one; `model`, and `[models]` for agents that are to have a narrower one.
 struct May {
     openas::Actor              owner {openas::Kind::person, {}, {}};
     openas::Cap                cap;
     Admin                      admin;
     std::vector<openas::Grant> grants;
     bool                       strict { false };    // a cap or a grant is stated: what a run does to its own is judged too
+    Model                      model { Model::guarded };
+    std::map<std::string, Model, std::less<>> models;    // of agents, by their names
+
+    // The narrowest of all of whom somebody acts for.
+    Model model_of(const openas::Actor& who) const;
 };
 std::expected<May, Problems> read_may(const Home& home);
 std::expected<May, Problems> read_may(std::string_view toml);
@@ -58,6 +72,8 @@ struct Act {
     std::string place;            // what it is done to: `runs/12`, `github.com`; empty: nothing but the run itself
     bool        own { true };     // it is the asker's own: its run, one it asked for
     bool        known { false };  // it is not, and whoever asks knows of it: what they would have made
+    bool        within { false };     // it is within what is allowed to whoever it is with, which is a grant as well
+    bool        outside { false };    // whoever asks has read what came from outside of this system
 };
 
 enum class Says : std::uint8_t {
@@ -80,7 +96,8 @@ bool is_owner(const May& may, const openas::Actor& who);
 // The name of the agent somebody is; empty where they are none, or have none.
 std::string name_of_agent(const openas::Actor& who);
 // Whether `answering` may answer what `asking` asks: the owner, or whoever the owner let answer for it, as far as that
-// one may itself; the admin unless [admin] says otherwise. With which of `given` let it.
+// one may itself; the admin unless [admin] says otherwise. With which of `given` let it. `Act::outside` is of whoever asked:
+// nobody else answers while what they read may lead them, which is for whoever calls this to see to.
 std::optional<std::vector<std::size_t>> answers(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& asking, const openas::Actor& answering, std::chrono::sys_seconds now);
 // What an answer lets: that, by that one, there.
 openas::Grant grant_of(const Act& act, const openas::Actor& who);
@@ -128,33 +145,43 @@ bool for_questions_of(const openas::Grant& g, const openas::Actor& asking) {
     return g.answers && (*g.answers == "*" || *g.answers == openas::short_form(asking) || std::ranges::contains(asking.via, *g.answers));
 }
 
+// Whether what somebody asks is to be seen by another first, since what they read may lead them. A person decides for
+// themselves, and to stop something is let to all.
+bool in_doubt(const May& may, const Act& act, const openas::Actor& who) {
+    if (!act.outside || act.verb.stops || (who.kind == openas::Kind::person && who.via.empty())) return false;
+    if (!openas::asks_first(act.verb.effect) && !act.verb.leaves) return false;
+    const auto model = may.model_of(who);
+    return model == Model::strict || (model == Model::guarded && !act.within && (!act.own || act.verb.leaves));
+}
+
 class Judging {
 public:
-    Judging(const May& may, std::span<const Given> given, const Act& act, sys_seconds now) : may_(may), given_(given), act_(act), now_(now) {}
+    Judging(const May& may, std::span<const Given> given, const Act& act, sys_seconds now, std::optional<Model> doubt = {}) : may_(may), given_(given), act_(act), now_(now), doubt_(doubt) {}
 
-    // Whether it may, and by which grant.
-    std::optional<Ruling> lets(const openas::Actor& who, bool look = false) const {
-        if (is_owner(may_, who)) return Ruling{Says::yes, {}, {}};
+    // Whether it may, and by which grant. `first`: it is the one that asks, and none above it.
+    std::optional<Ruling> lets(const openas::Actor& who, bool look = false, bool first = true) const {
+        const bool doubted = doubt_ && first;
+        if (!doubted && is_owner(may_, who)) return Ruling{Says::yes, {}, {}};
         // Its grant, with what those above it are let the same by.
         const auto with = [&](std::size_t one, std::optional<Ruling> above) {
             if (above) above->by.insert(above->by.begin(), one);
             return above;
         };
-        const auto by = [&](auto&& holds) { return std::ranges::find_if(given_, [&](const Given& g) { return usable(g, look) && holds(g); }); };
+        const auto by = [&](auto&& holds) { return std::ranges::find_if(given_, [&](const Given& g) { return usable(g, look) && (!doubted || in_spite(g)) && holds(g); }); };
         // The owner's word about exactly this one, whoever is above it.
         if (const auto g = by([&](const Given& g) { return g.by != Given::By::passed && !g.grant.actor.via.empty() && g.grant.actor == who; }); g != given_.end())
             return Ruling{Says::yes, {index(g)}, {}};
         // What it was given by its name, or by the one that started it: as far as that one may.
         const auto its = by([&](const Given& g) { return names(g.grant, who) || (g.by == Given::By::passed && g.grant.actor == who); });
         if (its != given_.end())
-            if (auto let = with(index(its), who.via.empty() ? Ruling{Says::yes, {}, {}} : lets(above(who), look))) return let;
+            if (auto let = with(index(its), who.via.empty() ? Ruling{Says::yes, {}, {}} : lets(above(who), look, false))) return let;
         // What is its own it may as the one above it may; what is not goes to nobody that was not named.
         if (act_.own && !look)
             for (auto up = who; !up.via.empty();) {
                 up = above(up);
                 const auto from_above = by([&](const Given& g) { return names(g.grant, up) || g.grant.actor == up; });
                 if (from_above != given_.end())
-                    if (auto let = up.via.empty() ? Ruling{Says::yes, {index(from_above)}, {}} : lets(up)) return let;
+                    if (auto let = up.via.empty() ? Ruling{Says::yes, {index(from_above)}, {}} : lets(up, false, false)) return let;
             }
         return std::nullopt;
     }
@@ -186,15 +213,26 @@ private:
         if (!(act_.own && g.by == Given::By::built_in) && !there(g)) return false;
         return look || (act_.verb.effect <= g.grant.effect && g.grant.covers(act_.verb.name));
     }
+    // Whether a grant lets it to one that read what came from outside: it names this; or it is an answer to the very question.
+    bool in_spite(const Given& g) const { return *doubt_ == Model::strict ? g.by == Given::By::answered : g.grant.names(act_.verb.name); }
     std::size_t index(auto it) const { return static_cast<std::size_t>(it - given_.begin()); }
 
     const May&             may_;
     std::span<const Given> given_;
     const Act&             act_;
     sys_seconds            now_;
+    std::optional<Model>   doubt_;    // whoever asks is in doubt, by this model
 };
 
 }  // namespace
+
+Model May::model_of(const openas::Actor& who) const {
+    auto out = model;
+    for (auto link = who;; link = above(link)) {
+        if (const auto it = link.kind == openas::Kind::agent ? models.find(link.name) : models.end(); it != models.end()) out = std::max(out, it->second);
+        if (link.via.empty()) return out;
+    }
+}
 
 std::expected<May, Problems> read_may(std::string_view toml) {
     Written file {toml};
@@ -231,6 +269,16 @@ std::expected<May, Problems> read_may(std::string_view toml) {
         else file.say("grants", std::format("holds `{}`, which does not read", text), "<actor>=<effect>[@<verb>,...][#<place>,...], as in agent:dev=external@connect#github.com");
     }
     out.strict = capped || grants;
+    if (const auto is = file.one_of("model", kModels)) out.model = static_cast<Model>(*is);
+    {
+        auto models = file.table("models");
+        for (const auto& name : models.names()) {
+            const auto is = models.one_of(name, kModels);
+            if (!is) continue;
+            if (static_cast<Model>(*is) < out.model) models.say(name, std::format("is `{}`, which is wider than what all have: {}", kModels[*is], kModels[std::to_underlying(out.model)]), std::format("model = \"{}\", and the others in [models]", kModels[*is]));
+            out.models.emplace(name, static_cast<Model>(*is));
+        }
+    }
     auto wrong = file.problems();
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
     return out;
@@ -279,20 +327,25 @@ bool sees(const May& may, std::span<const Given> given, std::string_view place, 
 
 Ruling rule(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& who, sys_seconds now) {
     const auto refuse = [](std::string why) { return Ruling{Says::no, {}, std::move(why)}; };
+    const bool doubt  = in_doubt(may, act, who);
+    const auto judged = [&] { return Judging{may, given, act, now, doubt ? std::optional{may.model_of(who)} : std::nullopt}.lets(who); };
     if (is_owner(may, who)) {
-        if (who.kind == openas::Kind::person || may.cap.allows(act.verb.effect)) return {Says::yes, {}, {}};
-        return refuse(std::format("has an effect ({}) nobody may have here", openas::name(act.verb.effect)));
+        if (who.kind != openas::Kind::person && !may.cap.allows(act.verb.effect)) return refuse(std::format("has an effect ({}) nobody may have here", openas::name(act.verb.effect)));
+        if (!doubt) return {Says::yes, {}, {}};
+        // There is nobody it could ask.
+        if (auto let = judged()) return std::move(*let);
+        return refuse("is not done by one that has read what came from outside, and there is nobody to ask: another run does it, or a grant in may.toml names it");
     }
     if (act.verb.owners) return refuse(std::format("is the owner's to say: {}", openas::short_form(may.owner)));
     if (barred(may, act.verb, who)) return refuse("is never let to the admin, or to what it started: `never` of [admin] in may.toml");
     // The cap and the grants of a file are for programs: a person at this computer has what is their own.
-    if (act.own && (act.verb.stops || !may.strict || (who.kind == openas::Kind::person && who.via.empty()))) return {Says::yes, {}, {}};
+    if (act.own && !doubt && (act.verb.stops || !may.strict || (who.kind == openas::Kind::person && who.via.empty()))) return {Says::yes, {}, {}};
     if (!act.own && !act.known && !sees(may, given, act.place, who, now)) return {Says::none, {}, {}};
     // Whoever sees what runs may stop it (openas 5.11): it takes nothing away that was made.
     if (act.verb.stops) return {Says::yes, {}, {}};
     if (!may.cap.allows(act.verb.effect)) return refuse(std::format("has an effect ({}) no program may have here", openas::name(act.verb.effect)));
-    if (auto let = Judging{may, given, act, now}.lets(who)) return std::move(*let);
-    if (act.own && !openas::asks_first(act.verb.effect)) return {Says::yes, {}, {}};
+    if (auto let = judged()) return std::move(*let);
+    if (act.own && !doubt && !openas::asks_first(act.verb.effect)) return {Says::yes, {}, {}};
     return {Says::ask, {}, {}};
 }
 

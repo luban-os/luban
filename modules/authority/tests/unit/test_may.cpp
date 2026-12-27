@@ -255,3 +255,63 @@ UTest May__WhatDoesNotReadIsSaid{"May.WhatDoesNotReadIsSaid", tag{"run"}, clause
     expect(eq(words.error().size(), 6uz));
     for (const auto& p : words.error()) expect(p.where.starts_with("admin.") && p.where.contains("(line ")) << p.where << p.what;
 }};
+
+namespace {
+
+// Of one that has read what came from outside.
+Says led(const Case& c, std::string_view actor, std::string_view name, std::string place = {}, bool own = true, bool within = false) {
+    return rule(c.may, c.given, {.verb = verb(name), .place = std::move(place), .own = own, .within = within, .outside = true}, who(actor), kNow).says;
+}
+
+}  // namespace
+
+UTest May__WhoeverReadWhatCameFromOutsideAsksForMore{"May.WhoeverReadWhatCameFromOutsideAsksForMore", tag{"run"}, clause{"RUN-OUTSIDE"}, [] {
+    const Case usual;
+    // What stays with it is let as before; what others have from it is asked for, whether or not it can be had back.
+    for (const auto* name : {"run.start", "run.drop", "connect", "memory.remember", "work.note", "relation.list"}) expect(led(usual, kDev, name) == Says::yes) << name;
+    for (const auto* name : {"matter.say", "matter.deliver", "work.publish", "agent.new", "agent.set", "relation.set", "skill.share"}) {
+        expect(led(usual, kDev, name) == Says::ask) << name;
+        expect(usual.says(kDev, name) == Says::yes) << name << " of one that has not";
+    }
+    // Within what is allowed to whoever it is with it goes on; and to stop what runs is let to all.
+    expect(led(usual, kDev, "matter.deliver", "agents/dev", true, true) == Says::yes && led(usual, kDev, "run.stop") == Says::yes);
+    // A person decides for themselves.
+    expect(led(usual, "person:me", "matter.deliver") == Says::yes && led(usual, "person:me", "run.drop", "runs/7", false) == Says::yes);
+
+    // A grant lets it where it names the thing, and not where it lets all of a kind.
+    const Case named {"grants = [\"agent:dev=external@matter.deliver#agents/dev\"]"}, all {"grants = [\"agent:dev=external#agents/dev,runs\"]"};
+    expect(led(named, kDev, "matter.deliver", "agents/dev") == Says::yes && led(all, kDev, "matter.deliver", "agents/dev") == Says::ask);
+    expect(all.of_others(kDev, "run.drop", "runs/7") == Says::yes && led(all, kDev, "run.drop", "runs/7", false) == Says::ask);
+    Case answered;
+    answered.answer(kDev, "work.publish", "agents/dev/x");
+    expect(led(answered, kDev, "work.publish", "agents/dev/x") == Says::yes && led(answered, kDev, "work.publish", "agents/dev/y") == Says::ask);
+    // What it starts is as it is, by the mark of its own run; what the one above it was let by name it is let as well.
+    expect(led(named, "program:make;via=person:me,agent:dev", "matter.deliver", "agents/dev") == Says::yes);
+    // What goes with being the admin names nothing.
+    expect(usual.of_others(kAdminAgent, "run.take", "runs/7") == Says::yes && led(usual, kAdminAgent, "run.take", "runs/7", false) == Says::ask);
+}};
+
+UTest May__HowFarThatGoesIsForWhoeversSystemItIs{"May.HowFarThatGoesIsForWhoeversSystemItIs", tag{"run"}, clause{"RUN-OUTSIDE"}, [] {
+    const Case open {"model = \"open\"\n[models]\nops = \"strict\"\n"};
+    expect(led(open, kDev, "matter.deliver") == Says::yes && led(open, "agent:ops;via=person:me", "matter.deliver") == Says::ask);
+    // Whoever acts for one that is held to more is held to it.
+    expect(led(open, "program:make;via=person:me,agent:ops", "work.publish") == Says::ask);
+    // Strictly: all that is weighty, its own as well, whatever was granted beforehand; an answer to the very question lets it.
+    Case strict {"model = \"strict\"\ngrants = [\"agent:dev=external@connect\"]\n"};
+    expect(strict.says(kDev, "connect", "example.org") == Says::yes && led(strict, kDev, "connect", "example.org") == Says::ask && led(strict, kDev, "run.pause") == Says::yes);
+    expect(led(strict, kDev, "matter.deliver", "agents/dev", true, true) == Says::ask);
+    strict.answer(kDev, "connect", "example.org");
+    expect(led(strict, kDev, "connect", "example.org") == Says::yes);
+    // Where an agent is the owner there is nobody to ask: it is not done, and it is said why.
+    const Case its {"owner = \"agent:admin\"\n"}, let {"owner = \"agent:admin\"\ngrants = [\"agent:admin=external@matter.deliver#agents\"]\n"};
+    const auto of_owner = [](const Case& c, std::string_view name) {
+        return rule(c.may, c.given, {.verb = verb(name), .place = "agents/admin", .own = true, .outside = true}, who("agent:admin"), kNow);
+    };
+    expect(of_owner(its, "matter.deliver").says == Says::no && of_owner(its, "matter.deliver").why.contains("nobody to ask") && of_owner(its, "run.start").says == Says::yes);
+    expect(of_owner(let, "matter.deliver").says == Says::yes && of_owner(let, "matter.propose").says == Says::no);
+
+    // One agent may be held to more than all are, and to no less.
+    const auto wider = read_may("[models]\ndev = \"open\"\n");
+    expect(!wider && wider.error().front().where.contains("models") && wider.error().front().what.contains("wider"));
+    expect(!read_may("model = \"loose\"\n"));
+}};

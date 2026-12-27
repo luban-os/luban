@@ -46,7 +46,7 @@ openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "91d322
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
-luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "14256d92b0aeb15ef0341d87dd105c3dbbbb378e" }
+luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "5fa963c5dcbfe5796b1a7583913c76069bfba064" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "1a959cbbe5d3bf759ccbc38419c7025617e6aefb" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "1a959cbbe5d3bf759ccbc38419c7025617e6aefb" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "1a959cbbe5d3bf759ccbc38419c7025617e6aefb" }
@@ -55,8 +55,8 @@ luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "1a959c
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "9bc406f9d27440e4b91152d2f8c5e1a75268b830" }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "182b80eec5c0a6e6aac0c30a9ed057c7c312baef" }
-luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "751c4903d73341a7fbac7a8bfd4a66410347b76e" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "5cdfcf8fdf6c307daabdbfe8885538b2f4a9596d" }
+luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "e35910c05063c5452e593142d389eb4996cc132e" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "ba63ec9f3f725ec7eab555c3a255646ed24e206f" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.5.
 [workspace.target.'cfg(os = "openkal")']

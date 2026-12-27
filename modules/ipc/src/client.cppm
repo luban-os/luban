@@ -132,6 +132,10 @@ private:
 // What copies whole directories takes as long as there is to copy.
 inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
 
+// Bytes in a question or an answer, which are text: two digits for each. Nothing where they do not read.
+std::string                hex_of(std::string_view bytes);
+std::optional<std::string> bytes_in(std::string_view hex);
+
 // What anybody wrote, as it can be read at a terminal: a program in a run chooses its words and the names of its files, and
 // those could move the cursor, or turn a line around, so that what a person reads is not what is there. `lines`: it may
 // have several, and tells nothing of who wrote each.
@@ -244,6 +248,25 @@ xbus::Address stream_in(const std::filesystem::path& directory) { return {"unix"
 std::string text_of(const Problems& problems) {
     std::string out;
     for (const auto& p : problems) out += std::format("{}{} {}", out.empty() ? "" : "; ", p.where, p.what);
+    return out;
+}
+
+std::string hex_of(std::string_view bytes) {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const char c : bytes) out += digits[static_cast<unsigned char>(c) >> 4], out += digits[static_cast<unsigned char>(c) & 15];
+    return out;
+}
+
+std::optional<std::string> bytes_in(std::string_view hex) {
+    if (hex.size() % 2 != 0) return std::nullopt;
+    std::string out(hex.size() / 2, '\0');
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        unsigned value = 0;
+        if (const auto [end, bad] = std::from_chars(hex.data() + 2 * i, hex.data() + 2 * i + 2, value, 16); bad != std::errc{} || end != hex.data() + 2 * i + 2) return std::nullopt;
+        out[i] = static_cast<char>(value);
+    }
     return out;
 }
 

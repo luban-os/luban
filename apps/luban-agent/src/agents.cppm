@@ -17,6 +17,7 @@ std::expected<void, std::string> serve_agents(const Home& home, Over& over);
 module :private;
 
 import luban.agentsys.agents;
+import luban.agent.network;
 import luban.agent.system;
 import luban.ipc.client;
 import luban.authority.verbs;
@@ -37,7 +38,7 @@ constexpr auto kGoing = 8s;    // for the last answers
 class Service {
 public:
     Service(const Home& home, std::shared_ptr<xbus::Node> node)
-        : home_(home), node_(std::move(node)), system_(home, node_), agents_(agentsys::Home{.root = home.root, .person = home.person_home}, system_) {}
+        : home_(home), node_(std::move(node)), system_(home, node_), network_(home, node_), agents_(agentsys::Home{.root = home.root, .person = home.person_home}, system_, &network_) {}
     void run(Over& over);
 
 private:
@@ -46,6 +47,7 @@ private:
         bool        own { false };
     };
     void attend(xbus::Call call, std::string_view asked);
+    void answers(xbus::Call call, std::function<Answer(const Json&)> answer);
     void listen(std::stop_token over);
     void look();
     bool idle() const { return attending_ == 0 && Clock::now().time_since_epoch() - Clock::duration{asked_.load()} > kIdle; }
@@ -53,6 +55,7 @@ private:
     Home                        home_;
     std::shared_ptr<xbus::Node> node_;
     Agents_system               system_;
+    Agents_network              network_;
     agentsys::Agents            agents_;
     std::atomic<int>            attending_ { 0 };
     std::atomic<Clock::rep>     asked_ { Clock::now().time_since_epoch().count() };
@@ -62,24 +65,27 @@ private:
 };
 
 // Each question on a thread of its own: some wait for programs to end.
-void Service::attend(xbus::Call call, std::string_view asked) {
+void Service::answers(xbus::Call call, std::function<Answer(const Json&)> answer) {
     ++attending_;
     asked_ = Clock::now().time_since_epoch().count();
-    std::thread([this, call = std::move(call), asked] {
-        const auto said = answered(call.body(), [&](const Json& with) -> Answer {
-            auto what = with;
-            what.erase("asks");
-            // What an agent program wrote down, and was told, is as what stands on a terminal.
-            if (asked == "sessions" && what.contains("file") && !system_.comes_to_terminals(asker_in(with)))
-                return std::unexpected(std::vector<subos::Problem>{{"the session", "is for whoever may come to a run's terminal, as `luban attach` does", "`luban sessions` lists them"}});
-            auto answer = agents_.answer(asked, what, asker_in(with));
-            if (answer) return std::move(*answer);
-            return std::unexpected(answer.error() | std::views::transform([](auto& p) { return subos::Problem{p.where, p.what, p.help}; }) | std::ranges::to<std::vector>());
-        });
-        answer_call(call, said);
+    std::thread([this, call = std::move(call), answer = std::move(answer)] {
+        answer_call(call, answered(call.body(), answer));
         asked_ = Clock::now().time_since_epoch().count();
         --attending_;
     }).detach();
+}
+
+void Service::attend(xbus::Call call, std::string_view asked) {
+    answers(std::move(call), [this, asked](const Json& with) -> Answer {
+        auto what = with;
+        what.erase("asks");
+        // What an agent program wrote down, and was told, is as what stands on a terminal.
+        if (asked == "sessions" && what.contains("file") && !system_.comes_to_terminals(asker_in(with)))
+            return std::unexpected(std::vector<subos::Problem>{{"the session", "is for whoever may come to a run's terminal, as `luban attach` does", "`luban sessions` lists them"}});
+        auto answer = agents_.answer(asked, what, asker_in(with));
+        if (answer) return std::move(*answer);
+        return std::unexpected(answer.error() | std::views::transform([](auto& p) { return subos::Problem{p.where, p.what, p.help}; }) | std::ranges::to<std::vector>());
+    });
 }
 
 // Waits for what happens, as long as there is somebody to tell.
@@ -117,6 +123,13 @@ void Service::run(Over& over) {
         offered.push_back(std::format("agents/{}", asked));
         static_cast<void>(node_->offer(offered.back(), {}, [this, asked](xbus::Call call) { attend(std::move(call), asked); }));
     }
+    // By the service of the nodes, of what comes: that something was said to one of them, and whether they have to do with somebody.
+    const auto told = [&](std::string_view asked, std::function<Answer(const Json&)> answer) {
+        offered.push_back(std::format("agents/{}", asked));
+        static_cast<void>(node_->offer(offered.back(), {}, [this, answer = std::move(answer)](xbus::Call call) { answers(std::move(call), answer); }));
+    };
+    told("came", [this](const Json& with) -> Answer { return agents_.came(message_in(with)), nothing(); });
+    told("related", [this](const Json& with) -> Answer { return Json{{"related", agents_.related(with.value("whom", std::string{}))}}; });
     node_->subscribe(std::string{kActs}, [this](const xbus::Message& message) {
         const auto said = read_json(message.body);
         if (!said.is_object() || !is_verb(said.value("verb", std::string{}))) return;

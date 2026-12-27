@@ -23,7 +23,7 @@ import luban.home;
 import luban.environment.catalog;
 import luban.provision.places;
 import luban.home.services;
-import luban.cli.output;
+import luban.cli.asking;
 import luban.authority.verbs;
 import luban.xbus.node;
 import openas;
@@ -38,37 +38,6 @@ namespace {
 
 namespace os = mcpplibs::os;
 using Rows   = std::vector<std::vector<std::string>>;
-
-// One question, and what is made of its answer.
-int asks(const Typed& t, std::string_view asked, const Json& with, std::string_view otherwise, const std::function<int(Outside&, Json)>& then) {
-    auto outside = Outside::here();
-    if (!outside) return refuse(otherwise, outside.error(), t.json());
-    auto said = with.value("wait", false) ? outside->wait(asked, with) : outside->ask(asked, with);
-    if (!said) return refuse(otherwise, said.error(), t.json());
-    return then(*outside, std::move(*said));
-}
-
-int done(const Typed& t, const Json& said) { return t.json() ? give(said) : 0; }
-
-// What an answer says, as a person reads it: in one line, or in those it has.
-std::string word(const Json& of, const char* name) { return legible(of.value(name, std::string{})); }
-std::string text_in(const Json& of, const char* name) { return legible(of.value(name, std::string{}), true); }
-// What was not done as it was asked, beside the answer and not in it: another program may read that.
-void tell_notes(const Json& said) {
-    for (const auto& n : read_problems(said.value("notes", Json::array()))) std::println(std::cerr, "note: {}", line_of(n));
-}
-
-template <class T>
-std::optional<T> number(std::string_view text) {
-    T id = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
-    return error == std::errc{} && end == text.data() + text.size() && id != 0 ? std::optional{id} : std::nullopt;
-}
-
-std::string joined_words(const std::vector<std::string>& words) { return words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
-std::vector<std::string> words_of(const Json& of, const char* name) {
-    return of.value(name, std::vector<std::string>{}) | std::views::transform([](const std::string& one) { return legible(one); }) | std::ranges::to<std::vector>();
-}
 
 // ── what may be done ─────────────────────────────────────────────────
 
@@ -249,10 +218,8 @@ int history(const Typed& t, const std::string& name) {
 
 // Another agent from one; or the self of one, given into a directory and brought from there.
 int handed_on(const Typed& t, std::string_view what) {
-    std::error_code ec;
-    const auto directory = [&](const std::string& said) { return beneath(plain(said), plain(std::filesystem::current_path(ec).string())); };
     if (what == "export") {
-        const auto to = directory(t.words.at(1));
+        const auto to = path_here(t.words.at(1));
         return asks(t, "agent-export", {{"name", t.words.front()}, {"to", to}}, "nothing was given", [&](Outside&, const Json& said) {
             if (t.json()) return give(said);
             std::println("{}", to);
@@ -262,7 +229,7 @@ int handed_on(const Typed& t, std::string_view what) {
     }
     Json with;
     if (what == "import") {
-        with = {{"to", directory(t.words.front())}};
+        with = {{"to", path_here(t.words.front())}};
         if (const auto as = t.value("--as")) with["as"] = *as;
     } else {
         with = {{"name", t.words.front()}, {"as", t.words.at(1)}, {"all", t.has("--all")}, {"words", t.values("--about")}};
@@ -290,6 +257,36 @@ int notices(const Typed& t) {
     });
 }
 
+// The name others know an agent by, and each of its keys with what said that it is the next.
+int show_keys(const Typed& t, const Json& said) {
+    if (t.json()) return give(said);
+    std::println("{}", word(said, "name"));
+    std::print("{}", text_in(said, "keys"));
+    return 0;
+}
+
+// What only a person does: its next key is had elsewhere, so that whoever has this computer cannot give the agent another one.
+int keys_of(const Typed& t, const std::string& name) {
+    constexpr std::string_view kNot = "its key is where it was";
+    return asks(t, "agent-keys", {{"name", name}}, "its keys are not known", [&](Outside& outside, const Json& said) {
+        if (t.has("--take-out")) {
+            const auto key = outside.ask("key-out", {{"subject", word(said, "name")}});
+            if (!key) return refuse(kNot, key.error(), t.json());
+            if (t.json()) return give(*key);
+            std::print("{}", key->value("key", std::string{}));
+            std::println(std::cerr, "\nThis is the next key of agent {}, and it is nowhere else now: keep it where this computer is not. `luban agent keys {} --bring <file>` takes it back.", name, name);
+            return 0;
+        }
+        if (const auto file = t.value("--bring")) {
+            const auto text = text_given(*file);
+            if (!text) return refuse(kNot, text.error(), t.json());
+            const auto done = outside.ask("key-in", {{"keys", said["keys"]}, {"key", *text}});
+            return done ? 0 : refuse(kNot, done.error(), t.json());
+        }
+        return show_keys(t, said);
+    });
+}
+
 int agent(const Typed& t) {
     const auto what = t.command.substr(t.command.rfind(' ') + 1);
     if (t.command == "agent")
@@ -304,6 +301,8 @@ int agent(const Typed& t) {
         });
     const auto name = t.words.front();
     Json with {{"name", name}};
+    if (what == "keys") return keys_of(t, name);
+    if (what == "rekey") return asks(t, "agent-rekey", with, "its keys are as they were", [&](Outside&, const Json& said) { return show_keys(t, said); });
     if (what == "tell") {
         with["text"] = joined_words({t.words.begin() + 1, t.words.end()});
         return asks(t, "agent-tell", with, "nothing was said", [&](Outside&, const Json& said) {
@@ -326,8 +325,7 @@ int agent(const Typed& t) {
     if (t.words.size() > 1) {
         std::vector<std::string> body {t.words.begin() + 1, t.words.end()};
         // By its name wherever it is found then, or the file that is meant here.
-        std::error_code ec;
-        if (body.front().contains('/') || body.front().contains('\\')) body.front() = beneath(plain(body.front()), plain(std::filesystem::current_path(ec).string()));
+        if (body.front().contains('/') || body.front().contains('\\')) body.front() = path_here(body.front());
         with["program"] = body;
     }
     return asks(t, what == "new" ? "agent-new" : "agent-set", with, what == "new" ? "no agent was made" : "the agent is as it was", [&](Outside&, const Json& a) {
@@ -550,16 +548,14 @@ int skill(const Typed& t) {
         // Read here, by whoever may read them.
         for (const auto option : {"how", "run", "check", "about"})
             if (const auto file = t.value(std::format("--{}", option))) {
-                std::error_code ec;
-                const auto text = read_file(beneath(plain(*file), plain(std::filesystem::current_path(ec).string())));
-                if (!text || !*text) return refuse("no skill was made", {{*file, text ? "is not there" : text.error(), {}}}, t.json());
-                with[option] = **text;
+                auto text = text_given(*file);
+                if (!text) return refuse("no skill was made", text.error(), t.json());
+                with[option] = std::move(*text);
             }
         return asks(t, "skill-new", with, "no skill was made", then_shown);
     }
     if (what == "check") {
-        std::error_code ec;
-        with["work"]      = plain(std::filesystem::current_path(ec).string());
+        with["work"]      = path_here({});
         with["variables"] = os::env::variables();
         with["wait"]      = true;
         return asks(t, "skill-check", with, "the skill was not checked", [&](Outside&, const Json& k) {

@@ -38,6 +38,8 @@ struct Definition {
     bool               root { false };        // its programs are root, on the kernel of their own
     // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
     bool               disk { false };
+    // What its programs read is of others from the beginning: whoever may have written it may lead them (luban.authority.may).
+    bool               outside { false };
 
     // The system it is laid over, where it is one.
     std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
@@ -158,6 +160,7 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         e.limits.memory_bytes = bounds.bytes("memory");
         if (const auto n = bounds.number("processors")) e.limits.processors = static_cast<std::uint32_t>(std::min<std::uint64_t>(*n, 1u << 20));
         e.limits.time = bounds.time("time");
+        out.outside   = bounds.yes("outside").value_or(false);
     }
     {
         auto keeps = file.table("keeps");

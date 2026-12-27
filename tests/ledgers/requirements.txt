@@ -47,6 +47,14 @@ RUN-SLEEP
 # the next one cannot be, or anything ends on the way, the one that acted goes on
 RUN-RENEW
 
+# agents agree with others by what they sign: two of one system as two of systems that know nothing of each other but a card, one of
+# which nobody can come to; what is said is there for whoever it is to when they look, and what was done is in a record
+RUN-NETWORK
+
+# whoever read what came from outside of this system asks for what others would have of them, and so does what they start and what
+# they speak to; how far that goes is said by whose system it is, for all and narrower for one
+RUN-OUTSIDE
+
 # the keys of this system's subjects are made here and given to nobody: whoever wants something signed gives its text; the key
 # that comes next can be kept elsewhere and is taken only where it is the one that was promised
 RUN-KEYS

@@ -29,6 +29,7 @@ openlifa.openas.workspace  = true
 openbus.openbus.workspace  = true
 luban.xbus.workspace       = true
 luban.climodel.workspace   = true
+luban.sha.workspace        = true
 luban.subos-core.workspace = true
 
 [dev-dependencies]

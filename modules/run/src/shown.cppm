@@ -110,6 +110,7 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     if (told.contains("by") && told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});
     else rows.push_back({"agent", std::format("{}  ({})", record.agent ? "a new one" : "no", by("agent"))});
     add(rows, "may", record.may);
+    if (record.outside) rows.push_back({"has read", "what came from outside of this system: more is asked for"});
     of_environment(rows, record, by);
     add(rows, "home begins with", record.copies);
     if (!record.keys.empty()) rows.push_back({"variables", std::format("{}: passed although they hold a key", listed(record.keys))});

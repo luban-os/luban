@@ -10,8 +10,12 @@ import std;
 export import luban.home;
 export import luban.home.terms;
 export import luban.oself;
+export import luban.oferry.letters;
 
 export namespace luban {
+
+// 32 bytes nobody can guess.
+oself::Bytes32 made();
 
 class Keys {
 public:
@@ -22,10 +26,10 @@ public:
     Keys(const Keys&)            = delete;
     Keys& operator=(const Keys&) = delete;
 
-    // A new subject, whose inception says `more`; and the one there is with its next key, where `holds` says what holds after a
+    // A new subject, by what it is called here, whose inception says `more`; and the one there is with its next key, where `holds` says what holds after a
     // split. The key line, as others have it. Asked again with the line as it was before, because whoever asked ended before
     // that was written, the answer is the same.
-    std::expected<std::string, Problems> begin(openself::Subject subject, const oself::Json& more = oself::Json::object());
+    std::expected<std::string, Problems> begin(openself::Subject subject, std::string_view called = {}, const oself::Json& more = oself::Json::object());
     std::expected<std::string, Problems> next(std::string_view line, std::span<const std::string> holds = {});
     // By the current key of a subject: that and the signature. A text that is no statement of openself is not signed.
     struct Signed {
@@ -33,6 +37,28 @@ public:
     };
     std::expected<Signed, Problems> sign(std::string_view subject, std::string_view text);
     bool                            has(std::string_view subject) const;
+
+    // The subjects whose keys are here, and the key line of one as it was signed last; empty: it is none of them.
+    struct Who {
+        std::string       name, called;
+        openself::Subject is { openself::Subject::agent };
+    };
+    std::vector<Who> all() const;
+    std::string      line(std::string_view subject) const;
+    void             forget(std::string_view subject);    // with all that was its
+
+    // What letters to a subject are sealed with (openferry 3.1): another every few days, and the ones before it until no letter
+    // can come that was sealed with them. A letter that came, opened: nothing where no key here does.
+    struct Seal {
+        std::string  key;
+        std::int64_t until { 0 };
+    };
+    std::expected<Seal, Problems> seal(std::string_view subject);
+    std::optional<std::string>    open(const oferry::Letter& letter);
+
+    // What this system keeps beside them, sealed as they are.
+    std::expected<void, Problems> put(std::string_view name, std::string_view text);
+    std::optional<std::string>    get(std::string_view name);
 
     // The next key of a subject as text, which is nowhere here then; and brought back.
     std::expected<std::string, Problems> take_out(std::string_view subject);
@@ -50,6 +76,7 @@ private:
 
 module :private;
 
+import luban.ipc.client;
 import mcpplibs.mwrap.libsodium;
 import mcpplibs.os.keyring;
 import mcpplibs.os.random;
@@ -64,19 +91,15 @@ using oself::Bytes32;
 namespace {
 
 constexpr std::string_view kService = "luban", kOne = "home", kInTheStore = "store\n";
-constexpr std::string_view kNext = ".next", kAfter = ".after", kLine = ".line";    // beside a current key: the next, the one after it, the line that has it
+// Beside a current key: the next, the one after it, the line that has it, what it is called, and what is sealed to it.
+constexpr std::string_view kNext = ".next", kAfter = ".after", kLine = ".line", kWho = ".who", kSeals = ".seals";
+constexpr auto             kSealed = std::chrono::days{7}, kAnew = std::chrono::days{3};    // a key to seal with is used so long, and is another after so long
 constexpr std::size_t      kNonce = sodium::crypto_secretbox_NONCEBYTES, kSeal = sodium::crypto_secretbox_MACBYTES;
 
 std::unexpected<Problems> no(std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); }
 
 unsigned char*       raw(std::string& text) { return reinterpret_cast<unsigned char*>(text.data()); }
 const unsigned char* raw(std::string_view text) { return reinterpret_cast<const unsigned char*>(text.data()); }
-
-Bytes32 made() {
-    Bytes32 out {};
-    if (!mcpplibs::os::random::fill(std::as_writable_bytes(std::span{out}))) std::abort();    // nothing made without them is safe
-    return out;
-}
 
 // 32 bytes that are gone from here when they are no longer needed.
 struct Seed {
@@ -88,28 +111,30 @@ struct Seed {
     ~Seed() { sodium_memzero(bytes.data(), bytes.size()); }
 };
 
-std::string sealed(const Bytes32& with, const Bytes32& what) {
+std::string sealed(const Bytes32& with, std::string_view what) {
     std::string out(kNonce + kSeal + what.size(), '\0');
     if (!mcpplibs::os::random::fill(std::as_writable_bytes(std::span{out}.first(kNonce)))) std::abort();
-    crypto_secretbox_easy(raw(out) + kNonce, what.data(), what.size(), raw(out), with.data());
+    crypto_secretbox_easy(raw(out) + kNonce, raw(what), what.size(), raw(out), with.data());
     return oself::hex({raw(out), out.size()});
 }
 
-std::optional<Seed> opened(const Bytes32& with, std::string_view text) {
+std::optional<std::string> opened(const Bytes32& with, std::string_view text) {
     while (text.ends_with('\n')) text.remove_suffix(1);
-    Seed        out;
-    std::string bytes(kNonce + kSeal + out.bytes.size(), '\0');
-    if (text.size() != 2 * bytes.size()) return std::nullopt;
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
-        unsigned value = 0;
-        if (const auto [end, bad] = std::from_chars(text.data() + 2 * i, text.data() + 2 * i + 2, value, 16); bad != std::errc{} || end != text.data() + 2 * i + 2) return std::nullopt;
-        bytes[i] = static_cast<char>(value);
-    }
-    if (crypto_secretbox_open_easy(out.bytes.data(), raw(bytes) + kNonce, bytes.size() - kNonce, raw(bytes), with.data()) != 0) return std::nullopt;
+    const auto bytes = bytes_in(text);
+    if (!bytes || bytes->size() < kNonce + kSeal) return std::nullopt;
+    std::string out(bytes->size() - kNonce - kSeal, '\0');
+    if (crypto_secretbox_open_easy(raw(out), raw(*bytes) + kNonce, bytes->size() - kNonce, raw(*bytes), with.data()) != 0) return std::nullopt;
     return out;
 }
+std::string_view text_of(const Bytes32& bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
 
 }  // namespace
+
+Bytes32 made() {
+    Bytes32 out {};
+    if (!mcpplibs::os::random::fill(std::as_writable_bytes(std::span{out}))) std::abort();    // nothing made without them is safe
+    return out;
+}
 
 struct Keys::Impl {
     fs::path                                  root;
@@ -178,8 +203,10 @@ struct Keys::Impl {
         if (!text) return no(at.string(), std::format("cannot be read: {}", text.error()));
         if (!*text) return no(std::format("{}{}", name.substr(0, 12), end.empty() ? "" : "'s next key"), "is not here");
         const auto is = opened(**with, **text);
-        if (!is) return no(at.string(), "was sealed with another key than this home has");
-        return *is;
+        Seed       out;
+        if (!is || is->size() != out.bytes.size()) return no(at.string(), "was sealed with another key than this home has");
+        std::memcpy(out.bytes.data(), is->data(), is->size());
+        return out;
     }
 
     // The next key is the current one, and the one after it the next. Nothing where that was done.
@@ -207,7 +234,21 @@ struct Keys::Impl {
     std::expected<void, Problems> keep(std::string_view name, std::string_view end, const Seed& what) {
         const auto with = of_this_home(true);
         if (!with) return std::unexpected(with.error());
-        return write(file(name, end), sealed(**with, what.bytes) + "\n");
+        return write(file(name, end), sealed(**with, text_of(what.bytes)) + "\n");
+    }
+
+    struct Sealing {
+        oferry::SealKey key;
+        std::int64_t    until { 0 };
+    };
+    std::vector<Sealing> seals(std::string_view name) {
+        const auto           with = of_this_home(false);
+        const auto           text = read_file(file(name, kSeals)).value_or(std::nullopt);
+        const auto           is   = with && text ? opened(**with, *text) : std::nullopt;
+        std::vector<Sealing> out;
+        for (const auto& one : is ? read_json(*is) : Json::array())
+            if (const auto secret = oself::bytes32(one.value("secret", std::string{}))) out.push_back({{*secret, one.value("key", std::string{})}, one.value("until", std::int64_t{0})});
+        return out;
     }
 };
 
@@ -219,7 +260,7 @@ Keys::Keys(const Home& home, bool own_store) : impl_(std::make_unique<Impl>()) {
 }
 Keys::~Keys() = default;
 
-std::expected<std::string, Problems> Keys::begin(openself::Subject subject, const oself::Json& more) {
+std::expected<std::string, Problems> Keys::begin(openself::Subject subject, std::string_view called, const oself::Json& more) {
     const std::scoped_lock held{impl_->lock};
     const Seed first {made()}, next {made()};
     const auto line = oself::begin(subject, oself::signer(first.bytes), oself::hex(oself::public_of(next.bytes)), now(), more);
@@ -227,6 +268,8 @@ std::expected<std::string, Problems> Keys::begin(openself::Subject subject, cons
     // The next one first: a subject whose current key is here has one after it.
     if (auto kept = impl_->keep(line->name(), kNext, next); !kept) return std::unexpected(kept.error());
     if (auto kept = impl_->keep(line->name(), {}, first); !kept) return std::unexpected(kept.error());
+    if (auto kept = impl_->write(impl_->file(line->name(), kLine), line->text()); !kept) return std::unexpected(kept.error());
+    if (auto kept = impl_->write(impl_->file(line->name(), kWho), Json{{"is", openself::name_of(subject)}, {"called", called}}.dump(-1, ' ', false, Json::error_handler_t::replace)); !kept) return std::unexpected(kept.error());
     impl_->known.insert_or_assign(line->name(), first);
     return line->text();
 }
@@ -287,6 +330,76 @@ std::expected<void, Problems> Keys::bring(std::string_view text, std::string_vie
     if (!is || promised != oself::sha256({reinterpret_cast<const char*>(pub.data()), pub.size()})) return no("what was brought", std::format("is not the next key of {}", line->name().substr(0, 12)));
     const std::scoped_lock held{impl_->lock};
     return impl_->keep(line->name(), kNext, seed);
+}
+
+std::vector<Keys::Who> Keys::all() const {
+    const std::scoped_lock held{impl_->lock};
+    std::vector<Who>       out;
+    std::error_code        none;
+    for (const auto& one : fs::directory_iterator{impl_->root, none}) {
+        if (one.path().extension() != kWho) continue;
+        const auto text = read_file(one.path()).value_or(std::nullopt);
+        const auto is   = text ? read_json(*text) : Json{};
+        const auto kind = is.is_object() ? openself::subject(is.value("is", std::string{})) : std::nullopt;
+        if (kind) out.push_back({one.path().stem().string(), is.value("called", std::string{}), *kind});
+    }
+    std::ranges::sort(out, {}, &Who::name);
+    return out;
+}
+
+std::string Keys::line(std::string_view subject) const {
+    const std::scoped_lock held{impl_->lock};
+    return openself::is_digest(subject) ? read_file(impl_->file(subject, kLine)).value_or(std::nullopt).value_or("") : std::string{};
+}
+
+void Keys::forget(std::string_view subject) {
+    if (!openself::is_digest(subject)) return;
+    const std::scoped_lock held{impl_->lock};
+    if (const auto it = impl_->known.find(subject); it != impl_->known.end()) impl_->known.erase(it);
+    std::error_code none;
+    for (const auto end : {std::string_view{}, kNext, kAfter, kLine, kSeals, kWho}) fs::remove(impl_->file(subject, end), none);
+}
+
+std::expected<Keys::Seal, Problems> Keys::seal(std::string_view subject) {
+    if (!has(subject)) return no(std::string{subject.substr(0, 12)}, "is not here");
+    const std::scoped_lock held{impl_->lock};
+    const auto with = impl_->of_this_home(true);
+    if (!with) return std::unexpected(with.error());
+    constexpr auto millis = [](auto time) { return std::chrono::milliseconds{time}.count(); };
+    const auto     at     = now();
+    auto           all    = impl_->seals(subject);
+    if (all.empty() || all.back().until - at < millis(kSealed - kAnew)) {
+        all.push_back({oferry::new_seal_key(), at + millis(kSealed)});
+        // One that was replaced is kept until the last letter that was sealed with it has ended. The current one stays, however long
+        // nobody was here.
+        std::erase_if(all, [&](const auto& one) { return &one != &all.back() && one.until + millis(openferry::kept) < at; });
+        Json text = Json::array();
+        for (const auto& one : all) text.push_back({{"key", one.key.key}, {"secret", oself::hex(one.key.secret)}, {"until", one.until}});
+        if (auto done = impl_->write(impl_->file(subject, kSeals), sealed(**with, text.dump()) + "\n"); !done) return std::unexpected(done.error());
+    }
+    return Seal{all.back().key.key, all.back().until};
+}
+
+std::optional<std::string> Keys::open(const oferry::Letter& letter) {
+    if (!has(letter.to)) return std::nullopt;
+    const std::scoped_lock held{impl_->lock};
+    for (const auto& one : impl_->seals(letter.to))
+        if (one.key.key == letter.key) return oferry::open(letter, one.key);
+    return std::nullopt;
+}
+
+std::expected<void, Problems> Keys::put(std::string_view name, std::string_view text) {
+    const std::scoped_lock held{impl_->lock};
+    const auto with = impl_->of_this_home(true);
+    if (!with) return std::unexpected(with.error());
+    return impl_->write(impl_->file(name), sealed(**with, text) + "\n");
+}
+
+std::optional<std::string> Keys::get(std::string_view name) {
+    const std::scoped_lock held{impl_->lock};
+    const auto text = read_file(impl_->file(name)).value_or(std::nullopt);
+    const auto with = text ? impl_->of_this_home(false) : std::unexpected(Problems{});
+    return with ? opened(**with, *text) : std::nullopt;
 }
 
 Keys::Kept Keys::kept() const {

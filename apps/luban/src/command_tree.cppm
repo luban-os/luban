@@ -79,12 +79,20 @@ All made() {
     const spec::ArgSpec run {"run", "Its number", true}, question {"question", "Its number", true}, name {"name", "Its name", true},
         body {"program", "The program that is its body, and its arguments", false, true, true};
     const auto more = [](std::string syntax, std::string does) { return spec::OptionSpec{std::move(syntax), std::move(does), false, Level::More}; };
-    const spec::OptionSpec whose {"--agent <NAME>", "What that agent knows, and not whoever asks"};
+    const spec::OptionSpec whose {"--agent <NAME>", "What that agent knows, and not whoever asks"}, whose_matters {"--agent <NAME>", "Of that agent, and not of whoever asks"};
     const std::vector<spec::OptionSpec> of_an_agent {
         {"--purpose <TEXT>", "What it is for, as it is told"}, {"--in <ENVIRONMENT>", "Where it runs: branch, confined, or one you have written"},
         {"--when <WHEN>", "asked (default), or always: it is there whenever luban is"}, {"--tick <TIME>", "It looks around after so long without an event, as in 30m; or never"},
         more("--wake <EVENT>", "What brings it back, or starts it: message, \"run failed\", \"every 30m\"; more than once"),
         more("--limit <N/day>", "How often that may be, as in 40/day (default)"), more("--idle <TIME>", "It sleeps after so long with nothing in hand, as in 10m")};
+    // Of what is agreed on with others: in which matter, what is said, and for whom.
+    const spec::ArgSpec matter {"matter", "How its name begins, as `luban matter` lists it", true}, words {"words", "What is said with it", false, true};
+    const spec::OptionSpec by {"--agent <NAME>", "An agent of yours says it, and not you"}, class_ {"--about <CLASS>", "What it is about, from the general to the special: code.c++.fix"},
+        file {"--file <FILE>", "A file that goes with it; more than once"}, whom {"--to <WHO>", "Of an open task: to which of those who took it"};
+    const std::vector<spec::OptionSpec> of_a_work {
+        class_, {"--outcome <WORD>", "completed (default), failed, withdrawn or disputed"}, {"--result <FILE>", "What came of it: a file, or its digest"},
+        {"--criterion <FILE>", "The program that finds whether it holds: a file, or its digest"}, more("--with <JSON>", "What the criterion is given"), more("--environment <DIGEST>", "What it was made in"),
+        more("--matter <MATTER>", "It is what was asked for there"), more("--uses <WORK>", "It rests on that work of another; more than once"), by};
     const std::vector<std::pair<std::string, Command>> commands {
         {"me", {"me"}},
         {"run", {"run.start", {{"program", "The program and its arguments", false, true, true}},
@@ -152,9 +160,42 @@ All made() {
                     {"history", {"agent.history", {name}}},
                     {"fork", {"agent.fork", {name, {"new", "The name of the other one", true}, body},
                               {{"--about <WORDS>", "What is passed on of what it knows and can do: what is about these, more than once"}, {"--all", "All of it, but for what is private"}, {"--purpose <TEXT>", "What the other one is for; else the same"}}}},
+                    {"keys", {"agent.keys", {name}, {{"--take-out", "Its next key, to be kept elsewhere: nobody here can give it another key then"}, {"--bring <FILE>", "That key comes back"}}}},
+                    {"rekey", {"agent.rekey", {name}}},
                     {"export", {"agent.export", {name, {"directory", "An empty one, or none yet", true}}}},
                     {"import", {"agent.import", {{"directory", "That was given", true}}, {{"--as <NAME>", "The name it has here; else the one it had"}}}},
                     {"rm", {"agent.remove", {name}, {{"--yes", "Without asking"}}}}}}},
+        {"matter", {"matter.list", {{"matter", "One of them, by how its name begins: all that was said in it"}},
+                    {whose_matters, {"--save <DIRECTORY>", "Of one: the files that came with it go there"}}, Level::More,
+                    {{"say", {"matter.say", {{"who", "An agent here, a name, or your word for them", true}, words}, {{"--in <MATTER>", "In that matter"}, by}}},
+                     {"propose", {"matter.propose", {{"words", "What is to be done", true, true}},
+                                  {{"--to <WHO>", "Whom it is asked of; else it is an open task, and whoever can does it"}, class_, {"--days <N>", "How long there is for it: 14 where it is not said, 90 at most"}, more("--accepts <N>", "Of an open task: how many are taken"),
+                                   more("--criterion <DIGEST>", "The program that finds whether it holds"), file, by}}},
+                     {"accept", {"matter.accept", {matter}, {by}}}, {"decline", {"matter.decline", {matter, words}, {by}}},
+                     {"report", {"matter.report", {matter, words}, {{"--waits-for <WORD>", "It waits: for an answer, a grant, or what the word says"}, by}}},
+                     {"deliver", {"matter.deliver", {matter, words}, {file, {"--work <WORK>", "The work of your record that says how it was done"}, by}}},
+                     {"close", {"matter.close", {matter, words}, {{"--failed", "It is not what was asked for"}, {"--disputed", "It is said to be, and is not"}, whom, by}}},
+                     {"withdraw", {"matter.withdraw", {matter, words}, {whom, by}}}}}},
+        {"task", {"task.list", {}, {class_}, Level::More}},
+        {"work", {"work.list", {{"who", "Of whom; else your own"}}, {whose_matters}, Level::More,
+                  {{"publish", {"work.publish", {{"words", "What was done", true, true}}, of_a_work}}, {"note", {"work.note", {{"words", "What was done", true, true}}, of_a_work}},
+                   {"attest", {"work.attest", {{"work", "Its name, whole", true}}, {{"--seen", "It was there when this is said"}, {"--vouched", "You answer for it"}, {"--redone <FOUND>", "You did it again by its criterion: pass, fail or unclear"}, by}}}}}},
+        {"relation", {"relation.list", {{"who", "One of them"}}, {whose_matters}, Level::More,
+                      {{"set", {"relation.set", {{"who", "A name, or your word for them", true}},
+                                {{"--called <WORD>", "Your word for them"}, {"--note <TEXT>", "What you make of them"}, {"--times <N>", "How often in thirty days you agree with them without being asked"}, class_,
+                                 more("--effect <EFFECT>", "Up to what: read, reversible (default), irreversible, external"), more("--why <TEXT>", "What that rests on"), by}}},
+                       {"forget", {"relation.forget", {{"who", "A name, or your word for them", true}}, {by}}}}}},
+        {"node", {"node.show", {}, {}, Level::More,
+                  {{"set", {"node.set", {},
+                            {{"--called <NAME>", "What others are told it is called"}, {"--listen <ADDRESS>", "Others come in there, as in 0.0.0.0:7411"}, {"--at <ADDRESS>", "Where it is found, as in home.example.org:7411; more than once"},
+                             {"--inbox <NODE>", "A node that takes letters for those here while this one is away; more than once"}, more("--takes <WHOSE>", "Whose letters it keeps for them: none, domain, related, known (default)"),
+                             more("--relays <WHOM>", "Whom it joins to one another: none, domain (default), related"), more("--link <yes|no>", "It finds the owner's nodes on the same network"),
+                             more("--introduce <yes|no>", "It is told of to whoever asks for it by name"), {"--unset <WORD>", "That is not said any more; more than once"}, {"--off", "It has to do with nobody else"}}}},
+                   {"card", {"node.card", {{"agent", "Of this agent; else of this node"}}, {{"--owner", "Of whoever's node this is"}}}},
+                   {"meet", {"node.meet", {{"file", "The card they gave; `-`: as it is typed or piped", true}}}},
+                   {"add", {"node.add", {{"file", "The card of that node: `luban node card`, there", true}}}},
+                   {"join", {"node.join", {{"file", "The card of its owner: `luban node card --owner`, at a node of theirs", true}}, {{"--yes", "Without asking"}}}},
+                   {"rm", {"node.remove", {{"node", "How its name begins", true}}, {{"--yes", "Without asking"}}}}}}},
         {"notify", {"notify", {{"words", "What they should know, in a line", false, true, true}}}},
         {"notices", {"notices", {}, {{"--all", "Those that were seen as well"}}, Level::More}},
         {"events", {"events", {}, {{"--wait", "Until there is one that was not told yet"}, {"--since <NUMBER>", "Those after this one"}}, Level::More}},
@@ -243,11 +284,14 @@ std::expected<Typed, Misread> read_line(std::span<const std::string> words) {
     std::size_t i = 1;
     if (!command->children.empty() && i < words.size() && !words[i].starts_with('-')) {
         const auto child = std::ranges::find(command->children, words[i], &spec::CommandSpec::name);
-        if (child == command->children.end())
+        const bool its   = child == command->children.end() && !command->arguments.empty();    // a word of its own, and no command beneath it
+        if (child == command->children.end() && !its)
             return std::unexpected(Misread{std::format("there is no `luban {} {}`, but {}", command->name, words[i], command->children | std::views::transform(&spec::CommandSpec::name) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), out.command});
-        command = &*child;
-        out.command += " " + command->name;
-        ++i;
+        if (!its) {
+            command = &*child;
+            out.command += " " + command->name;
+            ++i;
+        }
     }
     const auto misread  = [&](std::string what) { return std::unexpected(Misread{std::move(what), out.command}); };
     const auto trailing = std::ranges::find_if(command->arguments, &spec::ArgSpec::trailing);

@@ -38,7 +38,8 @@ public:
     std::optional<agents::Tail> end_of(const std::filesystem::path& directory, std::string_view beneath, std::size_t most) override;
     std::string      without_secrets(std::string_view text) override;
 
-    agents::Result<std::string>            new_subject(openself::Subject subject, const agents::Json& more) override;
+    agents::Result<std::string>            new_subject(openself::Subject subject, std::string_view called, const agents::Json& more) override;
+    void                                   forget_subject(std::string_view subject) override;
     agents::Result<std::string>            next_key(std::string_view keys, std::span<const std::string> holds) override;
     std::optional<luban::oself::Statement> sign(std::string_view subject, luban::oself::Statement what) override;
 
@@ -137,6 +138,7 @@ agents::Answer Agents_system::ask(std::string_view asked, agents::Json with, age
 agents::Result<void> Agents_system::judge(const agents::Asker& who, const agents::Would& w) {
     agents::Json with {{"verb", w.verb}, {"place", w.place}, {"own", w.own}, {"named", w.named}, {"what", w.what}};
     if (w.of) with["of"] = *w.of;
+    if (w.within) with["within"] = true;
     return ask("judge", std::move(with), who.run).transform([](const Json&) {});
 }
 
@@ -309,8 +311,10 @@ std::optional<agents::Tail> Agents_system::end_of(const std::filesystem::path& d
 std::string Agents_system::without_secrets(std::string_view text) { return luban::without_secrets(home_, text); }
 
 // The keys are with whoever decides who may what.
-agents::Result<std::string> Agents_system::new_subject(openself::Subject subject, const agents::Json& more) {
-    return ask("subject-new", {{"subject", openself::name_of(subject)}, {"more", more}}).transform([](const Json& said) { return said.at("keys").get<std::string>(); });
+void Agents_system::forget_subject(std::string_view subject) { static_cast<void>(ask("subject-gone", {{"subject", subject}})); }
+
+agents::Result<std::string> Agents_system::new_subject(openself::Subject subject, std::string_view called, const agents::Json& more) {
+    return ask("subject-new", {{"subject", openself::name_of(subject)}, {"called", called}, {"more", more}}).transform([](const Json& said) { return said.at("keys").get<std::string>(); });
 }
 
 agents::Result<std::string> Agents_system::next_key(std::string_view keys, std::span<const std::string> holds) {

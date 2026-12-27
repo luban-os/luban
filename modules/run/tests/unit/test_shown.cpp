@@ -17,6 +17,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     r.arguments = {"the-program"}, r.again = {"the-program", "--the-again"};
     r.may = {"the-grant"}, r.beside = 5, r.shares = 4;
     r.hide_secrets_in = {"the-marked"}, r.copies = {"~/the-copy"}, r.keys = {"THE_KEY"}, r.proxy = "the-proxy", r.root = true, r.disk = true, r.tools = "/the-tools";
+    r.outside     = true;
     r.environment = {.name = "the-name", .kernel = subos::Kernel::own_linux,
                      .places = {{.at = "/the-place", .from = "host:/the-source", .write = true, .hidden = {"the-hidden"}, .read_only = {"the-read-only"}}},
                      .tools = {"the-tool"}, .devices = {"the-device"}, .network = subos::Network::named, .hosts = {"the.host"},
@@ -29,7 +30,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [at, from, write, hidden, read_only] = r.environment.places.front();
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
-                                  environment, notes, branches, shares, copies, keys, proxy, root, disk, tools_at, elsewhere, still, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
+                                  environment, notes, branches, shares, copies, keys, proxy, root, disk, tools_at, elsewhere, still, outside, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
                                   asked, started, over, ending, term, next, again, saved, lies_down, before_this, since] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
@@ -39,7 +40,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     for (const std::string_view one : {"/at/the-program", "/at/the-runner", "--the-again", "/the-start", "the-files", "a new one", "the-grant", "run 5", "run 4", "the-marked", "~/the-copy",
                                        "THE_KEY", "/the-tools", "the-name", "defined by whoever asks", "a Linux of its own, whose root it is", "on a disk that others", "/the-place  read and written", "/the-source",
                                        "without the-hidden", "only read: the-read-only", "the-tool", "the-device", "the.host, through the-proxy alone", "2.0K", "45 s", "take effect at once",
-                                       "as long as its agent", "nothing else"})
+                                       "as long as its agent", "nothing else", "what came from outside of this system"})
         expect(shown.contains(one)) << one << " is not shown in:\n" << shown;
     expect(shown.contains("processors\n3\n")) << shown;
 }};

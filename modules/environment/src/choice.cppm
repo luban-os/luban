@@ -251,6 +251,7 @@ public:
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
             out_.record.root   = owner->root;
+            out_.record.outside = owner->outside;
             out_.record.tools  = owner->tools;
             out_.record.copies = owner->copies;
             if (const auto name = system_in(owner->environment); !name.empty() && !typed().contains('/')) {
@@ -507,6 +508,7 @@ private:
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
+        out_.record.outside = definition.outside;
     }
 
     // A machine whose disk has all its files: the program is one of those, by the name it has there, and nothing of this system's
@@ -539,6 +541,7 @@ private:
         programs_.clear();
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
+        out_.record.outside = definition.outside;
         out_.record.disk  = true;
     }
 
