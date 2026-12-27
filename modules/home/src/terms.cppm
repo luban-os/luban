@@ -22,11 +22,25 @@ module :private;
 
 namespace luban {
 
+// Counted before it is read: the parser's own way to be asked at each level looks through all that is around it each time, and is
+// slow for a list of thousands.
 Json read_json(std::string_view text) {
     constexpr int kDeep = 64;
-    bool deeper = false;
-    auto out = Json::parse(text, [&](int depth, Json::parse_event_t, Json&) { return !(deeper = deeper || depth > kDeep); }, false);
-    return deeper ? Json(Json::value_t::discarded) : out;
+    int  depth  = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\') ++i;
+            else if (c == '"') quoted = false;
+        }
+        else if (c == '"') quoted = true;
+        else if (c == '[' || c == '{') {
+            if (++depth > kDeep) return Json(Json::value_t::discarded);
+        }
+        else if (c == ']' || c == '}') --depth;
+    }
+    return Json::parse(text, nullptr, false);
 }
 
 }  // namespace luban

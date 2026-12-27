@@ -69,6 +69,7 @@ constexpr auto kBack    = 5s;       // for a supervisor to meet a bus that is ne
 constexpr auto kGoing   = 8s;       // for the last answers; luban-init waits a little longer
 constexpr auto kStarting = 2s;      // a run has a place among those that are started for so long
 constexpr auto kGrace   = 5s;       // between asking a run to end and ending it
+constexpr std::uint64_t kNumbers = 1000;    // of events, that are written down at once
 constexpr std::size_t kEnded = 200;    // runs that have ended and are still told of
 constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal of its own last
 constexpr std::size_t kHosts = 1000;    // that one run asked for and are written down; of more it is said that there are
@@ -83,6 +84,15 @@ constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
 // By which what a run changed is taken, never one's own: the parts of it one by one, for whoever puts them where it
 // belongs with hands of its own, and all of it done here.
 constexpr std::string_view kTaking[] = {"meet", "merge", "write", "decide", "bring"};
+
+// Up to which number events were given one by the managers there were.
+std::filesystem::path numbers_of_events(const Home& home) { return home.runs() / "events"; }
+std::uint64_t         numbered(const Home& home) {
+    const auto    text = read_file(numbers_of_events(home)).value_or(std::nullopt).value_or("");
+    std::uint64_t n    = 0;
+    std::from_chars(text.data(), text.data() + text.size(), n);
+    return n;
+}
 
 class Manager {
 public:
@@ -124,7 +134,10 @@ private:
     Answer take(RunId id, std::uint64_t term);
     Answer try_to(RunId id, std::uint64_t term);
     Answer carry(std::string_view asked, RunId id, const Json& with);    // `sleep`, `wake`, `renew`
-    Answer list(bool all, bool use, From from);
+    Answer list(const Json& with, From from);
+    Answer since(const std::string& mark, From from);
+    Json   told(const std::vector<Event>& events, std::uint64_t before) const;
+    void   number_events();
     Json   told_of(const Record& record, bool own) const;
     Answer show(RunId id, bool own);
     // Of a run that has ended and had a terminal of its own: what was written on that last.
@@ -159,6 +172,9 @@ private:
     Files     files_;
     Authority authority_;
     Events    events_;
+    std::mutex    numbering_;
+    std::uint64_t numbers_;     // of events, that are written down as given
+    const std::string marked_ { std::format("{:08x}{:08x}-", std::random_device{}(), std::random_device{}()) };    // of this manager
     std::mutex happening_;    // of whoever waits for something
     Desk      desk_;
     struct Waiting {
@@ -186,7 +202,7 @@ private:
 };
 
 Manager::Manager(Home home, Table table)
-    : board_(std::move(home), std::move(table)), files_(board_), authority_(board_.home), desk_(board_, authority_, events_),
+    : board_(std::move(home), std::move(table)), files_(board_), authority_(board_.home), desk_(board_, authority_, events_), events_(numbered(board_.home)), numbers_(events_.last()),
       carriers_(board_, gate_, {.attended = [this](RunId id) { return attended(id); },
                                 .open     = [this](RunId id) { open_door(id); },
                                 .close    = [this](RunId id) { close_door(id); },
@@ -194,6 +210,7 @@ Manager::Manager(Home home, Table table)
                                 .happened = [this](Weight weight, std::string_view kind, RunId id, std::string what) { happened(weight, kind, std::format("{}/{}", at::runs, id), std::move(what)); },
                                 .later    = [this](std::function<void()> what) { later(std::move(what)); }}),
       keys_(board_.home, board_.home.root == std::filesystem::path{board_.home.person_home} / ".luban") {
+    number_events();
     authority_.at_the_top = [this](RunId id) { return board_.at_the_top(id); };
     authority_.at_work    = [this](RunId top) { return board_.at_work(top); };
     authority_.asks = [this](const Question& q) {
@@ -601,7 +618,8 @@ Answer Manager::hold(const Json& with, Handles brought) {
         r.belonging = with.value("belonging", std::string{});
         r.since     = with.value("started", std::int64_t{0});
         if (r.started == 0) r.started = r.since;
-        if (with.contains("notes")) r.notes = read_problems(with["notes"]);
+        for (auto& note : read_problems(with.value("notes", Json::array())))    // whatever carries it says them again
+            if (std::ranges::none_of(r.notes, [&](const auto& n) { return n.where == note.where && n.what == note.what; })) r.notes.push_back(std::move(note));
         r.elsewhere = with.value("elsewhere", r.elsewhere);
     });
     auto& h   = board_.held[id];
@@ -717,17 +735,39 @@ Json Manager::told_of(const Record& r, bool own) const {
     return out;
 }
 
-Answer Manager::list(bool all, bool use, From from) {
+// Every run, for whoever asks again and again: what is another since the mark they were given last, and all where that is another
+// manager's.
+Answer Manager::since(const std::string& mark, From from) {
+    if (from) return refused("what changed of the runs", "is for whoever sees all of them");
+    std::uint64_t       seen  = 0;
+    const bool          known = mark.starts_with(marked_) && std::from_chars(mark.data() + marked_.size(), mark.data() + mark.size(), seen).ec == std::errc{};
+    std::vector<Record> records;
+    Json                out {{"whole", !known}, {"runs", Json::array()}, {"gone", Json::array()}};
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto& table = board_.table;
+        for (const auto& [id, r] : table.all())
+            if (!known || table.changed_since(id, seen)) records.push_back(r);
+        if (known) out["gone"] = table.forgotten_since(seen);
+        out["mark"] = std::format("{}{}", marked_, table.changes());
+    }
+    for (const auto& r : records) out["runs"].push_back(told_of(r, is_own(board_, r.id, from)));
+    return out;
+}
+
+// `lines`: of each what a person reads in one, and also of those that ended and wait for a word.
+Answer Manager::list(const Json& with, From from) {
+    const bool all = with.value("all", false), use = with.value("use", true), lines = with.value("lines", false);
     std::vector<Record> records;
     {
         const std::scoped_lock held{board_.lock};
         for (const auto& r : board_.table.all() | std::views::values)
-            if (all || r.active()) records.push_back(r);
+            if (all || r.active() || (lines && r.waits())) records.push_back(r);
     }
     if (!authority_.sees(at::runs, asker(board_, from), passed(board_, from))) std::erase_if(records, [&](const Record& r) { return !is_own(board_, r.id, from); });
     Json out = Json::array();
     for (const auto& r : records) {
-        auto one = told_of(r, is_own(board_, r.id, from));
+        auto one = lines ? in_a_line(r, without_secrets(board_.home, command_line(r))) : told_of(r, is_own(board_, r.id, from));
         if (use && r.carried())
             if (auto is = board_.use_of(r.id); !is.is_null()) one["use"] = std::move(is);
         out.push_back(std::move(one));
@@ -1020,8 +1060,28 @@ std::expected<void, Problems> Manager::judge(std::string_view name, const std::s
 
 void Manager::happened(Weight weight, std::string_view kind, std::string place, std::string what) {
     events_.add({.when = now(), .weight = weight, .kind = std::string{kind}, .place = std::move(place), .what = without_secrets(board_.home, what)});
+    number_events();
     // Told by a thread of its own: this may be said where something is held.
     later([this] { told_to_those_who_wait(); });
+}
+
+// The numbers are written down before they are given, many at once: the next manager begins after them, and whoever was told up to
+// one, as an agent that sleeps, is told of what came after.
+void Manager::number_events() {
+    const std::scoped_lock held{numbering_};
+    if (events_.last() + kNumbers / 2 < numbers_) return;
+    numbers_ += kNumbers;
+    static_cast<void>(write_file(numbers_of_events(board_.home), std::to_string(numbers_)));
+}
+
+// `before`: the last there was before these were looked for. One that came meanwhile is told the next time.
+Json Manager::told(const std::vector<Event>& events, std::uint64_t before) const {
+    Json out {{"last", before}, {"events", Json::array()}};
+    for (const auto& e : events) {
+        if (e.id > out["last"].get<std::uint64_t>()) out["last"] = e.id;
+        out["events"].push_back(luban::to_json(e));
+    }
+    return out;
 }
 
 void Manager::told_to_those_who_wait() {
@@ -1032,13 +1092,14 @@ void Manager::told_to_those_who_wait() {
     }
     for (auto& w : all) {
         if (w.call.cancelled()) continue;
+        const auto last = events_.last();
         const auto seen = desk_.events(w.from, w.since);
         if (seen.empty()) {
             const std::scoped_lock held{happening_};
             for_events_.push_back(std::move(w));
             continue;
         }
-        answer_call(w.call, Json{{"last", events_.last()}, {"events", seen | std::views::transform([](const Event& e) { return luban::to_json(e); }) | std::ranges::to<std::vector<Json>>()}});
+        answer_call(w.call, told(seen, last));
     }
 }
 
@@ -1198,6 +1259,7 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
         // A number that was not reached yet is one of a manager that is no more: all since then is new.
         auto since = with.value("since", wait ? events_.last() : 0);
         if (since > events_.last()) since = 0;
+        const auto last  = events_.last();
         const auto seen  = desk_.events(from, since);
         if (seen.empty() && wait) {
             {
@@ -1208,7 +1270,7 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
             this->later([this] { told_to_those_who_wait(); });    // of what happened meanwhile
             return nothing();
         }
-        return Json{{"last", events_.last()}, {"events", seen | std::views::transform([](const Event& e) { return luban::to_json(e); }) | std::ranges::to<std::vector<Json>>()}};
+        return told(seen, last);
     }
     if (asked == "services") {
         if (!desk_.sees(from, at::services)) return refused("luban's services", std::string{kNotThere});
@@ -1291,7 +1353,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         return nothing();
     }
     if (asked == "hold") return hold(with, call.take_handles());
-    if (asked == "list") return list(with.value("all", false), with.value("use", true), from);
+    if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), from) : list(with, from);
     const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
     if (asked == "stop" && with.value("all", false)) return stop_all(grace, from);
 

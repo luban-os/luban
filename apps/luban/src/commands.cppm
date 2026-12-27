@@ -344,46 +344,45 @@ int supervisor_of(const std::string& number, const std::string& term) {
 
 // ── what a person reads ──────────────────────────────────────────────
 
-std::string command_of(const Record& r) {
-    std::string out = called(r.arguments.empty() ? r.path : r.arguments.front());
-    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + a;
-    return out;
-}
-
 int ps(const Typed& t) {
     auto outside = Outside::here();
     if (!outside) return refuse("what runs is not known", outside.error(), t.json());
-    const auto listed = outside->ask("list", {{"all", t.has("--all")}});
+    const auto listed = outside->ask("list", {{"all", t.has("--all")}, {"lines", !t.json()}});
     if (!listed) return refuse("what runs is not known", listed.error(), t.json());
     if (t.json()) {
         std::println("{}", listed->dump());
         return 0;
     }
+    struct Line { Record record; Json use; std::string command; };
     std::vector<std::vector<std::string>> rows {{"RUN", "STATE", "WHO", "IN", "SINCE", "PROGRAMS", "MEMORY", "COMMAND"}};
-    std::map<RunId, std::pair<Record, Json>> runs;
+    std::map<RunId, Line>               runs;
+    std::map<RunId, std::vector<RunId>> beneath;
+    std::vector<RunId>                  waiting;
     for (const auto& one : *listed)
-        if (auto r = read_record(one)) runs.emplace(r->id, std::pair{std::move(*r), one.value("use", Json::object())});
+        if (auto r = read_record(one)) {
+            if (one.value("waits", false)) waiting.push_back(r->id);
+            if (r->active() || t.has("--all")) runs.emplace(r->id, Line{std::move(*r), one.value("use", Json::object()), one.value("command", std::string{})});
+        }
+    for (const auto& [id, line] : runs)
+        if (line.record.parent) beneath[*line.record.parent].push_back(id);
     bool incomplete = false, lost = false;
-    std::vector<RunId> waiting;
     // Each beneath the one that asked for it.
     const auto show = [&](this auto&& self, RunId id, std::size_t depth) -> void {
-        const auto& [r, use] = runs.at(id);
+        const auto& [r, use, command] = runs.at(id);
         const auto  programs = use.value("programs", Json::array()).size();
-        const bool  maybe    = r.belonging == "grouped" && r.active();
+        const bool  maybe    = r.belonging == "grouped" && r.carried();
         incomplete = incomplete || maybe;
         lost       = lost || r.state == State::lost;
         rows.push_back({std::string(depth * 2, ' ') + std::to_string(id),
                         r.state == State::ended && r.ending ? how(*r.ending) : std::string{name_of(r.state)}, who_of(r.actor), r.environment.name,
                         since(r.started ? r.started : r.asked, r.over ? r.over : now()),
                         use.empty() ? "" : std::format("{}{}", programs, maybe ? "+" : ""), use.contains("memory") ? bytes(use["memory"].get<std::uint64_t>()) : "",
-                        in_short(command_of(r), 60)});
-        for (const auto& [other, pair] : runs)
-            if (pair.first.parent == id) self(other, depth + 1);
+                        command});
+        if (const auto it = beneath.find(id); it != beneath.end())
+            for (const auto other : it->second) self(other, depth + 1);
     };
-    for (const auto& [id, pair] : runs)
-        if (!pair.first.parent || !runs.contains(*pair.first.parent)) show(id, 0);
-    for (const auto& one : listed->is_array() && !t.has("--all") ? outside->ask("list", {{"all", true}}).value_or(Json::array()) : *listed)
-        if (const auto r = read_record(one); r && r->waits()) waiting.push_back(r->id);
+    for (const auto& [id, line] : runs)
+        if (!line.record.parent || !runs.contains(*line.record.parent)) show(id, 0);
     if (rows.size() == 1) std::println("nothing runs");
     else table(rows);
     if (!waiting.empty())
@@ -428,7 +427,7 @@ int show(const Typed& t) {
     if (away) next.push_back(*away);
     if (t.json()) return give(*shown, next);
     std::vector<std::vector<std::string>> rows {
-        {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_of(*r)}, {"file", r->path},
+        {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_line(*r)}, {"file", r->path},
         {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"in", r->environment.name}};
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});

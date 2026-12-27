@@ -36,6 +36,13 @@ UTest Events__TheSameIsOneUntilItIsTold{"Events.TheSameIsOneUntilItIsTold", tag{
     expect(eq(seen.size(), 2uz) && eq(all.after(all.last() - 1, kAll).front().times, 1u));
 }};
 
+UTest Events__NoNumberIsGivenTwice{"Events.NoNumberIsGivenTwice", tag{"run"}, clause{"RUN-EVENTS"}, [] {
+    Events next {1000};
+    expect(eq(next.last(), 1000u) && next.after(0, kAll).empty());
+    next.add(event(Weight::later, "run ended", "runs/1"));
+    expect(eq(next.after(1000, kAll).front().id, 1001u));
+}};
+
 UTest Events__OneIsReadAsItWasWritten{"Events.OneIsReadAsItWasWritten", tag{"run"}, clause{"RUN-EVENTS"}, [] {
     const Event one {.id = 7, .when = 5, .weight = Weight::soon, .kind = "run failed", .place = "runs/1", .what = "run 1 failed", .times = 2};
     const auto  read = read_event(to_json(one));

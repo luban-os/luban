@@ -214,7 +214,10 @@ int show_agent(const Json& a) {
     Rows rows {{"agent", word(a, "name")}, {"for", word(a, "purpose")}, {"program", joined_words(words_of(a, "program"))}, {"in", in}};
     rows.push_back({"runs", a.value("always", false) ? "whenever luban does" : "when it is asked for"});
     if (a.contains("tick")) rows.push_back({"looks around", std::format("after {} without an event", since(0, a["tick"].get<std::int64_t>() * 1000))});
-    if (a.contains("run")) rows.push_back({"now", std::format("in run {}", a["run"].get<RunId>())});
+    for (std::string_view head = "woken by"; const auto& one : words_of(a, "wake")) rows.push_back({std::string{std::exchange(head, "")}, one});
+    if (a.contains("limit")) rows.push_back({"at most", std::format("{} times a day", a["limit"].get<std::uint32_t>())});
+    if (a.contains("idle")) rows.push_back({"sleeps", std::format("after {} with nothing in hand", since(0, a["idle"].get<std::int64_t>() * 1000))});
+    if (a.contains("run")) rows.push_back({"now", std::format("{} run {}", word(a, "state") == "asleep" ? "asleep, in" : "in", a["run"].get<RunId>())});
     else if (a.contains("why")) rows.push_back({"now", word(a, "why")});
     rows.push_back({"home", word(a, "home")});
     rows.push_back({"written in", word(a, "definition")});
@@ -262,9 +265,7 @@ int handed_on(const Typed& t, std::string_view what) {
         with = {{"to", directory(t.words.front())}};
         if (const auto as = t.value("--as")) with["as"] = *as;
     } else {
-        with = {{"name", t.words.front()}, {"as", t.words.at(1)}, {"all", t.has("--all")}, {"words", Json::array()}};
-        for (const auto& [name, value] : t.options)
-            if (name == "--about") with["words"].push_back(value);
+        with = {{"name", t.words.front()}, {"as", t.words.at(1)}, {"all", t.has("--all")}, {"words", t.values("--about")}};
         if (const auto purpose = t.value("--purpose")) with["purpose"] = *purpose;
         if (t.words.size() > 2) with["program"] = std::vector<std::string>(t.words.begin() + 2, t.words.end());
     }
@@ -319,8 +320,9 @@ int agent(const Typed& t) {
         }
         return asks(t, "agent-remove", with, "the agent was not removed", [&](Outside&, const Json& said) { return done(t, said); });
     }
-    for (const auto option : {"purpose", "in", "when", "tick"})
+    for (const auto option : {"purpose", "in", "when", "tick", "limit", "idle"})
         if (const auto said = t.value(std::format("--{}", option))) with[option] = *said;
+    if (t.has("--wake")) with["wake"] = t.values("--wake");
     if (t.words.size() > 1) {
         std::vector<std::string> body {t.words.begin() + 1, t.words.end()};
         // By its name wherever it is found then, or the file that is meant here.
@@ -462,12 +464,9 @@ int remember(const Typed& t) {
             return asks(t, "useful", with, "that was not kept", [&](Outside&, const Json& said) { return done(t, said); });
         }
     if (t.words.empty()) return misunderstood("what is to be remembered is not said", t.command);
-    std::vector<std::string> about;
-    for (const auto& [name, value] : t.options)
-        if (name == "--about") about.push_back(value);
     with["how"]   = joined_words(t.words);
     with["why"]   = t.value("--why").value_or("");
-    with["about"] = about;
+    with["about"] = t.values("--about");
     if (t.has("--private")) with["private"] = true;
     return asks(t, "remember", with, "that was not kept", [&](Outside&, const Json& l) {
         if (t.json()) return give(l);

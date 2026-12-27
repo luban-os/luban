@@ -182,8 +182,9 @@ std::string      in_short(std::string_view text, std::size_t most);
 // Whether it is text (UTF-8), as all is that is asked for and written down.
 bool is_text(std::string_view text);
 
-// The name a person calls a program by: its file's, without what a system or an image adds at the end.
+// The name a person calls a program by: its file's, without what a system or an image adds at the end. And with its arguments.
 std::string called(std::string_view path);
+std::string command_line(const Record& record);
 
 // What a shell would say of a program that ended so.
 int status_of(const Ending& ending);
@@ -193,6 +194,9 @@ std::string_view name_of(How how);
 std::string_view name_of(Outcome outcome);
 
 Json                               to_json(const Record& record);
+// Of many, what a person reads of each in one line: a record all the same, whose `command` stands for the program and its
+// arguments, and which says itself whether it `waits` for a word. `command`: all of it, as whoever is told may have it.
+Json in_a_line(const Record& record, std::string_view command);
 std::expected<Record, std::string> read_record(const Json& json);
 
 Json                 to_json(std::span<const Through> through);
@@ -566,6 +570,23 @@ Json to_json(const Record& r) {
         if (!r.ending->why.empty()) ending["why"] = to_json(r.ending->why);
         out["ending"] = std::move(ending);
     }
+    return out;
+}
+
+std::string command_line(const Record& r) {
+    std::string out = called(r.arguments.empty() ? r.path : r.arguments.front());
+    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + a;
+    return out;
+}
+
+Json in_a_line(const Record& r, std::string_view command) {
+    Json out {{"run", r.id}, {"actor", r.actor}, {"state", word(kStates, r.state)}, {"asked", r.asked}, {"environment", {{"name", r.environment.name}}}, {"command", in_short(command, 60)}};
+    if (r.parent) out["parent"] = *r.parent;
+    if (!r.belonging.empty()) out["belonging"] = r.belonging;
+    if (r.started) out["started"] = r.started;
+    if (r.over) out["over"] = r.over;
+    if (r.ending) out["ending"] = {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
+    if (r.waits()) out["waits"] = true;
     return out;
 }
 

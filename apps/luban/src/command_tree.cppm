@@ -20,6 +20,7 @@ struct Typed {
     std::vector<std::string>                         words;
     bool                       has(std::string_view name) const;
     std::optional<std::string> value(std::string_view name) const;
+    std::vector<std::string>   values(std::string_view name) const;    // of one that may be said more than once
     bool                       json() const { return has("--json"); }
     std::string_view           verb() const;    // which verb it is, `system.new`
     std::vector<std::string>   again() const;   // the words again, options before the rest
@@ -81,7 +82,9 @@ All made() {
     const spec::OptionSpec whose {"--agent <NAME>", "What that agent knows, and not whoever asks"};
     const std::vector<spec::OptionSpec> of_an_agent {
         {"--purpose <TEXT>", "What it is for, as it is told"}, {"--in <ENVIRONMENT>", "Where it runs: branch, confined, or one you have written"},
-        {"--when <WHEN>", "asked (default), or always: it is there whenever luban is"}, {"--tick <TIME>", "It looks around after so long without an event, as in 30m; or never"}};
+        {"--when <WHEN>", "asked (default), or always: it is there whenever luban is"}, {"--tick <TIME>", "It looks around after so long without an event, as in 30m; or never"},
+        more("--wake <EVENT>", "What brings it back, or starts it: message, \"run failed\", \"every 30m\"; more than once"),
+        more("--limit <N/day>", "How often that may be, as in 40/day (default)"), more("--idle <TIME>", "It sleeps after so long with nothing in hand, as in 10m")};
     const std::vector<std::pair<std::string, Command>> commands {
         {"me", {"me"}},
         {"run", {"run.start", {{"program", "The program and its arguments", false, true, true}},
@@ -212,6 +215,10 @@ std::optional<std::string> Typed::value(std::string_view name) const {
     for (const auto& [n, v] : options)
         if (n == name) return v;
     return std::nullopt;
+}
+
+std::vector<std::string> Typed::values(std::string_view name) const {
+    return options | std::views::filter([&](const auto& o) { return o.first == name; }) | std::views::values | std::ranges::to<std::vector>();
 }
 
 std::vector<std::string> Typed::again() const {

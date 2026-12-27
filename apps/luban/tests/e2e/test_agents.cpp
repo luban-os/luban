@@ -135,6 +135,35 @@ UTest Agent__ItIsToldWhatHappens{"Agent.ItIsToldWhatHappens", tag{"agents"}, cla
     expect(next.contains("returned 4") && !next.contains("returned 3")) << next;
 }};
 
+// Nothing in hand, it sleeps: it is there again when it is spoken to, and when something happens that it is woken by, and
+// goes on where it was.
+UTest Agent__ItSleepsUntilSomethingIsForIt{"Agent.ItSleepsUntilSomethingIsForIt", tag{"agents"}, clause{"RUN-SLEEP"}, clause{"RUN-EVENTS"}, [] {
+    const LookedAfter luban;
+    const auto run    = luban.admin();
+    const auto sleeps = [&] { return eventually([&] { return luban.of(run).state == State::asleep; }, 30s); };
+    const auto hears  = [&](std::string_view what) { return eventually([&] { return read(luban.told).contains(what); }, 30s); };
+    const auto file   = luban.home.agents() / "admin" / "agent.toml";
+    write(file, read(file) + "again = [\"goes-on\"]\n");
+    expect(eq(luban({"agent", "set", "admin", "--idle", "1s"}).status, 0));
+    expect(luban({"show", "agent/admin"}).out.contains("after 1s with nothing in hand"));
+    expect(eq(luban({"stop", "--now", std::to_string(run)}).status, 0) && eq(luban({"admin", "--json"}).status, 0));
+    const auto next = luban.admin();
+    expect(fatal(ne(next, run)));
+    const auto asleep = [&] { return eventually([&] { return luban.of(next).state == State::asleep; }, 30s); };
+    expect(fatal(asleep())) << luban({"show", "agent/admin"}).out << luban.how_it_stands();
+    const auto shown = said(luban, {"show", "agent/admin"});
+    expect(eq(shown["state"], "asleep") && eq(run_of(shown), next));
+    expect(eq(luban({"agent", "tell", "admin", "are", "you", "there"}).status, 0));
+    expect(fatal(hears("are you there"))) << read(luban.told) << luban.how_it_stands();
+    expect(read(luban.told).contains("goes-on\n") && eq(luban.of(next).term, 2u)) << read(luban.told);
+    expect(fatal(asleep())) << luban.how_it_stands();
+    static_cast<void>(luban([&] { Words w {"run", "--detach", "--"}; w.append_range(agent("exit", {"3"})); return w; }()));
+    expect(hears("failed")) << read(luban.told) << luban.how_it_stands();
+    expect(eq(luban.of(next).term, 3u) && eq(luban.admin(), next));
+    const auto lived = said(luban, {"agent", "history", "admin"})["history"] | std::views::transform([](const Json& e) { return e["what"].get<std::string>(); }) | std::ranges::to<std::vector>();
+    expect(eq(std::ranges::count(lived, std::string{"woke"}), 2)) << Json(lived).dump();
+}};
+
 UTest Agent__NothingIsTypedWhereAPersonIs{"Agent.NothingIsTypedWhereAPersonIs", tag{"agents"}, clause{"RUN-EVENTS"}, [] {
     const LookedAfter luban;
     const auto manager = luban::Outside::manager(luban.home).value();

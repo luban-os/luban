@@ -47,7 +47,7 @@ openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "91d322
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
-luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "d59d8658e52e08ac092ad727cadf71bbdec922b2" }
+luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "b9f9082b20625ecb94fbc3934a725468a35036de" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "0f245c021e4d438914fecbb441defc883a6ebe3f" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "0f245c021e4d438914fecbb441defc883a6ebe3f" }
 luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "0f245c021e4d438914fecbb441defc883a6ebe3f" }
@@ -55,9 +55,9 @@ luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "0f245c
 luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "0f245c021e4d438914fecbb441defc883a6ebe3f" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "9bc406f9d27440e4b91152d2f8c5e1a75268b830" }
-luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "9692f0bb802d0d3d6e44ddfb6fb942e8942e7f55" }
-luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "0c499f214660bea4f2bef45f484b565f97a45978" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "7810f568a8541af0f2796395979d8f87c6c7fc7d" }
+luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "182b80eec5c0a6e6aac0c30a9ed057c7c312baef" }
+luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "751c4903d73341a7fbac7a8bfd4a66410347b76e" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "5cdfcf8fdf6c307daabdbfe8885538b2f4a9596d" }
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.5.
 [workspace.target.'cfg(os = "openkal")']

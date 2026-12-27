@@ -487,7 +487,7 @@ const child kTalks{"talks", [](std::vector<std::string>) {
 // `fails` in the file beside ends it at once.
 const child kResident{"resident", [](std::vector<std::string> a) {
     const fs::path said {a.at(0)};
-    std::ofstream{said, std::ios::app} << "began\n";
+    std::ofstream{said, std::ios::app} << (a.size() > 1 ? a.at(1) : "began") << "\n";
     if (fs::exists(said.string() + ".fails")) return 3;
     for (std::string line; std::getline(std::cin, line);) {
         while (line.ends_with('\r')) line.pop_back();

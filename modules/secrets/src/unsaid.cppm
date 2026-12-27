@@ -31,13 +31,13 @@ struct Hiding {
     std::shared_ptr<const Secret_rules> rules;
 };
 
-}  // namespace
-
-std::string without_secrets(const Home& home, std::string_view text) {
-    static Hiding with;
-    std::shared_ptr<const Secret_rules> rules;
+// What texts are looked through with, as it is now.
+struct Now {
     std::string                         key;
-    {
+    std::shared_ptr<const Secret_rules> rules;
+
+    explicit Now(const Home& home) {
+        static Hiding with;
         const std::scoped_lock held{with.lock};
         if (with.key.empty()) {
             // Without the machine's, marks are still marks, and no two of different days are alike.
@@ -53,13 +53,20 @@ std::string without_secrets(const Home& home, std::string_view text) {
         rules = with.rules;
         key   = with.key;
     }
-    return hidden(text, key, *rules).text;
-}
+    std::string of(std::string_view text) const { return hidden(text, key, *rules).text; }
+    void        in(Json& json) const {
+        if (json.is_string()) json = of(json.get_ref<const std::string&>());
+        else if (json.is_structured())
+            for (auto& one : json) in(one);
+    }
+};
+
+}  // namespace
+
+std::string without_secrets(const Home& home, std::string_view text) { return Now{home}.of(text); }
 
 Json all_without_secrets(const Home& home, Json json) {
-    if (json.is_string()) return without_secrets(home, std::string_view{json.get_ref<const std::string&>()});
-    if (json.is_structured())
-        for (auto& one : json) one = all_without_secrets(home, std::move(one));
+    Now{home}.in(json);
     return json;
 }
 

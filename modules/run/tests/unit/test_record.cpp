@@ -156,6 +156,22 @@ UTest Record__ALostRunIsWhatItWasOnceFound{"Record.ALostRunIsWhatItWasOnceFound"
     expect(r.happen(Happened::ended) && !r.happen(Happened::found) && !r.active());
 }};
 
+// Of many, each is told in a line: a record that reads, without what nobody reads there.
+UTest Record__InALineItIsARecord{"Record.InALineItIsARecord", tag{"run"}, clause{"RUN-LIST"}, [] {
+    Record r {.id = 7, .parent = 3, .actor = "program:x;via=person:me", .path = "/usr/bin/make.exe", .arguments = {"/usr/bin/make.exe", "-j", std::string(100, 'x')}, .work = "/w", .asked = 5, .started = 6};
+    r.environment.name = "direct";
+    r.belonging        = "grouped";
+    expect(command_line(r).starts_with("make -j x"));
+    const auto line = in_a_line(r, command_line(r));
+    const auto read = read_record(line);
+    expect(fatal(read.has_value()));
+    expect(eq(read->id, 7u) && eq(*read->parent, 3u) && eq(read->actor, r.actor) && eq(read->started, 6) && eq(read->environment.name, "direct") && eq(read->belonging, "grouped"));
+    expect(le(line["command"].get<std::string>().size(), 60uz) && !line.contains("work") && !line.contains("waits"));
+    r.state = State::ended, r.ending = Ending{.how = How::returned, .status = 2}, r.branches = {{.at = "/w", .began = "1", .changed = 1, .marked = {}}};
+    const auto over = in_a_line(r, "make");
+    expect(over["waits"] == true && eq(read_record(over)->ending->status, 2));
+}};
+
 // What is cut to be shown in a line is still text: a letter is there whole or not at all.
 UTest Record__WhatIsCutIsCutBetweenLetters{"Record.WhatIsCutIsCutBetweenLetters", tag{"run"}, clause{"RUN-RECORD"}, [] {
     const std::string text {"aä€𝄞ä€𝄞ä€𝄞"};

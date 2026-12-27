@@ -50,6 +50,8 @@ private:
     std::shared_ptr<xbus::Node> node_;
     std::mutex                             lock_;
     std::map<agents::RunId, std::uint64_t> terms_;    // of the runs that were told of last
+    std::map<agents::RunId, agents::Run>   runs_;     // every one, as it was at the mark
+    std::string                            mark_;
 };
 
 // Who asked, as the manager says it with each question it hands on.
@@ -152,16 +154,22 @@ bool Agents_system::sees(const agents::Asker& who, std::string_view place) {
 }
 
 agents::Result<std::vector<agents::Run>> Agents_system::runs(bool ended, agents::As as) {
-    return ask("list", {{"all", ended}, {"use", false}}, as).transform([&](const Json& said) {
-        std::vector<agents::Run> out;
-        std::map<agents::RunId, std::uint64_t> terms;
-        for (const auto& one : said)
-            if (const auto record = read_record(one)) out.push_back(theirs(*record)), terms.emplace(record->id, record->term);
-        if (!as) {
-            const std::scoped_lock held{lock_};
-            terms_ = std::move(terms);
-        }
-        return out;
+    if (as)
+        return ask("list", {{"all", ended}, {"use", false}}, as).transform([&](const Json& said) {
+            std::vector<agents::Run> out;
+            for (const auto& one : said)
+                if (const auto record = read_record(one)) out.push_back(theirs(*record));
+            return out;
+        });
+    // They are asked for again and again: only what is another is told again.
+    const std::scoped_lock held{lock_};
+    return ask("list", {{"since", mark_}}).transform([&](const Json& said) {
+        if (said.value("whole", true)) runs_.clear(), terms_.clear();
+        for (const auto& id : said.value("gone", std::vector<agents::RunId>{})) runs_.erase(id), terms_.erase(id);
+        for (const auto& one : said.at("runs"))
+            if (const auto record = read_record(one)) runs_.insert_or_assign(record->id, theirs(*record)), terms_[record->id] = record->term;
+        mark_ = said.at("mark").get<std::string>();
+        return runs_ | std::views::values | std::views::filter([&](const agents::Run& r) { return ended || r.active; }) | std::ranges::to<std::vector>();
     });
 }
 

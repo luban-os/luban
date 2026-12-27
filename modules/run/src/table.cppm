@@ -39,6 +39,10 @@ public:
     // `id` and every run asked for beneath it, each before those it asked for.
     std::vector<RunId>              family(RunId id) const;
     const std::vector<std::string>& unread() const { return unread_; }
+    // How many changes there were since this was opened; whether a run changed after so many, and which were forgotten since.
+    std::uint64_t                   changes() const { return changes_; }
+    bool                            changed_since(RunId id, std::uint64_t changes) const;
+    std::vector<RunId>              forgotten_since(std::uint64_t changes) const;
 
 private:
     explicit Table(Home home) : home_(std::move(home)) {}
@@ -46,6 +50,9 @@ private:
     std::map<RunId, Record>  runs_;
     std::vector<std::string> unread_;
     RunId                    last_ { 0 };
+    std::uint64_t                  changes_ { 0 };
+    std::map<RunId, std::uint64_t> changed_;      // of those that changed at all, when they did last
+    std::map<std::uint64_t, RunId> forgotten_;
 };
 
 }  // namespace luban
@@ -126,6 +133,7 @@ std::expected<void, std::string> Table::add(Record record) {
     fs::create_directories(home_.door(record.id), ec);
     if (ec) return std::unexpected(std::format("{} cannot be made: {}", home_.door(record.id).string(), ec.message()));
     if (const auto w = write_file(home_.record(record.id), to_json(record).dump(1, ' ', false, Json::error_handler_t::replace)); !w) return std::unexpected(w.error());
+    changed_[record.id] = ++changes_;
     runs_.emplace(record.id, std::move(record));
     return {};
 }
@@ -134,13 +142,25 @@ std::expected<void, std::string> Table::change(RunId id, const std::function<voi
     const auto it = runs_.find(id);
     if (it == runs_.end()) return std::unexpected(std::format("there is no run {}", id));
     change(it->second);
+    changed_[id] = ++changes_;
     return write_file(home_.record(id), to_json(it->second).dump(1, ' ', false, Json::error_handler_t::replace), !it->second.active());
 }
 
 void Table::forget(RunId id) {
     runs_.erase(id);
+    changed_.erase(id);
+    forgotten_.emplace(++changes_, id);
     std::error_code ignored;
     fs::remove_all(home_.run(id), ignored);
+}
+
+bool Table::changed_since(RunId id, std::uint64_t changes) const {
+    const auto it = changed_.find(id);
+    return it != changed_.end() && it->second > changes;
+}
+
+std::vector<RunId> Table::forgotten_since(std::uint64_t changes) const {
+    return std::ranges::subrange(forgotten_.upper_bound(changes), forgotten_.end()) | std::views::values | std::ranges::to<std::vector>();
 }
 
 const Record* Table::find(RunId id) const {
