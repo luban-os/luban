@@ -145,6 +145,37 @@ UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"bra
     }
 }};
 
+// Whoever writes it may end when all is written and before anybody was told: asked again it says the same, and nobody takes what is
+// written already for what was there before.
+UTest Taking__WhatIsWrittenIsSaidAgain{"Taking.WhatIsWrittenIsSaidAgain", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto run    = works(luban, p.at, {"write", "src/lines", kRun, ";", "write", "made", "new\n"});
+    const auto before = p.files();
+    {
+        auto outside = luban::Outside::manager(luban::Home{luban.home.root});
+        expect(fatal(outside.has_value()));
+        const auto met = outside->ask("meet", {{"run", run}});
+        expect(fatal(met.has_value()));
+        Json what {{"run", run}, {"ours", met->at("ours")}, {"theirs", met->at("theirs")}};
+        const auto one = outside->ask("merge", what);
+        expect(fatal(one.has_value()));
+        what["merged"] = one->at("merged");
+        const auto first = outside->ask("write", what);
+        expect(fatal(first.has_value()));
+        const auto written = p.files();
+        expect(written != before);
+        luban.end("versions");
+        const auto second = outside->ask("write", what);
+        expect(second && *second == *first) << (second ? second->dump() : second.error().front().what);
+        expect(p.files() == written) << differs(written, p.files());
+    }
+    expect(eq(decide(luban, "take", run).status, 0));
+    const auto back = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(back.status, 0)) << back.err;
+    expect(p.files() == before) << differs(before, p.files());
+}};
+
 // Of a repository the run made the second one finds what the first has made of it.
 UTest Taking__AnEndedOneFinishesARepository{"Taking.AnEndedOneFinishesARepository", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
     const Luban luban;

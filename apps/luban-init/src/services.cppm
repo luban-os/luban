@@ -347,12 +347,16 @@ int keep_services() {
     const auto file = home->held();
     using os::fs::lock;
     auto alone = lock::acquire(file, lock::kind::exclusive, false);
-    // Another that is ending makes room for this one; one that goes on is enough.
-    for (const auto until = Clock::now() + 15s; !alone && Clock::now() < until;) {
-        auto node = xbus::Node::connect({.name = "luban-init", .router = name_in(home->bus()), .telemetry = false});
-        if (const auto met = node ? (*node)->call("init/hello", "{}", 1s) : std::unexpected(xbus::CallError{}); met && answer_of(met->front())) return 0;
-        std::this_thread::sleep_for(10ms);
-        alone = lock::acquire(file, lock::kind::exclusive, false);
+    if (!alone) {
+        // Another that is ending makes room for this one; one that goes on is enough. One waits for that, however many are started
+        // by whoever finds nobody: a bus that comes back is not to meet a crowd.
+        const auto next = lock::acquire(file.string() + ".next", lock::kind::exclusive, false);
+        if (!next) return 0;
+        const auto node = xbus::Node::connect({.name = "luban-init", .router = name_in(home->bus()), .telemetry = false, .connect_wait = 100ms, .patient = true});
+        for (const auto until = Clock::now() + 15s; !alone && Clock::now() < until; std::this_thread::sleep_for(10ms)) {
+            if (const auto met = node && (*node)->connected() ? (*node)->call("init/hello", "{}", 1s) : std::unexpected(xbus::CallError{}); met && answer_of(met->front())) return 0;
+            alone = lock::acquire(file, lock::kind::exclusive, false);
+        }
     }
     if (!alone) return 0;
     const auto kept = Keeper{*home}.run();

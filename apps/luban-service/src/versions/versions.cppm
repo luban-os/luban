@@ -735,22 +735,26 @@ Answer Versions::texts(const Question& q, Handles&, Handles&) {
 // ── its changes are taken, or dropped ────────────────────────────────
 
 // A taking that is under way: into whose branch, or a person's directory (0), and the versions that were made for it. What is
-// written is one of these and nothing else, whoever asks. It is on the disk, for this program ends while a person thinks.
+// written is one of these and nothing else, whoever asks. It is on the disk, for this program ends while a person thinks, and it
+// may end in the middle of the writing or before anybody has heard of it: whoever asks again is told what came of it.
 struct Under_way {
     RunId       into { 0 };
     std::string ours, theirs, merged;
-    std::string from;    // what both are compared with, where that is not what the run began with
+    std::string from;               // what both are compared with, where that is not what the run began with
+    bool        begun { false };    // some of it may be written
+    Json        said {};            // it is written, and this is the answer
 
     static std::optional<Under_way> read(const std::filesystem::path& file) {
         const auto text = read_file(file);
         const auto json = text && *text ? read_json(**text) : Json{};
         if (!json.is_object()) return std::nullopt;
-        return Under_way{json.value("into", RunId{0}), json.value("ours", std::string{}), json.value("theirs", std::string{}), json.value("merged", std::string{}), json.value("from", std::string{})};
+        return Under_way{json.value("into", RunId{0}), json.value("ours", std::string{}), json.value("theirs", std::string{}), json.value("merged", std::string{}), json.value("from", std::string{}),
+                         json.value("begun", false), json.value("said", Json{})};
     }
     std::expected<void, std::string> write(const std::filesystem::path& file) const {
         std::error_code ignored;
         std::filesystem::create_directories(file.parent_path(), ignored);
-        return write_file(file, Json{{"into", into}, {"ours", ours}, {"theirs", theirs}, {"merged", merged}, {"from", from}}.dump());
+        return write_file(file, Json{{"into", into}, {"ours", ours}, {"theirs", theirs}, {"merged", merged}, {"from", from}, {"begun", begun}, {"said", said}}.dump());
     }
 };
 
@@ -787,7 +791,7 @@ Answer Versions::meet(const Question& q, Handles&, Handles&) {
             if (!q.more.value("half", false)) return refused(std::format("run {}", q.run), "was taken, and what was here before is not kept any more");
             *v = *now;
         }
-        const Under_way under_way {.into = 0, .ours = now->id.text(), .theirs = (*before)->id.text(), .merged = {}, .from = (*after)->id.text()};
+        const Under_way under_way {.into = 0, .ours = now->id.text(), .theirs = (*before)->id.text(), .merged = {}, .from = (*after)->id.text(), .said = {}};
         if (const auto kept = under_way.write(home_.under_way(q.run)); !kept) return refused(std::format("run {}", q.run), std::format("cannot be taken back: {}", kept.error()));
         return Json{{"at", at}, {"ours", under_way.ours}, {"theirs", under_way.theirs}};
     }
@@ -823,7 +827,7 @@ Answer Versions::meet(const Question& q, Handles&, Handles&) {
     Json left = Json::array();
     for (const auto& r : theirs->refused) left.push_back({{"path", r.path}, {"why", xfs::name_of(r.why)}});
     const auto secrets = hiding_.kept(q.run, at);
-    const Under_way under_way {.into = q.of.value_or(0), .ours = ours->id.text(), .theirs = theirs->version.id.text(), .merged = {}, .from = {}};
+    const Under_way under_way {.into = q.of.value_or(0), .ours = ours->id.text(), .theirs = theirs->version.id.text(), .merged = {}, .from = {}, .said = {}};
     if (const auto kept = under_way.write(home_.under_way(q.run)); !kept) return refused(std::format("run {}", q.run), std::format("cannot be taken: {}", kept.error()));
     const auto says  = [&](const xfs::Change& c) { return contents_of(*scope, c.after->content); };
     const auto links_of = [&](const xfs::Version& v) { return [&] { return links_in(*scope, at, v).value_or(Links{}); }; };
@@ -846,7 +850,7 @@ Answer Versions::merge(const Question& q, Handles& brought, Handles&) {
     auto scope = scope_of(at, q.run);
     if (!scope) return wrong(at, scope.error());
     auto under_way = Under_way::read(home_.under_way(q.run));
-    if (!under_way || under_way->into != q.of.value_or(0) || under_way->ours != q.more.value("ours", std::string{}) || under_way->theirs != q.more.value("theirs", std::string{})) return no_taking(q.run);
+    if (!under_way || !under_way->said.is_null() || under_way->into != q.of.value_or(0) || under_way->ours != q.more.value("ours", std::string{}) || under_way->theirs != q.more.value("theirs", std::string{})) return no_taking(q.run);
     const bool back = !under_way->from.empty();
     const auto from = back ? version_in(*scope, at, under_way->from) : began_with(*scope, q.run, at);
     const auto ours = version_in(*scope, at, under_way->ours), theirs = version_in(*scope, at, under_way->theirs);
@@ -911,8 +915,10 @@ Answer Versions::write_it(const Question& q, bool& in_part) {
     const auto& at = q.places.front().at;
     auto scope = scope_of(at, q.run);
     if (!scope) return wrong(at, scope.error());
-    const auto under_way = Under_way::read(home_.under_way(q.run));
+    auto under_way = Under_way::read(home_.under_way(q.run));
     if (!under_way || under_way->merged.empty() || under_way->into != q.of.value_or(0) || under_way->ours != q.more.value("ours", std::string{}) || under_way->merged != q.more.value("merged", std::string{})) return no_taking(q.run);
+    if (!under_way->said.is_null()) return under_way->said;
+    in_part = under_way->begun;
     const auto ours = version_in(*scope, at, under_way->ours), merged = version_in(*scope, at, under_way->merged);
     if (!ours) return std::unexpected(ours.error());
     if (!merged) return std::unexpected(merged.error());
@@ -940,6 +946,8 @@ Answer Versions::write_it(const Question& q, bool& in_part) {
         }
         if (const auto kept = keep_what_undoes(*scope, q.run, *ours, *merged, was); !kept) return wrong(at, kept.error());
     }
+    under_way->begun = true;
+    if (const auto kept = under_way->write(home_.under_way(q.run)); !kept) return refused(std::format("run {}", q.run), std::format("cannot be taken: {}", kept.error()));
     const auto time = q.more.value("fresh", true) ? xfs::Time::of_the_writing : xfs::Time::of_the_version;
     const auto written = own ? scope->write_back(*merged, *own, *ours, time) : scope->write_back(*merged, theirs.get(), *ours, time);
     if (own) {
@@ -949,7 +957,7 @@ Answer Versions::write_it(const Question& q, bool& in_part) {
         hiding_.keep(*q.of, at, *now);
     }
     if (!written) {
-        in_part = written.error().in_part;
+        in_part = in_part || written.error().in_part;
         if (undone && !in_part)
             for (std::size_t i = 0; i < was.size(); ++i) {
                 const auto name = i == 0 ? before_taking(q.run) : after_taking(q.run);
@@ -959,8 +967,11 @@ Answer Versions::write_it(const Question& q, bool& in_part) {
     }
     // What was taken last can be looked at again. It is written once.
     static_cast<void>(scope->keep("taken", *merged));
-    over_with(*scope, q.run);
-    return Json{{"written", written->written.size()}, {"removed", written->removed.size()}, {"before", written->before.id.text()}, {"notes", to_json(written->notes)}, {"undone", undone}};
+    under_way->said = {{"written", written->written.size()}, {"removed", written->removed.size()}, {"before", written->before.id.text()}, {"notes", to_json(written->notes)}, {"undone", undone}};
+    // Where there is no room for the answer the writing has gone well all the same.
+    if (under_way->write(home_.under_way(q.run))) static_cast<void>(scope->release(merged_for(q.run)));
+    else over_with(*scope, q.run);
+    return under_way->said;
 }
 
 // By what a taking goes back: what was here, and what is here after it. One that was ended may have written some of it, `last`: what was
@@ -985,6 +996,7 @@ Answer Versions::undone(const Question& q, Handles&, Handles&) {
         if (!scope) return wrong(p.at, scope.error());
         for (const auto& name : {before_taking(q.run), after_taking(q.run), left_by(q.run)})
             if (auto gone = scope->release(name); !gone) return wrong(p.at, gone.error());
+        over_with(*scope, q.run);
     }
     return Json::object();
 }

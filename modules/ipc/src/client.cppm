@@ -425,6 +425,7 @@ std::optional<std::expected<Outside, Problems>> Outside::of_this_run() {
 std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patience) {
     const auto until = Clock::now() + patience;
     auto        away = Clock::now();
+    auto        rest = std::chrono::milliseconds{300};
     std::string why  = "nobody answers";
     while (Clock::now() < until) {
         if (home_ && node_->connected()) {
@@ -433,9 +434,10 @@ std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patienc
             if (had) return {};
             why = had.error().why;
             if (had.error().fails) break;
-        } else if (home_ && Clock::now() - away > 300ms) {
+        } else if (home_ && Clock::now() - away > rest) {
             static_cast<void>(start_services(*home_));    // nobody else may be there to
             away = Clock::now();
+            rest = std::min(rest * 2, std::chrono::milliseconds{3s});
         } else if (node_->connected()) {
             const auto met = node_->call(prefix_ + "hello", "{}", 2s);
             if (met) return {};
