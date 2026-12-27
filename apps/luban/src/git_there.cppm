@@ -84,6 +84,9 @@ int git_of_a_run(const std::vector<std::string>& words) {
     const auto program = os::env::find_executable("git");
     if (!program) return kNotFound;
     std::vector<std::string> arguments {"git"};
+    // It goes there itself where names lead there. What is called git may be an image that starts the one there is (xlings'), and an image
+    // takes itself to be in the first directory it is given, which one that is on the branch alone cannot be.
+    if (opened->running.plan().view) arguments.append_range(std::vector<std::string>{"-C", words[2]});
     arguments.append_range(kGit);
     arguments.append_range(words | std::views::drop(3));
     // Whoever asked for the other side names the repository last; it is the one this starts in. What was put away with `git stash`
