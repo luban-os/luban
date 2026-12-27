@@ -1,7 +1,8 @@
 // luban.machine.kit: what a machine is made of, found on this system: a loader of images for Linux, which is the machine's
 // first program and starts luban-init, a Linux kernel, `mvm` and a processors' provider, and a program that makes terminals
 // inside. On a Linux the loader is the one that is running this program; elsewhere a package of luban has the two Linux
-// programs in the directory `machine` beside its images. What is missing is said with what brings it.
+// programs in the directory `machine` beside its images, and what a Linux with a disk of its own begins with. What is missing
+// is said with what brings it.
 export module luban.machine.kit;
 
 import std;
@@ -16,11 +17,23 @@ struct Kit {
     std::string terminal;            // $LUBAN_TERMINAL, else found so, one file that needs no other; empty: none, and programs have pipes
     bool        mvm_is_an_image { true };
     bool        of_a_linux { true }; // this system is one: its programs, variables and names mean the same in the machine
+    std::string begins;              // $LUBAN_MACHINE, else `machine` beside the images: a directory with what follows
 };
+// What a Linux with a disk of its own begins with: the disk, with an ext4 and nothing in it; a busybox, the certificates of the
+// web, and the release of xlings for a Linux, by which it is prepared.
+inline constexpr std::string_view kBeginsDisk = "linux.qcow2", kBeginsBusybox = "busybox", kBeginsCertificates = "ca-certificates.crt",
+                                  kBeginsXlings = "xlings";
+// What is said of an environment's disk while another machine has it.
+inline constexpr std::string_view kDiskTaken = "is another machine's now";
+// What of these is not there.
+std::expected<void, Problems> can_begin(const Kit& kit);
 
 // `said`: the variables of the person who asks, where the run is a person's own; else empty. `person`: their
 // home directory, where installed packages are.
 std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std::string& person);
+
+// Whether this system is a Linux.
+bool on_a_linux();
 
 }  // namespace luban
 
@@ -62,6 +75,25 @@ bool stands_alone(const std::string& program) {
 
 }  // namespace
 
+bool on_a_linux() {
+    static const bool is = [] {
+        const auto loader = os::env::loader();
+        return loader && kind_of(plain(loader->string())).value_or(Kind{}).system == "Linux";
+    }();
+    return is;
+}
+
+std::expected<void, Problems> can_begin(const Kit& kit) {
+    Problems missing;
+    for (const auto name : {kBeginsDisk, kBeginsBusybox, kBeginsCertificates, kBeginsXlings}) {
+        std::error_code none;
+        if (!fs::exists(fs::path{kit.begins} / name, none))
+            missing.push_back({"a Linux with a disk", std::format("begins with {}, and {} is not there", name, plain((fs::path{kit.begins} / name).string())), "luban's package for macOS and Windows has them; or name a directory with them in LUBAN_MACHINE"});
+    }
+    if (!missing.empty()) return std::unexpected(std::move(missing));
+    return {};
+}
+
 std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std::string& person) {
     const Finding find {said, person};
     Kit out;
@@ -70,10 +102,11 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     if (!loader || !image) return refused("a machine", "is made by luban as it is released: an image and its loader", "install luban's package");
     out.loader     = plain(loader->string());
     out.image      = file_of(Part::init);
-    out.of_a_linux = kind_of(out.loader).value_or(Kind{}).system == "Linux";
+    out.of_a_linux = on_a_linux();
 
     Problems missing;
     const auto of_the_machine = fs::path{out.image}.parent_path() / "machine";
+    out.begins = plain(find.set("LUBAN_MACHINE").value_or(of_the_machine.string()));
     if (!out.of_a_linux) {
         out.loader = plain(find.set("LUBAN_LOADER").value_or((of_the_machine / "okrun").string()));
         if (!there(out.loader))

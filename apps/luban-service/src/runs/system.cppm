@@ -126,7 +126,7 @@ Answer Desk::me(From from) {
 }
 
 Answer Desk::of_init(std::string_view verb, const Json& with) {
-    const auto said = board_.node->call(std::format("init/{}", verb), with.dump(-1, ' ', false, Json::error_handler_t::replace), 30s);
+    const auto said = ask_init(*board_.node, verb, with);
     return said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : Answer{refused("luban-init", said.error().message)};
 }
 

@@ -3,3 +3,6 @@ target/
 mcpp.lock
 compile_commands.json
 .deps/
+# What `xlings install` makes here; xlings.toml states exact releases, and a lock has those of one platform only.
+.xlings/
+xlings.lock

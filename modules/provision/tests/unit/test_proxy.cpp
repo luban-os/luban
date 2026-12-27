@@ -65,6 +65,8 @@ UTest Proxy__AHostIsNamedByItselfOrFromAbove{"Proxy.AHostIsNamedByItselfOrFromAb
 }};
 
 UTest Proxy__TheProxyIsThePersons{"Proxy.TheProxyIsThePersons", tag{"run"}, clause{"RUN-NETWORK"}, [] {
+    const Proxies one{.https = "http://one:1", .http = {}, .all = "http://all:3", .none = "localhost"};
+    expect(proxies_of(with_proxies({"PATH=/bin", "http_proxy=http://of-another:9", "HTTPS_PROXY=http://of-another:9"}, one)) == one);
     const auto p = proxies_of({"HTTPS_PROXY=http://one:1", "http_proxy=http://two:2", "ALL_PROXY=http://all:3", "no_proxy=localhost, .inside.test,10.0.0.1", "PATH=/bin"});
     expect(eq(proxy_for(p, "example.org", true), "http://one:1") && eq(proxy_for(p, "example.org", false), "http://two:2"));
     expect(eq(proxy_for(p, "a.inside.test", true), "") && eq(proxy_for(p, "inside.test", true), "") && eq(proxy_for(p, "10.0.0.1", true), ""));

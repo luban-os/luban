@@ -50,7 +50,7 @@ UTest Tree__EveryVerbIsDescribed{"Tree.EveryVerbIsDescribed", tag{"run"}, clause
         expect(read_line(words).has_value()) << command << wrong(words);
     }
     for (const auto& v : kVerbs)
-        expect(verbs.contains(std::string{v.name}) || v.name == "connect" || v.name == "device.use") << v.name << "has no command";
+        expect(verbs.contains(std::string{v.name}) || v.name == "connect" || v.name == "device.use" || v.name == "system.change") << v.name << "has no command";
     expect(eq(verbs["run.stop"]["effect"].get<std::string>(), "irreversible") && verbs["may.allow"].value("owner", false) && !verbs["run.stop"].value("owner", false));
     // A run beside the one that asks is a verb of its own, and a word of `run`.
     expect(eq(verbs["run.beside"]["command"].get<std::string>(), "luban run --beside") && eq(verbs["run.beside"]["effect"].get<std::string>(), "external"));

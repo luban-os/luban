@@ -17,4 +17,4 @@ How the programs of luban speak to each other: a question is a call on the bus, 
 
 `mcpp test -p ipc` runs its cases.
 
-More: [the bus](../../docs/09-bus.md).
+More: [the services](../../docs/91-architecture.md#the-services).

@@ -13,7 +13,9 @@ using Words = std::vector<std::string>;
 }  // namespace
 
 UTest Setup__UndoLeavesNothingOfLubans{"Setup.UndoLeavesNothingOfLubans", tag{"run"}, clause{"RUN-GONE"}, [] {
-    const Luban luban;
+    Luban luban;
+    // What an administrator prepared here is for every case: nobody finds a way to be one.
+    luban.more.emplace_back("PATH", luban.here.string());
     write(luban.here / "app/file", "original\n");
     write(luban.home.environments() / "mine.toml", "like = \"direct\"\n");
     Words made {"agent", "new", "dev", "--"}, goes_on {"run", "--detach", "--"}, changes {"run", "--branch", "--"};

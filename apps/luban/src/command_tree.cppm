@@ -10,6 +10,8 @@ import openas;
 export namespace luban {
 
 bool is_command(std::string_view word);
+// Whether the word after an option of a command is that option's value.
+bool takes_a_value(std::string_view command, std::string_view option);
 
 // A command line that was read: which command, by its words (`agent new`), what is said of it and its other words.
 struct Typed {
@@ -19,6 +21,8 @@ struct Typed {
     bool                       has(std::string_view name) const;
     std::optional<std::string> value(std::string_view name) const;
     bool                       json() const { return has("--json"); }
+    std::string_view           verb() const;    // which verb it is, `system.new`
+    std::vector<std::string>   again() const;   // the words again, options before the rest
 };
 // The words after the program's name, or why they do not read and of which command. Options stand before the word where
 // a program begins, and anywhere where none does.
@@ -85,7 +89,8 @@ All made() {
                   {"--agent", "It is an agent: a new one, called after the program, on a branch"},
                   {"--as <NAME>", "It is this agent; without a program, the one that is its body"},
                   {"--detach", "It goes on by itself, without this terminal"},
-                  more("--in <ENVIRONMENT>", "direct, branch, confined, one you have written, or the number of a run"),
+                  {"--temp", "What it writes goes with it: its branch, and what it changed of a system"},
+                  more("--in <ENVIRONMENT>", "direct, branch, confined, a system, one you have written, or the number of a run"),
                   more("--hide-secrets-in <PATH>", "On a branch: a file or directory whose secrets it is given as marks, and has back when its changes are taken; more than once"),
                   more("--memory <SIZE>", "What it may use at most, as in 8G"),
                   more("--time <TIME>", "How long it may take at most, as in 30m"),
@@ -93,12 +98,38 @@ All made() {
                   more("--beside", "In a run: beside it and not within it, which its owner is asked for"),
                   more("--may <GRANT>", "What it may do of what you may: <effect>[@<verb>,...][#<place>,...]"),
                   more("--explain", "Say what would run and what decided it, and run nothing")}}},
+        {"enter", {"system.enter", {{"system", "Its name, as `luban ls` has it", true}},
+                   {{"--temp", "What is written there goes when it is left"}, more("--memory <SIZE>", "What it may use at most, as in 8G"), more("--time <TIME>", "How long it may take at most, as in 30m")}}},
+        {"new", {"system.new", {{"name", "What it is called from then on", true}},
+                 {{"--edition <NAME>", "One of luban's own: core (default), tiny, nano, desktop"},
+                  {"--desktop <NAME>", "With this desktop"},
+                  {"--user <NAME>", "With a user of that name; a run needs none"},
+                  {"--dry-run", "Say what it would be made of, and make nothing"},
+                  {"-y, --yes", "Agree to what is not luban's own, without being asked"},
+                  more("--xpkg <PACKAGE>", "Made from this system of any index, or with this package in it: more than once"),
+                  more("--password-stdin", "The user's password is the first line of the input"),
+                  more("--no-password", "The user logs in without one, and `sudo` asks for none")}}},
+        {"ls", {"system.list", {{"part", "Those with this in their name"}}}},
+        {"status", {"system.show", {{"system", "Its name; without one, how luban and xlings are here"}}, {{"--check", "And try whether something runs in it"}}}},
+        {"upgrade", {"system.upgrade", {{"system", "Its name", true}}, {{"--dry-run", "Say what would move, and move nothing"}, more("--to <VERSION>", "To this version, or to the package it is made from afterwards")}}},
+        {"rm", {"system.remove", {{"system", "Its name", true}}, {{"-y, --yes", "Without asking"}}}},
+        {"search", {"system.search", {{"word", "What it is about, or a part of its name"}}, {{"--systems", "Only those"}, {"--desktops", "Only those"}}, Level::More}},
+        {"history", {"system.history", {{"system", "Its name", true}}, {}, Level::More}},
+        {"rollback", {"system.rollback", {{"system", "Its name", true}}, {{"--to <NUMBER>", "To this generation; else to the one before"}}, Level::More}},
+        {"config", {"system.config", {{"system", "Its name", true}}, {{"--write", "Write what holds now into a file of yours, where there is none"}}, Level::More}},
+        {"export", {"system.export", {{"system", "Its name", true}, {"file", "By its ending: .luban for `luban import`; .tar, .tar.gz or a directory/ for others; .img, .qcow2, .iso or .ext4 to start from", true}},
+                    {{"--kernel <FILE>", "What a computer starts it with, where the system has none"}, {"--size <SIZE>", "Of its files on a disk, as in 8G"}}, Level::More}},
+        {"import", {"system.import", {{"file", "That `luban export` wrote", true}}, {{"--name <NAME>", "The name it has here; else the one it had"}, {"-y, --yes", "Trust its programs, without being asked"}}, Level::More}},
+        {"write", {"system.write", {{"image", "`box.img` or `box.iso`; or the name of a system", true}, {"device", "A whole drive, /dev/sdb: all that is on it is lost", true}},
+                   {{"--kernel <FILE>", "Of a system: what a computer starts it with, where it has none"}, {"--size <SIZE>", "Of a system: of its files, as in 8G"}, {"--serial <SERIAL>", "The drive's, with --yes: that it is this one"}, {"-y, --yes", "Without asking, where --serial says which drive is meant"}}, Level::More}},
         {"ps", {"run.list", {}, {{"--all", "What has ended too"}}}},
         {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
-        {"stop", {"run.stop", {{"run", "Its number", false}}, {{"--now", "Without asking first"}, {"--all", "Everything that runs"}}}},
+        {"stop", {"run.stop", {{"run", "Its number; or the name of a system, for all that runs there", false}}, {{"--now", "Without asking first"}, {"--all", "Everything that runs"}}}},
         {"pause", {"run.pause", {run}, {}, Level::More}},
         {"resume", {"run.resume", {run}, {}, Level::More}},
         {"attach", {"run.attach", {run}}},
+        {"windows", {"run.windows", {run, {"act", "see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; none lists them", false, true, true}},
+                     {{"--window <NUMBER>", "Which of them; else the one that came last"}, {"--button <NAME>", "left (default), right or middle"}, {"--times <NUMBER>", "2 for a double click"}}, Level::More}},
         {"diff", {"run.diff", {run}, {{"--names", "The files without their text"}}}},
         {"take", {"run.take", {run},
                   {{"--yes", "Without asking"}, {"--undo", "What was taken goes back, and what was changed since stays"},
@@ -168,11 +199,30 @@ std::string names(const std::vector<std::string>& near) {
 
 bool is_command(std::string_view word) { return !word.contains(' ') && found(word) != nullptr; }
 
+bool takes_a_value(std::string_view command, std::string_view option) {
+    const auto* is = found(command);
+    return is && std::ranges::any_of(is->options, [&](const auto& o) { return o.syntax.contains('<') && std::ranges::contains(spec::option_aliases(o), option); });
+}
+
 bool Typed::has(std::string_view name) const { return std::ranges::contains(options | std::views::keys, name); }
 std::optional<std::string> Typed::value(std::string_view name) const {
     for (const auto& [n, v] : options)
         if (n == name) return v;
     return std::nullopt;
+}
+
+std::vector<std::string> Typed::again() const {
+    std::vector<std::string> out {command};
+    for (const auto& [option, value] : options) {
+        out.push_back(option);
+        if (!value.empty()) out.push_back(value);
+    }
+    out.append_range(words);
+    return out;
+}
+std::string_view Typed::verb() const {
+    const auto it = all().verbs.find(command);
+    return it == all().verbs.end() ? std::string_view{} : std::string_view{it->second};
 }
 
 std::expected<Typed, Misread> read_line(std::span<const std::string> words) {

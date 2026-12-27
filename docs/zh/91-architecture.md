@@ -2,7 +2,7 @@
 
 [English](../91-architecture.md) | **简体中文**
 
-给开发者：Luban 是怎样组成的。它是四个程序加十一个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
+给开发者：Luban 是怎样组成的。它是四个程序加十三个模块，也是互不认识的子系统唯一接在一起的地方。它的基本想法是：启动的一切都是
 一次**运行**，即某个程序在某个环境里为某人工作；有一处知道所有的运行，并决定谁可以做什么。
 
 ## 问题
@@ -27,12 +27,13 @@
 ```
  apps/        luban             luban-init          luban-service <名字>       luban-agent
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
-              运行的守护者       启动各个服务         network
+              运行的守护者       启动各个服务         network、windows
  ─────────────────────────────────────────────────────────────────────────────────────────────
- modules/     changes  supervisor  machine  provision  secrets  ipc             做事
+ modules/     image  systems  changes  supervisor  machine  provision           做事
+              secrets  ipc
               environment  authority  run  runner  home                         数据和规则
  ─────────────────────────────────────────────────────────────────────────────────────────────
- 接入         subos        xfs         mvm 加 ohal 的设备            agentsys
+ 接入         subos        xfs         mvm 加 ohal 的设备            agentsys       osal
  ─────────────────────────────────────────────────────────────────────────────────────────────
  之下         openkal：程序向内核要求什么               Linux、macOS、Windows
 ```
@@ -51,7 +52,9 @@
 | `provision` | 把环境变成运行真正得到的：目录、网络、变量 |
 | `machine` | 在自己的机器里的运行 |
 | `supervisor` | 从开始到结束守护一次运行 |
-| `changes` | 一次运行改了什么：查看、取回、丢弃 |
+| `changes` | 一次运行改了什么：查看、取回、撤回、丢弃 |
+| `systems` | 使用者的各个系统：可以由什么建立，以及建立、升级、回退、删除 |
+| `image` | 一个系统成为一个文件，或成为机器和容器从中启动的内容 |
 
 模块名是 `luban.<目录>.<文件>`；与目录同名的那个是 `luban.<目录>`。每个子系统只在一处接入，写在 `tools/allowed.txt` 里，由 lint 检查：
 
@@ -61,9 +64,11 @@
 | [xfs](https://github.com/luban-os/xfs) | 一个目录的各个版本 | `provision`，以及服务 `versions` |
 | [mvm](https://github.com/luban-os/mvm)，设备来自 [ohal](https://github.com/luban-os/ohal) | 给内核用的机器 | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | 一个系统里的 agent | `luban-agent` |
+| [osal](https://github.com/luban-os/osal) | 内存里的窗口 | 服务 `windows`；在桌面上由它的程序 `osal` 给出窗口，它与设备的提供者一样 |
+| [ohal](https://github.com/luban-os/ohal) 的 `disk` | 磁盘怎样放在文件里 | `image` |
 
 `docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本。真正启动 luban
-的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。[native/](../../native/README.md) 是有“运行”以前的程序，自成一个工作空间，到删除为止。
+的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。
 
 ### 服务
 
@@ -75,9 +80,10 @@
 | `runs` | `runs/`、`run/<n>/outside/` | 运行的表、谁可以要求什么、每个单元的一份引用；从别处要求的运行，由它启动守护者 | 有运行时 |
 | `versions` | `versions/` | 目录的历史（xfs）：分支、改动、合入 | 最后一个问题之后 30 秒 |
 | `network` | `network/` | 到环境所写主机的连接 | 用到时 |
+| `windows` | `windows/` | 在内存里有窗口的那些运行的窗口，以及为程序选择的文件（[93](93-desktop-pick.md)） | 有程序用到时 |
 | `agents` | `agents/` | agent 是谁、它们的自我、告诉它们什么、它们的 owner 应该知道什么 | 有常驻的 agent 时；否则最后一个问题之后 5 秒 |
 
-`luban-init` 启动它们，重启失败的，并持有它们的输入：输入关闭时服务就结束，所以没有服务比它活得久。任何一个服务都可以在任何时刻结束：
+`luban-init` 启动它们，重启失败的，并持有它们的输入：输入关闭时服务就结束，所以没有服务比它活得久。总线连续 15 秒不回答时会被结束，由新的总线接替。任何一个服务都可以在任何时刻结束：
 每个问题都可以重问，事后需要知道的都在磁盘上，守护者会把自己持有的告诉下一个管理者。服务在做什么，由它在总线上回答
 （`openbus.telemetry@0.1`）。程序的文件和连接不经过总线。
 
@@ -93,7 +99,15 @@
 5. subos 说明这个环境在这里怎样保证，或者缺什么；程序作为一个单元启动（`luban.supervisor`）。运行管理得到这个单元的一份引用，
    所以守护者不在了，运行仍然在。
 6. 程序结束。守护者查明改动，写下结局，返回程序自己的状态码。
-7. `luban take` 比较项目、分支和两者共同的起点（`luban.changes.take`），写入之前先说明哪些合不上，提交由 git 合并，最后丢弃分支。
+7. `luban take` 比较项目、分支和两者共同的起点（`luban.changes.take`），写入之前说明合不到一起的地方，并让 git 合并提交。运行留下的内容、取回前后的项目，
+   各保留一个版本，保留七天：`luban take --undo` 用它们把同样的合并倒过来做一次（`luban.changes.undo`）。先写下“已取回”，再删除分支：
+   中途结束只会留下待清理的东西，不会留下文件残缺的运行。
+
+### 系统
+
+系统是根不在本机的环境（`luban.environment.systems`）：`luban enter box` 就是在 `system:box` 里的一次运行，自己写的环境里的 `base = "box"` 把别的约定铺在它上面。
+它的软件包归 xlings，放在它自己的存放处：`luban.systems` 请 xlings 建立、改动和删除系统，两条命令之间没有任何 luban 的程序留着。里面的运行像要求别的东西一样，
+从它的门要求软件包，由外面的 xlings 只为那个系统去做。
 
 ### 谁可以
 
@@ -108,6 +122,10 @@
 内核的路，就是最短的一串运行器，终点是系统自己能启动的格式（`luban.runner`）；机器里的内核也是其中一种。`kernel = "linux"` 时，
 守护者在持有共享目录的受限环境里启动 `mvm`，`luban-init` 是机器的第一个程序（`luban.machine`、`luban.init.machine`）。运行仍然是
 那个程序的，`luban run --explain` 会写出这条路。
+
+环境里有磁盘的机器（`luban.init.disk`）是一个 Linux，有自己的 luban，用的是同样的字节。在这边它是一次运行，它的程序什么也不做，没有别的程序在时就结束；
+在里面启动的一切都在它旁边启动。这个系统不是 Linux 时，关于系统的命令由 `luban.cli.shared_linux` 交给里面的 luban 去做，所以建立、进入和升级系统
+只有一种做法。
 
 ## 决定
 
@@ -132,4 +150,4 @@
 - 一个程序是谁，只有环境有保证时（`confined`、机器）才有保证。在 `direct` 和 `branch` 里，它有人所有的一切。
 - 运行在分支之外做的事看不到：别处的文件，发给某个主机的消息。
 - macOS 和 Windows 上还不能限制住任何程序，分支也出现在另一个路径上（[这个系统](10-runs.md#这个系统)）。
-- 在分支上的运行，开始和结束时都要把整个项目看一遍，大项目需要时间。
+- 在分支上的运行，开始时要把整个项目看一遍；系统不能告诉哪些文件变了时，结束时也要。大项目需要时间。

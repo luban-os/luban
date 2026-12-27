@@ -75,6 +75,7 @@ module :private;
 
 import luban.environment.catalog;
 import luban.environment.devices;
+import luban.home.devices;
 import luban.home.programs;
 import luban.environment.project;
 import luban.environment.contents;
@@ -82,10 +83,25 @@ import luban.subos.core;
 import luban.subos.core.path;
 import mcpplibs.os.env;
 import openas;
+import openkal.types;
+
+// Resolved by a loader that has it (openkal 0.27.6).
+extern "C" [[gnu::weak]] int kal_process_limits(kal_uintptr* grants);
 
 namespace luban {
 
 namespace {
+
+// How many directories an environment may have: what a start gives a program at most, which is 64 where nobody says, less
+// what a machine takes of them for itself.
+std::size_t most_places() {
+    kal_uintptr most = 0;
+    if (!kal_process_limits || kal_process_limits(&most) != 0 || most == 0) most = 64;
+    return most - std::min<std::size_t>(most, 4);
+}
+
+// Who says how runs are in a system of which no environment is written.
+constexpr std::string_view kAsItWasMade = "luban new";
 
 Json to_json(const Asked& a) {
     Json out = Json::object();
@@ -95,6 +111,7 @@ Json to_json(const Asked& a) {
     if (a.agent) out["agent"] = *a.agent;
     if (a.as) out["as"] = *a.as;
     if (a.detached) out["detached"] = *a.detached;
+    if (a.temp) out["temp"] = *a.temp;
     if (a.memory) out["memory"] = *a.memory;
     if (a.time) out["time"] = a.time->count();
     return out;
@@ -113,6 +130,7 @@ Asked read_line(const Json& json) {
     take(json, "agent", a.agent);
     take(json, "as", a.as);
     take(json, "detached", a.detached);
+    take(json, "temp", a.temp);
     take(json, "memory", a.memory);
     std::optional<std::int64_t> seconds;
     take(json, "time", seconds);
@@ -145,9 +163,9 @@ void name_the_file(Problems& wrong, std::string_view file, Problems found) {
     for (auto& p : found) wrong.push_back({std::format("{}: {}", file, p.where), std::move(p.what), std::move(p.help)});
 }
 
-// One file of a person's directory of such files; nothing where there is none.
+// One file of a person's directory of such files; nothing where there is none, as for a system named as one, `system:box`.
 std::expected<std::optional<std::string>, subos::Problem> written(const std::filesystem::path& directory, std::string_view name) {
-    if (!subos::plain_path(name) || name.contains('/')) return std::nullopt;
+    if (!may_be_a_name(name)) return std::nullopt;
     const auto file = directory / (std::string{name} + ".toml");
     const auto text = read_file(file);
     if (!text) return std::unexpected(subos::Problem{file.string(), text.error(), {}});
@@ -187,6 +205,7 @@ std::vector<std::string> luban_files() {
 Problems more_than(const subos::Environment& outer, subos::Environment inner) {
     const auto own = inner.places | std::views::filter(made_for_the_run) | std::views::transform(&subos::Place::at) | std::ranges::to<std::vector>();
     std::erase_if(inner.places, made_for_the_run);
+    std::erase(inner.devices, kVirtualWindows);    // windows nobody sees
     return subos::wider(outer, inner, own);
 }
 
@@ -213,15 +232,31 @@ public:
         // What is asked for in one that is held to what it is given is held as well, where nobody names an environment.
         if (held_within() && (from.of_files || from.in.by == kOfAgents || from.in.by == kOfThisAgent || from.in.by == kKnown)) from.in.value = "confined";
         if (const auto* owner = shared()) {
+            // What is written there stays as it does for that one, whatever is asked here.
+            if (from.temp.value)
+                wrong_.push_back({"temp", std::format("is asked by {}, and the run is in the environment of run {}, where what is written stays as it does for that one", from.temp.by, owner->id),
+                                  "without --temp; or with --in confined, or --in <system>, which is an environment of its own"});
             in_anothers_            = true;
             out_.record.environment = owner->environment;
             // The way to luban is its own.
             std::erase_if(out_.record.environment.places, [](const auto& p) { return p.from.starts_with(kLubans); });
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
-            if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door());
+            if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door_beside(owner->environment));
+            // In a system, packages are asked for at a socket in `/run`, which the two have alike, and the one who hears
+            // there asks with the other's rights: this one has a place of its own there, where its own first program hears.
+            if (!system_in(owner->environment).empty()) out_.record.environment.places.push_back({.at = "/run/xlings", .from = std::string{kLubans} + "broker", .write = true});
+            // What is started where a disk has all files is found there, and by whoever is there already.
+            if (owner->disk) wrong_.push_back({"in", std::format("is run {}, whose machine has its own files: what is started there is started beside its program", owner->id), "without --detach, --branch, --agent and --as"});
             out_.record.keys   = owner->keys;
+            out_.record.proxy  = owner->proxy;
+            out_.record.root   = owner->root;
             out_.record.tools  = owner->tools;
             out_.record.copies = owner->copies;
+            if (const auto name = system_in(owner->environment); !name.empty() && !typed().contains('/')) {
+                const auto system = System::named(Installed::of(home_.person_home).directory(), name);
+                path_ = system ? system->program(typed()).value_or("") : "";
+                programs_.clear();
+            }
             // Its tools are its own directory, and there already.
             if (!owner->tools.empty() && !typed().contains('/')) {
                 const auto in = home_.own(owner->shares.value_or(owner->id)) / kOfTools.substr(kOwn.size()) / "bin";
@@ -256,14 +291,21 @@ public:
         if (!wrong_.empty()) return std::unexpected(std::move(wrong_));
 
         auto& r     = out_.record;
+        // Whoever reaches hosts by luban's word gives what they ask for their own way there, and no other: a proxy is an address as well.
+        if (before_.parent && (!before_.parent->proxy.empty() || asks_for_hosts(before_.parent->environment))) {
+            if (r.proxy.empty()) r.proxy = before_.parent->proxy;
+            if (r.proxy != before_.parent->proxy)
+                return std::unexpected(Problems{{"proxy", std::format("is another than that of the environment outside, {}", before_.parent->proxy.empty() ? "which names none" : before_.parent->proxy), "without `proxy`: hosts are reached as outside"}});
+        }
         r.id        = before_.id;
         r.parent    = before_.parent ? std::optional{before_.parent->id} : std::nullopt;
         r.agent     = from.agent.value;
         r.path      = path_;
-        r.arguments = request_.arguments.empty() ? std::vector{path_} : request_.arguments;
+        // Whoever goes into a system without a word is at its shell, as one who logs in.
+        r.arguments = !request_.arguments.empty() ? request_.arguments : request_.path.empty() ? std::vector<std::string>{path_, "-l"} : std::vector{path_};
         r.may = request_.may;
         r.through   = programs_;
-        r.work      = request_.work;
+        r.work      = work_;
         r.files     = from.files.value;
         r.hide_secrets_in = secrets_hidden();
         r.detached  = from.detached.value;
@@ -335,8 +377,17 @@ private:
         if (*text) return read(file, **text);
         if (name == "system") return wrong_.push_back({"in", "`system` is a root of its own, and names none", "luban new makes one"}), std::nullopt;
         if (auto preset = subos::preset(name)) return Definition{.environment = std::move(*preset), .wants = {}};
+        // A system by itself is as whoever made it has it: it stays as it is left, and is on the host's network.
+        if (const auto system = name.starts_with(kOfSystem) ? name.substr(kOfSystem.size()) : name;
+            System::there(Installed::of(home_.person_home).directory(), system) || name.starts_with(kOfSystem)) {
+            Definition out {.environment = *subos::preset("system"), .wants = {}, .base = system, .like = "system"};
+            out.environment.name    = system;
+            out.environment.network = subos::Network::all;
+            out_.defined            = kAsItWasMade;
+            return out;
+        }
         wrong_.push_back({"in", std::format("there is no environment `{}`, said by {}", name, out_.from.in.by),
-                          std::format("direct, branch, confined, a number of a run, or one written in {}", home_.environments().string())});
+                          std::format("direct, branch, confined, a number of a run, a system, or one written in {}", home_.environments().string())});
         return std::nullopt;
     }
 
@@ -355,7 +406,12 @@ private:
     void environment(Definition definition) {
         auto& from = out_.from;
         auto& e    = out_.record.environment = definition.environment;
-        if (e.kernel == subos::Kernel::outer && programs_.size() != request_.through.size()) {
+        if (from.temp.value) e.changes = subos::Changes::discard;
+        if (definition.disk) return on_its_disk(definition);
+        const auto installed = Installed::of(home_.person_home);
+        const auto system    = laid_over(definition, installed);
+        if (definition.system() && !system) return;
+        if (!system && e.kernel == subos::Kernel::outer && programs_.size() != request_.through.size()) {
             e.kernel    = subos::Kernel::own_linux;
             e.isolation = subos::Isolation::separate;
             out_.record.notes.push_back({"kernel", std::format("is a Linux of the run's own: {} is a program for Linux, which this system does not start", typed()), {}});
@@ -371,6 +427,8 @@ private:
             wrong_.push_back({"files", std::format("`{}`, said by {}, is not a way to give a run its files", from.files.value, from.files.by), "original, branch"});
             return;
         }
+        if (!branched && from.temp.value && !system)
+            wrong_.push_back({"temp", std::format("is said by {}, and the run works on the files themselves, by the word of {}", from.temp.by, from.files.by), "--branch"});
         if (branched) {
             if (e.changes == subos::Changes::keep) e.changes = subos::Changes::branch;
             if (e.life == subos::Life::agent && !only_named) e.life = subos::Life::task;
@@ -380,11 +438,11 @@ private:
         }
         if (branched || only_named) {
             auto directories = directories_of(home_, request_.work, before_.parent, only_named);
+            if (system) at_home_in(*system, directories);
             if (!directories) return wrong_.push_back(std::move(directories.error()));
             for (const auto& d : *directories) e.places.push_back(as_it_is_outside({.at = d, .from = std::string{branched ? kBranched : kHost} + d, .write = true}));
         }
         std::error_code ignored;
-        const auto   installed = Installed::of(home_.person_home);
         const Around around {
             .home    = home_.person_home,
             .xlings  = installed.directory(),
@@ -410,14 +468,17 @@ private:
             },
             .package = [&](const std::string& name) { return installed.package(name); },
             .no_device = [&](const std::string& name) -> std::optional<subos::Problem> {
-                if (e.kernel != subos::Kernel::outer)
-                    return subos::Problem{std::format("devices[{}]", name), "is not given to a Linux of its own yet", "an environment on this system's kernel"};
+                if (const auto none = none_for(name, e.kernel)) return none;
                 const auto by = provider_of(name, home_.person_home);
                 return by ? std::nullopt : std::optional{by.error()};
             },
-            .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string()};
+            .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string(),
+            .system  = system ? &*system : nullptr};
         auto outfit = complete(e, definition, from.needs, around, wrong_);
         path_ = std::move(outfit.program);
+        if (outfit.systems) programs_.clear();
+        else if (system)
+            for (auto& one : programs_) one.command.front() = name_in(e, one.command.front());
         out_.record.tools = std::move(outfit.tools);
         if (branched) covered_as_outside(e);
         for (const auto& p : e.places)
@@ -428,16 +489,85 @@ private:
         if (only_named) {
             out_.record.keys = definition.wants.variables;
             out_.record.keys.append_range(from.needs.variables);
-            copies(definition.wants.copies);
-            if (from.as || from.agent.value) skills(e);
-            if (from.as) own_sessions(e);
+            // A system has a home for its users, and what is in it.
+            if (!system) {
+                copies(definition.wants.copies);
+                if (from.as || from.agent.value) skills(e);
+                if (from.as) own_sessions(e);
+            } else if (from.as)
+                wrong_.push_back({"as", std::format("agent {} has a home of its own, and the system {} has another", from.as->value, system->name()), "an environment without `base`"});
         }
-        // A start gives a program at most 64 directories (openkal), and a machine takes some of them for itself.
-        constexpr std::size_t kMostPlaces = 60;
-        if (e.places.size() > kMostPlaces)
-            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), kMostPlaces),
+        if (const auto most = most_places(); e.places.size() > most)
+            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), most),
                               "name one that holds several of them"});
         weaker_where_it_must(e);
+        out_.record.proxy = definition.wants.proxy;
+        out_.record.root  = definition.root;
+    }
+
+    // A machine whose disk has all its files: the program is one of those, by the name it has there, and nothing of this system's
+    // is in it but what is given to it while it runs.
+    void on_its_disk(const Definition& definition) {
+        auto& from = out_.from;
+        auto& e    = out_.record.environment;
+        const auto refuse = [&](std::string where, std::string_view by) {
+            wrong_.push_back({std::move(where), std::format("is said by {}, and the files of `{}` are on a disk of its own", by, e.name), "luban run --in confined"});
+        };
+        if (from.files.value == "branch") refuse("files", from.files.by);
+        if (from.temp.value) refuse("temp", from.temp.by);
+        if (from.as) refuse("as", from.as->by);
+        if (held_within()) wrong_.push_back({"in", std::format("is `{}`, which is one Linux for whoever works in it, and run {} is held to what it is given", e.name, before_.parent->id), "--beside"});
+        from.files.value = "original";
+        e.changes        = subos::Changes::keep;
+        for (const auto& one : definition.wants.devices)
+            if (auto why = none_for(one, e.kernel)) wrong_.push_back(std::move(*why));
+            else if (const auto by = provider_of(one, home_.person_home); !by) wrong_.push_back(by.error());
+            else e.devices.push_back(one);
+        for (const auto& one : definition.wants.hosts) {
+            const auto group = known().hosts.find(one);
+            e.hosts.append_range(group == known().hosts.end() ? std::vector{one} : group->second);
+        }
+        if (definition.wants.every_host) e.network = subos::Network::all, e.hosts.clear();
+        else if (!e.hosts.empty()) e.network = subos::Network::named;
+        e.places = {{.at = home_.door(before_.id).string(), .from = std::string{kLubans} + "door"}};
+        path_    = typed();
+        work_    = "/";
+        programs_.clear();
+        out_.record.proxy = definition.wants.proxy;
+        out_.record.root  = definition.root;
+        out_.record.disk  = true;
+    }
+
+    // The system a definition names, where a run can be in it.
+    std::optional<System> laid_over(const Definition& definition, const Installed& installed) {
+        const auto name = definition.system();
+        if (!name) return std::nullopt;
+        const auto& e = out_.record.environment;
+        const auto refuse = [&](std::string where, std::string what, std::string help) {
+            wrong_.push_back({std::move(where), std::move(what), std::move(help)});
+            return std::nullopt;
+        };
+        if (not_finished(home_.systems(), *name)) return wrong_.push_back(unfinished(*name)), std::nullopt;
+        auto system = System::named(installed.directory(), *name);
+        if (!system) return wrong_.push_back(system.error()), std::nullopt;
+        if (e.isolation == subos::Isolation::agreed)
+            return refuse("base", std::format("is the system {}, and `{}` leaves everything of the host in its place", *name, definition.like), "like = \"confined\", or none");
+        // An environment that is written says how runs are in it, whatever was settled before there were such.
+        if (const auto settled = system->settled(); !settled.empty() && out_.defined == kAsItWasMade)
+            return refuse("base", std::format("is the system {}, of which {} is settled, and a run holds to what an environment says", *name, settled), std::format("luban config {} --write", *name));
+        return std::move(*system);
+    }
+
+    // Where the run is in a system it has the project, as it has in every environment; but the system goes before it: where that has
+    // something of its own at the name, or there is no project where this is asked for, the run begins in the home it has there.
+    void at_home_in(const System& system, std::expected<std::vector<std::string>, subos::Problem>& directories) {
+        const bool nowhere = !directories && (request_.work == home_.person_home || subos::is_root(request_.work));    // nobody means these
+        const auto whose = directories ? std::ranges::find_if(*directories, [&](const auto& d) { return !system.has_room_at(d); }) : std::vector<std::string>::iterator{};
+        if (directories && whose == directories->end()) return;
+        if (!nowhere) out_.record.notes.push_back(directories ? subos::Problem{*whose, std::format("is a directory of the system {} for the run, and not the one here", system.name()), {}}
+                                                : subos::Problem{directories.error().where, "is not given to the run: it " + directories.error().what, {}});
+        directories = std::vector<std::string>{};
+        work_       = "/";
     }
 
     // Whether whoever asks is held to what they are given, and that is the project itself where they are.
@@ -616,14 +746,17 @@ private:
             wrong_.push_back({"as", std::format("there is no agent `{}`, said by {}", as->value, as->by), std::format("luban agent new {}", as->value)});
     }
 
-    subos::Place door() const { return {.at = home_.door(before_.id).string(), .from = std::string{kLubans} + "door"}; }
+    // The way to luban of a run that is in another's environment: at the name it has there, where that is one for every run.
+    subos::Place door_beside(const subos::Environment& theirs) const {
+        return {.at = system_in(theirs).empty() ? home_.door(before_.id).string() : std::string{kLubansDoor}, .from = std::string{kLubans} + "door"};
+    }
 
     const Home&    home_;
     const Request& request_;
     const Before&  before_;
     std::vector<Through> programs_;    // what starts the run's, but for a kernel
     Choice         out_;
-    std::string    path_ {request_.path};
+    std::string    path_ {request_.path}, work_ {request_.work};
     Problems       wrong_;
     bool           in_anothers_ { false };    // it is in the environment another run has
 };
@@ -696,7 +829,7 @@ std::string as_actors_name(std::string name) {
 std::string actor_of(const Choice& choice, const Request& request, const Record* asker) {
     const auto above = asker ? openas::parse(asker->actor) : std::nullopt;
     const auto whose = above.value_or(openas::Actor{openas::Kind::person, as_actors_name(request.person), {}});
-    const auto name  = as_actors_name(called(request.path));
+    const auto name  = as_actors_name(called(request.path.empty() ? choice.record.path : request.path));
     const auto does  = choice.agent          ? openas::delegate(whose, openas::Kind::agent, as_actors_name(*choice.agent))
                        : choice.record.agent ? openas::delegate(whose, openas::Kind::agent, std::format("{}-{}", name, choice.record.id))
                                              : openas::delegate(whose, openas::Kind::program, name);

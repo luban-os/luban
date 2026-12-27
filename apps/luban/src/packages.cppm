@@ -1,0 +1,72 @@
+// luban.cli.packages: `luban __packages <system> <words>`, xlings for a system of the person's: started by the manager of runs for a
+// program in that system, with its streams. What is asked is of that system or it is not done.
+export module luban.cli.packages;
+
+import std;
+
+export namespace luban {
+
+int change_packages(std::vector<std::string> words);
+
+// Why these words, `install make`, are not for the system they come from; empty where they are.
+std::string not_of_a_system(std::span<const std::string> words);
+
+}  // namespace luban
+
+module :private;
+
+import luban.environment.packages;
+import luban.home;
+import luban.ipc.client;
+import luban.run.record;
+import luban.cli.output;
+import mcpplibs.os.interrupt;
+import mcpplibs.os.process;
+
+namespace luban {
+
+namespace os = mcpplibs::os;
+
+std::string not_of_a_system(std::span<const std::string> words) {
+    static constexpr std::string_view changes[] = {"install", "remove", "use"};
+    // The others name another place than the system, or are about more than it.
+    static constexpr std::string_view options[] = {"-y", "--yes", "-u", "--use", "-q", "--quiet", "-v", "--verbose", "--agent", "--no-declare", "--reconfig", "--force", "--all", "--strict", "--dry-run"};
+    if (words.empty() || !std::ranges::contains(changes, words.front())) return "installs, removes and chooses packages there, and nothing else";
+    // A package is named, as an index of the system's has it. One in a file would be whoever's wrote that, and does its work outside.
+    const auto named = [](std::string_view word) {
+        return !word.empty() && std::ranges::all_of(word, [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view{":@._+-"}.contains(c); })
+            && !word.starts_with('.') && !word.ends_with(".lua");
+    };
+    for (const auto& w : words | std::views::drop(1)) {
+        if (w.starts_with('-') && !std::ranges::contains(options, w)) return std::format("is asked for that system alone, and `{}` is not of it", w);
+        if (!w.starts_with('-') && !named(w)) return std::format("takes a package by its name, and `{}` is none", w);
+    }
+    return {};
+}
+
+int change_packages(std::vector<std::string> words) {
+    if (words.size() < 2) return 2;
+    const auto system = words.front();
+    words.erase(words.begin());
+    if (const auto why = not_of_a_system(words); !why.empty()) return say("nothing was changed", {{"xlings in a system", why, {}}}), kNo;
+    const auto home = Home::of_this_person();
+    if (!home) return kFailed;
+    const auto installed = Installed::of(home->person_home);
+    auto       program   = std::filesystem::path{installed.directory()} / "bin/xlings";
+    os::process::spawn_options how {.program = program, .args = {}};
+    how.args.push_back(words.front());
+    // `use` has no word for it, and takes the one it is started in.
+    if (words.front() != "use") how.args.append_range(std::vector<std::string>{"--subos", system});
+    how.args.append_range(words | std::views::drop(1));
+    how.env = {{"XLINGS_HOME", installed.directory()}, {"XLINGS_ACTIVE_SUBOS", system}, {std::string{kOutside}, std::nullopt}};
+    how.cwd = installed.directory();    // no project is meant, and there is none
+    how.in = how.out = how.err = os::process::stdio::inherit;
+    static_cast<void>(os::interrupt::requested());
+    auto started = os::process::process::spawn(how);
+    if (!started) return say("nothing was changed", {{program.string(), started.error().message(), {}}}), kNotStarted;
+    const std::stop_callback ask {os::interrupt::token(), [&] { started->terminate(); }};
+    const auto ended = started->wait();
+    return ended ? ended->shell_code() : kFailed;
+}
+
+}  // namespace luban

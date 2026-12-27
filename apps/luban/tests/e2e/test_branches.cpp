@@ -21,15 +21,7 @@ bool at_its_name(const Luban& luban, RunId run) {
 }
 
 // Whether what is written to a directory can be kept apart from it here.
-bool keeps_apart(const fs::path& at) {
-    const auto name  = luban::plain(at.string());
-    const auto where = kal::fs::locate(name.data(), name.size());
-    kal_dir d {};
-    if (where.base.h == 0 || kal_fs_open_dir(where.base, name.data() + where.rest, name.size() - where.rest, &d) != kal_ok) return false;
-    const bool can = kal::fs::properties(d).has(kal::fs::apart);
-    kal::fs::close(d);
-    return can;
-}
+bool keeps_apart(const fs::path& at) { return kal::fs::props{volume_says(at)}.has(kal::fs::apart); }
 
 }  // namespace
 
@@ -377,7 +369,7 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
         const auto file = luban.home.root / "at-once.toml";
         write(file, std::format("program = {}\n", Json(agent("does", {"await", (luban.here / name).string(), ";", "write", name, "x"})).dump()));
         const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", luban::plain(file.string()), ";", "say", (luban.here / name).string()}) - 1;
-        expect(ended(luban, run) && ended(luban, run + 1) && eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out;
+        expect(ended(luban, run) && ended(luban, run + 1) && eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out << read(luban.home.journal());
         expect(eq(outcome(luban, run), "undecided") && eq(changed(luban, run), Words{"added " + name}));
     }
     // And where nothing had changed, nothing waits.
@@ -386,6 +378,56 @@ UTest Branch__WhatIsLeftOnItIsWaitedFor{"Branch.WhatIsLeftOnItIsWaitedFor", tag{
     goes_on("other");
     expect(eventually([&] { return outcome(luban, other) == "none"; })) << luban({"show", std::to_string(other)}).out;
     expect(!luban({"ps"}).out.contains(std::format("run {},", other)) && !luban({"ps"}).out.contains(std::format("run {};", other)));
+}};
+
+// Whoever was about to look at what is left on it may end, and whoever keeps the versions may not answer at that moment: it is
+// found out all the same.
+UTest Branch__WhatIsLeftOnItIsFoundOutAtLast{"Branch.WhatIsLeftOnItIsFoundOutAtLast", tag{"branch"}, clause{"RUN-DROP"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    // One that has started another there, which waits for a file of that name to write what it writes.
+    const auto left = [&](std::string_view name) {
+        const auto file = luban.home.root / std::format("{}.toml", name);
+        write(file, std::format("program = {}\n", Json(agent("does", {"await", (luban.here / name).string(), ";", "write", std::string{name}, "x\n"})).dump()));
+        const auto run = works(luban, p.at, {"luban", "run", "--detach", "--from", luban::plain(file.string())}) - 1;
+        expect(fatal(ended(luban, run) && eq(luban.of(run + 1).state, State::running)));
+        return run;
+    };
+    const auto is_known = [&](RunId run) {
+        expect(eventually([&] { return changed_of(luban, run) == 1; })) << luban({"show", std::to_string(run)}).out << read(luban.home.journal());
+        expect(eventually([&] { return luban({"events"}).out.contains(std::format("waits for a decision: luban diff {}", run)); })) << luban({"events"}).out;
+    };
+    const auto one = left("one");
+    {
+        const Still keeper{luban.service("versions")};
+        write(luban.here / "one", "");
+        expect(ended(luban, one + 1));
+        luban.end("runs");
+    }
+    is_known(one);
+
+    const auto two = left("two");
+    std::atomic<int> asked { 0 };
+    {
+        auto node = luban::xbus::Node::connect({.name = "refuses", .router = luban::name_in(luban.home.bus()), .telemetry = false});
+        expect(fatal(node.has_value())) << (node ? "" : node.error());
+        // In the place of the one that keeps them, once that is gone and before luban-init has started another.
+        bool there = false;
+        for (int i = 0; i < 3 && !there; ++i) {
+            luban.end("versions");
+            there = eventually([&] {
+                return (*node)->offer("versions/changes", {}, [&](luban::xbus::Call call) {
+                    ++asked;
+                    luban::answer_call(call, luban::refused("the branch", "is held"));
+                }).has_value();
+            }, 500ms);
+        }
+        expect(fatal(there)) << luban({"services"}).out;
+        write(luban.here / "two", "");
+        expect(ended(luban, two + 1));
+        expect(eventually([&] { return asked > 0; })) << luban({"show", std::to_string(two)}).out << read(luban.home.journal());
+    }
+    is_known(two);
 }};
 
 // One that ended before it had any files, or whose supervisor did not live to look at them, keeps nobody waiting.
@@ -670,6 +712,41 @@ UTest Branch__ALookThatTakesLongHoldsNoRun{"Branch.ALookThatTakesLongHoldsNoRun"
         expect(ended && *ended && eq((*ended)->shell_code(), 0)) << "its status is that of its program";
     }
     expect(eq(luban.of(id).state, State::ended) && eq(changed(luban, id), Words{"added made"}) && eq(outcome(luban, id), "undecided"));
+}};
+
+// An editor writes, `git gc` packs: a version is of one moment, and a run waits for that moment instead of being refused.
+UTest Branch__AProjectThatIsBeingWrittenIsWaitedFor{"Branch.AProjectThatIsBeingWrittenIsWaitedFor", tag{"branch"}, clause{"RUN-BRANCH"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    std::atomic<int> written { 0 };
+    const auto until = std::chrono::steady_clock::now() + 3s;
+    const std::jthread writes{[&] {
+        while (std::chrono::steady_clock::now() < until) write(p.at / "busy", std::format("{}\n", ++written));
+    }};
+    expect(fatal(eventually([&] { return written > 0; })));
+    const auto run = works(luban, p.at, {"write", "made", "new\n"});
+    expect(std::ranges::contains(changed(luban, run), "added made"));
+}};
+
+// What was built in a project is tried on a branch of it: it is found where the branch is shown.
+UTest Branch__AProgramOfTheProjectStartsOnIt{"Branch.AProgramOfTheProjectStartsOnIt", tag{"branch"}, clause{"RUN-BRANCH"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    auto words = agent("does", {"write", "made", "new\n", ";", "where"});
+    const auto built = p.at / "built.oke";
+    fs::copy_file(words.front(), built);
+    if (const auto command = luban_command(); command.size() == 2 && os::env::system().value_or("") == "linux") {    // elsewhere the branch has its own name
+        const auto version = os::process::run({.program = command.front(), .args = {"--version"}});
+        const auto first = version ? version->out.substr(0, version->out.find_first_of("\r\n")) : std::string{};
+        if (std::ranges::contains(Words{"okrun 0.10.0", "okrun 0.10.1", "okrun 0.10.2", "okrun 0.10.3"}, first)) skip("this loader looks for an image where it lies, and not where it is shown: okrun 0.10.4 does");
+    }
+    words.front() = "./built.oke";
+    words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+    auto how = luban.how(words);
+    how.cwd  = p.at;
+    const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+    expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->out + done->err : "it was not started");
+    expect(eq(changed(luban, luban.runs(true).rbegin()->first), Words{"added made"}) && !fs::exists(p.at / "made"));
 }};
 
 // Ended anywhere, asking again does the rest: of whoever keeps the versions, and of the command itself.

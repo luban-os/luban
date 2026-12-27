@@ -12,7 +12,6 @@ modules/   what they share: home runner run authority environment ipc secrets pr
 tests/     e2e/ the checks of the installed package; ledgers/ the requirements
 docs/      for who uses it, in English and in docs/zh/; 91 is for developers
 tools/     lint.py with allowed.txt; ci/
-native/    what was before runs, a workspace of its own with rules of its own (native/AGENTS.md); nothing new goes there
 ```
 
 ## Rules

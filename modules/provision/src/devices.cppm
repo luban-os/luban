@@ -10,8 +10,9 @@ export namespace luban {
 
 // What becomes of a connection a program made; it says why where it is given nothing.
 using Give = std::function<std::expected<void, std::string>(Handle connection)>;
-// Listens at a name for `device`, as openhal has a program find it (`local:<path>`). What serves it goes with this program.
-std::expected<std::string, std::string> hear_device(std::string_view device, Give give);
+// Listens at a name for `device`, as openhal has a program find it (`local:<path>`), in this directory; else in the `/tmp` a run of
+// that kind has of its own. What serves it goes with this program.
+std::expected<std::string, std::string> hear_device(std::string_view device, Give give, std::string in = "/tmp");
 
 }  // namespace luban
 
@@ -23,13 +24,13 @@ import openkal.types;
 
 namespace luban {
 
-std::expected<std::string, std::string> hear_device(std::string_view device, Give give) {
-    // A run of this kind has a `/tmp` of its own. The C library is not asked: it knows the first sixteen directories a program
-    // was given, and this one was given each that the environment names.
-    constexpr std::string_view in = "/tmp";
-    const auto name = std::format(".luban-{}", device);
+std::expected<std::string, std::string> hear_device(std::string_view device, Give give, std::string in) {
+    // The C library is not asked: it knows the first sixteen directories a program was given, and this one was given each that the
+    // environment names.
+    auto       name = std::format(".luban-{}", device);
+    std::ranges::replace(name, '=', '-');
     const auto at   = kal::fs::locate(in.data(), in.size());
-    const auto rest = at.rest >= in.size() ? std::string_view{"."} : in.substr(at.rest);
+    const auto rest = at.rest >= in.size() ? std::string_view{"."} : std::string_view{in}.substr(at.rest);
     kal_dir    directory {};
     if (at.base.h == 0 || kal_fs_open_dir(at.base, rest.data(), rest.size(), &directory) != kal_ok)
         return std::unexpected("there is no directory of the run's own for its name");

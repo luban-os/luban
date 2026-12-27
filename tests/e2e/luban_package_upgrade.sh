@@ -37,6 +37,12 @@ use newer
 log "by the newer: $(luban --version)"
 out=$(luban ps) || fail "luban ps: $out"
 grep -q "sleep 600" <<<"$out" || fail "the run that went on is not there: $out"
+# From its first command on the services are its own, which know all it can ask.
+for ((i = 0; ; i++)); do
+    pgrep -f "$root/older/.*luban-service" > /dev/null || break
+    ((i < 20)) || fail "services of the older are still there: $(pgrep -af "$root/older/.*luban-service")"
+    sleep 0.5
+done
 out=$(luban recall) || fail "luban recall: $out"
 grep -q "what the older one was told" <<<"$out" || fail "what was remembered is not known: $out"
 luban show agent/dev | grep -q "the upgrade" || fail "the agent is not known"

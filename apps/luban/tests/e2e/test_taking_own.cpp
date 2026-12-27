@@ -6,6 +6,10 @@ import luban.test.project;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
 import mcpplibs.os.process;
+import openkal.fs;
+
+// Which an older loader has not (openkal 0.27.6).
+extern "C" [[gnu::weak]] int kal_fs_set_writable_at(kal_dir base, const char* name, kal_uintptr length, int writable);
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -232,4 +236,24 @@ UTest TakingOwn__WhatCannotBeReadIsNotRemoved{"TakingOwn.WhatCannotBeReadIsNotRe
     const auto taken = decide(luban, "take", run, {"--yes", "--mine"});
     expect(eq(taken.status, 0) && taken.out.contains("src/other") && taken.out.contains("shut") && taken.out.contains("closed")) << taken.out << taken.err;
     expect(eq(p.text("src/other"), "other\n") && eq(p.text("closed/in-it"), "mine\n") && eq(p.text("made"), "new\n") && !fs::exists(p.at / "shut"));
+}};
+
+// A language closes its cache of what it fetched: it goes with the run it was fetched in, from its home and from its branch.
+UTest TakingOwn__WhatARunClosedGoesWithIt{"TakingOwn.WhatARunClosedGoesWithIt", tag{"confined"}, clause{"RUN-DROP"}, [] {
+    if (&kal_fs_set_writable_at == nullptr) skip("this loader has no way to say who may write a file");
+    const Person me;
+    constexpr auto closes = "for at in ~ .; do mkdir -p $at/fetched/module && echo x > $at/fetched/module/file && chmod -R a-w $at/fetched || exit 9; done";
+    auto how = me.how({"run", "--in", "confined", "--", "/bin/sh", "-c", closes});
+    how.cwd = me.project;
+    expect(fatal(eq(os::process::run(how, os::process::bounds{.hard = 60s}).value().status.shell_code(), 0)));
+    const auto id = me.last();
+    expect(eventually([&] { return !fs::exists(me.home.own(id)); })) << "it has a home still: " << me({"events"}).out;
+    const auto branch = [&] {
+        for (std::error_code none; const auto& project : fs::directory_iterator{me.home.root / "versions/work", none})
+            if (fs::exists(project.path() / std::format("run-{}", id))) return project.path().string();
+        return std::string{};
+    };
+    expect(!branch().empty()) << "its changes are not decided about yet";
+    expect(eq(me({"drop", std::to_string(id), "--yes"}).status, 0));
+    expect(eventually([&] { return branch().empty(); })) << branch() << me({"events"}).out;
 }};

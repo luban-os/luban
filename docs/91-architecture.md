@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh/91-architecture.md)
 
-For developers: how Luban is put together. It is four programs over eleven modules, and the one place where subsystems that
+For developers: how Luban is put together. It is four programs over thirteen modules, and the one place where subsystems that
 do not know each other are joined. The idea it is built on: whatever is started is a **run**, a program in an environment
 for somebody, and there is one place that knows all runs and decides who may what.
 
@@ -30,12 +30,13 @@ for somebody, and there is one place that knows all runs and decides who may wha
 ```
  apps/        luban             luban-init          luban-service <name>        luban-agent
               command, and      first program;      bus, runs, versions,        the service agents
-              supervisor        starts services     network
+              supervisor        starts services     network, windows
  ─────────────────────────────────────────────────────────────────────────────────────────────
- modules/     changes  supervisor  machine  provision  secrets  ipc                do something
+ modules/     image  systems  changes  supervisor  machine  provision              do something
+              secrets  ipc
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
- joined       subos        xfs         mvm with ohal's devices       agentsys
+ joined       subos        xfs         mvm with ohal's devices       agentsys       osal
  ─────────────────────────────────────────────────────────────────────────────────────────────
  below        openkal: what a program asks of a kernel          Linux, macOS, Windows
 ```
@@ -54,7 +55,9 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | `provision` | that environment as a run is given it: its directories, its network, its variables |
 | `machine` | a run in a machine of its own |
 | `supervisor` | holds one run from its start to its end |
-| `changes` | what a run changed: looked at, taken, dropped |
+| `changes` | what a run changed: looked at, taken, taken back, dropped |
+| `systems` | the systems of a person: what one can be made from, making, upgrading, going back, removing |
+| `image` | a system as one file, and as what a machine or a container starts from |
 
 A module is `luban.<directory>.<file>`; the one that gives a directory its name is `luban.<directory>`. A subsystem is joined
 in one place, which `tools/allowed.txt` names and the lint holds to:
@@ -65,10 +68,12 @@ in one place, which `tools/allowed.txt` names and the lint holds to:
 | [xfs](https://github.com/luban-os/xfs) | the versions of a directory | `provision`, and the service `versions` |
 | [mvm](https://github.com/luban-os/mvm), with [ohal](https://github.com/luban-os/ohal)'s devices | a machine for a kernel | `machine` |
 | [agentsys](https://github.com/luban-os/agentsys) | the agents of a system | `luban-agent` |
+| [osal](https://github.com/luban-os/osal) | windows, in memory | the service `windows`; on a desktop its program `osal` gives them, a provider like those of devices |
+| [ohal](https://github.com/luban-os/ohal)'s `disk` | how a disk lies in a file | `image` |
 
 `docs/` is for who uses luban, `tests/` holds the checks of the installed package and the requirements every case answers for,
 `tools/` the lint and what CI makes a release with. The cases that run luban for real lie with the program they start,
-`apps/luban/tests/e2e`. [native/](../native/README.md) is what was before runs, a workspace of its own, until it is removed.
+`apps/luban/tests/e2e`.
 
 ### The services
 
@@ -78,15 +83,17 @@ two alone.
 | Service | Answers at | Holds | There |
 |---|---|---|---|
 | `bus` | `doors/` | the bus (openbus): who is met by which name, and a door for each run | first, and as long as another is |
-| `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the supervisor of a run asked for elsewhere, and for each program that uses a device of its environment the provider of that | while there is a run |
+| `runs` | `runs/`, `run/<n>/outside/` | the table of runs, who may ask for what, a copy of each unit; it starts the supervisor of a run asked for elsewhere, and for each program that uses a device of its environment (`luban.home.devices`) the provider of that | while there is a run |
 | `versions` | `versions/` | the histories of directories (xfs): branches, what changed, joining | 30 s after the last question |
 | `network` | `network/` | connections to the hosts an environment names | while they are used |
+| `windows` | `windows/` | the windows of runs that have them in memory, and files that are chosen for programs ([93](93-desktop-pick.md)) | while a program has one |
 | `agents` | `agents/` | who the agents are, their selves, what they are told, what their owner should know | while an agent is always there, else 5 s after the last question |
 
-`luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it.
-Any of them may end at any point. Each question may be asked again, what is to be known afterwards is on the disk, and each
-supervisor tells the next manager what it holds. What a service does it tells whoever asks on the bus
-(`openbus.telemetry@0.1`). Files and connections of programs do not pass over the bus.
+`luban-init` starts them, starts again what fails, and holds their input: a service ends when that closes, so none outlasts it. A
+bus that has answered nobody for 15 s is ended, and another takes its place. Any of them may end at any point. Each question
+may be asked again, what is to be known afterwards is on the disk, and each supervisor tells the next manager what it holds.
+What a service does it tells whoever asks on the bus (`openbus.telemetry@0.1`). Files and connections of programs do not pass
+over the bus.
 
 ## How it goes
 
@@ -102,7 +109,16 @@ supervisor tells the next manager what it holds. What a service does it tells wh
    (`luban.supervisor`). The manager is given a copy of the unit, so that a run outlives its supervisor.
 6. The program ends. The supervisor asks what changed, writes the end down, and returns the program's status.
 7. `luban take` compares project, branch and the version both come from (`luban.changes.take`), says what does not join before
-   it writes, lets git merge commits, and forgets the branch.
+   it writes, and lets git merge commits. Of the branch, and of the project before and after, a version is kept for seven days: by
+   these `luban take --undo` joins the other way round (`luban.changes.undo`). That the run was taken is written down, and then the
+   branch goes: whoever ends between the two leaves something to clear away and no run whose files are not whole.
+
+### A system
+
+A system is an environment whose root is not this one's (`luban.environment.systems`): `luban enter box` is a run in `system:box`,
+and `base = "box"` in an environment of a person's lays that over it. Its packages are xlings', in a store of its own: `luban.systems`
+has xlings make, change and remove one, and nothing of luban's is there between two commands. A run in it asks for packages through
+its door like for anything else, and xlings does it outside, for that system.
 
 ### Who may
 
@@ -119,6 +135,11 @@ so the way from a file to the kernel is the shortest chain of runners that ends 
 (`luban.runner`); a kernel in a machine is one of them. For `kernel = "linux"` the supervisor starts `mvm` in a confined
 environment that holds the shared directories, with `luban-init` as the machine's first program (`luban.machine`,
 `luban.init.machine`). The run remains the program's, and `luban run --explain` names the way.
+
+A machine whose environment has a disk (`luban.init.disk`) is a Linux with a luban of its own, the same bytes. It is one run here,
+whose program does nothing and ends when nobody else is there; whatever is started in it is started beside that one. Where this
+system is no Linux, `luban.cli.shared_linux` has the commands about systems done by the luban there, so there is one way to
+make, enter and upgrade a system.
 
 ## Decisions
 
@@ -146,4 +167,5 @@ environment that holds the shared directories, with `luban-init` as the machine'
 - What a run did outside of its branch is not seen: a file elsewhere, a message to a host.
 - On macOS and Windows nothing is confined yet, and a branch is found at another path
   ([this system](10-runs.md#this-system)).
-- A large project is looked through as a whole at the start and at the end of a run on a branch.
+- A large project is looked through as a whole at the start of a run on a branch, and at its end where the system does not tell what
+  was changed.

@@ -8,6 +8,7 @@ person writes. Every other module stands on it.
 | `home.cppm` | `Home`: where luban keeps what it keeps, with a directory for each run |
 | `programs.cppm` | the four programs, and how one of them starts another by the same loader |
 | `services.cppm` | the table of services: a name, the path it answers at, when it is started |
+| `devices.cppm` | the table of devices a run can have: a name, who gives it, which part of what that gives, how a program finds it |
 | `finding.cppm` | programs luban does not consist of and uses, where they are: said by a variable, beside the loader, in a package, on `PATH` |
 | `config.cppm` | `Written`: a TOML file read by asking for words; what is mistyped or unknown is told with its place, all at once |
 | `version.cppm` | which luban this is, said once |

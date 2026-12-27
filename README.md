@@ -24,8 +24,8 @@ luban admin                        # the agent that looks after the system, with
 | `modules/` | what they share, a module for each thing |
 
 It joins [subos](https://github.com/luban-os/subos) (environments), [xfs](https://github.com/luban-os/xfs) (versions of
-a directory), [mvm](https://github.com/luban-os/mvm) with [ohal](https://github.com/luban-os/ohal) (machines) and
-[agentsys](https://github.com/luban-os/agentsys) (agents), none of which knows another.
+a directory), [mvm](https://github.com/luban-os/mvm) with [ohal](https://github.com/luban-os/ohal) (machines and devices),
+[osal](https://github.com/luban-os/osal) (windows) and [agentsys](https://github.com/luban-os/agentsys) (agents).
 
 ## What it is not
 
@@ -40,7 +40,7 @@ a directory), [mvm](https://github.com/luban-os/mvm) with [ohal](https://github.
 ## Build and test
 
 ```bash
-xlings install                                    # mcpp, mtest and okrun, as .xlings.json pins them
+xlings install                                    # mcpp, mtest and okrun, as xlings.toml pins them
 mcpp build --workspace --target x86_64-openkal    # the programs, as they are released
 mcpp test --workspace --target x86_64-openkal     # their cases
 ```

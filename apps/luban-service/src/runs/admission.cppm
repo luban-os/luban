@@ -299,7 +299,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     choice->record.once   = request.once;
     choice->record.beside = request.beside ? from : std::nullopt;
     if (const auto added = board.table.add(std::move(choice->record)); !added) return refused("the table of runs", added.error());
-    board.held[number];
+    board.held[number].begun = std::make_shared<std::atomic<bool>>(true);
     const auto record = *board.table.find(number);
     board.note(luban::journal::Kind::Lifecycle, "asked", record, {{"program", record.arguments}, {"in", record.environment.name}});
     return Admitted{record};

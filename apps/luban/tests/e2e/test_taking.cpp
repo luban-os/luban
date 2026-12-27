@@ -145,6 +145,37 @@ UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"bra
     }
 }};
 
+// Whoever writes it may end when all is written and before anybody was told: asked again it says the same, and nobody takes what is
+// written already for what was there before.
+UTest Taking__WhatIsWrittenIsSaidAgain{"Taking.WhatIsWrittenIsSaidAgain", tag{"branch"}, clause{"RUN-TAKE-UNDONE"}, clause{"RUN-VERSIONS"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto run    = works(luban, p.at, {"write", "src/lines", kRun, ";", "write", "made", "new\n"});
+    const auto before = p.files();
+    {
+        auto outside = luban::Outside::manager(luban::Home{luban.home.root});
+        expect(fatal(outside.has_value()));
+        const auto met = outside->ask("meet", {{"run", run}});
+        expect(fatal(met.has_value()));
+        Json what {{"run", run}, {"ours", met->at("ours")}, {"theirs", met->at("theirs")}};
+        const auto one = outside->ask("merge", what);
+        expect(fatal(one.has_value()));
+        what["merged"] = one->at("merged");
+        const auto first = outside->ask("write", what);
+        expect(fatal(first.has_value()));
+        const auto written = p.files();
+        expect(written != before);
+        luban.end("versions");
+        const auto second = outside->ask("write", what);
+        expect(second && *second == *first) << (second ? second->dump() : second.error().front().what);
+        expect(p.files() == written) << differs(written, p.files());
+    }
+    expect(eq(decide(luban, "take", run).status, 0));
+    const auto back = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(back.status, 0)) << back.err;
+    expect(p.files() == before) << differs(before, p.files());
+}};
+
 // Of a repository the run made the second one finds what the first has made of it.
 UTest Taking__AnEndedOneFinishesARepository{"Taking.AnEndedOneFinishesARepository", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-VERSIONS"}, [] {
     const Luban luban;
@@ -273,6 +304,26 @@ UTest Taking__AFileThatMayNotBeReadHoldsUpNoRun{"Taking.AFileThatMayNotBeReadHol
     expect(eq(taken.status, 0) && eq(p.text("made"), "new\n") && fs::exists(p.at / "closed")) << taken.err;
     permit("600");
     expect(eq(p.text("closed"), "of somebody else\n"));
+}};
+
+// A file only its owner may read is one still when the run's has taken its place, and when its own is back.
+UTest Taking__WhoMayUseAFileStays{"Taking.WhoMayUseAFileStays", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-TAKE-UNDONE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    if (!os::env::find_executable("chmod") || !os::env::find_executable("ls")) skip("nothing here says who may use a file");
+    // KAL_FS_PROP_RENAME_KEEP_ACCESS of openkal 0.27.6, which this is built before.
+    if ((volume_says(p.at) >> 21 & 1) == 0) skip("this loader, or this volume, does not carry over who may use a file");
+    write(p.at / "secret", "mine\n");
+    p.said({"add", "secret"});
+    p.said({"commit", "-q", "-m", "secret"});
+    static_cast<void>(program("chmod", p.at, {"640", "secret"}));
+    const auto may = [&] { return program("ls", p.at, {"-l", "secret"}).out.substr(0, 10); };
+    expect(fatal(eq(may(), "-rw-r-----")));
+    const auto run   = works(luban, p.at, {"write", "secret", "of the run\n"});
+    const auto taken = decide(luban, "take", run);
+    expect(eq(taken.status, 0) && eq(p.text("secret"), "of the run\n") && eq(may(), "-rw-r-----")) << taken.err << may();
+    const auto back = decide(luban, "take", run, {"--yes", "--undo"});
+    expect(eq(back.status, 0) && eq(p.text("secret"), "mine\n") && eq(may(), "-rw-r-----")) << back.err << may();
 }};
 
 // The run left its commits on no branch, and the person has gone on: they have a name of luban's.

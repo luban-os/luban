@@ -1,180 +1,206 @@
-# 03 —— 环境
+# 环境
 
 [English](../03-environments.md) | **简体中文**
 
-环境由 edition 创建，之后就是你的：设置、包、代。
+环境说明一次运行看到什么、能碰到什么、改动怎样处理。它是数据：同一个文件在每个系统上说的是同一件事，`luban run --explain` 显示它的结果。一开始就有三个：
+`direct`、`branch`、`confined`（见[运行](10-runs.md#在哪里运行)）；`luban new` 建立的每个系统按它的名字也是一个；其他的，都是你写的一个文件。
 
-## 设置
+## 自己定义环境
 
-```bash
-luban config box                                  # its settings
-luban config box --proxy socks5h://127.0.0.1:7897   # its only network is this proxy
-luban config box --tz utc                           # utc, proxy (the proxy's exit), or a zone
-luban config box --policy xim:agent-confined        # another policy
-luban config box --allow clipboard                  # a grant
-luban config box --mount ~/code/proj:/work          # a host directory inside
+`~/.luban/environments/<名字>.toml`，或者交给 `--in` 的一个文件：
+
+```toml
+like = "confined"                              # direct、branch 或 confined；不写时是 confined
+
+[has]
+files     = [{ at = "~/notes" },               # 可读；写 `write = true` 才可写
+             { at = "~/data", apart = true },  # 可写，写入的内容随运行一起消失
+             { at = "project", hide = ["keys"], read_only = ["docs"] }]
+connect   = ["packages", "api.example.org"]    # 主机、`models`、`packages`，或 "all"
+tools     = ["xim:git", "xim:gcc@16.1.0"]      # xlings 已安装的包，在 PATH 的最前面
+devices   = ["gpu", "audio"]                   # 能用这台计算机的哪些设备（见下文）
+windows   = true                               # 程序的窗口显示在这个桌面上；"virtual"：只有启动这次运行的一方看得到
+variables = ["DEPLOY_TOKEN"]                   # 看起来像密钥，仍然传入
+copies    = ["~/.npmrc"]                       # 自己的 home 开始时有的文件
+base      = "host"                             # `none`：没有本机系统的目录，只有 `tools`；或者一个系统的名字
+proxy     = "http://127.0.0.1:8080"            # 通向那些主机的唯一途径
+
+[bounds]
+memory = "8G"
+time   = "2h"
 ```
 
-| 设置 | |
+`hide` 和 `read_only` 写的是项目里的名字：只有一段的（`keys`、`*.pem`）不论在哪一层都算，有几段的（`docs/api`）从项目顶层算起；一段里
+`*` 代表任意个字符，`?` 代表一个。藏起来的不在运行的分支里，不论运行做了什么、提交了什么，它都留在项目里；git 已经提交过的那部分在仓库里，
+运行拿得到仓库，启动时会说明。只读的，运行改了也不取回；其中已有的目录由系统挡住写入。运行再要求的运行，同样没有这些部分。别的目录里不能藏东西，
+可以用一个自己的目录盖住其中的一个：`{ at = "~/notes/private", from = "own:nothing" }`。
+
+项目的仓库可以在别处，worktree 和子模块就是这样。只给列明的东西的运行，在那个仓库自己写明"这个项目是我的工作目录"时才拿得到它。只有项目这样说时，
+什么也不启动：项目可能是任何人写的。拒绝时会给出一条 git 命令，用它让那个仓库自己写明。
+
+`luban run --in <名字> --explain -- true` 显示一份定义的结果。定义里的全部错误一次说完，每个都带行号。超过 64 KB 的定义或描述，以及超过 1000 项的列表（程序的参数也算），都不接受；一次运行最多有 60 个目录。
+
+交给 `--in` 的文件不能顶用别的环境的名字：与某个预设同名，或与 `~/.luban/environments/` 里内容不同的文件同名，都会被拒绝。在这样的环境里
+启动运行的问题会写明定义是提问者自己写的，以及它比所依照的预设多给了什么。
+
+### 系统
+
+`luban new` 建立的系统（见[系统](12-systems.md)）就是一个环境，名字即它的名字：
+
+```bash
+luban enter box                    # 它的 shell
+luban run box -- make              # 在那里运行一条命令，等于 luban run --in box -- make
+luban run box --temp -- ./try-it   # 写入的内容随运行一起消失
+luban stop box                     # 结束在它里面的每次运行
+```
+
+运行看到的就是这个系统自己的程序看到的：它的 `/`、它的用户、当前那一代的软件包。本机的东西只有两样：发出要求时所在的项目，在项目自己的路径上；以及网络。
+本机的其他文件和别的系统都不在那里。
+
+- **写在那里的会留下**：离开时是什么样，下次还是什么样。项目就是本机上的这一个（`--branch`：它的一个分支）。用 `--temp` 时，两者都随运行消失。
+- **进去的人在那里有身份**：是系统里编号相同的用户。没有这样的用户时，在它的 `/etc/passwd` 里写入一个 `user`，并建好 home；本机上的用户名不会带进去。
+  无论在那里是谁，系统里的文件都是你的。
+- **项目的路径上系统已经有自己的东西时**，或者没有项目时，运行从那个 home 开始；前一种情况会说明。
+- **`/tmp`、`/var/tmp`、`/run` 和进程是这次运行自己的。** 要让别的程序也看到，就在它旁边启动：`luban run --in 12 -- …`。
+- **软件包在里面装**：`xlings install jq`。存放软件包的地方在那里只读，由本机的 xlings 只为这个系统安装，装好的程序马上就能找到；换了版本的，从下一次运行起生效。
+  agent 要先得到 owner 同意（`system.change`）。改动随运行消失的（`--temp`）不能装：装上的包会留下来。
+
+自己定义的环境用 `base` 铺在一个系统上：
+
+```toml
+# ~/.luban/environments/try.toml
+like = "confined"
+[has]
+base    = "box"
+connect = ["packages"]
+```
+
+这时 `box` 是每次这样的运行开始时的样子：写入系统的内容随运行消失，除非 `[keeps]` 写明 `changes = "keep"`。工具是那个系统已有的；`tools` 和 `copies` 在这里没有
+意义，会被拒绝。
+
+名字与系统相同的那个环境 `environments/box.toml`，决定 `luban enter box` 和 `luban run box` 是怎样的；`luban config box` 显示它，`--write` 写出它的开头
+（[系统](12-systems.md)）。以前为系统定下过策略、`mode = machine` 或 `persist` 的，在有这个文件之前，里面什么也不启动。
+
+### 唯一的出口
+
+在 `[has]` 下写 `proxy = "socks5h://127.0.0.1:1080"`，就指定了运行连到主机的唯一途径：每个连接都经过这个代理，与 `connect` 一样走运行自己的回环地址，此外没有
+别的网络。旁边的 `connect` 说明可以连哪些主机，不写就是全部。也认得 `http://` 和 `socks5://`。它再要求的运行用同一个代理，不能换别的；外面的运行只写明了主机而没有代理时，
+里面的也不能写代理，因为代理本身就是一个地址。
+
+### 窗口
+
+`windows = true` 让这次运行的程序能在这个桌面上有窗口，除此之外得不到桌面的任何东西。只能用所给内容的程序看不到别人的窗口，按不到别人的按钮，也读不到人在
+别处输入的文字；标题里写着它在哪个环境，例如 `[tool] A letter`。人粘贴时它才得到剪贴板，它往剪贴板放内容也要有人的操作。人为它选中的文件，不论环境怎样写
+`files`，都由这个选择给它。窗口由 [opensal](https://github.com/openlifa/opensal) 规定，由 [osal](https://github.com/luban-os/osal) 实现：
+程序按它编写，在每个系统上运行。为 X11 或 Wayland 编写的程序不会因此得到窗口。
+
+`windows = "virtual"` 给出同样的窗口，但在内存里。只有启动这次运行的一方能看到它们，用的是 `luban windows`：agent 或测试可以这样试用一个程序，人的屏幕上什么
+也不出现，也不占用人的键盘（见[运行](10-runs.md#没有人看见的窗口)）。
+
+### 设备
+
+| `devices` | 这次运行能用 |
 |---|---|
-| `proxy` | `socks5h://host:port`：环境的网络就是这个代理，别无其他 |
-| `tz` | 它显示的时区：`utc`、`proxy` 或一个时区名——除非你选择，从不用宿主的 |
-| `policy` | 一个策略包（`xim:agent-private`、`xim:agent-confined`、你自己的） |
-| `allow` | 一项授权：`display`、`audio`、`gpu`、`ssh-agent`、`clipboard`、`clipboard-paste`、`desktop-control` 等 |
-| `mount` | 映射进环境的宿主目录 |
+| `gpu` | 显卡 |
+| `display`、`input` | 一块屏幕（在这里是一个窗口），以及在它上面使用的键盘、指针、触摸和笔：用于自己画整块屏幕的程序，例如桌面 |
+| `gamepad` | 手柄 |
+| `audio` | 播放声音 |
+| `microphone` | 录音 |
 
-每一项都是同名的 `xlings subos config` 设置（[沙箱与策略](https://github.com/openxlings/xlings/blob/main/docs/zh/11-sandbox-and-policy.md)）。下面这些是 luban 自己的：
+环境写了哪个，运行才有哪个。程序按 [openhal](https://github.com/openlifa/openhal) 的方式找到设备，即 `OPENHAL_GPU`、`OPENHAL_DISPLAY`、`OPENHAL_AUDIO`，
+得到的不是驱动本身：驱动在 [ohal](https://github.com/luban-os/ohal) 的提供者那里，它在运行之外，只为这一个程序启动，随它结束。提供者随 luban 一起安装；
+缺了某个时什么也不启动，并说明原因。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。
+
+#### 显卡
+
+`devices = ["gpu"]` 让这次运行能用这个系统的显卡。它的程序看不到系统驱动的文件，也不需要：[mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的
+Vulkan，在 ok 镜像里和在本机程序里都一样。显存和提供者占用的内存不计入 `[bounds]`。
+
+#### 在自己的 Linux 里
+
+自己有一个 Linux 的运行（见下一节）得到的是机器的设备。屏幕在这里是一个窗口，在里面是一台显示器，有 `/dev/dri` 和 `/dev/input`，Linux 的桌面可以在上面运行；
+声音是一块声卡，内核从 `6.12.112-r4` 起支持。显卡是 `virtio-gpu`：里面的程序用 Mesa 为它写的 Vulkan 驱动，由这个系统安装（Debian 和 Ubuntu 的
+`mesa-vulkan-drivers`）；内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡。`windows` 和 `gamepad` 在那里没有。给不了的，在启动任何东西之前说明。
+
+### 另一个内核
+
+在 `[has]` 下写 `kernel = "linux"`，这次运行就有一个自己的 Linux：一台机器，环境里的各个目录共享给它。运行看到的、改动的和返回的都不变；
+它与这个系统之间隔着第二个内核，而运行这台机器的程序即使出错，也只碰得到那些目录。内核是一个包：`xlings install linux-kernel-virt`，
+其余随 luban 一起安装。`[bounds]` 没有写时，机器有 2 GB 内存、最多 4 个处理器；第一个程序在 Linux（KVM）上约 0.6 秒后启动，在 Windows 上约两秒。机器随这个程序结束，目前还
+不能从里面要求新的运行。
+
+它有一张网卡，里面的程序照平常那样连接，`ssh`、`git` 也一样。每个连接都带着主机名来到 luban；环境点名了那个主机，或者写了 `connect = "all"`，就由
+luban 在这边连上；没有点名的主机被拒绝，并记录下来。数字地址也是一个主机：`"all"` 包括它，列表里写了才算点名。这台计算机自己只有点名才到得了：
+`connect = ["127.0.0.1"]` 指在这里监听的程序，机器里的地址是 `10.0.2.2`。别的数据包没有：`ping` 没有回答，除了查询名字没有 UDP 出去，外面也连不进来。
+
+旁边写 `base = "box"` 时，系统 `box` 就是这台机器的根：它的程序、用户和文件，跑在自己的内核上。内存里的内容（包括 `/tmp` 和 `/run`）随机器消失；
+系统的软件包，从在本机内核上的一次运行里改。需要 root 的，在 `[has]` 下写 `user = "root"`：程序在这台机器里是 root；文件仍归本人，只读的仍只读。
+
+在 macOS 和 Windows 上，同一份定义给出同一个 Linux。这个系统自己的程序不属于那个 Linux：它运行镜像（`.oke`）和不需要别的文件的 Linux
+程序，只传入环境写明的变量。以盘符开头的路径在里面位于 `/mnt` 之下：`C:/work` 就是 `/mnt/c/work`。
+
+### 有自己磁盘的 Linux
+
+在 `kernel = "linux"` 旁边写 `disk = true`，这个 Linux 就有自己的文件，并且一直留着：一块磁盘，在这个系统上是一个文件
+`~/.luban/disks/<名字>.qcow2`，最多能放 1 TB，实际占用的是写进去的那些。
+
+```toml
+# ~/.luban/environments/lab.toml
+[has]
+kernel  = "linux"
+disk    = true
+connect = "all"
+[bounds]
+memory = "8G"          # 不写时是这台计算机的一半，最多这么多
+```
 
 ```bash
-luban config box --mode machine       # luban enter starts it with a kernel of its own
-luban config box --persist home       # each session starts from its baseline; /home stays
-luban config box --shell fish         # its login shell
-luban config box --desktop none       # its console, not its desktop, in the window
-luban config box --on-close background
+luban run --in lab -- sh       # 启动它；已经在运行时就加入，在旁边启动
+luban stop lab                 # 写入的内容都到磁盘上以后，结束它
 ```
 
-| 设置 | |
-|---|---|
-| `mode` | `sandbox`（本机内核）或 `machine`（本地虚拟机启动环境本身） |
-| `persist` | `all`（默认）、`home`（系统部分每次恢复，`/home` 保留）或 `none`（什么都不保留） |
-| `shell` | 它的登录 shell，取自它自己的 `/etc/passwd` |
-| `desktop` | 窗口显示的桌面会话，或 `none`（[桌面](08-desktop.md)） |
-| `on-close` | 关闭正在运行的机器的窗口时：`ask`、`background` 或 `poweroff` |
-| `files` | 机器怎样共享文件：`virtiofs`（默认；做不到时用 9p）或 `9p` |
-| `kernel` | 机器启动的内核：一个 `linux-kernel-virt` 的版本，或 `default`（它自己的） |
+在里面工作的所有程序共用一台机器；最后一个程序结束一分钟后，机器结束。`luban ps` 把它列为一次运行。它的文件不是这个系统的：`files`、`tools`、
+`copies`、`base` 不能和它一起写。程序从哪个项目启动，那个项目就在运行期间给它，位置是 `/given/<项目名>`，在那里写入就是写入这里的项目。第一个程序
+启动之前，磁盘准备一次：常用的小工具、证书和 xlings，从网上取得。用户在里面有自己的目录 `/home/user`，也有自己的 luban：`luban run --in lab --
+luban ps`。同一时间只有一台机器能用这块磁盘；被强行结束的机器留下的磁盘仍然可用，和断电的计算机一样。没有程序在里面时删除这个文件，就是从头开始。
 
-edition 可以给出这些设置的默认值；你设置的优先。
+在 macOS 和 Windows 上，`luban new` 的系统就在这样一个 Linux 里，名字是 `linux`（[系统](12-systems.md#这个系统不是-linux-时)）。
 
-按 machine 启动的系统，`luban run` 也在 machine 里执行，用它自己的内核：machine 没开时为命令启动，其中最后一条命令结束时关机（同时执行的命令各自执行完）；正在运行的保持运行。`--user` 指它的某个用户——它没有的名字会被拒绝。
-在 machine 里执行 `poweroff`，会话随之结束，machine 关机，不会再问。
+## 程序需要什么
 
-## 升级
+`~/.luban/programs/<名字>.toml` 写明每次运行这个名字的程序时成立的事；`--from <文件>` 只对一次运行写明同样的事。命令行最先，其次是文件，
+然后是程序自己的，最后是 luban 已知的（`omp`、`codex`、`gemini`、`opencode`、`claude`）；需要的东西累加。
 
-```bash
-luban upgrade box --dry-run      # what would change
-luban upgrade box                # the edition's newest version
-luban upgrade box --to 2026.10.11.2
+```toml
+in     = "confined"
+agent  = true
+memory = "16G"
+
+[needs]
+files   = [{ at = "~/.config/tool", write = true }]
+connect = ["models"]
 ```
 
-环境知道它的 edition 带来了什么。一次升级：
+给了可写的目录，写进去的东西以后谁读都算数。agent 程序得到的是它登录和设置所在的目录（`~/.omp`）：它放进去的东西，包括扩展，下次启动这个程序时
+还在，不经 luban 启动时也一样。
 
-- 把 edition 带来、**你没动过**的包升到新 edition 的版本（之前的升级换下来的版本仍然装着，它仍属于 edition，不算你改过的）；
-- **你**自己装的、或改过版本的包保持不变；
-- 安装新 edition 新增的包；
-- 新 edition 去掉的包保持安装，并说明；
-- 新 edition 的策略只有在**不放宽任何一项**时才应用；否则保留当前策略并列出会被放宽的项——切换要你显式执行 `luban config box --policy …`。
+### 其他系统的程序
 
-一次升级是新的一代，所以可以回滚。
+`luban run app.exe` 启动为另一个系统写的程序，和启动别的程序一样：经过在这里能运行它的东西。用哪一个由文件决定；运行仍是那个程序的，
+有它的编号、文件和状态。`luban run --explain app.exe` 和 `luban show <运行>` 写出经过了什么；没有合适的时，说明需要什么。
 
-不会替你升级：系统保持创建时的样子，有可升级的内容、或它的桌面缺少新 edition 带来的东西时，`luban status box` 会说
-（并给出两条路：只给它装那一个包，或者升级）。把较旧的系统迁到它自己的用户态的升级会保留迁移前的样子（它的归档，
-`luban history box` 与 `luban status box` 都会写出）；回到那里只要一条命令，先确认：
+| 写给谁的程序 | 在 Linux 上 | 在 macOS 上 | 在 Windows 上 |
+|---|---|---|---|
+| openkal（`.oke`） | 加载器 | 加载器 | 加载器 |
+| Linux | 系统自己；x86_64 上，另一种处理器的由 `qemu` | 运行自己的 Linux（与本机同一种处理器） | 运行自己的 Linux（与本机同一种处理器） |
+| Windows | `wine`（x86_64） | 还没有 | 系统自己 |
 
-```bash
-luban rollback box --to relayout -y   # the system as it was before its move
+`~/.luban/runners/<名字>.toml` 写明自己的一个：
+
+```toml
+runs    = ["windows-x86_64"]    # 它启动的格式
+on      = "linux-x86_64"        # 它自己的格式
+program = "wine"                # 像任何程序那样查找；写 `kernel = "linux"` 则是一台机器
+package = "xim:wine"            # 找不到时，说明缺的是哪个包
 ```
 
-迁移前先试一次，与在那里创建系统的第一步相同。这台主机建不了系统自己的用户态（没有私有命名空间）时，什么都不搬走：
-系统留在 home 的前缀里，说一次，以后不再尝试。较早的版本为这种迁移留下的归档就是系统现在的样子；`luban status box`
-会说明，并给出删除它的命令。
-
-## 代与回滚
-
-```bash
-luban history box                # its generations
-luban rollback box               # back one
-luban rollback box --to 3
-```
-
-环境的包每变动一次就是一代；回滚只移动指针，不碰数据。每一代也记下了它的包，所以回退后再次进入，环境仍停在回退到的那一代
-（2026.10.13.2 之前产生的一代没有这份记录：它的文件会回来，而下一次进入会按现有的包重建——回滚时会说明这一点）。
-
-## 网络
-
-`luban status box` 用一行说出它的网络，无论它怎样运行都是同一个意思：`like the host`——宿主的 DNS 与宿主的代理
-（启动它的环境里的 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`、`NO_PROXY`）——`only its proxy`（`luban config box --proxy …`）
-或 `none`（`--net none`）。
-
-机器在自己的 NAT 上：地址与 DNS 来自内核的 DHCP，不依赖系统；宿主回环上的代理（`127.0.0.1:7890`）在里面是宿主在这个 NAT 上的地址
-（`10.0.2.2:7890`）：`network  like the host · proxy http://10.0.2.2:7890 (the host's http://127.0.0.1:7890)`。它写在本次启动的
-`/run/luban/network.env` 里，每个会话与每个登录 shell 都有，从不写进系统。宿主的代理变了，下次启动生效；`luban status` 会说明。
-
-## 离线使用
-
-系统自己的 home 从宿主的 index 拷贝开始：它装什么都能不联网地从中读到，在里面 `xlings update` 更新的是它自己的那份。
-导出的系统带着它的包与这份 index，因此不联网也能重新建出来：
-
-```bash
-luban export box box.luban
-luban import box.luban
-```
-
-## 用户、sudo 与软件包
-
-系统的用户随系统建出（`--user`，桌面默认 `lubanoser`）。不设密码时用默认密码 `lubanoser`：`luban new` 当场说明，
-`luban status` 在用 `passwd` 修改之前一直提示。`--no-password` 是明确的选择：完全没有密码，`sudo` 也不问。
-其余时候 `sudo` 与 Ubuntu、Fedora 一样：用户在 `wheel` 组里，sudo 问他的密码，15 分钟内不再问，找得到 `xlings`，
-并保留宿主的代理（`/etc/sudoers.d/luban`，用 `visudo` 修改）。core、desktop、agent-workspace 带 `sudo`；
-沙箱里不需要（它的写入经系统的 broker）。
-
-```bash
-luban new box --user alice                  # asks for a password; empty: lubanoser
-luban new box --user alice --no-password    # no password, a sudo that asks nothing
-luban run box --user alice -- passwd        # change it
-```
-
-系统里只有一份软件包存储，即系统的（`/xlings`）。用户的 `~/.xlings` 是它的一个视图：自己选择的版本、自己的 shim 与日志——
-没有自己的 index，也没有自己的包。自己没选过的就是系统的选择。`xlings list`、`info`、`use` 也显示系统的包，标为 `system`。
-
-| 普通用户 | 结果 |
-|---|---|
-| `xlings install codex`（系统已有） | 不安装："codex 2.1 is provided by the system" |
-| `xlings use node 22`（存储里已有） | 自己的选择，不影响别人 |
-| `xlings install node@22`（存储里没有） | 一行说明加一个问题：经 `sudo` 装进系统的存储，之后成为自己的选择——存储里人人都有，只在你这里启用 |
-| `xlings remove node` | 撤销自己的选择；存储里的包保留（root 为所有人删除） |
-| `sudo xlings ...` | 系统自己的：所有用户的默认与存储 |
-
-没有人回答时（agent、脚本）不问：命令以 `E_NEEDS_ROOT` 失败，并写出要运行的确切 `sudo xlings install ...`。
-root 删除某个用户正选择着的版本时会保留它，并说出是谁的选择。
-
-## 删除
-
-```bash
-luban rm box                     # asks first, and says how much its home holds
-```
-
-环境的 home 是你的数据：只有你发起并确认的删除才会删除它。
-
-## 检查
-
-系统在创建、升级、启动和进入时检查自身，也可以随时要求检查：
-
-```bash
-luban status box --check          # every check, and what failed
-luban status box --check --json   # {"ok": ..., "failed": [...], "items": [...]}
-```
-
-检查分关键与非关键。关键检查失败会中止正在进行的操作：新系统不就绪，升级不切换，机器不启动，进入不开始，并说明是哪一项失败。
-其余失败只报告，系统照常使用。检查项是任何 Linux 用户空间都需要的：`/usr` 是系统的这一代，`/usr/bin` 中每个程序都有其加载器、
-能找到它声明的库，每个包的程序都能启动，用户、登录 shell、主机名与 machine id、时区、证书机构、UTF-8 locale、终端描述、
-系统里 xlings 读的包索引（它的用户也读这一份），桌面系统还有应用列表和光标主题；再加上 edition 声明的检查。每个包的程序在没有显示的情况下启动
-（图形程序用 offscreen），声明了自有检查的包改由它自己的检查来查。系统在创建时（或升级后第一次进入时）得到 machine id，
-并用这台电脑的时区：沙箱里绑定进去，机器启动时写进去——你在里面自己设的时区不会被覆盖。edition 在 `/usr/share/luban/checks.d/*.json` 中声明自己的检查：
-
-```json
-{"checks": [{"id": "desk-session", "what": "its desktop session starts", "run": "xdesk --version", "critical": false, "timeout": 30}]}
-```
-
-`run` 是在系统内执行的 `/bin/sh -c` 命令；在 `timeout` 秒（默认 120）内以 0 退出即通过。进入时只运行快速检查：只读文件，不启动程序。
-
-## 使用剪贴板
-
-剪贴板不等于显示：
-
-- 默认情况下，复制经终端（OSC 52）生效于你所坐那台机器的剪贴板；粘贴就是终端的粘贴；
-- `allow clipboard`（复制到宿主）和 `allow clipboard-paste`（读取宿主）是两项独立的授权：授权后环境里的 `wl-copy`、`wl-paste`、
-  `xclip`、`xsel` 经 broker 到达宿主的剪贴板；
-- `luban status box` 显示当前是哪一种。
-
-从另一个终端加入正在运行的环境的命令（`luban enter`、`luban run`）有自己的终端：作业控制、信号以及窗口尺寸都跟随你的。
-同一环境里的终端彼此对等：先进入的可以先离开而其他的留下，一个终端里的 Ctrl-C 只到达它自己的程序，最后一个终端离开几秒后环境的会话结束。

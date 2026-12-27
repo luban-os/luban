@@ -11,6 +11,7 @@ knows of the program, and the defaults. The first that says a thing decides it, 
 | `choice.cppm` | what the request becomes, held against the environment of whoever asks |
 | `contents.cppm` | what a run finds where its environment gives only what it names |
 | `devices.cppm` | the devices an environment can name, and the program that gives each |
+| `systems.cppm` | the systems a person has: where one lies, and where the names in it lead |
 | `packages.cppm` | packages a person has installed, with their programs and variables |
 | `project.cppm` | the project a directory is in, and what has to be branched of it |
 | `launch.cppm` | what starts a file here, by the runners there are |

@@ -1,0 +1,226 @@
+// luban.systems.xlings: xlings, which has the packages, as it is asked here: one interface, a JSON object a line. What it tells
+// meanwhile is passed on, and what it answers is data or the reasons why not.
+export module luban.systems.xlings;
+
+import std;
+export import luban.home.terms;
+
+export namespace luban {
+
+// What is told while something is done that takes its time.
+struct Progress {
+    enum class Kind : std::uint8_t {
+        step,      // what is begun now
+        detail,    // how far that is
+        note       // something whoever asked should know afterwards
+    } kind { Kind::detail };
+    std::string text;
+    double      part { -1 };    // of that step, 0 to 1; below 0 where it is not known
+};
+using Sink = std::function<void(const Progress&)>;
+
+// One answer, read line by line.
+class Heard {
+public:
+    // What there is to tell of this line, if anything.
+    std::optional<Progress> line(std::string_view text);
+
+    // The data of that kind, each as an object or a list; one kind may come more than once.
+    std::vector<Json>  all(std::string_view kind) const;
+    std::optional<Json> last(std::string_view kind) const;
+    const Problems&    wrong() const { return wrong_; }
+    // The number it ended with; nothing where it was cut off.
+    std::optional<int> status() const { return status_; }
+
+private:
+    std::vector<std::pair<std::string, Json>> data_;
+    Problems                                  wrong_;
+    std::optional<int>                        status_;
+};
+
+class Xlings {
+public:
+    // The one that is installed in this directory. `over`: whoever waits for it wants no more of it.
+    explicit Xlings(std::string directory, std::stop_token over = {}) : directory_(std::move(directory)), over_(std::move(over)) {}
+
+    const std::string& directory() const { return directory_; }
+    std::string        program() const { return directory_ + "/bin/xlings"; }
+    bool               there() const;
+    std::string        version() const;    // empty where it says none
+
+    std::expected<Heard, Problems> ask(std::string_view capability, const Json& with, const Sink& tell = {}) const;
+    // `xlings subos <words>`. `agreed`: whoever it is done for has said yes to what it would ask.
+    std::expected<Heard, Problems> subos(const std::vector<std::string>& words, bool agreed = false, const Sink& tell = {}) const;
+    // These packages, into that system.
+    std::expected<void, Problems>  install(const std::vector<std::string>& packages, const std::string& system, const Sink& tell = {}) const;
+
+private:
+    std::string     directory_;
+    std::stop_token over_;
+};
+
+}  // namespace luban
+
+module :private;
+
+import luban.home;
+import mcpplibs.os.process;
+
+namespace luban {
+
+namespace os = mcpplibs::os;
+
+namespace {
+
+constexpr auto kQuiet = std::chrono::seconds{5};    // until whoever waits is told that nothing was heard
+
+std::string word(const Json& of, const char* name) {
+    const auto it = of.find(name);
+    return it != of.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
+
+std::string first_line(std::string text) {
+    if (const auto end = text.find('\n'); end != text.npos) text.resize(end);
+    return text;
+}
+
+// What it says is to be done, by the command that is luban's where there is one.
+std::string in_lubans_words(std::string help) {
+    help = first_line(std::move(help));
+    if (help.starts_with("usage:")) return {};
+    for (const auto& [theirs, ours] : {std::pair<std::string_view, std::string_view>{"xlings subos remove ", "luban rm "}, {"xlings subos upgrade ", "luban upgrade "}, {"xlings subos config ", "luban config "}})
+        if (const auto at = help.find(theirs); at != help.npos) help.replace(at, theirs.size(), ours);
+    return help;
+}
+
+double number(const Json& of, const char* name) {
+    const auto it = of.find(name);
+    return it != of.end() && it->is_number() ? it->get<double>() : 0;
+}
+
+// Several files that are fetched at once, as one amount.
+std::optional<Progress> fetched(const Json& payload) {
+    const auto files = payload.is_object() ? payload.find("files") : payload.end();
+    if (files == payload.end() || !files->is_array()) return std::nullopt;
+    double      had = 0, all = 0;
+    std::string names;
+    for (const auto& f : *files) {
+        if (!f.is_object()) continue;
+        had += number(f, "downloadedBytes"), all += number(f, "totalBytes");
+        if (f.value("started", false) && !f.value("finished", false)) names += (names.empty() ? "" : ", ") + word(f, "name");
+    }
+    if (names.empty()) return std::nullopt;
+    return Progress{.text = std::format("fetching {}, {:.0f} MB{}", names, had / 1e6, all > had ? std::format(" of {:.0f}", all / 1e6) : ""), .part = all > 0 ? had / all : -1};
+}
+
+}  // namespace
+
+std::optional<Progress> Heard::line(std::string_view text) {
+    const auto said = read_json(text);
+    if (!said.is_object()) return std::nullopt;
+    const auto kind = word(said, "kind");
+    if (kind == "result") {
+        status_ = static_cast<int>(number(said, "exitCode"));
+    } else if (kind == "progress") {
+        const auto part = said.contains("percent") ? number(said, "percent") : -1.0;
+        return Progress{.text = first_line(word(said, "message")), .part = part > 1 ? part / 100 : part};
+    } else if (kind == "log") {
+        const auto level = word(said, "level");
+        if (level == "warn" || level == "error") return Progress{.kind = Progress::Kind::note, .text = first_line(word(said, "message"))};
+        if (level == "info") return Progress{.text = first_line(word(said, "message"))};
+    } else if (kind == "error") {
+        if (auto what = first_line(word(said, "message")); !what.empty()) wrong_.push_back({"xlings", std::format("says: {}", what), in_lubans_words(word(said, "hint"))});
+    } else if (kind == "data") {
+        const auto of = word(said, "dataKind");
+        auto payload  = said.value("payload", Json::object());
+        if (payload.is_string()) payload = read_json(payload.get<std::string>());
+        if (of == "download_progress") return fetched(payload);
+        if (of == "passed_over" || of == "installed_only") {
+            if (auto what = payload.is_object() ? first_line(word(payload, "message")) : std::string{}; !what.empty()) return Progress{.kind = Progress::Kind::note, .text = std::move(what)};
+            return std::nullopt;
+        }
+        if (!payload.is_discarded()) data_.emplace_back(of, std::move(payload));
+    }
+    return std::nullopt;
+}
+
+std::vector<Json> Heard::all(std::string_view kind) const {
+    return data_ | std::views::filter([&](const auto& d) { return d.first == kind; }) | std::views::values | std::ranges::to<std::vector<Json>>();
+}
+
+std::optional<Json> Heard::last(std::string_view kind) const {
+    auto found = all(kind);
+    return found.empty() ? std::nullopt : std::optional{std::move(found.back())};
+}
+
+bool Xlings::there() const {
+    std::error_code none;
+    return std::filesystem::is_regular_file(program(), none);
+}
+
+std::string Xlings::version() const {
+    if (!there()) return {};
+    const auto said = os::process::run({.program = program(), .args = {"interface", "--version"}, .cwd = directory_, .env = {{"XLINGS_HOME", directory_}}}, os::process::bounds{.hard = std::chrono::seconds{20}});
+    const auto json = said ? read_json(said->out) : Json{};
+    return json.is_object() ? word(json, "version") : std::string{};
+}
+
+std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Json& with, const Sink& tell) const {
+    const auto refuse = [&](std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); };
+    if (!there()) return refuse("xlings", std::format("is not installed in {}, and systems are made of its packages", directory_), "https://github.com/openxlings/xlings says how");
+    os::process::spawn_options how {.program = program(), .args = {"interface", std::string{capability}, "--args", with.dump(-1, ' ', false, Json::error_handler_t::replace)}};
+    how.cwd = directory_;    // no project is meant, and there is none
+    how.env = {{"XLINGS_HOME", directory_}, {"XLINGS_ACTIVE_SUBOS", std::nullopt}, {std::string{kOutside}, std::nullopt}};
+    how.in  = os::process::stdio::null;
+    auto started = os::process::process::spawn(how);
+    if (!started) return refuse(program(), started.error().message());
+
+    std::string errors;
+    Heard       heard;
+    {
+        std::jthread listens {[&] {
+            for (auto more = started->read_error(); more && !more->empty(); more = started->read_error()) errors += *more;
+        }};
+        const std::stop_callback ends {over_, [&] { started->terminate(); }};
+        // It does one thing at a time in a home, and says to nobody that it waits for another.
+        std::mutex                  telling;
+        std::condition_variable_any said;
+        bool                        spoke = false;
+        std::jthread waits {[&](std::stop_token over) {
+            std::unique_lock held{telling};
+            if (!said.wait_for(held, over, kQuiet, [&] { return spoke; }) && !over.stop_requested() && tell)
+                tell({.kind = Progress::Kind::note, .text = "xlings has not begun yet: it does one thing at a time here, and waits where another command of it is at work"});
+        }};
+        std::string pending;
+        const auto  take = [&](std::string_view line) {
+            const std::scoped_lock held{telling};
+            if (!std::exchange(spoke, true)) said.notify_all();
+            if (auto told = heard.line(line); told && tell && !told->text.empty()) tell(*told);
+        };
+        for (auto more = started->read_output(); more && !more->empty(); more = started->read_output()) {
+            pending += *more;
+            std::size_t from = 0;
+            for (auto end = pending.find('\n'); end != pending.npos; from = end + 1, end = pending.find('\n', from)) take(std::string_view{pending}.substr(from, end - from));
+            pending.erase(0, from);
+        }
+        take(pending);
+    }
+    const auto ended = started->wait();
+    if (over_.stop_requested()) return refuse(std::string{capability}, "was ended before it was done");
+    if (!heard.status()) return refuse("xlings", std::format("ended without an answer{}{}", errors.empty() ? "" : ": ", first_line(errors)), ended ? "" : ended.error().message());
+    if (*heard.status() == 0) return heard;
+    if (heard.wrong().empty()) return refuse("xlings", std::format("did not do it, and says no more than {}", *heard.status()));
+    return std::unexpected(heard.wrong());
+}
+
+std::expected<Heard, Problems> Xlings::subos(const std::vector<std::string>& words, bool agreed, const Sink& tell) const {
+    Json with {{"argv", words}};
+    if (agreed) with["yes"] = true;
+    return ask("subos_command", with, tell);
+}
+
+std::expected<void, Problems> Xlings::install(const std::vector<std::string>& packages, const std::string& system, const Sink& tell) const {
+    return ask("install_packages", {{"targets", packages}, {"subos", system}, {"yes", true}}, tell).transform([](const Heard&) {});
+}
+
+}  // namespace luban

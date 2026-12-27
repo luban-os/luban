@@ -5,6 +5,7 @@ export module luban.service.runs.live_runs;
 
 import std;
 export import luban.ipc.client;
+export import luban.service.runs.gate;
 export import luban.home;
 export import luban.provision.proxy;
 export import luban.run.record;
@@ -15,7 +16,7 @@ export import luban.xbus.node;
 
 export namespace luban {
 
-constexpr auto kUnspoken = std::chrono::seconds{10};    // what a supervisor is given until it speaks
+constexpr auto kUnspoken = std::chrono::seconds{10};    // what a supervisor is given until it speaks, where it is not seen from here
 
 // The taking of another run's changes that a run was let make by the parts. One yes is one taking: from `meet`, by what
 // merges, until it is written; after that only that it was taken. Another `meet` begins another.
@@ -36,14 +37,26 @@ struct Taking {
 struct Held {
     std::optional<subos::Unit> unit;       // where a unit can be given to another program, its supervisor gave it
     bool                       supervised { false };
+    bool                       running { false };    // the run's own program has started, and not luban's in front of it alone
+    std::chrono::steady_clock::time_point since {};  // that its supervisor holds it
+    // Its supervisor is this program's to start, or was started here and has not ended: it speaks when its turn comes, which
+    // among many that begin at once is late. Nothing where whoever asked starts it.
+    std::shared_ptr<std::atomic<bool>> begun;
+    // Its place among those that are started, until it runs. One that takes long, as where a large directory is recorded for the
+    // first time, gives it back before: it keeps nobody waiting.
+    Gate::Place                           place;
+    std::chrono::steady_clock::time_point place_until {};
     std::chrono::steady_clock::time_point patience { std::chrono::steady_clock::now() + kUnspoken };    // until its supervisor is missed
     std::vector<std::string>   variables;    // of one whose supervisor was started here, until its program has started
     Proxies                    proxies;      // the person's, for a run that reaches hosts by luban's
+    std::vector<std::string>   desktop;      // what their desktop is found by (luban.home.devices), for one that has devices of it
     Problems                   refused;      // why the luban in its environment did not start its program
     std::set<std::string>      reached;      // the hosts it asked for that are written down, each once
     std::shared_ptr<std::atomic<std::size_t>> users { std::make_shared<std::atomic<std::size_t>>(0) };    // its programs that have a device now
+    std::shared_ptr<std::atomic<std::size_t>> questions { std::make_shared<std::atomic<std::size_t>>(0) };    // its programs asked and are not answered yet
     std::uint64_t              looks { 0 };  // the bytes of its memory limit that a look at its files has
     std::vector<xbus::Call>    waiting;      // whoever wants to be told of its end
+    std::vector<xbus::Call>    starting;     // and that it has started, or will not
     std::optional<bool>        nothing;      // whether its supervisor, which looked, found nothing changed on its branches
     Taking                     taking;
 };

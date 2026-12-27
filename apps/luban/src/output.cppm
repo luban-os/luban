@@ -29,6 +29,10 @@ Steps next_of(const Record& record);
 int misunderstood(std::string_view what, std::string_view command = {});
 // Why something was not done; the status that says whether it waits for a word.
 int refuse(std::string_view what, const Problems& why, bool json);
+// Where systems are in a Linux of their own, a command about them is done by the luban there, for the person here. It is told the
+// name of that environment by this variable (luban.cli.shared_linux).
+inline constexpr std::string_view kThere = "LUBAN_THERE";
+std::optional<std::string>        for_a_person_outside();
 // An answer as a program reads it.
 int give(Json answer, const Steps& next = {});
 
@@ -54,6 +58,7 @@ std::optional<bool> agreed_here(std::string_view question);
 module :private;
 
 import luban.authority.verbs;
+import mcpplibs.os.env;
 import mcpplibs.os.terminal;
 import openas;
 
@@ -110,7 +115,17 @@ int misunderstood(std::string_view what, std::string_view command) {
     return kNo;
 }
 
-int refuse(std::string_view what, const Problems& why, bool json) {
+std::optional<std::string> for_a_person_outside() {
+    auto name = mcpplibs::os::env::get(kThere);
+    return name && !name->empty() ? std::move(name) : std::nullopt;
+}
+
+int refuse(std::string_view what, const Problems& those, bool json) {
+    auto why = those;
+    // What is installed for it is installed there.
+    if (const auto there = for_a_person_outside())
+        for (auto& p : why)
+            if (p.help.starts_with("xlings ")) p.help = std::format("luban run --in {} -- {}", *there, p.help);
     const auto question = question_in(why);
     if (json) {
         Json  out {{"why", to_json(why)}, {"code", code_of(why)}};

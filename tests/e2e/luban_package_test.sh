@@ -42,7 +42,7 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/luban-native$exe" "bin/openhal-terminal$exe"; do
+for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
 # The loader goes by its own name, and `luban` is a link to it that holds wherever the package is put.
@@ -55,12 +55,14 @@ image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/
 for file in luban-init.oke luban-service.oke luban-agent.oke; do
     [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
 done
-# What makes a machine: where the system is no Linux, the machine's own programs as well.
-case "$(uname -s)" in
-    Linux)  parts=(bin/openhal-cpu) ;;
-    Darwin) parts=(bin/openhal-cpu "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
-    *)      parts=(bin/openhal-cpu.exe "lib/$image/machine/okrun" "lib/$image/machine/openhal-terminal") ;;
-esac
+# What makes a machine: where the system is no Linux, the machine's own programs as well, and what a Linux with a disk of its own
+# begins with.
+parts=("bin/openhal-cpu$exe")
+if [[ "$name" != *-linux-* ]]; then
+    for file in okrun openhal-terminal linux.qcow2 busybox ca-certificates.crt xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/$image/machine/$file"); done
+fi
+# What gives a run its windows, a screen and sound.
+parts+=(bin/osal.oke "bin/openhal-display$exe" "bin/openhal-audio$exe")
 # What gives a run the graphics cards; Linux on arm64 has none yet.
 [[ "$name" == *-linux-aarch64 ]] || parts+=("bin/openhal-gpu$exe")
 for file in bin/mvm.oke "${parts[@]}"; do

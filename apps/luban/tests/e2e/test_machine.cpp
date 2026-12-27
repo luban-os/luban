@@ -6,7 +6,10 @@ import luban.ipc.protocol;
 import luban.test.terminal;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
+import luban.test.project;
 import mcpplibs.os.fs;
+import mcpplibs.os.net;
+import mcpplibs.os.process;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -14,35 +17,9 @@ using namespace testing;
 
 namespace {
 
-using Words = std::vector<std::string>;
-
 // What a definition adds to have a machine of its own.
-constexpr std::string_view kMachine = "[has]\nkernel = \"linux\"\n";
+constexpr std::string_view kMachine = kOnALinux;
 void defines_box(const Luban& me) { write(me.home.environments() / "box.toml", kMachine); }
-
-// Where nothing can make a machine here, what is missing; where something else fails, the case does. It is asked in a home
-// that is no case's: the programs that serve one have the variables of whoever came first.
-void have_machines() {
-    static const std::string without = []() -> std::string {
-        const Luban me;
-        defines_box(me);
-        auto words = agent("exit", {"0"});
-        words.insert(words.begin(), {"run", "--in", "box", "--"});
-        auto how = me.how(words);
-        how.cwd = me.here;
-        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
-        expect(fatal(done.has_value()));
-        if (done->status.success()) return {};
-        for (const std::string_view missing : {"has no Linux kernel", "needs mvm", "needs a processors' provider", "needs a loader", "cannot be given the loader", "cannot be made", "/dev/kvm"})
-            for (const auto& line : lines(done->err))
-                if (line.contains(missing)) return line;
-        expect(fatal(false)) << "a machine does not run here: " << done->err;
-        return done->err;
-    }();
-    if (without.empty()) return;
-    if (std::getenv("LUBAN_E2E_MACHINE")) expect(fatal(false)) << without;
-    else skip(without);
-}
 
 struct Inside : Person {
     Inside() {
@@ -224,18 +201,33 @@ UTest Machine__AHostIsReachedByItsNameFromIt{"Machine.AHostIsReachedByItsNameFro
     me.both("plain", "");
     const auto port = person.at().substr(person.at().rfind(':') + 1);
     const std::string much(100'000, 'm');
-    const Words steps {"sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";", "sends", "127.0.0.1", "x", ";",
-                       "asks", port, ";", "sends", "Example.Test", much};
-    const auto here  = me.does({"--in", "net"}, steps);
+    // By the machine's own network card, and no word about a proxy; the number is this computer's there.
+    const Words steps {"variable", "https_proxy", ";", "sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";",
+                       "sends", "10.0.2.2", "x", ";", "sends", "192.0.2.7", "x", ";", "asks", port, ";", "sends", "Example.Test", much};
     const auto there = me.does({"--in", "net-box"}, steps);
-    expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
-    expect(others(there.out) == others(here.out)) << there.out.substr(0, 400) << there.err;
-    expect(eq(person.asked().size(), 6uz));
-    expect(read(me.home.journal()).contains("not connected"));
+    expect(eq(there.status, 0)) << there.err;
+    expect(eq(lines(there.out), (Words{"unset", "hello", "again", "not reached", "not reached", "not reached", "nobody", much}))) << there.out.substr(0, 400) << there.err;
+    expect(eq(person.asked().size(), 3uz));
+    const auto journal = read(me.home.journal());
+    for (const auto host : {"below.test", "127.0.0.1", "192.0.2.7"}) expect(std::ranges::any_of(lines(journal), [&](const std::string& l) { return l.contains("not connected") && l.contains(std::format("\"{}\"", host)); })) << host;
 
     // Where none is named there is no way at all, the person's own loopback among them.
-    const auto none = me.does({"--in", "plain-box"}, {"variable", "https_proxy", ";", "asks", port});
-    expect(eq(lines(none.out), (Words{"unset", "nobody"}))) << none.out << none.err;
+    const auto none = me.does({"--in", "plain-box"}, {"variable", "https_proxy", ";", "asks", port, ";", "sends", "example.test", "x"});
+    expect(eq(lines(none.out), (Words{"unset", "nobody", "not reached"}))) << none.out << none.err;
+}};
+
+// An ok image is a program there like any other: also for one that knows nothing of images.
+UTest Machine__AShellStartsAnImage{"Machine.AShellStartsAnImage", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-RUNNER"}, [] {
+    const Anywhere me;
+    auto           image = agent("exit", {"7"});
+    if (!image.front().ends_with(".oke")) skip("these cases are no image here");
+    if (os::env::system().value_or("") != "linux") skip("a machine finds this system's shell where this system is a Linux");
+    fs::copy_file(image.front(), me.project / "tool.oke");
+    image.front() = "./tool.oke";
+    Words words {"/bin/sh", "-c", "\"$@\"; echo it ended with $?", "sh"};
+    words.append_range(image);
+    const auto said = me.there(std::move(words));
+    expect(eq(said.out, "it ended with 7\n")) << said.err;
 }};
 
 UTest Machine__ItsStreamsAndStatusAreItsOwn{"Machine.ItsStreamsAndStatusAreItsOwn", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
@@ -358,6 +350,65 @@ UTest Machine__OneThatIsEndedOutrightIsOver{"Machine.OneThatIsEndedOutrightIsOve
     static_cast<void>(works.wait());
 }};
 
+// The programs a person works with know no way but the network: git by its own protocol, curl, and ssh.
+UTest Machine__GitCurlAndSshReachAHostFromIt{"Machine.GitCurlAndSshReachAHostFromIt", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-NETWORK"}, [] {
+    const auto sshd = os::env::find_executable("sshd").value_or("/usr/sbin/sshd");
+    for (const auto name : {"git", "curl", "ssh", "ssh-keygen", "id"})
+        if (!os::env::find_executable(name)) skip(std::format("there is no {} here", name));
+    if (!fs::exists(sshd) || !fs::exists("/usr/bin/git") || !fs::exists("/usr/bin/curl") || !fs::exists("/usr/bin/ssh")) skip("this system's programs are not all of them where a machine finds them");
+    Anywhere me;
+    const auto free = [] { return os::net::loopback_listener::listen().value().port(); };
+    const auto of_git = free(), of_ssh = free();
+
+    // Each at a port of this computer's, which no machine reaches.
+    const Project shared{me.here / "shared/app"};
+    for (const auto* key : {"host", "app/key"}) expect(fatal(eq(program("ssh-keygen", me.here, {"-q", "-t", "ed25519", "-N", "", "-f", key}).status, 0)));
+    write(me.here / "sshd.conf", std::format("Port {}\nListenAddress 127.0.0.1\nHostKey {}\nPidFile none\nAuthorizedKeysFile {}\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n"
+                                             "Subsystem sftp internal-sftp\nForceCommand internal-sftp\n",
+                                             of_ssh, (me.here / "host").string(), (me.project / "key.pub").string()));
+    std::vector<process> servers;
+    const auto serves = [&](const std::string& name, Words words) {
+        os::process::spawn_options how {.program = name, .args = std::move(words)};
+        how.cwd = me.here;
+        how.in = how.out = how.err = os::process::stdio::null;
+        how.own_unit = true;
+        auto one = process::spawn(how);
+        expect(fatal(one.has_value())) << name;
+        servers.push_back(std::move(*one));
+    };
+    serves("git", {"daemon", "--reuseaddr", "--export-all", "--listen=127.0.0.1", std::format("--port={}", of_git), std::format("--base-path={}", (me.here / "shared").string())});
+    serves(sshd.string(), {"-D", "-f", (me.here / "sshd.conf").string()});
+    auto       web    = os::net::loopback_listener::listen().value();
+    const auto of_web = web.port();
+    const std::string much(3'000'000, 'w');
+    std::thread([&web, &much] {
+        while (auto one = web.accept()) {
+            std::string head;
+            while (!head.contains("\r\n\r\n"))
+                if (const auto piece = one->read(); piece && !piece->empty()) head += *piece;
+                else break;
+            static_cast<void>(one->write(std::format("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{}", much.size(), much)));
+            one->shutdown_write();
+        }
+    }).detach();
+    for (const auto port : {of_git, of_ssh}) expect(fatal(eventually([&] { return os::net::connect_loopback(port).has_value(); })));
+
+    Upstream person{{{"git.test:9418", of_git}, {"ssh.test:22", of_ssh}, {"web.test:80", of_web}}};
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    write(me.home.environments() / "work.toml", std::format("{}connect = [\"git.test\", \"ssh.test\", \"web.test\"]\n", kMachine));
+    const auto who  = lines(program("id", me.here, {"-un"}).out).at(0);
+    const auto said = me.runs({"--in", "work", "--", "/bin/sh", "-c", std::format(R"(
+git ls-remote git://git.test/app main | cut -f2
+curl -sS http://web.test/ | wc -c
+umask 077; cp key /tmp/key
+ssh -F none -i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -l {} -s ssh.test sftp </dev/null && echo in
+curl -sS --max-time 5 http://other.test/ || echo no other)", who)});
+    expect(eq(lines(said.out), (Words{"refs/heads/main", std::to_string(much.size()), "in", "no other"}))) << said.out << said.err;
+    web.close();
+    for (auto& one : servers) one.kill();
+}};
+
 // It has no network of this system's: where its environment may reach all of it, every host is reached as one that is named is.
 UTest Machine__ReachesEveryHostWhereItMay{"Machine.ReachesEveryHostWhereItMay", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-NETWORK"}, [] {
     Anywhere me;
@@ -365,15 +416,16 @@ UTest Machine__ReachesEveryHostWhereItMay{"Machine.ReachesEveryHostWhereItMay", 
     for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
     for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
     write(me.home.environments() / "open.toml", std::format("{}connect = \"all\"\n", kMachine));
-    auto words = agent("does", {"sends", "any.test", "hello", ";", "sends", "another.test", "again"});
+    // This computer is no host among them: a machine is kept from what listens here.
+    auto words = agent("does", {"sends", "any.test", "hello", ";", "sends", "another.test", "again", ";", "sends", "10.0.2.2", "x"});
     words.insert_range(words.begin(), Words{"--in", "open", "--"});
     const auto said = me.runs(std::move(words));
-    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"hello", "again"}))) << said.out << said.err;
+    expect(eq(said.status, 0) && eq(lines(said.out), (Words{"hello", "again", "not reached"}))) << said.out << said.err;
     expect(eq(person.asked().size(), 2uz));
     auto what = agent("exit", {"0"});
     what.insert_range(what.begin(), Words{"--in", "open", "--explain", "--"});
     const auto told = me.runs(std::move(what));
-    expect(told.out.contains("every host, by a proxy")) << told.out << told.err;
+    expect(told.out.contains("every host, and nothing that listens on this computer")) << told.out << told.err;
 }};
 
 // Where the system is a Linux it is started as any program is; elsewhere its run has a machine, and it is the same program.

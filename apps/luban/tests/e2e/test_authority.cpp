@@ -140,7 +140,10 @@ UTest Authority__OnlyWhatWasMadeForItIsWritten{"Authority.OnlyWhatWasMadeForItIs
     expect(!fs::exists(app / "one") && !fs::exists(app / "two"));
     expect(ask("write", one, writes(merged->at("merged"))).has_value());
     expect(eq(read(app / "one"), std::string{"1\n"}) && !fs::exists(app / "two"));
-    expect(refused(ask("write", one, writes(merged->at("merged"))))) << "it is written once";
+    // It is written once, and whoever asks again is told what came of it. It is over then, and nothing more is made for it.
+    write(app / "one", "worked on since\n");
+    expect(ask("write", one, writes(merged->at("merged"))).has_value() && eq(read(app / "one"), std::string{"worked on since\n"}));
+    expect(refused(ask("merge", one, joins(met->at("theirs")))));
 }};
 
 // A yes for taking one way is none for another: the ways stand beside each other.

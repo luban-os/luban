@@ -9,13 +9,16 @@ export import luban.home.programs;
 export import luban.run.record;
 export import mcpplibs.mtest;
 export import mcpplibs.os.process;
+import mcpplibs.os.channel;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
 import mcpplibs.os.net;
 import mcpplibs.os.terminal;
+import mcpplibs.tinyhttps;
 import luban.subos.core;
+import openkal.fs;
 import openkal.process;
 import openkal.terminal;
 import openkal.types;
@@ -252,6 +255,17 @@ Answer program(const std::string& name, const fs::path& at, std::vector<std::str
     return {done->status.shell_code(), done->out, done->err};
 }
 
+// What the volume a directory is on can do, by the positions of openkal's: of a directory that is none, nothing.
+kal_uintptr volume_says(const fs::path& at) {
+    const auto name  = luban::plain(at.string());
+    const auto where = kal::fs::locate(name.data(), name.size());
+    kal_dir d {};
+    if (where.base.h == 0 || kal_fs_open_dir(where.base, name.data() + where.rest, name.size() - where.rest, &d) != kal_ok) return 0;
+    const auto says = kal_fs_props(d);
+    kal::fs::close(d);
+    return says;
+}
+
 // Ends one program, by its number, as nobody asks to be ended; what it started goes on, also where units are one within
 // another and its own holds theirs.
 void end_abruptly(const std::string& number) {
@@ -323,21 +337,46 @@ std::string differs(const std::map<std::string, std::string>& a, const std::map<
 }
 
 // The first line a proxy answers a wish for a tunnel to `host` with; and what came back of `text` where it is one.
-std::string sent_through(std::string proxy, const std::string& host, const std::string& text) {
+// By no proxy: to the host itself, as any program connects.
+std::string sent_to(const std::string& host, const std::string& text) {
+    mcpplibs::tinyhttps::Socket way;
+    if (!way.connect(host.c_str(), 443, 20'000)) return "not reached";
+    for (std::size_t at = 0; at < text.size();) {
+        const int n = way.write(text.data() + at, static_cast<int>(text.size() - at));
+        if (n <= 0) return "nothing went";
+        at += static_cast<std::size_t>(n);
+    }
+    std::string back;
+    std::array<char, 65536> piece;
+    while (back.size() < text.size() && way.wait_readable(20'000)) {
+        const int n = way.read(piece.data(), static_cast<int>(piece.size()));
+        if (n <= 0) break;
+        back.append(piece.data(), static_cast<std::size_t>(n));
+    }
+    return back;
+}
+
+std::expected<os::ipc::connection, std::string> tunnel_through(const std::string& proxy, const std::string& host) {
     const auto colon = proxy.rfind(':');
     std::uint16_t port = 0;
     if (colon != proxy.npos) std::from_chars(proxy.data() + colon + 1, proxy.data() + proxy.size(), port);
     auto way = os::net::connect_loopback(port);
-    if (!way) return "no proxy answers";
+    if (!way) return std::unexpected("no proxy answers");
     static_cast<void>(way->write(std::format("CONNECT {0}:443 HTTP/1.1\r\nHost: {0}:443\r\n\r\n", host)));
     std::string said;
     while (!said.contains("\r\n\r\n")) {
         const auto piece = way->read_for(20s);
-        if (!piece || !*piece || (*piece)->empty()) return said.empty() ? "nothing came" : said.substr(0, said.find("\r\n"));
+        if (!piece || !*piece || (*piece)->empty()) return std::unexpected(said.empty() ? "nothing came" : said.substr(0, said.find("\r\n")));
         said += **piece;
     }
-    const auto first = said.substr(0, said.find("\r\n"));
-    if (!first.contains(" 200 ")) return first;
+    if (const auto first = said.substr(0, said.find("\r\n")); !first.contains(" 200 ")) return std::unexpected(first);
+    return std::move(*way);
+}
+
+std::string sent_through(const std::string& proxy, const std::string& host, const std::string& text) {
+    if (proxy.empty()) return sent_to(host, text);
+    auto way = tunnel_through(proxy, host);
+    if (!way) return way.error();
     static_cast<void>(way->write(text));
     std::string back;
     while (back.size() < text.size()) {
@@ -351,7 +390,9 @@ std::string sent_through(std::string proxy, const std::string& host, const std::
 // A proxy as a person may have one: it notes whom it is asked for, and sends back what it is sent.
 class Upstream {
 public:
-    Upstream() : listener_(os::net::loopback_listener::listen().value()) {
+    // Where a host's port is really: `git.test:9418` a port of this computer's. Every other host says what it is told.
+    using Routes = std::map<std::string, std::uint16_t>;
+    explicit Upstream(Routes routes = {}) : listener_(os::net::loopback_listener::listen().value()), routes_(std::move(routes)) {
         accepting_ = std::thread([this] {
             while (auto one = listener_.accept()) {
                 std::thread([this, c = std::make_shared<os::ipc::connection>(std::move(*one))] {
@@ -366,6 +407,8 @@ public:
                         asked_.push_back(head.substr(0, head.find(" HTTP")));
                     }
                     static_cast<void>(c->write("HTTP/1.1 200 yes\r\n\r\n"));
+                    const auto first = head.find(' ') + 1;
+                    if (const auto to = routes_.find(head.substr(first, head.find(' ', first) - first)); to != routes_.end()) return joined(c, to->second);
                     while (true) {
                         const auto piece = c->read();
                         if (!piece || piece->empty() || !c->write(*piece)) return;
@@ -382,7 +425,21 @@ public:
     }
 
 private:
+    static void joined(std::shared_ptr<os::ipc::connection> one, std::uint16_t port) {
+        auto made = os::net::connect_loopback(port);
+        if (!made) return;
+        const auto other = std::make_shared<os::ipc::connection>(std::move(*made));
+        const auto pass  = [](os::ipc::connection& from, os::ipc::connection& to) {
+            for (auto piece = from.read(); piece && !piece->empty() && to.write(*piece);) piece = from.read();
+            to.shutdown_write();
+        };
+        std::thread back{[=] { pass(*other, *one); }};
+        pass(*one, *other);
+        back.join();
+    }
+
     os::net::loopback_listener listener_;
+    Routes                     routes_;
     std::thread                accepting_;
     std::mutex                 lock_;
     std::vector<std::string>   asked_;
@@ -442,10 +499,11 @@ const child kResident{"resident", [](std::vector<std::string> a) {
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
-// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `knocks <n>` (asks it for so
+// `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `holds <host> <n>` (keeps so
+// many ways there, and says how many it was given), `knocks <n>` (asks it for so
 // many hosts that are not named, and says how many were refused), `serves <file>` (one that
 // connects to the port it writes there is answered), `asks <port>` (at the loopback), `tries <words>` (luban, whatever it
-// answers), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
+// answers), `xlings <words>` (as xlings in a system asks for a change of it; says how that ended), `enter <directory>`, `link <directory> <name>`, `swaps <name> <link> <words>` (the two change places again and
 // again while luban is asked these words, and asked, `@` in them being the number of this run), `set <name> <value>` (for those that come after), `walks <mark> <directories>` (says the
 // first line of each file beneath them, through links as well, and leaves a file `mark-<mark>` in each directory it can write).
 // The status is 0, or the number of the step that was not done.
@@ -453,6 +511,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
     int number = 0;
     std::optional<std::string> home;
     std::vector<std::pair<std::string, std::string>> set;
+    std::vector<os::ipc::connection> ways;
     const auto starts = [&](std::vector<std::string> command, std::ranges::input_range auto&& words, stdio input) {
         spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
         how.args.append_range(words);
@@ -494,7 +553,11 @@ const child kDoes{"does", [](std::vector<std::string> a) {
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
-        else if (what == "knocks") {
+        else if (what == "holds") {
+            for (int i = std::stoi(word(2)); i > 0; --i)
+                if (auto one = tunnel_through(os::env::get("https_proxy").value_or(""), word(1))) ways.push_back(std::move(*one));
+            std::println("{}", ways.size());
+        } else if (what == "knocks") {
             int refused = 0;
             for (int i = std::stoi(word(1)); i > 0; --i) refused += sent_through(os::env::get("https_proxy").value_or(""), std::format("{}.test", i), "x").contains(" 403 ");
             std::println("{}", refused);
@@ -537,6 +600,15 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (const auto& at : step | std::views::drop(2)) look(at, 0);
         } else if (what == "git" || what == "luban" || what == "tries" || what == "answered") {
             done = starts(what == "git" ? std::vector<std::string>{"git"} : luban_command(), step | std::views::drop(1), what == "answered" ? stdio::inherit : stdio::null) || what == "tries";
+        } else if (what == "xlings") {
+            auto peer = os::channel::endpoint::connect("/run/xlings", "broker");
+            const auto in = os::channel::stream::standard(0), out = os::channel::stream::standard(1), err = os::channel::stream::standard(2);
+            const os::channel::stream* const streams[] = {&in, &out, &err};
+            std::fflush(nullptr);
+            if (!peer || !peer->send(Json{{"op", "run"}, {"argv", step | std::views::drop(1) | std::ranges::to<std::vector>()}, {"tty", false}}.dump(), {}, streams)) return number;
+            const auto said = peer->receive();
+            const auto json = said ? luban::read_json(said->bytes) : Json{};
+            std::println("ended with {} {}", json.value("exit", -1), json.value("error", std::string{}));
         } else if (what == "swaps") {
             const auto this_run = fs::path{os::env::get("LUBAN_OUTSIDE").value_or("")}.parent_path().filename().string();
             const std::jthread other {[name = word(1), link = word(2)](std::stop_token ends) {
@@ -579,7 +651,7 @@ public:
         spawn_options o {.program = command.front(), .args = {command.begin() + 1, command.end()}};
         o.args.append_range(words);
         o.cwd = here;
-        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_NATIVE", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
+        o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_SYSTEMS", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
         for (const auto& [name, value] : of_nobody()) o.env.emplace_back(name, value);
         for (const auto& [name, value] : more) o.env.emplace_back(name, value);
         return o;
@@ -682,6 +754,33 @@ bool whole(const Record& r) { return r.belonging != "grouped"; }
 std::vector<std::string> lines(const std::string& text) {
     return text | std::views::split('\n') | std::views::transform([](auto part) { return std::string{std::string_view{part}}; })
          | std::views::filter([](const auto& l) { return !l.empty(); }) | std::ranges::to<std::vector<std::string>>();
+}
+
+// A Linux of the run's own.
+constexpr std::string_view kOnALinux = "[has]\nkernel = \"linux\"\n";
+
+// Where nothing can make a machine here, what is missing; where something else fails, the case does. It is asked in a home
+// that is no case's: the programs that serve one have the variables of whoever came first.
+void have_machines() {
+    static const std::string without = []() -> std::string {
+        const Luban me;
+        write(me.home.environments() / "machine-here.toml", kOnALinux);
+        auto words = agent("exit", {"0"});
+        words.insert(words.begin(), {"run", "--in", "machine-here", "--"});
+        auto how = me.how(words);
+        how.cwd = me.here;
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        if (done->status.success()) return {};
+        for (const std::string_view missing : {"has no Linux kernel", "needs mvm", "needs a processors' provider", "needs a loader", "cannot be given the loader", "cannot be made", "/dev/kvm"})
+            for (const auto& line : lines(done->err))
+                if (line.contains(missing)) return line;
+        expect(fatal(false)) << "a machine does not run here: " << done->err;
+        return done->err;
+    }();
+    if (without.empty()) return;
+    if (std::getenv("LUBAN_E2E_MACHINE")) expect(fatal(false)) << without;
+    else skip(without);
 }
 
 // A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where nothing
