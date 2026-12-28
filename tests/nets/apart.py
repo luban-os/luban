@@ -2,14 +2,15 @@
 that is had by a tunnel. Each has an agent, which asks the next one for something, does what it is asked for itself, and gives a file
 with it that goes over the one everybody reaches.
 
-  apart.py hub                 makes the node all of them reach, and writes its card
+  apart.py hub                 makes the node all of them reach, and writes its card (`tunnels` goes on beside it)
   apart.py comes               waits for the others, two at least, knows them, joins them to one another, and writes who they are
   apart.py stays               is there until they are done
   apart.py begins <name>       makes the node and the agent of this computer, and writes who it is
   apart.py works <name> <minutes>    asks, does and gives for so long, once at least, and writes how it went
 
 What is written in `apart/<name>/` is for the others: an artifact of that name, which the workflow keeps after the step; or, where
-$APART names a directory of this computer, what is there. LUBAN: the command that is luban; TUNNEL: a server of bore's, bore.pub.
+$APART names a directory of this computer, what is there. LUBAN: the command that is luban; TUNNEL: who makes a tunnel, by ssh;
+MINUTES: for how long the others are at work.
 """
 
 import hashlib
@@ -28,7 +29,8 @@ import urllib.request
 import zipfile
 
 LUBAN = shlex.split(os.environ.get("LUBAN", "luban"), posix=os.name != "nt")
-TUNNEL = os.environ.get("TUNNEL", "bore.pub")
+TUNNEL = os.environ.get("TUNNEL", "tcp@a.pinggy.io")    # it asks for no account
+MINUTES = int(os.environ.get("MINUTES") or 10)
 OUT = pathlib.Path("apart")
 NAMES = ["linux", "windows", "macos"]    # of those there may be
 PATIENCE = 40 * 60    # another job may be long in coming, a macOS one above all
@@ -114,32 +116,60 @@ def leaves(name, **files):
 # ── the one everybody reaches ───────────────────────────────────────────
 
 def tunnel(port):
-    """The address by which the port is had from everywhere. It is opened again, at the same port, for as long as this computer is there."""
-    log = pathlib.Path("tunnel.log")
-    again = ("import re, subprocess, sys, time\n"
-             "at, to = [], sys.argv[2]\n"
-             "while True:\n"
-             "    p = subprocess.Popen(['bore', 'local', sys.argv[1], '--to', to, *at], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)\n"
-             "    for line in p.stdout:\n"
-             "        print(line, end='', flush=True)\n"
-             "        found = re.search(r'listening at ' + re.escape(to) + r':(\\d+)', line)\n"
-             "        if found: at = ['--port', found.group(1)]\n"
-             "    print('again', flush=True); time.sleep(1)\n")
-    with log.open("w") as out:
-        subprocess.Popen([sys.executable, "-I", "-c", again, str(port), TUNNEL], stdout=out, stderr=out, stdin=subprocess.DEVNULL, start_new_session=True)
-    for _ in range(600):
-        if found := re.search(rf"listening at {re.escape(TUNNEL)}:(\d+)", log.read_text(errors="replace")):
-            return f"{TUNNEL}:{found.group(1)}"
-        time.sleep(0.1)
-    sys.exit(f"no tunnel:\n{log.read_text(errors='replace')}")
+    """A way to the port from everywhere, over ssh to somebody else's server, which cannot read what it carries: what makes it, and
+    the address."""
+    log = pathlib.Path("ssh.log")
+    for _ in range(10):
+        with log.open("wb") as out:
+            made = subprocess.Popen(["ssh", "-T", "-F", "none", "-p", "443", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={pathlib.Path('hosts').absolute()}",
+                                     "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", f"-R0:127.0.0.1:{port}", TUNNEL], stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+        until = time.monotonic() + 30
+        while made.poll() is None and time.monotonic() < until:
+            if found := re.search(r"tcp://(\S+:\d+)", log.read_text(errors="replace")):
+                return made, found[1]
+            time.sleep(0.2)
+        made.kill()
+        say(f"no tunnel yet: {log.read_text(errors='replace')[-300:]}")
+        time.sleep(10)
+    sys.exit("no tunnel")
+
+
+def tunnels(port):
+    """One after another: each lasts an hour at most, and the next one has another address. So the one everybody reaches is found
+    elsewhere halfway through, for a while at both; and the others are to learn that from itself."""
+    made, at = tunnel(port)
+    began, known = time.monotonic(), None
+    luban("node", "set", "--at", at)
+    say(f"it is at {at}")
+    while True:
+        if known is None and (OUT / "all").is_dir():
+            known = time.monotonic()    # all of them are there
+        if made.poll() is None and time.monotonic() - began < 45 * 60 and not (known and time.monotonic() - known > MINUTES * 60 / 2):
+            time.sleep(1)
+            continue
+        old, was = made, at
+        made, at = tunnel(port)
+        began, known = time.monotonic(), known and float("inf")
+        luban("node", "set", "--at", at, "--at", was)
+        say(f"it is at {at} as well")
+        time.sleep(min(180, MINUTES * 60 / 5))
+        old.kill()
+        luban("node", "set", "--at", at)
+        say(f"it is at {was} no more")
 
 
 def hub():
     port = 7411
-    at = tunnel(port)
-    luban("node", "set", "--called", "hub", "--listen", f"127.0.0.1:{port}", "--at", at, "--relays", "related")
+    luban("node", "set", "--called", "hub", "--listen", f"127.0.0.1:{port}", "--relays", "related")
+    log = pathlib.Path("tunnel.log")
+    with log.open("wb") as out:
+        makes = subprocess.Popen([sys.executable, "-I", __file__, "tunnels", str(port)], stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+    while not re.search(r"it is at (\S+)\n", log.read_text(errors="replace")):
+        if makes.poll() is not None:
+            sys.exit(log.read_text(errors="replace"))
+        time.sleep(0.2)
     leaves("hub", card=luban("node", "card"))
-    say(f"it is at {at}")
+    say("it is had from everywhere")
 
 
 def comes():
@@ -156,7 +186,7 @@ def comes():
 def stays():
     # They are at work for so long, and each has its time to end.
     global PATIENCE
-    PATIENCE += 60 * int(os.environ.get("MINUTES", "10"))
+    PATIENCE += 60 * MINUTES
     done = there([f"done-{one}" for one in json.loads((OUT / "all" / "all").read_text(encoding="utf-8"))])
     print(pathlib.Path("tunnel.log").read_text(errors="replace")[-2000:])
     print(luban("node"))
@@ -231,4 +261,4 @@ def works(name, minutes):
 
 if __name__ == "__main__":
     what, *words = sys.argv[1:]
-    {"hub": hub, "comes": comes, "stays": stays, "begins": begins, "works": works}[what](*[int(one) if one.isdigit() else one for one in words])
+    {"hub": hub, "comes": comes, "stays": stays, "tunnels": tunnels, "begins": begins, "works": works}[what](*[int(one) if one.isdigit() else one for one in words])

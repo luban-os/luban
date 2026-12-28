@@ -1,9 +1,9 @@
 name: apart
 
 # Computers that are really apart (tests/nets/apart.py): a Linux, a Windows and a Mac of GitHub's, to none of which anybody can
-# connect, and one more that is had by a tunnel (bore), which joins them. Each asks the next for something and has a file of it. What
-# they need of one another first goes by the artifacts of this run, and they are new each time. Nothing waits for this one: a tunnel
-# of somebody else's, or a Mac that is long in coming, says nothing of luban.
+# connect, and one more that is had by a tunnel, which joins them, and has another address halfway through. Each asks the next for
+# something and has a file of it. What they need of one another first goes by the artifacts of this run, and they are new each time.
+# Nothing waits for this one: a tunnel of somebody else's, or a Mac that is long in coming, says nothing of luban.
 
 on:
   schedule:
@@ -56,13 +56,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: luban-package-linux-x86_64, path: package, run-id: '${{ needs.package.outputs.run }}', github-token: '${{ github.token }}' }
-      - name: The package, and the tunnel from xlings
+      - name: The package
         run: |
           mkdir luban && tar -xzf package/luban-*.tar.gz -C luban --strip-components=1
           echo "LUBAN=$PWD/luban/bin/luban" >> "$GITHUB_ENV"
-          bash tools/ci/xlings_install.sh
-          for attempt in 1 2 3 4 5; do if "$HOME/.xlings/subos/current/bin/xlings" install -y -g bore; then break; fi; sleep 30; done
-          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
       - run: python3 -I tests/nets/apart.py hub
       - uses: actions/upload-artifact@v4
         with: { name: hub, path: apart/hub, retention-days: 1 }
