@@ -1,0 +1,18 @@
+name: hunt
+on: { push: { branches: [from-the-old-luban] } }
+permissions: { contents: read, actions: read }
+env: { RUN: '52368920678', CASE: 'Agent.ItsHistoryGoesOn' }
+jobs:
+  hunt:
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2, 3, 4, 5, 6] }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: run-images-aarch64, path: out, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}' }
+      - run: bash tools/ci/tools.sh mcpp okrun
+      - run: sudo apt-get update -q; sudo apt-get install -y -q gdb iproute2 || true
+      - run: bash trial/hunt.sh 1500
