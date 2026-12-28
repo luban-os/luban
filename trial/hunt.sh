@@ -13,7 +13,7 @@ while [ $SECONDS -lt $end ]; do
   sleep 5
   for p in $(pgrep -f 'luban.oke.*run .*--as' ; pgrep -f '__supervise'); do
     age=$(ps -o etimes= -p $p 2>/dev/null | tr -d ' '); [ "${age:-0}" -ge 14 ] && [ "$age" -lt 20 ] || continue
-    [ $looked -lt 6 ] || continue; looked=$((looked + 1))
+    [ $looked -lt 3 ] || continue; looked=$((looked + 1))
     echo "################ $p stands still for $age s: $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-300)"
     home=$(tr '\0' '\n' < /proc/$p/environ | sed -n 's/^LUBAN_HOME=//p'); echo "home $home"
     for q in $(grep -lz "LUBAN_HOME=$home" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do
@@ -24,6 +24,7 @@ while [ $SECONDS -lt $end ]; do
     ls -laR $home/bus | head -30; find $home/runs -name 'run.json' -exec sh -c 'echo "$1"; tr -d "\n" < "$1" | cut -c1-1500; echo' _ {} \;
     cat $home/journal.ndjson | tail -20; tail -n 20 $home/log/*.log
     sudo ss -xp 2>/dev/null | grep -F "$(basename $(dirname $home))" | head -40
+    sudo timeout 3 strace -f -tt -s 200 -p $p 2>&1 | head -150
     sudo gdb -p $p -batch -ex 'thread apply all bt 30' 2>/dev/null | grep -E '^#|^Thread' | cut -c1-200 | head -120
   done
 done
