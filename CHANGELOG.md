@@ -98,10 +98,10 @@ runs in a machine. What is written on the disk may still change until the first 
   nothing was started.
 
 Known: on macOS and Windows no run is `confined` yet, and luban refuses it where a person asks for it; no machine was started on a
-real Mac yet. xlings 2026.12.28.2 may end at its start in a run that is `confined`. A system in a machine, which it is on macOS
-and Windows, needs `linux-kernel-virt` 6.12.112-r4 or later, and so does sound in a machine. As before, a Vulkan program that uses
-a group of cards may end on NVIDIA's, a program that makes itself a background service leaves its run where the system gives luban
-no control group, and the first branch of a project of 50,000 files takes some seconds.
+real Mac yet. xlings 2026.12.28.2 may end at its start in a run that is `confined`; 2026.12.29.1 does not. A system in a machine,
+which it is on macOS and Windows, needs `linux-kernel-virt` 6.12.112-r4 or later, and so does sound in a machine. As before, a
+Vulkan program that uses a group of cards may end on NVIDIA's, a program that makes itself a background service leaves its run where
+the system gives luban no control group, and the first branch of a project of 50,000 files takes some seconds.
 
 ## 2026.12.25.1
 

@@ -105,8 +105,9 @@ struct Post::State {
             if (again && welcomes != known) {
                 known   = welcomes;
                 telling = true;
+                const auto tells = again;
                 held.unlock();
-                again();
+                tells();
                 held.lock();
                 telling = false;
                 changed.notify_all();
@@ -157,6 +158,7 @@ Outside& Post::manager() { return *state_->manager; }
 
 void Post::on_another(std::function<void()> again) {
     std::unique_lock held{state_->lock};
+    state_->again = nullptr;    // however often a manager is met meanwhile, it is called no more
     state_->changed.wait(held, [&] { return !state_->telling; });
     state_->again = std::move(again);
     state_->changed.notify_all();
