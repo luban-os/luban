@@ -1,0 +1,56 @@
+name: from the old luban
+on: { push: { branches: [from-the-old-luban] } }
+permissions: { contents: read, actions: read }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: luban-package-linux-x86_64, path: package, run-id: 52298469000, github-token: '${{ github.token }}' }
+      - name: The old luban, as it is installed today, and systems of it
+        run: |
+          set +e
+          bash tools/ci/xlings_install.sh; . "$HOME/.xlings/config/shell/xlings-profile.sh" 2>/dev/null; export PATH="$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"
+          xlings --version; xlings install -y luban; type -a luban; luban --version; luban --help | head -40
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for e in tiny core; do timeout 900 luban new old-$e --edition $e --yes < /dev/null 2>&1 | tail -15; echo "new $e: ${PIPESTATUS[0]}"; done
+          luban ls; timeout 100 luban run old-core -- sh -c 'id; echo kept > /root/kept; echo home > ~/kept-home; ls -la ~ /root | head -20'; echo "run: $?"
+          timeout 300 luban run old-core -- xlings install -y jq 2>&1 | tail -3; luban status old-core 2>&1 | head -30
+          cat ~/.xlings/config/subos/*/* 2>/dev/null | head -5; ls ~/.xlings ~/.xlings/subos ~/.luban 2>/dev/null
+      - name: The new one in its place
+        run: |
+          set +e
+          mkdir new && tar xzf package/luban-*-linux-x86_64.tar.gz -C new --strip-components=1
+          export PATH="$PWD/new/bin:$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"; type -a luban; luban --version
+          s() { echo; echo "\$ $*"; timeout 600 "$@" < /dev/null 2>&1 | tail -${L:-25}; echo "-> ${PIPESTATUS[0]}"; }
+          s luban setup -y; s luban ls; s luban status; s luban status old-core; s luban status old-core --check; s luban config old-core
+          s luban run old-core -- sh -c 'id; cat ~/kept-home; ls -la ~ /root /home; jq --version; which gcc git'
+          s luban run --in old-tiny -- cat /etc/os-release
+          s luban history old-core; s luban upgrade old-core --dry-run; s luban upgrade old-core --yes; s luban run old-core -- true; s luban rollback old-core --yes
+          s luban export old-core old.luban; ls -l old.luban; s luban import old.luban --name again --yes; s luban ls
+          s luban rm old-tiny --yes; s luban new fresh --edition tiny --yes; s luban run fresh -- uname -a; s luban ls
+      - name: The old one after that
+        if: always()
+        run: |
+          set +e
+          export PATH="$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"; luban --version; luban ls; timeout 100 luban run old-core -- true; echo "-> $?"; luban run fresh -- true; echo "-> $?"
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: luban-package-windows-x86_64, path: package, run-id: 52298469000, github-token: '${{ github.token }}' }
+      - name: A system on Windows
+        run: |
+          set +e
+          export XLINGS_NON_INTERACTIVE=1
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex" 2>&1 | tail -5
+          H=$(cygpath "$USERPROFILE")/.xlings; export PATH="$H/subos/current/bin:$H/bin:$PATH"; xlings --version; xlings install -y linux-kernel-virt 2>&1 | tail -3
+          mkdir new && (cd new && unzip -q ../package/luban-*-windows-x86_64.zip && mv luban-*/* .); export PATH="$PWD/new/bin:$PATH"; luban --version
+          s() { echo; echo "\$ $*"; timeout 900 "$@" < /dev/null 2>&1 | tail -${L:-25}; echo "-> ${PIPESTATUS[0]}"; }
+          s luban setup --check; s luban status; s luban new box --edition tiny --yes; s luban ls; s luban run box -- uname -a; s luban run box -- sh -c 'echo kept > ~/kept; cat /etc/os-release'; s luban run box -- cat .bashrc
+          s luban run --in box -- sh -c 'cat ~/kept; pwd; ls'; s luban ps --all; s luban stop linux; s luban run box -- sh -c 'cat ~/kept'; s luban rm box --yes; s luban ls; for f in ~/.luban/log/*.log; do echo "== $f"; tail -20 "$f"; done
