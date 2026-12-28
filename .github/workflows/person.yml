@@ -1,7 +1,8 @@
 name: as a person installs it
 on: { push: { branches: [from-the-old-luban] } }
-permissions: { contents: read }
-env: { VERSION: 2026.12.28.1, XLINGS_NON_INTERACTIVE: 1 }
+permissions: { contents: read, actions: read }
+# RUN: a run of ci whose package is tried; empty: what the index has.
+env: { VERSION: 2026.12.28.1, XLINGS_NON_INTERACTIVE: 1, RUN: '52323145994' }
 defaults: { run: { shell: bash } }
 jobs:
   trial:
@@ -9,11 +10,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { on: ubuntu-24.04, name: linux-x86_64 }
-          - { on: ubuntu-24.04, name: linux-x86_64 that had 2026.12.5.2, before: 2026.12.5.2 }
-          - { on: ubuntu-24.04-arm, name: linux-aarch64 }
-          - { on: macos-15, name: macos-aarch64 }
-          - { on: windows-2025, name: windows-x86_64 }
+          - { on: ubuntu-24.04, name: linux-x86_64, host: linux-x86_64 }
+          - { on: ubuntu-24.04, name: linux-x86_64 that had 2026.12.5.2, host: linux-x86_64, before: 2026.12.5.2 }
+          - { on: ubuntu-24.04-arm, name: linux-aarch64, host: linux-aarch64 }
+          - { on: macos-15, name: macos-aarch64, host: macos-aarch64 }
+          - { on: windows-2025, name: windows-x86_64, host: windows-x86_64 }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.on }}
     timeout-minutes: 60
@@ -30,10 +31,20 @@ jobs:
         run: |
           home="$HOME/.xlings"; [ "$RUNNER_OS" != Windows ] || home=$(cygpath -w "$home")
           if [ "$RUNNER_OS" = Windows ]; then printf '%s\n' "$home\\bin" "$home\\subos\\current\\bin" >> "$GITHUB_PATH"; else printf '%s\n' "$home/bin" "$home/subos/current/bin" >> "$GITHUB_PATH"; fi
+      - uses: actions/download-artifact@v4
+        if: env.RUN
+        with: { name: 'luban-package-${{ matrix.host }}', path: package, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}' }
+      - name: luban, from that run
+        if: env.RUN
+        run: |
+          mkdir -p "$HOME/there"
+          case "$RUNNER_OS" in Windows) python -I -m zipfile -e package/luban-*.zip "$(cygpath -w "$HOME/there")";; *) tar -xzf package/luban-*.tar.gz -C "$HOME/there";; esac
+          at=$(echo "$HOME"/there/luban-*/bin); [ "$RUNNER_OS" != Windows ] || at=$(cygpath -w "$at"); echo "$at" >> "$GITHUB_PATH"
       - name: The one from before
-        if: matrix.before
+        if: matrix.before && !env.RUN
         run: xlings --version; xlings install -y luban@${{ matrix.before }}; luban --version; xlings update -y luban
       - name: luban, from the index
+        if: '!env.RUN'
         run: xlings --version; xlings install -y luban; type -a luban; luban --version
       - name: What a person does with it
         run: bash trial/person.sh
