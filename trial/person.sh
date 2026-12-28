@@ -7,9 +7,9 @@ s() {    # what it has to end with, and what what it says has to hold; then the 
   said=$(timeout "${LIMIT:-300}" "$@" < /dev/null 2>&1); local r=$?; tail -n "${L:-25}" <<< "$said"; echo "-> $r, $(( $(date +%s) - from )) s"
   [ "$r" = "$want" ] && grep -qE -- "$holds" <<< "$said" || { echo "::error::$system: \`$*\` ended with $r (wanted $want) or does not say '$holds'"; bad=1; }
 }
-export LANG=C.UTF-8
+export LANG=C.UTF-8 MSYS_NO_PATHCONV=1    # the shell git brings to Windows makes paths of its own of words like /etc
 s 0 "$VERSION" luban --version
-s 0 . luban setup --check
+s 1 "^no  " luban setup --check    # 1: something is not there yet
 [ "$system" != Linux ] || s 0 . luban setup -y
 rm -rf ~/hello; mkdir -p ~/hello && cd ~/hello && git init -q . && git config user.name ada && git config user.email ada@example.org && echo hello > hello.txt && git add . && git commit -qm first
 s 0 "^hello" luban run -- git show HEAD:hello.txt
@@ -21,7 +21,7 @@ s 0 . luban ps --all
 if [ "$system" = Linux ]; then
   s 0 inside luban run --in confined -- sh -c 'ls ~ | head; echo inside'
 else
-  s 1 . luban run --in confined -- git --version
+  s 125 "kernel = .linux" luban run --in confined -- git --version
 fi
 if [ "$system" = Darwin ]; then luban new sbox --edition tiny --yes < /dev/null; echo "-> $?"; exit $bad; fi
 [ "$system" = Linux ] || LIMIT=900 s 0 . xlings install -y linux-kernel-virt

@@ -2,7 +2,7 @@ name: as a person installs it
 on: { push: { branches: [from-the-old-luban] } }
 permissions: { contents: read, actions: read }
 # RUN: a run of ci whose package is tried; empty: what the index has.
-env: { VERSION: 2026.12.28.1, XLINGS_NON_INTERACTIVE: 1, RUN: '52323145994' }
+env: { VERSION: 2026.12.28.1, XLINGS_NON_INTERACTIVE: 1, RUN: '' }
 defaults: { run: { shell: bash } }
 jobs:
   trial:
@@ -48,6 +48,14 @@ jobs:
         run: xlings --version; xlings install -y luban; type -a luban; luban --version
       - name: What a person does with it
         run: bash trial/person.sh
+      - name: The same in PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cd ~; luban --version; luban run -- cmd /c ver; if ($LASTEXITCODE) { exit 1 }
+          luban new psbox --edition tiny --yes; if ($LASTEXITCODE) { exit 1 }
+          luban run psbox -- cat /etc/os-release; if ($LASTEXITCODE) { exit 1 }
+          luban run psbox -- sh -c 'echo from the system > there.txt; uname -s'; Get-Content there.txt; luban rm psbox --yes
       - name: What its services said
         if: always()
         run: find ~/.luban -name '*.log' -type f -exec sh -c 'echo "== $1"; tail -n 15 "$1"' _ {} \; | tail -80; true
