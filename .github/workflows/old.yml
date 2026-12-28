@@ -12,8 +12,8 @@ jobs:
       - name: The old luban, as it is installed today, and systems of it
         run: |
           set +e
-          bash tools/ci/xlings_install.sh; . "$HOME/.xlings/config/shell/xlings-profile.sh" 2>/dev/null; export PATH="$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"
-          xlings --version; xlings install -y luban; type -a luban; luban --version; luban --help | head -40
+          curl -fsSL --retry 5 -o old.tar.gz https://github.com/openxlings/xlings/releases/download/v2026.12.5.2/xlings-2026.12.5.2-linux-x86_64.tar.gz; mkdir oldx; tar xzf old.tar.gz -C oldx --strip-components=1; ls oldx oldx/bin; (cd oldx && ./bin/xlings self install) 2>&1 | tail -3; export PATH="$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"
+          xlings --version; xlings install -y luban@2026.12.5.2; type -a luban; luban --version; luban --help | head -40
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           for e in tiny core; do timeout 900 luban new old-$e --edition $e --yes < /dev/null 2>&1 | tail -15; echo "new $e: ${PIPESTATUS[0]}"; done
           luban ls; timeout 100 luban run old-core -- sh -c 'id; echo kept > /root/kept; echo home > ~/kept-home; ls -la ~ /root | head -20'; echo "run: $?"
@@ -22,6 +22,7 @@ jobs:
       - name: The new one in its place
         run: |
           set +e
+          bash tools/ci/xlings_install.sh 2>&1 | tail -4; "$HOME/.xlings/bin/xlings" --version; ls -la ~/.xlings/bin
           mkdir new && tar xzf package/luban-*-linux-x86_64.tar.gz -C new --strip-components=1
           export PATH="$PWD/new/bin:$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"; type -a luban; luban --version
           s() { echo; echo "\$ $*"; timeout 600 "$@" < /dev/null 2>&1 | tail -${L:-25}; echo "-> ${PIPESTATUS[0]}"; }
@@ -50,7 +51,8 @@ jobs:
           export XLINGS_NON_INTERACTIVE=1
           powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex" 2>&1 | tail -5
           H=$(cygpath "$USERPROFILE")/.xlings; export PATH="$H/subos/current/bin:$H/bin:$PATH"; xlings --version; xlings install -y linux-kernel-virt 2>&1 | tail -3
-          mkdir new && (cd new && unzip -q ../package/luban-*-windows-x86_64.zip && mv luban-*/* .); export PATH="$PWD/new/bin:$PATH"; luban --version
+          mkdir new && (cd new && /c/Windows/System32/tar.exe -xf ../package/luban-*-windows-x86_64.zip && mv luban-*/* .); ls new new/bin; export PATH="$PWD/new/bin:$PATH"; luban --version
+          curl -fsSL --retry 5 -o linux.tar.gz https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r3/linux-kernel-virt-6.12.112-r3-linux-x86_64.tar.gz; mkdir k; tar xzf linux.tar.gz -C k; export LUBAN_KERNEL=$(cygpath -m "$(find "$PWD/k" -name vmlinuz | head -1)"); echo "$LUBAN_KERNEL"
           s() { echo; echo "\$ $*"; timeout 900 "$@" < /dev/null 2>&1 | tail -${L:-25}; echo "-> ${PIPESTATUS[0]}"; }
           s luban setup --check; s luban status; s luban new box --edition tiny --yes; s luban ls; s luban run box -- uname -a; s luban run box -- sh -c 'echo kept > ~/kept; cat /etc/os-release'; s luban run box -- cat .bashrc
           s luban run --in box -- sh -c 'cat ~/kept; pwd; ls'; s luban ps --all; s luban stop linux; s luban run box -- sh -c 'cat ~/kept'; s luban rm box --yes; s luban ls; for f in ~/.luban/log/*.log; do echo "== $f"; tail -20 "$f"; done
