@@ -594,7 +594,7 @@ std::expected<Standing, Problems> Systems::make(const Plan& plan, const std::opt
 }
 
 // xlings puts what is carried into the place all systems of a person have their packages in, and makes no such place then: where this is the
-// first system, an empty one is made and removed before it. (xlings 2026.12.23.1: `subos new --offline-from` in a new home.)
+// first system, an empty one is made and removed before it. (Before xlings 2026.12.26.1: `subos new --offline-from` in a new home.)
 std::expected<void, Problems> Systems::begin_the_domain() const {
     std::error_code none;
     if (fs::exists(fs::path{xlings_.directory()} / "domains/xlings/private/.xlings-domain.json", none)) return {};
