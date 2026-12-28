@@ -43,7 +43,7 @@ mcpplibs.mtest      = "0.11.6"
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "d4c4c027ae9961542ec3f04a111f90206d5e1d29" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "7d4a98335c52a450a63b76b21708d582b5ee02f6" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ab5a465c87c3755edebf753b5b8e69920dee5741" }
-openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "6fcd6271e9f01c89707b04a9262df8fdba08cfae" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b5452ed1ed9e295489833b051bf6325163df4ff0" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }

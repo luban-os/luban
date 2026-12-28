@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Windows on this system's own desktop, by the installed package alone: a program that is an ok image has them by the package's osal and
 # openhal-display, in the person's own environment and, on Linux, held to what it is given, where nothing of the desktop is but
-# those. On Linux an X server without a monitor is made. The program opens two, draws them, and ends well when they were shown.
+# those. On Linux an X server without a monitor is made, and then a desktop of Wayland that has no X server beside it, GNOME's (mutter).
+# The program opens two, draws them, and ends well when they were shown.
 #
 # Where LUBAN_KERNEL names a Linux, a run with that Linux of its own has a monitor there, which is a window here, with a keyboard, a
 # pointer and a touch screen, all of them its programs'.
@@ -19,9 +20,9 @@ windows=; exe=
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe ;; esac
 # A short path: sockets are beneath the home, and a socket's name has a small limit.
 if [[ -z "$windows" ]]; then root=$(mktemp -d /tmp/lpd.XXXXXX); else root=$(mktemp -d); fi
-server=
+server= display= wayland=
 cleanup() {
-    [[ -z "$server" ]] || kill "$server" 2>/dev/null || true
+    [[ -z "$server" ]] || kill $server 2>/dev/null || true
     [[ -n "$windows" ]] || pkill -f "$root" 2>/dev/null || true
     rm -rf "$root" 2>/dev/null || true
 }
@@ -50,7 +51,7 @@ as_person() {
             LOCALAPPDATA="$(cygpath -w "$root/home")" APPDATA="$(cygpath -w "$root/home")" "$top/bin/luban$exe" "$@" 2>&1)
     else
         (cd "$root/work" && env -i PATH="$top/bin:/usr/bin:/bin" HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" LANG=C.UTF-8 \
-            ${display:+DISPLAY="$display"} ${LUBAN_KERNEL:+LUBAN_KERNEL="$LUBAN_KERNEL"} "$top/bin/luban" "$@" 2>&1)
+            ${display:+DISPLAY="$display"} ${wayland:+WAYLAND_DISPLAY="$wayland"} ${LUBAN_KERNEL:+LUBAN_KERNEL="$LUBAN_KERNEL"} "$top/bin/luban" "$@" 2>&1)
     fi
 }
 printf 'like = "direct"\n[has]\nwindows = true\n' > "$root/home/.luban/environments/open.toml"
@@ -63,11 +64,27 @@ failed() {    # its environment, how it ended, what it said
     find "$root/home/.luban" -name '*.log' -type f -exec sh -c 'echo "== $1"; tail -n 20 "$1"' _ {} \;
     fail "in $1, a program has no windows"
 }
-for each in "${in[@]}"; do
-    said=$(as_person run --in "$each" -- ./letter.oke --check) || failed "$each" "$?" "$said"
-    grep -q 'all was seen' <<<"$said" || { echo "$said"; fail "in $each, what it drew was not shown"; }
-    echo "in $each: $said"
-done
+has_windows() {    # on what desktop
+    for each in "${in[@]}"; do
+        said=$(as_person run --in "$each" -- ./letter.oke --check) || failed "$each" "$?" "$said"
+        grep -q 'all was seen' <<<"$said" || { echo "$said"; fail "in $each, what it drew was not shown $1"; }
+        echo "in $each, $1: $said"
+    done
+}
+if [[ "$(uname -s)" == Linux ]]; then
+    has_windows "on a desktop of X11"
+    command -v mutter >/dev/null || fail "there is no mutter, which is a desktop of Wayland here"
+    env -u DISPLAY -u WAYLAND_DISPLAY HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" \
+        dbus-run-session -- mutter --headless --wayland --no-x11 --virtual-monitor 1280x720 --wayland-display nobody >"$root/mutter.log" 2>&1 &
+    server="$server $!"
+    for _ in $(seq 100); do [[ -S "$root/runtime/nobody" ]] && break; sleep 0.1; done
+    [[ -S "$root/runtime/nobody" ]] || { cat "$root/mutter.log"; fail "no desktop of Wayland was made"; }
+    was=$display display= wayland=nobody
+    has_windows "on a desktop of Wayland"
+    display=$was wayland=
+else
+    has_windows "on this system's desktop"
+fi
 # An environment that names no windows gives none, whatever is on this desktop.
 if [[ "$(uname -s)" == Linux ]]; then
     said=$(as_person run --in confined -- ./letter.oke --check) && fail "an environment that names no windows has some: $said"

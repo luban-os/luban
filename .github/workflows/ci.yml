@@ -278,7 +278,7 @@ jobs:
         run: bash tests/e2e/luban_package_cases.sh package/luban-* out/${{ matrix.arch }}/cli-e2e.oke
       - name: Windows on this system's desktop, by the installed package
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; fi
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb mutter dbus; fi
           bash tests/e2e/luban_package_desktop.sh package/luban-* out/${{ matrix.arch }}/programs/letter.oke
 
       # What a person does with it all day, by the runner's own compilers.

@@ -67,8 +67,8 @@ runs in a machine. What is written on the disk may still change until the first 
 - `clock = "+40d"` in an environment sets a machine's clock forty days ahead. The time of day in a machine and in a system is that of
   this computer's zone.
 - **What luban says is done is there after a loss of power**, the number of a run among it. It was said before the disk had it.
-- **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux, macOS and Windows,
-  and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
+- **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux (Wayland or X11),
+  macOS and Windows, and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
   and `luban windows <run>` shows them as pictures and uses them: an agent tries a program that way, with nothing on your screen.
 - `devices` names a screen (`display`, `input`), `gamepad`, `audio` and `microphone` beside `gpu`; their providers come with luban. In a Linux of
   a run's own the screen is a monitor, on which a desktop runs.
