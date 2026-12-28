@@ -49,6 +49,9 @@ UTest Disk__IsOneLinuxForWhoeverWorksThere{"Disk.IsOneLinuxForWhoeverWorksThere"
         for (auto& one : both) at_once.emplace_back([&] { one = me.there("mine", "echo $HOME; pwd; cat file"); });
     }
     for (const auto& one : both) expect(eq(one.status, 0) && eq(lines(one.out), (Words{"/home/user", "/given/app", "original"}))) << one.out << one.err;
+    // Whoever waits is told what for, and is given no advice on a shell of theirs.
+    const auto told = both[0].err + both[1].err;
+    expect(told.contains("this is done once") && !told.contains("restart the shell")) << told;
     const auto runs = me.runs(false);
     expect(eq(runs.size(), 1uz) && runs.begin()->second.disk && eq(runs.begin()->second.environment.name, "mine"));
 
