@@ -42,7 +42,7 @@ mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records, by commit until they are indexed.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "794affc74c3ae45b60c36db1b42b02f33ed24e9e" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "5d8cd6886e4b7db99381e858f5fffcbb4841f16c" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "9133f31153e58c12cf3a1b0cf23b5de413300d3e" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "894ef048e05f782e481983b578a514478efafa87" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "1cbec77ed4ed829a94c4dfee1b8945341ffb7e0f" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "3244895d5b97b75bca3a64a2d81a72cdcac9f347" }
@@ -57,7 +57,7 @@ luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "c68628
 openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "9bc406f9d27440e4b91152d2f8c5e1a75268b830" }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "182b80eec5c0a6e6aac0c30a9ed057c7c312baef" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "86b29abb14be93af565a7ea29831cfe839b50d8f" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "5fb6e3b1ee3481583630df8764c8c5ca173d4deb" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "ba1e46cf6a9fafebe9a9f3e37346c840864787af" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.2"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "5d8cd6886e4b7db99381e858f5fffcbb4841f16c" }

@@ -125,6 +125,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
       - run: bash tools/ci/tools.sh mcpp okrun
+      # By the released one a file does not say yet who may use it: what a run changes is taken without that.
+      - name: The loader is the branch's (Linux; tools/ci/okrun.sh)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir loader && install -m755 out/${{ matrix.arch }}/programs/machine/okrun loader/okrun
+          echo "$PWD/loader" >> "$GITHUB_PATH"
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
       # One program for Windows, a released one: started as it is there, and through wine on Linux.
@@ -148,7 +154,7 @@ jobs:
         if: always()
         with: { name: 'cases-${{ matrix.host }}', path: cases/, retention-days: 7, include-hidden-files: true, if-no-files-found: ignore }
 
-  # A case that is skipped where it cannot be is run somewhere else, or nothing is tested by it.
+  # A case that is skipped where it cannot be is run somewhere else, or nothing is tested by it (tools/ci/waits.txt: those that wait).
   cases:
     needs: [run, machine, requirements]
     if: ${{ !cancelled() }}
@@ -344,8 +350,8 @@ jobs:
         run: |    # in parts: each computer of a scene is a machine with memory of its own
           sudo timedatectl set-timezone America/St_Johns    # a zone of half an hour, that changes twice a year
           bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers chain
-          bash tests/e2e/luban_package_nets.sh package/luban-* links standby lease lid power
-          bash tests/e2e/luban_package_nets.sh package/luban-* links guests forgets days clock
+          bash tests/e2e/luban_package_nets.sh package/luban-* links standby lease lid power alone
+          bash tests/e2e/luban_package_nets.sh package/luban-* links guests forgets days clock broken
       - name: Among other systems, each a machine on a link (Windows)
         if: matrix.host == 'windows-x86_64'
         run: |

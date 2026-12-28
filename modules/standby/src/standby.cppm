@@ -23,6 +23,7 @@ struct Sent {
     std::optional<std::chrono::seconds> lease;             // the shortest it may go by
     std::string                         over;              // it goes on there: what it is called there
     RunId                               held { 0 };        // its run, where that is held still until the node is reached again
+    bool                                alone { false };   // its owner said that it goes on here without the node, which is told so when it is reached
 };
 std::expected<Sent, std::string> read_sent(const Home& home, std::string_view agent);
 std::expected<void, std::string> write_sent(const Home& home, std::string_view agent, const Sent& sent);
@@ -33,6 +34,16 @@ struct Written_down {
     std::string                                                print;
 };
 Written_down written_down(const Home& home, std::string_view agent);
+// The number of the self an agent has here; empty: there is no such agent, or it has none yet.
+std::string  number_of(const Home& home, std::string_view agent);
+
+// One that was removed here, and could go on elsewhere: that node is told, now or when it is reached. Written before it is removed.
+struct Gone {
+    std::string agent, number, to;
+};
+std::expected<void, std::string> write_gone(const Home& home, const Gone& one);
+std::vector<Gone>                gone_here(const Home& home);
+void                             forget_gone(const Home& home, std::string_view number);
 
 // ── where it can go on ──────────────────────────────────────────────────
 
@@ -54,8 +65,11 @@ std::expected<std::string, std::string> packed(Json head, const std::vector<std:
 std::expected<Json, Problems>           receive(const Home& home, std::string_view all);
 // Whom it is of, of what came; empty: that is not what luban sends.
 std::string                             agent_in(std::string_view all);
-// It goes on here from now on, as `called`; and nothing but that is kept.
+std::string                             number_in(std::string_view all);
+std::string                             keys_in(std::string_view all);
+// It goes on here from now on, as `called`; and nothing but that is kept. `begun_as`: it was begun before, as that.
 std::expected<void, std::string>        goes_on(const Held& one, std::string_view called);
+std::optional<std::string>              begun_as(const Held& one);
 void                                    went_on(const Held& one);
 void                                    does_not_go_on(const Held& one);
 
@@ -87,6 +101,7 @@ namespace {
 namespace fs = std::filesystem;
 namespace os = mcpplibs::os;
 
+constexpr auto        kReplaced = std::chrono::seconds{10};    // what was in the place of what came is out of it no longer than this
 constexpr std::size_t kSessions = 8, kMost = 64u << 20, kFiles = 20'000, kLine = 8u << 20;
 
 fs::path sent_in(const Home& home, std::string_view agent) { return home.agents() / agent / "standby.json"; }
@@ -124,6 +139,23 @@ Json head_of(std::string_view all) {
     return head.is_object() ? head : Json{};
 }
 
+// What came is put in the place of what was there in two steps. Where the power went between them, what was there is there again.
+void put_back(const Home& home) {
+    constexpr std::string_view kWas = "-was";
+    std::error_code            none;
+    for (const auto& one : fs::directory_iterator{home.standby(), none}) {
+        const auto name = one.path().filename().string();    // `.<agent>.<when>-<mark>-was`
+        const auto dot  = name.rfind('.');
+        if (!name.starts_with('.') || !name.ends_with(kWas) || dot == 0) continue;
+        std::int64_t when = 0;
+        std::from_chars(name.data() + dot + 1, name.data() + name.size(), when, 16);
+        const auto at = home.standby() / name.substr(1, dot - 1);
+        if (std::chrono::abs(std::chrono::milliseconds{now() - when}) <= kReplaced) continue;    // it may be just being done
+        if (fs::exists(at, none)) fs::remove_all(one.path(), none);
+        else fs::rename(one.path(), at, none);
+    }
+}
+
 // What it is called where it goes on, where that is here: until it is taken from here again, or removed.
 std::optional<std::string> over_here(const Home& home, const fs::path& at, std::string_view number) {
     const auto text = read_file(at / "over").value_or(std::nullopt);
@@ -143,16 +175,45 @@ std::expected<Sent, std::string> read_sent(const Home& home, std::string_view ag
     const auto is = json_in(sent_in(home, agent));
     if (!is) return std::unexpected(is.error());
     if (is->is_null()) return Sent{};
-    return Sent{is->value("to", std::string{}), is->value("key", false), is->value("print", std::string{}), is->value("when", std::int64_t{0}), lease_in(*is), is->value("over", std::string{}), is->value("held", RunId{0})};
+    return Sent{is->value("to", std::string{}), is->value("key", false), is->value("print", std::string{}), is->value("when", std::int64_t{0}), lease_in(*is), is->value("over", std::string{}), is->value("held", RunId{0}), is->value("alone", false)};
 }
 
 std::expected<void, std::string> write_sent(const Home& home, std::string_view agent, const Sent& s) {
-    return write_file(sent_in(home, agent), Json{{"to", s.to}, {"key", s.key}, {"print", s.print}, {"when", s.when}, {"lease", s.lease.value_or(std::chrono::seconds{0}).count()}, {"over", s.over}, {"held", s.held}}.dump(1) + "\n");
+    return write_file(sent_in(home, agent), Json{{"to", s.to}, {"key", s.key}, {"print", s.print}, {"when", s.when}, {"lease", s.lease.value_or(std::chrono::seconds{0}).count()}, {"over", s.over}, {"held", s.held}, {"alone", s.alone}}.dump(1) + "\n");
 }
 
 void forget_sent(const Home& home, std::string_view agent) {
     std::error_code none;
     fs::remove(sent_in(home, agent), none);
+}
+
+std::string number_of(const Home& home, std::string_view agent) {
+    if (!is_agents_name(agent)) return {};
+    const auto self = json_in(home.agents() / agent / "self" / "self.json");
+    return self && self->is_object() ? self->value("number", std::string{}) : std::string{};
+}
+
+// `<Home::standby>/.gone/<number>`.
+std::expected<void, std::string> write_gone(const Home& home, const Gone& one) {
+    if (!is_agents_name(one.number)) return std::unexpected("its number is none");
+    std::error_code why;
+    fs::create_directories(home.standby() / ".gone", why);
+    return write_file(home.standby() / ".gone" / one.number, Json{{"agent", one.agent}, {"to", one.to}}.dump(1) + "\n");
+}
+
+std::vector<Gone> gone_here(const Home& home) {
+    std::vector<Gone> out;
+    std::error_code   none;
+    for (const auto& one : fs::directory_iterator{home.standby() / ".gone", none}) {
+        const auto is = json_in(one.path());
+        if (is && is->is_object()) out.push_back({is->value("agent", std::string{}), one.path().filename().string(), is->value("to", std::string{})});
+    }
+    return out;
+}
+
+void forget_gone(const Home& home, std::string_view number) {
+    std::error_code none;
+    fs::remove(home.standby() / ".gone" / number, none);
 }
 
 Written_down written_down(const Home& home, std::string_view agent) {
@@ -180,7 +241,9 @@ Written_down written_down(const Home& home, std::string_view agent) {
 std::optional<Held> held_here(const Home& home, std::string_view agent) {
     std::error_code none;
     const auto      at = home.standby() / agent;
-    if (!is_agents_name(agent) || !fs::is_directory(at / "self", none)) return std::nullopt;
+    if (!is_agents_name(agent)) return std::nullopt;
+    if (!fs::exists(at, none)) put_back(home);
+    if (!fs::is_directory(at / "self", none)) return std::nullopt;
     const auto is = json_in(at / "said.json");
     if (!is || is->is_null()) return std::nullopt;
     return Held{std::string{agent}, is->value("number", std::string{}), is->value("from", std::string{}), lease_in(*is), is->value("is", Json::object()), at};
@@ -189,6 +252,7 @@ std::optional<Held> held_here(const Home& home, std::string_view agent) {
 std::vector<Held> held_here(const Home& home) {
     std::vector<Held> out;
     std::error_code   none;
+    put_back(home);
     for (const auto& one : fs::directory_iterator{home.standby(), none})
         if (auto is = held_here(home, one.path().filename().string())) out.push_back(std::move(*is));
     std::ranges::sort(out, {}, &Held::agent);
@@ -214,6 +278,9 @@ std::string agent_in(std::string_view all) {
     return is_agents_name(name) && !head.value("number", std::string{}).empty() ? name : std::string{};
 }
 
+std::string number_in(std::string_view all) { return head_of(all).value("number", std::string{}); }
+std::string keys_in(std::string_view all) { return head_of(all).value("keys", std::string{}); }
+
 std::expected<Json, Problems> receive(const Home& home, std::string_view all) {
     const auto no    = [](std::string where, std::string what) { return std::unexpected(Problems{{std::move(where), std::move(what), {}}}); };
     const auto agent = agent_in(all);
@@ -222,6 +289,7 @@ std::expected<Json, Problems> receive(const Home& home, std::string_view all) {
     const auto      number = head.value("number", std::string{}), what = head.value("what", std::string{});
     const auto      at = home.standby() / agent;
     std::error_code none;
+    put_back(home);
     if (const auto called = over_here(home, at, number)) return Json{{"over", *called}};
     const auto there = held_here(home, agent);
     const bool same  = there && there->number == number;
@@ -236,13 +304,16 @@ std::expected<Json, Problems> receive(const Home& home, std::string_view all) {
         return Json{{"key", *key}};
     }
     if (what == "end") {
-        if (same) fs::remove_all(at, none);
+        if (!same) return Json{{"took", true}};
+        for (const auto& one : fs::directory_iterator{home.standby(), none})    // nor what was in its place before
+            if (one.path().filename().string().starts_with(std::format(".{}.", agent))) fs::remove_all(one.path(), none);
+        fs::remove_all(at, none);
         return Json{{"took", true}};
     }
     if (what != "all") return no("what came", std::format("is `{}`, which is not known here", what));
     if (there && !same) return no(std::format("agent {}", agent), std::format("is held here already for another node, {}", there->from));
     // It would find its name taken; one that went on elsewhere from here is the same one.
-    if (const auto own = json_in(home.agents() / agent / "self" / "self.json"); own && own->is_object() && own->value("number", number) != number)
+    if (const auto own = number_of(home, agent); !own.empty() && own != number)
         return no(std::format("agent {}", agent), "is there already at that node, and is another one");
 
     // Beside what is there, and in its place when all of it is written.
@@ -286,6 +357,11 @@ std::expected<Json, Problems> receive(const Home& home, std::string_view all) {
 }
 
 std::expected<void, std::string> goes_on(const Held& one, std::string_view called) { return write_file(one.at / "over", std::format("{}\n{}", one.number, called)); }
+
+std::optional<std::string> begun_as(const Held& one) {
+    const auto text = read_file(one.at / "over").value_or(std::nullopt);
+    return text && text->starts_with(std::format("{}\n", one.number)) ? std::optional{text->substr(one.number.size() + 1)} : std::nullopt;
+}
 
 void went_on(const Held& one) {
     std::error_code none;

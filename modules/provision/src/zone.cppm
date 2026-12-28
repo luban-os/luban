@@ -21,7 +21,7 @@ std::string rule_of(std::string_view registry);
 
 module :private;
 
-import luban.home;
+import mcpplibs.os.fs;
 import mcpplibs.os.process;
 
 namespace luban {
@@ -31,8 +31,12 @@ namespace {
 namespace os = mcpplibs::os;
 
 constexpr std::string_view kFiles = "/usr/share/zoneinfo/", kSystems = "/etc/localtime";
+constexpr std::size_t      kMost  = 64u << 10;    // of a file of a zone: the largest there is has some 4 KiB
 
-std::string rule_at(const std::string& file) { return rule_in(read_file(file).value_or(std::nullopt).value_or("")); }
+std::string rule_at(const std::string& file) {
+    std::error_code none;
+    return std::filesystem::is_regular_file(file, none) ? rule_in(os::fs::read(file, kMost).value_or("")) : std::string{};
+}
 
 // `<-05>5`: a name made of the hours it is from UTC, and the offset as a rule has it, which is the other way round.
 std::string offset(int minutes_west) {
@@ -88,9 +92,11 @@ std::string rule_of(std::string_view registry) {
 
 std::string zone_rule(std::string_view tz) {
     if (tz.starts_with(':')) tz.remove_prefix(1);
-    if (!tz.empty()) {
+    if (tz.starts_with(kFiles)) tz.remove_prefix(kFiles.size());
+    // A program of a run says it, and no other file is looked at for it.
+    if (!tz.empty() && !tz.starts_with('/')) {
         const bool named = !tz.contains("..") && std::ranges::all_of(tz, [](unsigned char c) { return std::isalnum(c) || std::string_view{"/_-+"}.contains(static_cast<char>(c)); });
-        if (auto rule = named ? rule_at(tz.starts_with('/') ? std::string{tz} : std::format("{}{}", kFiles, tz)) : std::string{}; !rule.empty()) return rule;
+        if (auto rule = named ? rule_at(std::format("{}{}", kFiles, tz)) : std::string{}; !rule.empty()) return rule;
         if (!tz.contains('/') && std::ranges::any_of(tz, [](unsigned char c) { return std::isdigit(c); })) return std::string{tz};
     }
     if (auto rule = rule_at(std::string{kSystems}); !rule.empty()) return rule;

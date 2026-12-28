@@ -29,7 +29,10 @@ namespace fs = std::filesystem;
 namespace os = mcpplibs::os;
 
 // To the service of the agents, which knows when one was heard of last.
-Answer say(Outside& outside, std::string_view agent, std::string_view what) { return outside.ask("standby", {{"agent", agent}, {"what", what}}); }
+Answer say(Outside& outside, std::string_view agent, std::string_view what, Json with = Json::object()) {
+    with["agent"] = agent, with["what"] = what;
+    return outside.ask("standby", std::move(with));
+}
 
 bool is_environment(Outside& outside, const Home& home, const std::string& name) {
     std::error_code none;
@@ -38,30 +41,52 @@ bool is_environment(Outside& outside, const Home& home, const std::string& name)
     return systems && std::ranges::any_of(*systems, [&](const Json& one) { return one.is_object() && one.value("name", std::string{}) == name; });
 }
 
-// The home it had here before it went on elsewhere is its home again: what is written in it here is of its program.
-constexpr std::string_view kHome = "was-home";
+// What its body had here before it went on elsewhere is its again: its home, and where it works.
+constexpr std::string_view kBodys[] = {"home", "work"};
+
+// The one it was here until it went on elsewhere, whatever it is called.
+std::optional<std::string> that_went(const Home& home, std::string_view number) {
+    std::error_code none;
+    for (const auto& one : fs::directory_iterator{home.agents(), none}) {
+        const auto name = one.path().filename().string();
+        if (number_of(home, name) != number) continue;
+        if (const auto sent = read_sent(home, name); sent && !sent->over.empty()) return name;
+    }
+    return std::nullopt;
+}
 
 // It becomes an agent of this system, speaks as the one others know, and is what it was there as far as that is there here too. Each step is
 // looked at first: one that was ended in between is done again from the beginning.
 std::expected<Json, Problems> is_here(Outside& outside, const Home& home, const Held& one, const std::string& called, Problems& notes) {
     std::error_code none;
-    const auto      its = home.agents() / called, was = one.at / kHome;
-    if (const auto sent = read_sent(home, called); sent && !sent->over.empty()) {
-        if (!fs::exists(was, none)) fs::rename(its / "home", was, none);
-        if (const auto gone = outside.ask("agent-remove", {{"name", called}}); !gone) return std::unexpected(gone.error());
+    const auto      its = home.agents() / called, was = home.standby() / ".was" / one.number;    // where nothing that comes from there replaces it
+    if (const auto before = that_went(home, one.number)) {
+        fs::create_directories(was, none);
+        for (const auto part : kBodys) {
+            const auto from = home.agents() / *before / part;
+            if (!fs::exists(from, none)) continue;
+            if (!fs::exists(was / part, none)) fs::rename(from, was / part, none);
+            if (fs::exists(from, none) && !fs::is_empty(from, none)) return refused(plain(from.string()), std::format("cannot be put aside, and is what the agent had here: {}", none.message()));
+        }
+        if (const auto gone = outside.ask("agent-remove", {{"name", *before}}); !gone) return std::unexpected(gone.error());
     }
     const auto agent = outside.ask("agent-import", {{"to", plain((one.at / "self").string())}, {"as", called}});
     if (!agent) return agent;
     std::ranges::copy(read_problems(agent->value("notes", Json::array())), std::back_inserter(notes));
     const auto keys = outside.ask("agent-keys", {{"name", called}});
     if (!keys) return keys;
-    const auto then = read_file(one.at / "self" / "keys").value_or(std::nullopt).value_or("");
-    if (const auto key = read_file(one.at / "key").value_or(std::nullopt); key && text_in(*keys, "keys") == text_in({{"keys", then}}, "keys")) {
+    const auto then = text_in({{"keys", read_file(one.at / "self" / "keys").value_or(std::nullopt).value_or("")}}, "keys"), are = text_in(*keys, "keys");
+    if (then.empty() || !are.starts_with(then)) return refused("its keys", "are not those it had where it was: nobody would take what it signs here");
+    if (are == then) {    // else it has taken up the next one already
+        const auto key = read_file(one.at / "key").value_or(std::nullopt);
+        if (!key) return refused("its next key", "cannot be read here: without it the one before is still taken for the agent");
         if (const auto in = outside.ask("key-in", {{"keys", (*keys)["keys"]}, {"key", *key}, {"called", called}}); !in) return in;
         if (const auto has = outside.ask("agent-rekey", {{"name", called}}); !has) return has;
     }
-    // Its body's: the home it had here, and in it the last it wrote down there.
-    if (fs::exists(was, none)) fs::remove_all(its / "home", none), fs::rename(was, its / "home", none);
+    // Its body's: what that had here, and in its home the last it wrote down there.
+    for (const auto part : kBodys)
+        if (fs::exists(was / part, none)) fs::remove_all(its / part, none), fs::rename(was / part, its / part, none);
+    fs::remove(was, none);    // where all of it is there
     fs::copy(one.at / "home", its / "home", fs::copy_options::recursive | fs::copy_options::overwrite_existing, none);
     if (none && fs::exists(one.at / "home")) notes.push_back({"what its program wrote down", std::format("is not here: {}", none.message()), {}});
     // Both nodes are one person's, and so is what is said of it there: it holds here too, but for who could go on with it.
@@ -108,7 +133,7 @@ int receive_agent(const Typed& t) {
     if (!outside) return refuse(kNot, outside.error(), t.json());
     if (!outside->home()) return refuse(kNot, {{"an agent of another node", "is kept by a person, outside of every run", {}}}, t.json());
     // First: from then on that node has all its time again, whether the answer comes there or not.
-    if (const auto heard = say(*outside, agent, "heard"); !heard) return refuse(kNot, heard.error(), t.json());
+    if (const auto heard = say(*outside, agent, "heard", {{"number", number_in(all)}, {"keys", keys_in(all)}}); !heard) return refuse(kNot, heard.error(), t.json());
     const auto answer = receive(*outside->home(), all);
     return answer ? give(*answer) : refuse(kNot, answer.error(), t.json());
 }
@@ -131,20 +156,26 @@ int take_over(const Typed& t) {
         const auto set   = alone ? outside->ask("agent-set", {{"name", name}, {"standby", "none"}}) : alone;
         if (!set) return refuse(kNot, set.error(), t.json());
         if (t.json()) return give(*set);
-        std::println("agent {} goes on here, whatever {} does", name, sent.to);
-        if (sent.key) std::println(std::cerr, "note: its next key is at {}: whoever has that can still go on with it, and it cannot be given another one here", sent.to);
+        std::println("agent {} goes on here, and {} is told as soon as it is reached", name, sent.to);
+        if (sent.lease) std::println(std::cerr, "note: {} goes on with it by itself {} after it heard of this node last, if it is not told before; what is signed here is taken by nobody then", sent.to, since(0, more_than(*sent.lease).count() * 1000));
+        else if (sent.key) std::println(std::cerr, "note: until then its next key is there, and it cannot be given another one here");
         return 0;
     }
     const auto called = t.value("--as").value_or(name);
+    const auto begun  = begun_as(*one);
+    const auto is_it  = [&](const std::string& as) { return number_of(home, as) == one->number; };
+    std::error_code none;
+    // Before that node is told that it goes on here, nothing that can be seen keeps it from it.
+    if (begun && *begun != called && is_it(*begun)) return refuse(kNot, {{std::format("agent {}", name), std::format("is being taken up already, as {}", *begun), std::format("luban agent takeover {} --as {}", name, *begun)}}, t.json());
+    if (!is_agents_name(called)) return refuse(kNot, {{called, "is no name for an agent: small letters, digits, `-` and `_`", {}}}, t.json());
+    if (fs::exists(home.agents() / called, none) && !is_it(called)) return refuse(kNot, {{std::format("agent {}", called), "is here already, and is another one", std::format("luban agent takeover {} --as <another name>", name)}}, t.json());
     if (const auto takes = say(*outside, name, "takes"); !takes) return refuse(kNot, takes.error(), t.json());
     Problems   notes;
-    const bool begun = read_file(one->at / "over").value_or(std::nullopt).has_value();
     // Before anything is here: from now on whoever sends more of it is told that it goes on here.
     const auto said = goes_on(*one, called);
     if (!said) return refuse(kNot, {{plain(one->at.string()), said.error(), {}}}, t.json());
     auto agent = is_here(*outside, home, *one, called, notes);
-    std::error_code none;
-    if (!agent && !begun && !fs::exists(home.agents() / called / "self", none)) does_not_go_on(*one);
+    if (!agent && !begun && !is_it(called)) does_not_go_on(*one);
     if (agent) went_on(*one);
     static_cast<void>(say(*outside, name, "done"));
     if (!agent) return refuse(kNot, agent.error(), t.json());

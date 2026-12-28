@@ -62,6 +62,7 @@ public:
 
     // The next key of a subject as text, which is nowhere here then; and brought back, or to a system that did not have this subject
     // until now, which is `called` so there: it speaks from here once it has taken up that key (`next`).
+    std::expected<std::string, Problems> promised(std::string_view subject) const;    // the same, which stays
     std::expected<std::string, Problems> take_out(std::string_view subject);
     std::expected<void, Problems>        bring(std::string_view line, std::string_view text, std::string_view called = {});
 
@@ -310,6 +311,13 @@ std::expected<Keys::Signed, Problems> Keys::sign(std::string_view subject, std::
 bool Keys::has(std::string_view subject) const {
     std::error_code none;
     return openself::is_digest(subject) && fs::exists(impl_->file(subject), none);
+}
+
+std::expected<std::string, Problems> Keys::promised(std::string_view subject) const {
+    const std::scoped_lock held{impl_->lock};
+    const auto is = impl_->read(subject, kNext);
+    if (!is) return std::unexpected(is.error());
+    return oself::hex(is->bytes);
 }
 
 std::expected<std::string, Problems> Keys::take_out(std::string_view subject) {

@@ -41,10 +41,17 @@ within() {
 }
 has() { local text=$1 out; shift; out=$("$@" 2>&1); grep -q -- "$text" <<< "$out" || { echo "$out"; return 1; }; }    # what a command says has that in it
 field() { grep -o "\"$1\":\"[^\"]*\"" | head -n 1 | cut -d'"' -f4; }    # of one line of JSON
+rises() { local was=0 n; for n in "$@"; do [ "${n:-0}" -gt "$was" ] || { echo "not one after the other: $*"; return 1; }; was=$n; done; }    # each later than the one before it
 
 # An agent of a system, and its name.
 agent() { l "$1" agent new "$2" > /dev/null || fails "an agent $2 at $1"; }
 name_of() { l "$1" agent keys "$2" | head -n 1; }
+# What an agent `dev` does, whose program is `sh -c "$beats"`: five times a second it writes down when that was.
+beats='mkdir -p ~/told; while :; do echo "$(date +%s%3N)" >> ~/told/session.jsonl; sleep 0.2; done'
+beats_at() { at "$1" sh -c "cat '$(home_at "$1")/agents/dev/home/told/session.jsonl'"; }
+last_at() { beats_at "$1" | tail -n 1; }
+more_at() { local was; was=$(last_at "$1"); sleep 1; rises "$was" "$(last_at "$1")"; }
+still_at() { ! more_at "$1"; }
 # The card of one is given to another: `gives <from> <agent or -> <to...>`.
 gives() {
     local from=$1 whose=$2 to; shift 2; [ "$whose" = - ] && whose=

@@ -90,9 +90,13 @@ void Service::attend(xbus::Call call, std::string_view asked) {
             return std::unexpected(std::vector<subos::Problem>{{"the session", "is for whoever may come to a run's terminal, as `luban attach` does", "`luban sessions` lists them"}});
         // The first time after a start it is asked first whether an agent went on elsewhere: whoever starts one waits for that.
         if (asked == "as") static_cast<void>(standbys_.kept_back(what.value("name", std::string{}), kFirst));
-        auto answer = agents_.answer(asked, what, asker_in(with));
+        const auto name   = what.value("name", std::string{});
+        const auto told   = asked == "agent-remove" ? standbys_.leaves(name) : std::string{};
+        auto       answer = agents_.answer(asked, what, asker_in(with));
+        if (!told.empty()) standbys_.left(name, answer.has_value());
+        if (answer && !told.empty()) (*answer)["notes"] = to_json(Problems{{std::format("agent {}", name), std::format("could go on at {}, which is told now that it is no more, or when it is reached", told), {}}});
         if (answer && asked == "agents") {
-            const auto adds = [&](auto& one) { if (auto is = standbys_.stands(one.value("name", std::string{})); one.contains("standby") || is.contains("over")) one["there"] = std::move(is); };
+            const auto adds = [&](auto& one) { if (auto is = standbys_.stands(one.value("name", std::string{})); one.contains("standby") || is.contains("over") || is.contains("alone")) one["there"] = std::move(is); };
             if (!answer->is_array()) adds(*answer);
             else for (auto& one : *answer) adds(one);
         }

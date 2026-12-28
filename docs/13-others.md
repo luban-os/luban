@@ -139,13 +139,16 @@ luban agent set dev --standby study --lease 10m    # and by itself, where the tw
 The first time, its next key goes with it, and is nowhere else from then on. Whoever goes on with the agent takes that key up, and by it
 others know the one that holds: what the one before it signs is taken by nobody. The first computer is told when it is there again, and
 the agent does nothing there any more; what it did there after it was last sent stays there. To have it back, make that node its standby
-and say `luban agent takeover dev` there.
+and say `luban agent takeover dev` there: it finds what lay in its home and in its working directory there. One that is removed
+(`luban agent rm dev`) is removed at its standby as well, as soon as that is reached.
 
 With a lease nobody has to say anything, and the two are not at work at once. Where the standby was not reached for the time of the
-lease the agent is held still here; it goes on over there half as long again after it was last heard of, and a minute later at least. Is
-the standby reached before that, it goes on here where it was held. So a lease has a price: while the standby is away the agent does nothing
-after that time. `luban agent takeover dev` at the node it is at lets it go on alone. A computer that slept for longer holds its agent still
-within about a second of waking, in a machine (`kernel = "linux"`) within ten, and what the agent signs in that second is taken by nobody.
+lease the agent is held still here; it goes on over there half as long again after it was last heard of, and a minute later at
+least. Is the standby reached before that, it goes on here where it was held. So a lease has a price: while the standby is away the
+agent does nothing after that time. `luban agent takeover dev` at the node it is at lets it go on alone: the standby is told when it
+is reached again, and goes on with it by itself where that comes too late, which nobody here can know. After a start the standby is
+asked first. A computer that slept for longer holds its agent still within about a second of waking, in a machine
+(`kernel = "linux"`) within ten, and what the agent signs in that second is taken by nobody.
 
 What goes over is what `luban agent export` gives, and the last eight sessions in the home of the agent; not its working directory, nor what
 its program keeps elsewhere. It is sent when something changed, every half a minute at most while it is at work. What it did in between

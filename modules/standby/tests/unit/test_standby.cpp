@@ -73,7 +73,9 @@ UTest Standby__ItsKeyGoesBackAndWhoWentOnSaysSo{"Standby.ItsKeyGoesBackAndWhoWen
     // It goes on here: whoever had it is told, also while it is just being taken up, and nothing else is left.
     expect(fatal(two.says("all", two.whole()) == Json{{"took", true}}));
     const auto one = *held_here(two.home, "dev");
+    expect(fatal(!begun_as(one)));
     expect(fatal(goes_on(one, "dev").has_value()));
+    expect(begun_as(one) == "dev");
     expect(two.says("still") == Json{{"over", "dev"}} && two.says("back") == Json{{"over", "dev"}} && two.says("all", two.whole()) == Json{{"over", "dev"}});
     does_not_go_on(one);
     expect(two.says("still") == Json{{"took", true}}) << "nothing came of it";
@@ -91,6 +93,36 @@ UTest Standby__ItsKeyGoesBackAndWhoWentOnSaysSo{"Standby.ItsKeyGoesBackAndWhoWen
     two.head["number"] = "17", two.head["agent"] = "ops";
     put(two.home.agents() / "ops" / "self" / "self.json", R"({"number":"3"})");
     expect(two.says("all", two.whole())["no"].get<std::string>().contains("is another one"));
+}};
+
+// What came is put in the place of what was there in two steps, and the power may go between them.
+UTest Standby__WhatWasThereIsThereAgain{"Standby.WhatWasThereIsThereAgain", tag{"standby"}, clause{"RUN-STANDBY"}, [] {
+    const Two  two;
+    const auto at    = two.home.standby() / "dev";
+    const auto aside = [&](std::chrono::milliseconds ago) { return two.home.standby() / std::format(".dev.{:x}-1-was", luban::now() - ago.count()); };
+    expect(fatal(two.says("all", two.whole()) == Json{{"took", true}}));
+    const auto just = aside(1s), before = aside(1min);
+    fs::rename(at, just);
+    expect(!held_here(two.home, "dev")) << "it is just being done";
+    fs::rename(just, before);
+    expect(held_here(two.home, "dev").has_value() && eq(text_of(at / "key"), "secret") && two.says("still") == Json{{"took", true}});
+    // Where both are there it is of no use, and comes back for nothing.
+    put(aside(1min) / "self" / "self.json", "{}");
+    expect(eq(held_here(two.home).size(), 1u) && eq(std::ranges::distance(fs::directory_iterator{two.home.standby()}), 1));
+    put(aside(1s) / "self" / "self.json", "{}");
+    expect(two.says("end") == Json{{"took", true}} && fs::is_empty(two.home.standby()));
+}};
+
+UTest Standby__OneThatIsRemovedIsToldOf{"Standby.OneThatIsRemovedIsToldOf", tag{"standby"}, clause{"RUN-STANDBY"}, [] {
+    const Two two;
+    put(two.home.agents() / "dev" / "self" / "self.json", R"({"number":"17"})");
+    expect(eq(number_of(two.home, "dev"), "17") && number_of(two.home, "nobody").empty() && number_of(two.home, "../dev").empty());
+    expect(gone_here(two.home).empty() && write_gone(two.home, {"dev", "17", "study"}).has_value() && !write_gone(two.home, {"dev", "../17", "study"}));
+    const auto all = gone_here(two.home);
+    expect(fatal(eq(all.size(), 1u)));
+    expect(eq(all[0].agent, "dev") && eq(all[0].number, "17") && eq(all[0].to, "study") && held_here(two.home).empty());
+    forget_gone(two.home, "17");
+    expect(gone_here(two.home).empty());
 }};
 
 UTest Standby__TheTimeIsTheLongerOfTwoClocks{"Standby.TheTimeIsTheLongerOfTwoClocks", tag{"standby"}, clause{"RUN-STANDBY"}, [] {
@@ -121,9 +153,9 @@ UTest Standby__ItsLastSessionsGoWithIt{"Standby.ItsLastSessionsGoWithIt", tag{"s
     expect(ne(written_down(home, "dev").print, some.print));
 
     expect(read_sent(home, "dev")->to.empty());
-    expect(write_sent(home, "dev", {.to = "study", .key = true, .print = "p", .when = 5, .lease = 60s, .over = {}, .held = 3}).has_value());
+    expect(write_sent(home, "dev", {.to = "study", .key = true, .print = "p", .when = 5, .lease = 60s, .over = {}, .held = 3, .alone = true}).has_value());
     const auto sent = *read_sent(home, "dev");
-    expect(eq(sent.to, "study") && sent.key && eq(sent.print, "p") && sent.lease == 60s && sent.over.empty() && eq(sent.held, 3u));
+    expect(eq(sent.to, "study") && sent.key && eq(sent.print, "p") && sent.lease == 60s && sent.over.empty() && eq(sent.held, 3u) && sent.alone);
     put(its / "standby.json", "{");
     expect(!read_sent(home, "dev")) << "what does not read is not taken for nothing";
 }};

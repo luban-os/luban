@@ -197,6 +197,7 @@ int show_agent(const Json& a) {
         if (there.value("held", false)) rows.push_back({"", "it does nothing here until that is reached again: by now it may go on there"});
         rows.push_back({"", there.contains("why") ? std::format("not sent: {}", word(there, "why")) : there.contains("when") ? std::format("sent there as it was {} ago", since(there["when"].get<std::int64_t>(), now())) : "it is being sent there for the first time"});
     }
+    if (a.contains("there") && a["there"].contains("alone")) rows.push_back({"was sent to", std::format("{}, which is told that it goes on here when it is reached", word(a["there"], "alone"))});
     if (a.contains("run")) rows.push_back({"now", std::format("{} run {}", word(a, "state") == "asleep" ? "asleep, in" : "in", a["run"].get<RunId>())});
     else if (a.contains("why")) rows.push_back({"now", word(a, "why")});
     rows.push_back({"home", word(a, "home")});
@@ -355,7 +356,7 @@ int agent(const Typed& t) {
             if (!agreed) return refuse("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}, t.json());
             if (!*agreed) return kNo;
         }
-        return asks(t, "agent-remove", with, "the agent was not removed", [&](Outside&, const Json& said) { return done(t, said); });
+        return asks(t, "agent-remove", with, "the agent was not removed", [&](Outside&, const Json& said) { return tell_notes(said), done(t, said); });
     }
     for (const auto option : {"purpose", "in", "when", "tick", "limit", "idle", "standby", "lease"})
         if (const auto said = t.value(std::format("--{}", option))) with[option] = *said;

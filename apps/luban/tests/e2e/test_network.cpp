@@ -1,6 +1,7 @@
 // What agents agree on with others: two of one system, and those of two systems that know nothing of each other but the card one
 // person gave the other. What somebody outside wrote is told as that, and whoever read it asks for more.
 import std;
+import luban.standby;
 import luban.test;
 import luban.test.terminal;
 import mcpplibs.mtest;
@@ -411,6 +412,46 @@ UTest Network__AnAgentGoesOnAtItsStandby{"Network.AnAgentGoesOnAtItsStandby", ta
     expect(eventually([&] { return mine.lap({"agent"}).out.contains("goes on at study"); }, 60s)) << how();
     const auto no = does(mine.lap, "dev", {{"me"}});
     expect(ne(no.status, 0) && no.err.contains("goes on at study")) << no.out << no.err;
+}};
+
+// One that went on elsewhere comes back to what its body had here; one that is removed is no more there either; and nothing that is
+// refused there has told this node that it goes on.
+UTest Network__AnAgentComesBackAndIsRemovedEverywhere{"Network.AnAgentComesBackAndIsRemovedEverywhere", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-STANDBY"}, [] {
+    const OfOneOwner mine;
+    for (const auto* one : {&mine.study, static_cast<const Luban*>(&mine.lap)}) expect(fatal(eq((*one)({"node", "set", "--lets", "domain"}).status, 0)));
+    const auto could = [](const Luban& at) { return told(at, {"agent", "takeover"}); };
+    const auto is_at = [&](const Luban& at, std::size_t n) { return eventually([&] { return could(at).size() == n; }, 60s); };
+    expect(fatal(eq(mine.lap({"agent", "new", "dev", "--purpose", "one", "--standby", "study"}).status, 0)));
+    const auto work = mine.lap.home.agents() / "dev" / "work" / "deep" / "draft", home = mine.lap.home.agents() / "dev" / "home" / "notes";
+    write(work, "not sent anywhere\n"), write(home, "nor this\n");
+    expect(fatal(is_at(mine.study, 1))) << mine.lap({"show", "agent/dev"}).out << mine.lap.how_it_stands() << mine.study.how_it_stands();
+
+    // Another agent has that name there by now.
+    expect(eq(mine.study({"agent", "new", "other"}).status, 0));
+    const auto taken = mine.study({"agent", "takeover", "dev", "--as", "other"});
+    expect(ne(taken.status, 0) && taken.err.contains("is another one")) << taken.err;
+    expect(eq(mine.lap({"agent", "set", "dev", "--purpose", "two"}).status, 0));
+    expect(eventually([&] { return !could(mine.study).empty() && could(mine.study)[0].dump().contains("dev") && read(mine.study.home.standby() / "dev" / "self" / "agent.toml").contains("two"); }, 60s)) << "it is sent there still";
+    expect(!mine.lap({"agent"}).out.contains("goes on at"));
+
+    expect(fatal(eq(mine.study({"agent", "takeover", "dev"}).status, 0)));
+    expect(eq(mine.lap({"agent", "set", "dev", "--purpose", "three"}).status, 0));
+    expect(fatal(eventually([&] { return mine.lap({"agent"}).out.contains("goes on at study"); }, 60s))) << mine.lap({"show", "agent/dev"}).out;
+    expect(eq(mine.study({"agent", "set", "dev", "--standby", "lap"}).status, 0));
+    expect(fatal(is_at(mine.lap, 1))) << mine.study({"show", "agent/dev"}).out << mine.study.how_it_stands();
+    const auto back = mine.lap({"agent", "takeover", "dev"});
+    expect(fatal(eq(back.status, 0))) << back.out << back.err;
+    expect(eq(read(work), "not sent anywhere\n") && eq(read(home), "nor this\n")) << "what its body had here is there";
+    expect(!std::filesystem::exists(mine.lap.home.standby() / ".was") || std::filesystem::is_empty(mine.lap.home.standby() / ".was"));
+
+    // It is removed here, and could go on there.
+    expect(eq(mine.lap({"agent", "set", "dev", "--standby", "study"}).status, 0));
+    expect(eventually([&] { return mine.study({"agent"}).out.contains("goes on at lap"); }, 60s)) << mine.study({"agent"}).out;
+    expect(fatal(is_at(mine.study, 1))) << mine.lap({"show", "agent/dev"}).out;
+    const auto gone = mine.lap({"agent", "rm", "dev", "--yes"});
+    expect(eq(gone.status, 0) && gone.err.contains("is told now")) << gone.err;
+    expect(is_at(mine.study, 0)) << "one that is no more goes on nowhere";
+    expect(eventually([&] { return luban::gone_here(mine.lap.home).empty(); }, 30s));
 }};
 
 UTest Network__OneNodeIsUsedAtItsTerminal{"Network.OneNodeIsUsedAtItsTerminal", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {

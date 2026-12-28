@@ -30,6 +30,10 @@ UTest Zone__WhatWindowsKeepsIsARule{"Zone.WhatWindowsKeepsIsARule", tag{"run"}, 
 
 UTest Zone__WhatThePersonSaysComesFirst{"Zone.WhatThePersonSaysComesFirst", tag{"run"}, clause{"RUN-ZONE"}, [] {
     expect(eq(zone_rule("CST-8"), "CST-8") && eq(zone_rule(":EST5EDT,M3.2.0,M11.1.0"), "EST5EDT,M3.2.0,M11.1.0"));
+    // A program of a run may say anything: no file but those of zones is looked at.
+    const auto file = temp_dir() / "zone";
+    std::ofstream{file, std::ios::binary} << "TZif2 a zone of a run's own\nMINE-1\n";
+    for (const auto& one : {file.string(), std::format("../../..{}", file.string()), std::string{"/dev/zero"}}) expect(eq(zone_rule(one), zone_rule("")) && ne(zone_rule(one), "MINE-1")) << one;
     if (!std::filesystem::exists("/usr/share/zoneinfo/Asia/Shanghai")) skip("this system has no files of zones");
-    expect(eq(zone_rule("Asia/Shanghai"), "CST-8") && eq(zone_rule(":Asia/Shanghai"), "CST-8"));
+    expect(eq(zone_rule("Asia/Shanghai"), "CST-8") && eq(zone_rule(":Asia/Shanghai"), "CST-8") && eq(zone_rule("/usr/share/zoneinfo/Asia/Shanghai"), "CST-8"));
 }};

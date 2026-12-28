@@ -308,8 +308,11 @@ Answer Subjects::Impl::about(std::string_view asked, const Json& with) {
         return nothing();
     }
     if (asked == "key-out") {
-        const auto key = keys.take_out(subject);
+        // Where it `stays`, whoever asks takes it out once it is written down elsewhere.
+        const bool stays = with.value("stays", false);
+        const auto key   = stays ? keys.promised(subject) : keys.take_out(subject);
         if (!key) return std::unexpected(key.error());
+        if (stays) return Json{{"key", *key}};
         noted("the next key of a subject was taken out", subject);
         return Json{{"key", *key}};
     }
