@@ -27,7 +27,7 @@ Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_
 ## 在哪里检查
 
 每次改动都在 Linux（x86_64、aarch64）、macOS 和 Windows 上运行全部用例，并在每个系统上检查装好的安装包：一次运行、一个分支、一天的工作、升级、清除。
-在 Linux x86_64 上还会建立一个系统并在里面工作；在 Linux 和 Windows 上会启动机器。用的是 GitHub 的 Ubuntu 24.04、Windows Server 2025 和 macOS 15。
+在 x86_64 的 Linux 和 Windows 上还会建立一个系统并在里面工作，也会启动机器。用的是 GitHub 的 Ubuntu 24.04、Windows Server 2025 和 macOS 15；其中的 macOS 启动不了机器。
 
 ## 宿主需要有什么
 

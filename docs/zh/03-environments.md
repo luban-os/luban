@@ -82,6 +82,11 @@ connect = ["packages"]
 名字与系统相同的那个环境 `environments/box.toml`，决定 `luban enter box` 和 `luban run box` 是怎样的；`luban config box` 显示它，`--write` 写出它的开头
 （[系统](12-systems.md)）。以前为系统定下过策略、`mode = machine` 或 `persist` 的，在有这个文件之前，里面什么也不启动。
 
+### 运行里的服务
+
+写明了主机、或一个主机也没有的运行，有自己的网络：在里面监听的端口只有它自己的程序连得到，桌面上的浏览器连不到。`connect = "all"` 时用的是这台计算机的网络，
+端口也是这台计算机的，`direct` 和 `branch` 就是这样；有[自己的内核](#另一个内核)时除外。要从外面访问的服务在这几种环境里启动：`luban run --branch -- npm run dev`。
+
 ### 唯一的出口
 
 在 `[has]` 下写 `proxy = "socks5h://127.0.0.1:1080"`，就指定了运行连到主机的唯一途径：每个连接都经过这个代理，与 `connect` 一样走运行自己的回环地址，此外没有

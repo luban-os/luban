@@ -96,6 +96,13 @@ The one that is called as the system is, `environments/box.toml`, is how `luban 
 box` shows it, and begins it with `--write` ([Systems](12-systems.md#4-how-runs-are-in-it)). For a system of which a policy, `mode =
 machine` or `persist` was settled before there were such, nothing starts until it is there.
 
+### A server in a run
+
+A run whose hosts are named, or that has none, has a network of its own: what listens in it is reached by its own programs, and not by a
+browser on this desktop. With `connect = "all"`, as in `direct` and `branch`, its network is this computer's, and so are its ports,
+unless it has a [kernel of its own](#another-kernel). A server to be looked at from outside runs in one of those:
+`luban run --branch -- npm run dev`.
+
 ### One way out
 
 `proxy = "socks5h://127.0.0.1:1080"` beneath `[has]` names the only way a run reaches hosts: every connection goes through

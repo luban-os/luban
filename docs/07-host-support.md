@@ -27,8 +27,8 @@ Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Window
 ## Where it is checked
 
 Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
-branch, a day of work, an upgrade, leaving. On Linux x86_64 a system is made and worked in as well, and machines are started on
-Linux and on Windows. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15.
+branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
+started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine.
 
 ## What the host must have
 
