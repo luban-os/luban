@@ -33,6 +33,7 @@ terminal=$(found "maker of terminals" "$work/ohal/target" -type f -name openhal-
   echo "LUBAN_TERMINAL=$terminal"
   echo "LUBAN_MACHINE=$work/begins"
   echo "RUN_TEST_LOADER=$work/loaders/x86_64/okrun"
+  echo "LUBAN_LOADER=$work/loaders/x86_64/okrun"
   echo "LUBAN_E2E_MACHINE=1"
   echo "MTEST_HOST=linux-kvm"
 } >> "$GITHUB_ENV"

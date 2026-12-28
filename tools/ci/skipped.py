@@ -1,5 +1,6 @@
 """tools/ci/skipped.py <directory>: what each job of a run said of its cases is in the files of that directory. A case that none of them
-ran is told with why, and fails the run: nobody would notice otherwise that nothing is tested by it."""
+ran is told with why, and fails the run: nobody would notice otherwise that nothing is tested by it. Those of waits.txt, beside this
+file, are known to wait for something; one that ran is to be taken out of there."""
 import json
 import pathlib
 import re
@@ -25,8 +26,15 @@ for file in files:
             ran.add(case)
         else:
             why.setdefault(case, {})[file.stem] = reason
+waits = dict(line.split(maxsplit=1) for line in pathlib.Path(__file__).with_name("waits.txt").read_text(encoding="utf-8").splitlines() if line and line[0] != "#")
 left = sorted(set(why) - ran)
 print(f"{len(ran)} cases ran in one of {len(files)} jobs at least, {len(left)} in none")
 for case in left:
-    print(f"::error::{case} runs nowhere: " + "; ".join(f"{at}: {reason}" for at, reason in why[case].items()))
-sys.exit(bool(left) or not ran)
+    if case in waits:
+        print(f"::warning::{case} waits: {waits[case]}")
+    else:
+        print(f"::error::{case} runs nowhere: " + "; ".join(f"{at}: {reason}" for at, reason in why[case].items()))
+over = sorted(set(waits) - set(left))
+for case in over:
+    print(f"::error::{case} waits for nothing any more: it is to be taken out of tools/ci/waits.txt")
+sys.exit(bool(set(left) - set(waits) or over) or not ran)
