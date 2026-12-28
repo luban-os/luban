@@ -28,7 +28,7 @@ std::expected<Handle, std::string> to_be_read(const std::filesystem::path& file)
     kal_file   one {};
     if (at.base.h == 0) return std::unexpected("is not there");
     const int  r = kal_fs_open(at.base, rest.data(), rest.size(), kal::fs::open::read.bits, &one);
-    if (r != kal_ok) return std::unexpected(r == kal_err_not_found ? "is not there" : r == kal_err_permission ? "is not yours to open" : "cannot be opened");
+    if (r != kal_ok) return std::unexpected(r == kal_err_not_found ? "is not there" : r == kal_err_permission ? "is not yours to open" : r == kal_err_again ? "is held by another program" : "cannot be opened");
     return Handle{static_cast<std::intptr_t>(one.h), kal::kind::file};
 }
 

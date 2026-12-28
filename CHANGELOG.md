@@ -2,7 +2,11 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
-## Next
+## 2026.12.28.1
+
+The second preview: agents that sleep, sign, and agree with others; systems that are environments; windows and a network for what
+runs in a machine. What is written on the disk may still change until the first release that is no preview. It takes the place of
+2026.12.25.1 and can go back to it.
 
 - **An agent sleeps when it has nothing in hand**, and is there again as the same one when it is spoken to or when something happens
   that it is woken by: `wake`, `limit` and `idle` in `agent.toml`, or `--wake`, `--limit`, `--idle`. `luban sleep`, `wake` and `renew`
@@ -14,6 +18,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   them; what goes between them is sealed for whoever it is to.
 - **`luban at study ps`**: any command of luban's at another computer of yours, with this terminal, once `luban node set --lets domain` was
   said there. An agent goes to another computer with its key: `luban agent export dev ./dev --with-key`, `luban agent import ./dev`.
+- **An agent goes on elsewhere when its computer is lost**: `luban agent set dev --standby study` keeps another node of yours ready for it,
+  `luban at study agent takeover dev` lets it go on there. With `--lease 10m` it does so by itself, once it is held still here.
 - **What was done in public lies beside the work**: `luban work place` writes `wipublic/` into the project, and whoever has the project
   finds its open tasks, its works and whom to write to.
 - **What came from outside is told as that**, and whoever read it asks for what others would have of it: `model` in `may.toml` is `open`,
@@ -56,6 +62,11 @@ What a person who has luban finds changed, the newest first. A release has the s
   one machine.
 - **A machine has a network card**: any program in it connects, `ssh`, `git` and those that know no proxy among them, and luban makes
   each connection by the name of its host. It has the graphics cards where the environment names them.
+- **Machines are on a network with one another**: `link = "home"` in an environment, or `luban run --link home`; `luban link` shows who is
+  on it, and moves a machine to another as a computer is carried elsewhere. `~/.luban/links.toml` gives a link its router, delay and loss.
+- `clock = "+40d"` in an environment sets a machine's clock forty days ahead. The time of day in a machine and in a system is that of
+  this computer's zone.
+- **What luban says is done is there after a loss of power**, the number of a run among it. It was said before the disk had it.
 - **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux, macOS and Windows,
   and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
   and `luban windows <run>` shows them as pictures and uses them: an agent tries a program that way, with nothing on your screen.

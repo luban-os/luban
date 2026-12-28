@@ -3,4 +3,4 @@
 # commit named here and nowhere else:
 #   tools/ci/ohal.sh <directory>
 set -euo pipefail
-bash "$(dirname "$0")/clone.sh" ohal 1cbec77ed4ed829a94c4dfee1b8945341ffb7e0f "${1:?usage: ohal.sh <directory>}"
+bash "$(dirname "$0")/clone.sh" ohal 6fcd6271e9f01c89707b04a9262df8fdba08cfae "${1:?usage: ohal.sh <directory>}"

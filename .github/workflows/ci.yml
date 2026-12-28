@@ -125,12 +125,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
       - run: bash tools/ci/tools.sh mcpp okrun
-      # By the released one a file does not say yet who may use it: what a run changes is taken without that.
-      - name: The loader is the branch's (Linux; tools/ci/okrun.sh)
-        if: runner.os == 'Linux'
-        run: |
-          mkdir loader && install -m755 out/${{ matrix.arch }}/programs/machine/okrun loader/okrun
-          echo "$PWD/loader" >> "$GITHUB_PATH"
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
       # One program for Windows, a released one: started as it is there, and through wine on Linux.
@@ -138,7 +132,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           mkdir -p .cache/exe && cd .cache/exe
-          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.10.2/okrun-0.10.2-windows-x86_64.zip
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.10.4/okrun-0.10.4-windows-x86_64.zip
           python=python3; [ "$RUNNER_OS" != Windows ] || python=python
           "$python" -I -m zipfile -e okrun.zip .
           exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")
@@ -191,11 +185,7 @@ jobs:
         run: mcpp index update
 
       - name: The package
-        run: |
-          loader="$HOME/.xlings/data/xpkgs/xim-x-okrun"
-          # On a Linux it is the first program of a machine as well, and that one is the branch's (tools/ci/okrun.sh).
-          if [ "$RUNNER_OS" = Linux ]; then loader=out/${{ matrix.arch }}/programs/machine/okrun; chmod +x "$loader"; fi
-          bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$loader"
+        run: bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$HOME/.xlings/data/xpkgs/xim-x-okrun"
 
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }

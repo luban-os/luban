@@ -5,7 +5,7 @@ import std;
 
 export namespace luban {
 
-inline constexpr std::string_view kVersion = "2026.12.25.1";
+inline constexpr std::string_view kVersion = "2026.12.28.1";
 
 // Whether `one` is of before `other`: number by number, as a release has them. What says none is of before every one.
 constexpr bool is_before(std::string_view one, std::string_view other) {
