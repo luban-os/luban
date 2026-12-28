@@ -1,7 +1,8 @@
 // luban.run.table: every run there is, in files. One program writes them, the manager; each is whole at every
 // moment, so that the manager may end at any point and the next one goes on from there. How a run's program ended
 // is written by its supervisor, in a file of the run's own, and needs no manager. No program outlasts the loss of
-// power, so a record is not waited for until it is on the disk; one that has ended is, and `loose` names the others, which the manager sees to.
+// power, so a record is not waited for until it is on the disk; one that has ended is, and one of which somebody is
+// told that it goes on. `loose` names the others, which the manager sees to.
 export module luban.run.table;
 
 import std;

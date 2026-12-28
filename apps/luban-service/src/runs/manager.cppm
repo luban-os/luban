@@ -512,13 +512,20 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
     return admitted;
 }
 
-// Under the lock: the run's program has started, which whoever waits for that is told.
+// Under the lock: the run's program has started, which whoever waits for that is told: once its record is on the disk, by which it and what
+// it changed are found again.
 void Manager::runs_now(RunId id) {
     auto& h = board_.held[id];
     h.running = true;
     const auto* r = board_.table.find(id);
     if (r->state == State::preparing) return;    // its supervisor is about to say so as well
-    for (auto& call : std::exchange(h.starting, {})) answer_call(call, to_json(*r));
+    if (h.starting.empty()) return;
+    ++attending_;
+    std::thread([this, calls = std::exchange(h.starting, {}), is = to_json(*r), record = board_.home.record(id)]() mutable {
+        static_cast<void>(make_lasting(record));
+        for (auto& call : calls) answer_call(call, is);
+        --attending_;
+    }).detach();
 }
 
 // Whoever asked starts its supervisor.
@@ -1509,13 +1516,18 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);
     if (asked == "wait") {
-        const std::scoped_lock held{board_.lock};
+        std::unique_lock held{board_.lock};
         const auto* r = board_.table.find(id);
         const bool started = with.value("until", std::string{}) == "started";
         if (!r->active()) return to_json(*r);
         auto& whose = board_.held[id];
         // Of one that another manager saw begin nothing more is said.
-        if (started && r->state != State::preparing && (whose.running || !whose.begun)) return to_json(*r);
+        if (started && r->state != State::preparing && (whose.running || !whose.begun)) {
+            const auto is = to_json(*r);
+            held.unlock();
+            static_cast<void>(make_lasting(board_.home.record(id)));
+            return is;
+        }
         (started ? whose.starting : whose.waiting).push_back(call);
         later = true;
         return nothing();
