@@ -542,26 +542,27 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
         screen.types("end\r");
         expect(eq(screen.ends(), 7)) << screen.shown();
     }
+    // The size of who comes to it goes to the supervisor, and from it into the machine, while what is typed goes there: it is known soon.
+    const auto follows = [](auto& screen, const std::string& word, const std::string& size) {
+        for (int i = 0; i < 30; ++i) {
+            screen.types(word + "\r");
+            if (screen.shows(std::format("<{}> {}", word, size), 500ms)) return true;
+        }
+        return false;
+    };
     // Left and come to again.
     const auto number = me.leaves(agent("talks", {}), {"--in", "box"});
     const auto id     = std::to_string(number);
     {
         auto screen = me.at({70, 20}, {"attach", id});
         expect(fatal(screen.shows("at a terminal: true"))) << screen.shown();
-        screen.types("one\r");
-        expect(screen.shows("<one> 70x20")) << screen.shown();
+        expect(follows(screen, "one", "70x20")) << screen.shown();
         screen.types("\x1c");
         expect(eq(screen.ends(), 0));
     }
     auto screen = me.at({81, 25}, {"attach", id});
     expect(screen.shows("<one> 70x20")) << screen.shown();
-    // The size goes to the supervisor, and from it into the machine, while what is typed goes there: it is known soon.
-    bool follows = false;
-    for (int i = 0; i < 30 && !follows; ++i) {
-        screen.types("two\r");
-        follows = screen.shows("<two> 81x25", 500ms);
-    }
-    expect(follows) << screen.shown();
+    expect(follows(screen, "two", "81x25")) << screen.shown();
     // Another program, at a terminal of its own beside it.
     {
         auto more_words = agent("talks", {});
