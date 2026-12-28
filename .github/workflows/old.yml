@@ -18,7 +18,7 @@ jobs:
           for e in tiny core; do timeout 900 luban new old-$e --edition $e --yes < /dev/null 2>&1 | tail -15; echo "new $e: ${PIPESTATUS[0]}"; done
           luban ls; timeout 100 luban run old-core -- sh -c 'id; echo kept > /root/kept; echo home > ~/kept-home; ls -la ~ /root | head -20'; echo "run: $?"
           timeout 300 luban run old-core -- xlings install -y jq 2>&1 | tail -3; luban status old-core 2>&1 | head -30
-          cat ~/.xlings/config/subos/*/* 2>/dev/null | head -5; ls ~/.xlings ~/.xlings/subos ~/.luban 2>/dev/null
+          cat ~/.xlings/config/subos/*/* 2>/dev/null | head -5; ls ~/.xlings ~/.xlings/subos; true
       - name: The new one in its place
         run: |
           set +e
@@ -51,7 +51,7 @@ jobs:
           export XLINGS_NON_INTERACTIVE=1
           powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex" 2>&1 | tail -5
           H=$(cygpath "$USERPROFILE")/.xlings; export PATH="$H/subos/current/bin:$H/bin:$PATH"; xlings --version; xlings install -y linux-kernel-virt 2>&1 | tail -3
-          mkdir new && (cd new && /c/Windows/System32/tar.exe -xf ../package/luban-*-windows-x86_64.zip && mv luban-*/* .); ls new new/bin; export PATH="$PWD/new/bin:$PATH"; luban --version
+          mkdir new && python -I -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob('package/luban-*.zip')[0]); print([(i.filename.encode('unicode_escape'),i.flag_bits,i.create_system) for i in z.infolist() if not i.filename.isascii() or not i.filename or i.flag_bits]); print(len(z.namelist())); z.extractall('new')"; powershell -NoProfile -Command "Expand-Archive (Get-Item package/luban-*.zip) px; (Get-ChildItem px -Recurse -File).Count"; mkdir tx; (cd tx && /c/Windows/System32/tar.exe -tf ../package/luban-*.zip | tail -3; LC_ALL=C.UTF-8 /c/Windows/System32/tar.exe -tf ../package/luban-*.zip | wc -l); mv new/luban-*/* new/; ls new new/bin; export PATH="$PWD/new/bin:$PATH"; luban --version
           curl -fsSL --retry 5 -o linux.tar.gz https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r3/linux-kernel-virt-6.12.112-r3-linux-x86_64.tar.gz; mkdir k; tar xzf linux.tar.gz -C k; export LUBAN_KERNEL=$(cygpath -m "$(find "$PWD/k" -name vmlinuz | head -1)"); echo "$LUBAN_KERNEL"
           s() { echo; echo "\$ $*"; timeout 900 "$@" < /dev/null 2>&1 | tail -${L:-25}; echo "-> ${PIPESTATUS[0]}"; }
           s luban setup --check; s luban status; s luban new box --edition tiny --yes; s luban ls; s luban run box -- uname -a; s luban run box -- sh -c 'echo kept > ~/kept; cat /etc/os-release'; s luban run box -- cat .bashrc
