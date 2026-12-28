@@ -496,6 +496,7 @@ std::expected<void, Problems> Carriers::renew(RunId id, std::vector<std::string>
 
 std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector<std::string>& variables, TerminalSize size) {
     {
+        until_settled(id);
         const auto r = find(id);
         if (!r) return refused(of(id), "is not there");
         const auto how = how_it_goes_on(*r);
