@@ -148,7 +148,7 @@ struct Record {
     std::uint64_t            given { 0 };         // the last that was given to one: of what never came about too, whose supervisor may yet come
     std::vector<std::string> again;               // the arguments its program goes on with where it was; none: it cannot, or saves what it holds itself
     std::string              saved;               // what its program saved for the next one, a directory beneath `Home::door`; empty: nothing waits there
-    bool                     lies_down { false }; // it is about to sleep: its program ends, and the run does not
+    bool                     lies_down { false }; // its program is told to end and the run is not over: from here on that is not called off
     std::int64_t             before_this { 0 };   // milliseconds it was carried for before the present term, and when that one's program
     std::int64_t             since { 0 };         // started; 0: it has not
 
