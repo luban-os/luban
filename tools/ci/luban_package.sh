@@ -177,6 +177,9 @@ if "-linux-" not in top:
         name = file.relative_to(beside).as_posix()
         if file.is_file() and not file.is_symlink():
             files.append((f"share/{name}" if name.startswith("licenses/") else f"lib/{arch}/machine/{name}", 0o755 if runs(file) else 0o644, file.read_bytes()))
+# Windows' own tar passes over a name it cannot say in the letters of its system.
+if foreign := [name for name, _, _ in files if not name.isascii()]:
+    sys.exit(f"[luban-package] {foreign[0]!r} cannot be unpacked everywhere")
 if exe:
     out = pathlib.Path(outdir) / f"{top}.zip"
     with zipfile.ZipFile(out, "w") as z:

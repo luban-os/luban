@@ -57,6 +57,7 @@ bool is_prepared(const std::string& home) {
 std::expected<void, Problems> does(std::vector<std::string> words) {
     const auto errors = os::channel::stream::view(kal_stderr().h);
     os::process::spawn_options how {.program = words.front(), .args = {words.begin() + 1, words.end()}};
+    how.cwd        = "/";    // whoever waits is in a project, which has no part in it: xlings would install what is asked for in that
     how.in         = os::process::stdio::null;
     how.err        = os::process::stdio::inherit;
     how.out_stream = &errors;

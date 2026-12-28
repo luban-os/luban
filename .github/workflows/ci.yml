@@ -232,7 +232,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           bash tools/ci/xlings_install.sh
-          kernel=6.12.112-r3
+          kernel=6.12.112-r4
           for attempt in 1 2 3 4 5; do
             if "$HOME/.xlings/subos/current/bin/xlings" install -y "linux-kernel-virt@$kernel"; then break; fi
             [ "$attempt" = 5 ] && { echo "::error::the kernel could not be installed"; exit 1; }
@@ -250,8 +250,8 @@ jobs:
       - name: A Linux from its release (Windows)
         if: matrix.host == 'windows-x86_64'
         run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/linux.tar.gz" https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r3/linux-kernel-virt-6.12.112-r3-linux-x86_64.tar.gz
-          echo "6d009f49f23554d61239deea0bca9389c5cb42cb8cbbc2f1171dc46e7ec1ef44  $(cygpath "$RUNNER_TEMP")/linux.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/linux.tar.gz" https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r4/linux-kernel-virt-6.12.112-r4-linux-x86_64.tar.gz
+          echo "405bb9541ecf8fffda107bbf406825b7190fdeeb4e3975f1062d7cc2cd68acdd  $(cygpath "$RUNNER_TEMP")/linux.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/linux" && tar -xzf "$(cygpath "$RUNNER_TEMP")/linux.tar.gz" -C "$(cygpath "$RUNNER_TEMP")/linux" --exclude='vmlinuz-virt'
           vmlinuz=$(find "$(cygpath "$RUNNER_TEMP")/linux" -type f -name vmlinuz -print -quit)
           [ -n "$vmlinuz" ] || { echo "::error::no vmlinuz in the archive"; exit 1; }

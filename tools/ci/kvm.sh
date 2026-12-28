@@ -5,7 +5,7 @@
 # with (linux.sh). Says where each is in GITHUB_ENV.
 set -euo pipefail
 work="$(mktemp -d)"
-kernel=6.12.112-r3
+kernel=6.12.112-r4
 
 bash tools/ci/programs.sh "$work/images" mvm x86_64
 

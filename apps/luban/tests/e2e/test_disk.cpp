@@ -78,6 +78,7 @@ UTest Disk__IsOneLinuxForWhoeverWorksThere{"Disk.IsOneLinuxForWhoeverWorksThere"
 UTest Disk__SystemsAreThereWhereThisSystemIsNoLinux{"Disk.SystemsAreThereWhereThisSystemIsNoLinux", tag{"machine"}, clause{"RUN-DISK"}, clause{"RUN-SYSTEM"}, [] {
     Whoever me;
     me.more.emplace_back("LUBAN_SYSTEMS", "machine");
+    write(me.project / "xlings.toml", "[dependencies]\n");
     // Nothing is started to say that there is none.
     expect(eq(me({"ls"}).status, 0) && me.runs(true).empty());
     if (me.there("linux", "grep -q overlay /proc/filesystems").status != 0) skip("this kernel lays no directory over another (CONFIG_OVERLAY_FS): linux-kernel-virt 6.12.112-r4 does");
@@ -85,9 +86,13 @@ UTest Disk__SystemsAreThereWhereThisSystemIsNoLinux{"Disk.SystemsAreThereWhereTh
     const auto made = me.asks({"new", "box", "--edition", "tiny", "--yes"});
     expect(fatal(eq(made.status, 0))) << made.out << made.err;
     expect(made.out.contains("luban enter box")) << made.out;
+    // What that Linux is prepared with is no part of the project this was asked in.
+    expect(eq(read(me.project / "xlings.toml"), "[dependencies]\n") && !fs::exists(me.project / "xlings.lock"));
     const auto said = me.asks({"run", "box", "--", "sh", "-c", "pwd; cat file; echo from box > file; exit 3"});
     expect(eq(said.status, 3) && eq(lines(said.out), (Words{"/given/app", "original"})) && eq(read(me.project / "file"), "from box\n")) << said.out << said.err;
     expect(me.asks({"status", "box", "--check"}).out.contains("a run in it works"));
+    // It is an environment as one is that is here; what is in neither place is said there.
+    expect(eq(me.asks({"run", "--in", "box", "--", "sh", "-c", "grep -q box file"}).status, 0) && me.asks({"run", "--in=nowhere", "--", "true"}).err.contains("no environment `nowhere`"));
 
     // A file is one of this system's.
     const auto away = me.asks({"export", "box", "box.luban"});

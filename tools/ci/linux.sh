@@ -4,7 +4,7 @@
 #     linux.qcow2           a disk of 1 TiB with an ext4 and nothing in it, which takes the room of what is written on it
 #     busybox               one program with the tools of a Linux (GPL-2.0: its text and where its source is are in licenses/)
 #     ca-certificates.crt   the certificates of the web, as Mozilla has them
-#     xlings/               the release of xlings, without what is for other systems
+#     xlings/               the release of xlings, without what is for other systems and what is about its index
 # Needs mke2fs (e2fsprogs) and qemu-img (qemu-utils).
 set -euo pipefail
 to=${1:?usage: linux.sh <directory> <processor>}
@@ -43,6 +43,8 @@ find "$to/xlings/libexec/xlings" -mindepth 1 -maxdepth 1 ! -name "linux-$arch" -
 find "$to/xlings/lib" -mindepth 1 -maxdepth 1 ! -name "$arch" -exec rm -r {} +
 install -m755 "$to/xlings/libexec/xlings/linux-$arch/xlings-door" "$to/xlings/bin/xlings"
 rm -f "$to/xlings/bin/xlings.exe"
+# Of its index what a package is installed by, and not what the index is worked on with.
+for part in .agents .github docs tests; do rm -rf "$to/xlings/data/xim-pkgindex/$part"; done
 
 fetch source.tar.bz2 faeeb244c35a348a334f4a59e44626ee870fb07b6884d68c10ae8bc19f83a694 "https://busybox.net/downloads/busybox-$busybox.tar.bz2"
 mkdir -p "$to/licenses"
