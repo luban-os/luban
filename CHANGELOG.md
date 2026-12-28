@@ -95,6 +95,11 @@ runs in a machine. What is written on the disk may still change until the first 
   all run, where some were given up after ten seconds. `luban run --detach` returns once the program runs, and says with its status where
   nothing was started.
 
+Known: on macOS and Windows no run is `confined` yet, and luban refuses it where a person asks for it; no machine was started on a real
+Mac yet. xlings 2026.12.28.2 may end at its start in a run that is `confined`. A machine has sound with `linux-kernel-virt` 6.12.112-r4
+or later. As before, a Vulkan program that uses a group of cards may end on NVIDIA's, a program that makes itself a background service
+leaves its run where the system gives luban no control group, and the first branch of a project of 50,000 files takes some seconds.
+
 ## 2026.12.25.1
 
 The first preview of luban as it is now: every program is started as a run, with an environment that gives it what is named.
