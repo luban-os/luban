@@ -58,10 +58,18 @@ std::vector<std::string> places_of(const subos::Environment& e) {
     return out;
 }
 
+// How far a machine's clock is apart, in the largest unit that says it whole.
+std::string clock_of(std::int64_t ahead) {
+    constexpr std::pair<std::int64_t, std::string_view> kUnits[] = {{86400, "days"}, {3600, "hours"}, {60, "minutes"}, {1, "seconds"}};
+    const auto& [unit, name] = *std::ranges::find_if(kUnits, [&](const auto& u) { return ahead % u.first == 0; });
+    return std::format("{} {} {} this computer's", std::abs(ahead / unit), name, ahead > 0 ? "ahead of" : "behind");
+}
+
 // What the environment gives.
 void of_environment(Rows& rows, const Record& record, const std::function<std::string(const char*)>& by) {
     const auto& e = record.environment;
     if (e.kernel != subos::Kernel::outer) rows.push_back({"kernel", std::format("a Linux of its own{}{}", record.root ? ", whose root it is" : "", record.disk ? ", with all its files on a disk that others who work there share" : "")});
+    if (record.ahead) rows.push_back({"clock", clock_of(record.ahead)});
     if (e.limits.memory_bytes) rows.push_back({"memory", std::format("{}  ({})", bytes(*e.limits.memory_bytes), by("memory"))});
     if (e.limits.processors) rows.push_back({"processors", std::to_string(*e.limits.processors)});
     if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
@@ -70,6 +78,8 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
     rows.push_back({"network", e.network == subos::Network::none ? "none" : !record.proxy.empty() ? std::format("{}, through {} alone", e.hosts == std::vector<std::string>{"*"} ? "every host" : listed(e.hosts), record.proxy)
                                : e.network == subos::Network::named ? listed(e.hosts)
                                : asks_for_hosts(e) ? "every host, and nothing that listens on this computer" : "all of it"});
+    if (record.linked) rows.push_back({"link", record.linked->link.empty() ? std::string{"none now, as a computer whose cable is out"}
+                                                                            : std::format("{}: the others there find it as {}{}", record.linked->link, record.linked->as, record.linked->address.empty() ? "" : " and " + record.linked->address)});
     if (!e.devices.empty()) rows.push_back({"devices", listed(e.devices)});
     if (!e.tools.empty()) rows.push_back({"tools", listed(e.tools) + (record.tools.empty() ? "" : std::format("  (in {})", record.tools))});
     rows.push_back({"changes", e.changes == subos::Changes::keep ? "take effect at once"
@@ -99,6 +109,8 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     const auto defined = told.value("defined", std::string{});
     Rows rows {{"program", record.path}};
     if (!record.through.empty()) rows.push_back({"through", by_names(record.through)});
+    // Which words it is given beside its own once it has slept.
+    if (record.again.size() > record.arguments.size()) rows.push_back({"goes on with", listed(std::span{record.again}.subspan(record.arguments.size()))});
     if (!record.work.empty()) rows.push_back({"starts in", record.work});
     rows.push_back({"in", std::format("{}  ({}){}", record.environment.name, by("in"), defined.empty() ? "" : ", defined by " + defined)});
     if (record.shares) rows.push_back({"", std::format("the environment of run {}", *record.shares)});
@@ -108,6 +120,7 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     if (told.contains("by") && told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});
     else rows.push_back({"agent", std::format("{}  ({})", record.agent ? "a new one" : "no", by("agent"))});
     add(rows, "may", record.may);
+    if (record.outside) rows.push_back({"has read", "what came from outside of this system: more is asked for"});
     of_environment(rows, record, by);
     add(rows, "home begins with", record.copies);
     if (!record.keys.empty()) rows.push_back({"variables", std::format("{}: passed although they hold a key", listed(record.keys))});

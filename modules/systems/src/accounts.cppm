@@ -85,11 +85,13 @@ std::expected<void, std::string> write_lines(const fs::path& file, const Lines& 
 
 // One nobody else may read: that is so before anything is in it.
 std::expected<void, std::string> write_kept(const fs::path& file, std::string_view text, const std::string& mode) {
-    const fs::path beside {file.string() + ".new"};
+    const fs::path beside {std::format("{}.{:08x}.new", file.string(), std::random_device{}())};    // nobody has laid a link there
     if (const auto made = os::fs::write(beside, ""); !made) return std::unexpected(std::format("{}: {}", beside.string(), made.error().message()));
     if (auto held = permit({beside}, "600"); !held) return held;
     auto done = os::fs::write(beside, text);
+    if (done) done = os::fs::sync(beside);
     if (done) done = os::fs::rename(beside, file);
+    if (done) done = os::fs::sync(file.parent_path());
     if (!done) return std::unexpected(std::format("{}: {}", file.string(), done.error().message()));
     return mode == "600" ? std::expected<void, std::string>{} : permit({file}, mode);
 }

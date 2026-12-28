@@ -110,6 +110,22 @@ UTest Definition__ItsNameIsAName{"Definition.ItsNameIsAName", tag{"run"}, clause
     for (const std::string_view name : {"box", "my box", "箱子", "a.b", "x-1"}) expect(read_definition(std::format("name = \"{}\"\n", name), "x").has_value()) << name;
 }};
 
+// A machine's clock may be apart from this computer's.
+UTest Definition__AMachinesClockMayBeApart{"Definition.AMachinesClockMayBeApart", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
+    using namespace std::chrono_literals;
+    const auto by = [](std::string_view clock) { return read_definition(std::format("[has]\nkernel = \"linux\"\nclock = \"{}\"\n", clock), "x"); };
+    expect(fatal(by("+40d").has_value() && by("-90m").has_value() && by("+14600d").has_value()));
+    expect(by("+40d")->ahead == std::chrono::days{40} && by("-90m")->ahead == -90min);
+    expect(read_definition("[has]\nkernel = \"linux\"\n", "x")->ahead == 0s);
+    for (const std::string_view none : {"", "+", "40d", "+40", "+-4d", "tomorrow", "+14601d"}) {
+        const auto d = by(none);
+        expect(!d && std::ranges::any_of(where(d.error()), [](const auto& w) { return w.contains("clock"); })) << none;
+    }
+    const auto here = read_definition("[has]\nclock = \"+40d\"\n", "x");
+    expect(fatal(!here.has_value()));
+    expect(where(here.error()).front().contains("clock"));
+}};
+
 // A disk is of a machine, and all its files are on it.
 UTest Definition__ALinuxMayHaveADisk{"Definition.ALinuxMayHaveADisk", tag{"run"}, clause{"RUN-DEFINITION"}, [] {
     const auto d = read_definition("[has]\nkernel = \"linux\"\ndisk = true\nconnect = \"all\"\n", "linux");

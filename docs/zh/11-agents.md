@@ -29,6 +29,12 @@ program = ["omp"]
 in      = "confined"
 when    = "asked"         # `always`：luban 在，它就在
 tick    = "30m"           # 这么久没有事件，就自己看一看；`never` 是不看
+wake    = ["message", "run failed", "every 6h"]    # 什么叫醒它，或启动它
+limit   = "40/day"        # 一天最多醒这么多次
+idle    = "10m"           # 手里没有事这么久，就休眠
+standby = "study"         # 你的另一个节点，可以接着运行它（13）
+lease   = "10m"           # 两边这么久没有联系，它就自动在那边继续
+trusts  = 5               # 三十天里不问 owner 就可以与别人约定的次数，最多这么多
 hide_secrets_in = [".env"]    # 这些文件里的密钥，它看到的是标记
 ```
 
@@ -49,6 +55,14 @@ luban agent import ./dev                           # 在那边接上；在别处
 分出来的 agent 得不到 dev 的授权，也得不到 dev 留给自己的内容（`luban remember --private`）。带入的那一份如果不是从这里的接续下来的，会被拒绝；名字已被别的
 agent 占用时，用 `--as <名字>`。带入的东西不会自己动起来：定义里只带来它是做什么的、用什么程序、多久看一看；在哪里运行、是否一直在，由这里说。
 别处 admin 的自我，只有写明 `--as admin` 才成为这里的 admin，用的是在这里选定的程序。
+
+### 它会休眠
+
+手里没有事的 agent 不需要程序。写了 `idle` 它就会休眠：它的运行处于 `asleep`，在磁盘上占几 KB。有人对它说话（`luban agent tell`），或发生了 `wake` 写明的事，它就回来，还是同一个 agent、同一次运行。
+`wake` 可以写 `message`、一种事件的名字（`run failed`）或 `every 30m`。它会得知自己为什么醒。每次醒来都有花费，所以 `limit` 规定一天的上限；与它没有来往的人叫不醒它。
+它自己的运行还在工作、有人在它的终端前，或它的程序不能接着做时（[由什么承载](10-runs.md#由什么承载)），它不休眠。
+
+一万个休眠的 agent 约占处理器的百分之一和几十 MB 内存；对其中一个说话，约 20 毫秒后它的运行回来，再加上它的程序启动所需的时间。
 
 ### admin
 
@@ -121,6 +135,10 @@ owner  = "person"                                     # 或者一个 agent："ag
 cap    = "external"                                   # 任何程序最高能做到哪一级
 grants = ["agent:dev=external@connect#github.com",    # 谁、到哪一级、哪些动作、在哪里
           "agent:dev=reversible@run.*#runs"]
+model  = "guarded"                                    # 读过外来内容以后：open、guarded、strict
+
+[models]                                              # 个别 agent 更严的
+ops    = "strict"
 
 [admin]
 may    = "external"                                   # 对不属于自己的东西，不问就能做到的最高一级
@@ -137,6 +155,16 @@ never  = []                                           # 这些不许
 | `never` | 同上。不是先问而是拒绝，自己的也一样；停止对谁都不禁 | 无 |
 
 `[admin]` 对 owner 不起作用：`owner` 是 `agent:admin` 时，只有 `cap` 限制它。
+
+`model` 说明一次运行读过[外来的内容](13-others.md#外来的内容)以后，自己还能做什么：
+
+| `model` | 别人会从它得到的，以及不能撤回的 |
+|---|---|
+| `open` | 照旧；只记下它读过 |
+| `guarded` | 先问，除非有授权写明了这个动作，或在给对方的额度以内 |
+| `strict` | 在哪里做都先问，自己的主机和运行也算，不论事先给过什么授权；对这个问题本身的答复有效 |
+
+建立或改变 agent、对别人说话、发表、共享或删除技能，都在其中。带标记的运行不替 owner 回答问题。owner 本身是 agent 时没有人可问：这时不做，并说明原因。
 
 ## 事件
 

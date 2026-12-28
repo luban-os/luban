@@ -818,7 +818,10 @@ std::expected<std::string, std::string> secrets_key(const Home& home) {
             if (!made) return std::unexpected(std::format("{}: {}", beside.string(), made.error().message()));
             if (const auto wrote = made->write({reinterpret_cast<const char*>(bytes.data()), bytes.size()}); !wrote) return std::unexpected(wrote.error().message());
         }
+        // Without it nothing that was marked is found again, and no branch is begun: it is there before anybody uses it.
+        if (const auto lasts = os::fs::sync(beside); !lasts) return std::unexpected(lasts.error().message());
         static_cast<void>(os::fs::rename(beside, file, false));
+        if (const auto named = os::fs::sync(home.root); !named) return std::unexpected(named.error().message());
         std::filesystem::remove(beside, ignored);
     }
     return std::unexpected(std::format("{} cannot be made", file.string()));

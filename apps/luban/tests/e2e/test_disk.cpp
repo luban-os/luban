@@ -39,8 +39,9 @@ struct Whoever : Luban {
 
 }  // namespace
 
-UTest Disk__IsOneLinuxForWhoeverWorksThere{"Disk.IsOneLinuxForWhoeverWorksThere", tag{"machine"}, clause{"RUN-DISK"}, [] {
-    const Whoever me;
+UTest Disk__IsOneLinuxForWhoeverWorksThere{"Disk.IsOneLinuxForWhoeverWorksThere", tag{"machine"}, clause{"RUN-DISK"}, clause{"RUN-ZONE"}, [] {
+    Whoever me;
+    me.more.emplace_back("TZ", "<+0545>-5:45");
     // Two that come at once are in the one that either starts, and find the project they came from.
     std::array<Said, 2> both;
     {
@@ -55,6 +56,7 @@ UTest Disk__IsOneLinuxForWhoeverWorksThere{"Disk.IsOneLinuxForWhoeverWorksThere"
     expect(eq(me.there("mine", "cat > file; echo kept > ~/kept; exit 7", "changed\n").status, 7));
     expect(eq(read(me.project / "file"), "changed\n"));
     expect(eq(me.there("mine", std::format("ls -d {}", me.home.root.string())).status, 1));
+    expect(eq(me.there("mine", "date +%z").out, "+0545\n")) << "the time of day is the person's";
     // The luban there is its own.
     const auto inside = me.asks({"run", "--in", "mine", "--", "luban", "me", "--json"});
     expect(eq(inside.status, 0) && inside.out.contains("\"owner\":true") && !inside.out.contains("\"run\"")) << inside.out << inside.err;

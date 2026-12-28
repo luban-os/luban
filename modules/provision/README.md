@@ -10,6 +10,7 @@ chose is made here.
 | `devices.cppm` | a name in the environment for a device it has: whoever connects there is given a provider |
 | `proxy.cppm` | what a program asks of an HTTP proxy, as data |
 | `variables.cppm` | what a program is told by its variables |
+| `zone.cppm` | the zone of whoever is at this computer, as a rule a system without files of zones reads |
 | `explained.cppm` | what would run and what decided each part of it, without running it |
 
 - Names in a directory a run writes to are opened from the directory above them, never through a link.

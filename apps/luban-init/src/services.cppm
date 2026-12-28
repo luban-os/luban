@@ -95,6 +95,7 @@ private:
     std::condition_variable     changed_;
     std::vector<Kept>           kept_;
     Clock::time_point           asked_ { Clock::now() };
+    Clock::time_point           soon_ {};    // until then one that is asked for may be ending: it is looked at often
     bool                        over_ { false };
 };
 
@@ -271,7 +272,10 @@ std::expected<void, std::string> Keeper::run() {
     const auto at = name_in(home_.bus());
     for (const auto until = Clock::now() + 10s; !xbus::RawConnection::connect(at); std::this_thread::sleep_for(2ms)) {
         const auto gone = first.program->try_wait();
-        if (!gone || *gone) return std::unexpected("the bus ended before anybody met it");
+        if (!gone || *gone) {
+            const auto why = last_words(first);
+            return std::unexpected(why.empty() ? "the bus ended before anybody met it" : "the bus " + why);
+        }
         if (Clock::now() > until) return std::unexpected("the bus does not answer");
     }
     auto node = xbus::Node::connect({.name = "luban-init", .router = at, .patient = true});
@@ -283,7 +287,7 @@ std::expected<void, std::string> Keeper::run() {
         if (!one) return unknown(with);
         asked_ = Clock::now();
         look();    // it may have gone since
-        if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count();
+        if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count(), soon_ = asked_ + 1s;
         else if (over_) return refused("luban-init", "is ending");
         else if (fails(*one) && Clock::now() - one->failed.back() < kRest) return Json{{"fails", one->why}};
         else if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
@@ -310,14 +314,14 @@ std::expected<void, std::string> Keeper::run() {
     kal_process itself {};
     kal_program_info self {.self_size = sizeof(kal_program_info)};
     if (kal_process_self(&itself) == kal_ok && kal_process_info(itself, kal::process::info::id, &self) == kal_ok)
-        static_cast<void>(write_file(home_.bus() / "init", std::to_string(self.id)));
+        static_cast<void>(write_passing(home_.bus() / "init", std::to_string(self.id)));
 
     const std::jthread listening{[this](std::stop_token enough) { listens(enough); }};
     std::unique_lock   held{lock_};
     for (auto& one : kept_)
         if (!one.program && stays(one)) static_cast<void>(start(one));
     while (!over_ && !idle() && !homeless()) {
-        changed_.wait_for(held, std::ranges::any_of(kept_, [](const Kept& k) { return k.going.has_value(); }) ? kSoon : kTick);
+        changed_.wait_for(held, Clock::now() < soon_ || std::ranges::any_of(kept_, [](const Kept& k) { return k.going.has_value(); }) ? kSoon : kTick);
         look();
         if (!first.program) return std::unexpected("there is no bus");
     }

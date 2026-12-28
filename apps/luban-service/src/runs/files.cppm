@@ -205,7 +205,7 @@ Answer Files::given(RunId id, Handles& out) {
 
 // Every directory a run's supervisor holds, by the names the run knows them by.
 Answer Files::in_the_hands_of(RunId id, Handles& out) {
-    auto said = board_.node->call_with(supervisor_of(id), Json{{"do", "files"}}.dump(), {}, 10s);
+    auto said = board_.node->call_with(board_.supervisor(id), Json{{"do", "files"}}.dump(), {}, 10s);
     if (!said) return refused(std::format("run {}", id), "has no supervisor that answers");
     return joined(*said, &out);
 }

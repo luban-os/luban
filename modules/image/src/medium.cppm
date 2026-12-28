@@ -227,7 +227,7 @@ private:
             } else if (e.kind == Entry::Kind::file) {
                 if (!e.from.empty()) {
                     if (const auto done = contents(e.from, at); !done) return no(at, done.error());
-                } else if (auto done = write_file(at, e.text); !done) return no(at, done.error());
+                } else if (auto done = write_passing(at, e.text); !done) return no(at, done.error());
             }
             if (why) return no(at, why.message());
             if (e.kind != Entry::Kind::link && e.kind != Entry::Kind::console) modes[e.mode].push_back(at);
@@ -261,11 +261,11 @@ private:
             if (e.kind == Entry::Kind::file && e.from.empty()) {
                 e.from = room_ / std::format("text-{}", ++n);
                 e.size = e.text.size();
-                if (auto done = write_file(e.from, e.text); !done) return no(e.from, done.error());
+                if (auto done = write_passing(e.from, e.text); !done) return no(e.from, done.error());
             }
         const auto told = as_told(plain_.files);
         if (!told) return no(called_, told.error());
-        if (auto done = write_file(script, *told); !done) return no(script, done.error());
+        if (auto done = write_passing(script, *told); !done) return no(script, done.error());
         if (auto done = does("debugfs", tool("e2fsprogs", "debugfs"), {"-w", "-f", script.string(), to.string()}, help, true); !done) return std::unexpected(done.error());
         if (auto done = does("e2fsck", tool("e2fsprogs", "e2fsck"), {"-fn", to.string()}, help); !done) return std::unexpected(done.error());
         return to;

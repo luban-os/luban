@@ -81,6 +81,17 @@ UTest Table__AWriterMayEndAtAnyPoint{"Table.AWriterMayEndAtAnyPoint", tag{"run"}
     expect(eq(added(table), 4ull));
 }};
 
+UTest Table__WhatIsAnotherSinceIsKnown{"Table.WhatIsAnotherSinceIsKnown", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    auto table = opened(home());
+    const auto one = added(table), two = added(table), three = added(table);
+    const auto mark = table.changes();
+    expect(!table.changed_since(one, mark) && table.changed_since(one, 0) && table.forgotten_since(0).empty());
+    expect(table.change(two, [](Record& r) { r.happen(Happened::ended); }).has_value());
+    expect(table.changed_since(two, mark) && !table.changed_since(three, mark) && gt(table.changes(), mark));
+    table.forget(two);
+    expect(!table.changed_since(two, mark) && eq(table.forgotten_since(mark), std::vector{two}) && table.forgotten_since(table.changes()).empty());
+}};
+
 UTest Table__AFamilyIsThoseAskedForBeneath{"Table.AFamilyIsThoseAskedForBeneath", tag{"run"}, clause{"RUN-PARENT"}, [] {
     auto table = opened(home());
     const auto a = added(table), b = added(table, a), c = added(table), d = added(table, b), e = added(table, c);

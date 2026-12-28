@@ -21,6 +21,7 @@ std::expected<void, std::string> keep_versions(const Home& home, Over& over);
 
 module :private;
 
+import luban.service.plugins;
 import luban.service.versions.git_index;
 import luban.ipc.client;
 import luban.service.versions.hidden_files;
@@ -208,6 +209,7 @@ private:
     Home       home_;
     xfs::Store store_;
     Hiding     hiding_;
+    xfs::Join  joins_ { joined_by_plugins(home_) };    // whoever knows a file by what it says
     std::shared_ptr<xbus::Node> node_;
     mutable std::mutex lock_;       // of the maps
     std::shared_mutex using_;    // of the store: every question shares it, and collecting has it alone
@@ -882,7 +884,7 @@ Answer Versions::merge(const Question& q, Handles& brought, Handles&) {
     }
     const auto merged = scope->merge(*from, *ours, *theirs, std::format("run {} taken{}", q.run, back ? " back" : ""),
                                      {.ours = std::move(here), .theirs = names("theirs"), .made = std::move(of_git), .in = made.get(),
-                                      .prefer = prefer == "ours" ? xfs::Prefer::ours : prefer == "theirs" ? xfs::Prefer::theirs : xfs::Prefer::neither});
+                                      .prefer = prefer == "ours" ? xfs::Prefer::ours : prefer == "theirs" ? xfs::Prefer::theirs : xfs::Prefer::neither, .join = joins_});
     if (!merged) return wrong(at, merged.error());
     const auto change = scope->compare(*ours, merged->version);
     if (!change) return wrong(at, change.error());

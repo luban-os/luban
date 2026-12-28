@@ -23,6 +23,12 @@ inline constexpr std::string_view kAnother = "runs/another";
 inline constexpr std::string_view kLook = "LUBAN_LOOK";
 // What it says of each thing an agent that has a name was let do: `agent`, `verb`, `place`.
 inline constexpr std::string_view kActs = "runs/acts";
+// The names of what a run has once for each term it was carried: its supervisor (and its terminal, luban.ipc.terminal). Of the
+// first one the number alone.
+std::string of_term(std::string path, std::uint64_t term);
+std::string supervisor_of(RunId run, std::uint64_t term);
+// What a supervisor is told of a run that another one carries now: its program is to end, and the run is not.
+inline constexpr std::string_view kAnothers = "another's";
 
 using Handle  = xbus::Handle;
 using Handles = std::vector<Handle>;
@@ -96,6 +102,8 @@ struct Missing {
 };
 // Until a service answers, which luban-init is asked for where it does not.
 std::expected<void, Missing> have_service(xbus::Node& node, std::string_view name, std::chrono::milliseconds patience);
+// Whether it is there now, which starts nothing.
+bool is_there(xbus::Node& node, std::string_view name);
 // One service asks another, which luban-init is asked for when nobody answers, and again when it has gone.
 Answer ask_service(xbus::Node& node, const Home& home, std::string_view service, std::string_view verb, const Json& with, Handles handles = {}, Handles* brought = nullptr);
 
@@ -123,6 +131,10 @@ private:
 
 // What copies whole directories takes as long as there is to copy.
 inline constexpr std::chrono::milliseconds kLong = std::chrono::hours{24};
+
+// Bytes in a question or an answer, which are text: two digits for each. Nothing where they do not read.
+std::string                hex_of(std::string_view bytes);
+std::optional<std::string> bytes_in(std::string_view hex);
 
 // What anybody wrote, as it can be read at a terminal: a program in a run chooses its words and the names of its files, and
 // those could move the cursor, or turn a line around, so that what a person reads is not what is there. `lines`: it may
@@ -161,7 +173,7 @@ constexpr auto kSettling = kPatience;    // what met the bus again says one afte
 // What a service needs of its surroundings: none of the keys a person's shell may hold.
 constexpr std::string_view kKept[] = {
     "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
-    "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", kPrograms,
+    "DBUS_SESSION_BUS_ADDRESS", "XLINGS_HOME", "XLINGS_ACTIVE_SUBOS", "XLINGS_SUBOS_LIB", kPrograms,
     // The providers of devices (luban.home.devices), and what they find this person's cards, desktop and sound by.
     "OPENHAL_GPU", "OPENHAL_DISPLAY", "OPENHAL_AUDIO", "OPENSAL", "VK_DRIVER_FILES", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE",
     "XDG_CURRENT_DESKTOP", "PULSE_SERVER", "PULSE_COOKIE", "SDL_VIDEO_DRIVER",
@@ -171,6 +183,9 @@ constexpr std::string_view kKept[] = {
     "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles"};
 
 }  // namespace
+
+std::string of_term(std::string path, std::uint64_t term) { return term > 1 ? std::format("{}/{}", path, term) : path; }
+std::string supervisor_of(RunId run, std::uint64_t term) { return of_term(std::format("supervisor/{}", run), term); }
 
 std::unexpected<Problems> refused(std::string where, std::string what, std::string help) {
     return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}});
@@ -233,6 +248,25 @@ xbus::Address stream_in(const std::filesystem::path& directory) { return {"unix"
 std::string text_of(const Problems& problems) {
     std::string out;
     for (const auto& p : problems) out += std::format("{}{} {}", out.empty() ? "" : "; ", p.where, p.what);
+    return out;
+}
+
+std::string hex_of(std::string_view bytes) {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const char c : bytes) out += digits[static_cast<unsigned char>(c) >> 4], out += digits[static_cast<unsigned char>(c) & 15];
+    return out;
+}
+
+std::optional<std::string> bytes_in(std::string_view hex) {
+    if (hex.size() % 2 != 0) return std::nullopt;
+    std::string out(hex.size() / 2, '\0');
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        unsigned value = 0;
+        if (const auto [end, bad] = std::from_chars(hex.data() + 2 * i, hex.data() + 2 * i + 2, value, 16); bad != std::errc{} || end != hex.data() + 2 * i + 2) return std::nullopt;
+        out[i] = static_cast<char>(value);
+    }
     return out;
 }
 
@@ -307,6 +341,11 @@ std::expected<void, Missing> have_service(xbus::Node& node, std::string_view nam
     return std::unexpected(Missing{why});
 }
 
+bool is_there(xbus::Node& node, std::string_view name) {
+    const auto all = node.resolve(std::format("{}/hello", service(name)->path), {}, 2s);
+    return all && !all->empty();
+}
+
 Turns::Turn::Turn(Turns& of, std::string word) : of_(of), word_(std::move(word)) {
     if (word_.empty()) return;
     std::unique_lock held{of_.lock_};
@@ -350,6 +389,16 @@ void for_its_person_alone(const Home& home) {
     static_cast<void>(os::process::run(how, os::process::bounds{.hard = 5s}));
 }
 
+// The last that luban-init wrote of its own end, of what was written after `from`.
+std::string why_it_ended(const Home& home, std::uintmax_t from) {
+    std::ifstream in {home.journal(), std::ios::binary};
+    in.seekg(static_cast<std::streamoff>(from));
+    std::string out;
+    for (std::string line; std::getline(in, line);)
+        if (const auto one = read_json(line); one.is_object() && one.value("what", std::string{}) == "luban-init ended") out = one.value("why", std::string{});
+    return out;
+}
+
 // Until the bus of a home is met; luban-init is started for it, and again if it went at that moment.
 std::expected<void, Problems> met(const Home& home) {
     const auto at = name_in(home.bus());
@@ -358,12 +407,19 @@ std::expected<void, Problems> met(const Home& home) {
     if (const auto held = os::file::open(home.held(), {.write = true, .create = true}); !held)
         return refused("luban's directory", std::format("{} cannot be written: {}", home.held().string(), held.error().message()),
                        held.error().code == os::errc::permission ? std::format("what `sudo luban` made there is root's: make {} yours again, with all in it", home.root.string()) : std::string{});
+    std::error_code none;
+    const auto      from = std::filesystem::exists(home.journal(), none) ? std::filesystem::file_size(home.journal(), none) : 0;
+    std::string     why;
     for (const auto until = Clock::now() + kPatience; Clock::now() < until;) {
         if (const auto s = start_services(home); !s) return refused("luban-init", std::format("cannot be started: {}", s.error()));
         for (const auto again = Clock::now() + 3s; Clock::now() < again; std::this_thread::sleep_for(2ms))
             if (xbus::RawConnection::connect(at)) return {};
+        // It wrote down why it ended. Where that is the same once more, a third will end so too.
+        const auto said = why_it_ended(home, from);
+        if (!said.empty() && said == why) break;
+        why = said;
     }
-    return refused("the bus", "nobody answers", std::format("see the end of {}", home.journal().string()));
+    return refused("the bus", why.empty() ? "nobody answers" : why, std::format("see the end of {}", home.journal().string()));
 }
 
 }  // namespace

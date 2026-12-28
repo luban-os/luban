@@ -12,6 +12,9 @@ NAMES = re.compile(r"(?i)^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE)([-._].*)?$")
 NONE = {"openkal-platform": "names a group of versions", "mcpp.plugins": "builds, and is in no program", "mcpplibs.mtest": "tests, and is in no program",
         "compat.vulkan-runtime": "names the libraries of the system",
         **dict.fromkeys(("compat.opengl", "compat.glx-headers", "compat.khrplatform"), "is headers, each with its notice, and is in no program")}
+# Whose text is that of luban's own LICENSE, which the package has, where what an index gave holds a program and no text.
+STATED = {"compat.vulkan": "The Vulkan loader of The Khronos Group, which is not changed: https://github.com/KhronosGroup/Vulkan-Loader\n"
+                           "Apache License, Version 2.0: its text is that of LICENSE in this package.\n"}
 
 
 def found(directory):
@@ -60,7 +63,11 @@ def main(into, locks):
             else:
                 places = [store / "xpkgs" / f"{package['namespace']}-x-{name}" / version for store in stores]
             files = next((f for place in places if (f := found(place) or stated(place))), {})
-            if not files and key not in NONE:
+            if not files and key in STATED:
+                (into / key).mkdir(parents=True, exist_ok=True)
+                (into / key / "NOTICE").write_text(STATED[key], encoding="utf-8")
+                count += 1
+            elif not files and key not in NONE:
                 missing.append(f"{key} {version}: {', '.join(map(str, places))}")
             for relative, file in files.items():
                 to = into / key / relative

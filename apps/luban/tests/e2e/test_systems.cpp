@@ -277,6 +277,17 @@ UTest Systems__OneInAMachineIsItsRoot{"Systems.OneInAMachineIsItsRoot", tag{"sys
     expect(asked.out.contains("outside of a machine")) << asked.out << asked.err;
 }};
 
+// The time of day is that of whoever is at this computer, where the system says none itself.
+UTest Systems__ItsTimeOfDayIsThePersons{"Systems.ItsTimeOfDayIsThePersons", tag{"system"}, clause{"RUN-ZONE"}, [] {
+    Owner me;
+    me.more.emplace_back("TZ", "EST5EDT,M3.2.0,M11.1.0");
+    const Words zone {"variable", "TZ", ";", "variable", "LUBAN_ZONE"};
+    const auto  said = me.there({"run", "box"}, zone);
+    expect(eq(lines(said.out), (Words{"EST5EDT,M3.2.0,M11.1.0", "unset"}))) << said.out << said.err;
+    write(me.root / "etc/localtime", "the zone of the system");
+    expect(eq(lines(me.there({"run", "box"}, zone).out), (Words{"unset", "unset"})));
+}};
+
 // Whoever is in a system can have its names lead anywhere. Outside of it they lead nowhere: what luban looks up and writes there is the
 // system's own.
 UTest Systems__WhatWasLeftThereLeadsNowhereOutside{"Systems.WhatWasLeftThereLeadsNowhereOutside", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NEVER-MORE"}, [] {

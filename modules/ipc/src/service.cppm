@@ -29,9 +29,13 @@ private:
     bool                    said_ { false };
 };
 
+// For so long, or until it is asked to stop: whoever ends is not waited for by whoever asks for the next one.
+void rest(std::stop_token stop, std::chrono::milliseconds most);
+
 struct Serves {
     std::string_view name;
     std::expected<void, std::string> (*serve)(const Home& home, Over& over);    // else why it cannot
+    bool alone { true };    // one of it at a time; else it is of one that is, and finds nothing of the home but its own
 };
 // The status its program ends with.
 int serve_one_of(std::span<const Serves> all);
@@ -47,6 +51,13 @@ import openkal.types;
 
 namespace luban {
 
+void rest(std::stop_token stop, std::chrono::milliseconds most) {
+    std::mutex                  none;
+    std::condition_variable_any ends;
+    std::unique_lock            held{none};
+    ends.wait_for(held, stop, most, [] { return false; });
+}
+
 int serve_one_of(std::span<const Serves> all) {
     const auto words = mcpplibs::os::env::arguments();
     const auto home  = Home::of_this_person();
@@ -61,6 +72,11 @@ int serve_one_of(std::span<const Serves> all) {
         while (kal_stream_read(kal_stdin(), nothing, sizeof nothing) > 0) {}
         over.say();
     }).detach();
+    const auto said = [](const std::expected<void, std::string>& served) {
+        if (!served) std::println(std::cerr, "{}", served.error());    // the last of what it writes is why: luban-init says so
+        return served ? 0 : 1;
+    };
+    if (!one->alone) return said(one->serve(*home, over));
     // One at a time: another may still put away what it had.
     std::error_code ignored;
     std::filesystem::create_directories(home->bus(), ignored);
@@ -71,9 +87,7 @@ int serve_one_of(std::span<const Serves> all) {
         if (over.within(std::chrono::milliseconds{20})) return 0;
         alone = lock::acquire(file, lock::kind::exclusive, false);
     }
-    const auto served = alone ? one->serve(*home, over) : std::unexpected(std::format("another one has {}", file.string()));
-    if (!served) std::println(std::cerr, "{}", served.error());    // the last of what it writes is why: luban-init says so
-    return served ? 0 : 1;
+    return said(alone ? one->serve(*home, over) : std::unexpected(std::format("another one has {}", file.string())));
 }
 
 }  // namespace luban

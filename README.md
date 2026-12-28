@@ -16,16 +16,16 @@ luban run --branch -- make test    # on a branch of the project, which stays as 
 luban diff 3 && luban take 3       # what run 3 changed, and into the project with it
 luban run omp                      # an agent, with nothing but what it needs
 luban admin                        # the agent that looks after the system, with the program you choose for it
+luban matter                       # what the agents agreed on with others, here and elsewhere, each word of it signed
 ```
 
-| Directory | What it holds |
-|---|---|
-| `apps/` | the programs: `luban`, `luban-init`, `luban-service`, `luban-agent` |
-| `modules/` | what they share, a module for each thing |
+`apps/` has the programs, `luban`, `luban-init`, `luban-service` and `luban-agent`; `modules/` what they share.
 
 It joins [subos](https://github.com/luban-os/subos) (environments), [xfs](https://github.com/luban-os/xfs) (versions of
 a directory), [mvm](https://github.com/luban-os/mvm) with [ohal](https://github.com/luban-os/ohal) (machines and devices),
-[osal](https://github.com/luban-os/osal) (windows) and [agentsys](https://github.com/luban-os/agentsys) (agents).
+[osal](https://github.com/luban-os/osal) (windows), [agentsys](https://github.com/luban-os/agentsys) (agents), and
+[oself](https://github.com/luban-os/oself), [oanet](https://github.com/luban-os/oanet), [oferry](https://github.com/luban-os/oferry)
+(who speaks, what was agreed on, how it gets there).
 
 ## What it is not
 

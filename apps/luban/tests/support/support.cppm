@@ -18,8 +18,12 @@ import mcpplibs.os.net;
 import mcpplibs.os.terminal;
 import mcpplibs.tinyhttps;
 import luban.subos.core;
+import luban.xbus.handover;
+import openkal.conn;
+import openkal.datagram;
 import openkal.fs;
 import openkal.process;
+import openkal.stream;
 import openkal.terminal;
 import openkal.types;
 
@@ -337,10 +341,13 @@ std::string differs(const std::map<std::string, std::string>& a, const std::map<
 }
 
 // The first line a proxy answers a wish for a tunnel to `host` with; and what came back of `text` where it is one.
-// By no proxy: to the host itself, as any program connects.
+// By no proxy: to the host itself, as any program connects; at the port it is said with, or 443.
 std::string sent_to(const std::string& host, const std::string& text) {
     mcpplibs::tinyhttps::Socket way;
-    if (!way.connect(host.c_str(), 443, 20'000)) return "not reached";
+    std::uint16_t port = 443;
+    const auto    colon = host.find(':');
+    if (colon != host.npos) std::from_chars(host.data() + colon + 1, host.data() + host.size(), port);
+    if (!way.connect(host.substr(0, colon).c_str(), port, 20'000)) return "not reached";
     for (std::size_t at = 0; at < text.size();) {
         const int n = way.write(text.data() + at, static_cast<int>(text.size() - at));
         if (n <= 0) return "nothing went";
@@ -486,7 +493,7 @@ const child kTalks{"talks", [](std::vector<std::string>) {
 // `fails` in the file beside ends it at once.
 const child kResident{"resident", [](std::vector<std::string> a) {
     const fs::path said {a.at(0)};
-    std::ofstream{said, std::ios::app} << "began\n";
+    std::ofstream{said, std::ios::app} << (a.size() > 1 ? a.at(1) : "began") << "\n";
     if (fs::exists(said.string() + ".fails")) return 3;
     for (std::string line; std::getline(std::cin, line);) {
         while (line.ends_with('\r')) line.pop_back();
@@ -494,6 +501,58 @@ const child kResident{"resident", [](std::vector<std::string> a) {
         if (line.contains("end yourself")) return 0;
     }
     return 8;
+}};
+
+// Counts in a file, one line `<number> <term>` after another, and goes on where the one before it was: it saves its number
+// itself (openbus 13). By files beside: `fails`, it cannot go on from what is there; `busy`, it does not save now; `dies`, it is
+// gone once it has.
+const child kOnward{"onward", [](std::vector<std::string> a) {
+    namespace xbus = luban::xbus;
+    const fs::path log {a.at(0)};
+    const auto way  = os::env::get("LUBAN_OUTSIDE");
+    auto       node = way ? xbus::Node::connect({.name = "onward", .router = luban::name_in(*way), .patient = true}) : std::unexpected(std::string{});
+    if (!node) return 9;
+    std::mutex lock;
+    int  number = 0;
+    std::uint64_t term = 1;
+    bool acts = true;
+    if (const auto from = xbus::handed_over()) {
+        if (fs::exists(log.string() + ".fails")) return 4;
+        acts   = false;
+        number = std::stoi(read(*from / "number"));
+    }
+    const auto offered = xbus::offer_handover(**node, {.writes = "onward-1", .reads = {"onward-1"},
+        .save = [&](const fs::path& into, xbus::Moment) -> std::expected<void, std::string> {
+            const std::scoped_lock held{lock};
+            if (fs::exists(log.string() + ".busy")) return std::unexpected("it is in the middle of something");
+            acts = false;
+            std::ofstream{into / "number"} << number;
+            if (fs::exists(log.string() + ".dies")) std::thread([] { std::this_thread::sleep_for(20ms); std::_Exit(5); }).detach();
+            return {};
+        },
+        .resume = [&] { const std::scoped_lock held{lock}; acts = true; },
+        .begin  = [&](std::uint64_t is) { const std::scoped_lock held{lock}; acts = true, term = is; }});
+    if (!offered) return 8;
+    for (int i = 0; i < 24000 && !os::interrupt::requested(); ++i) {
+        {
+            const std::scoped_lock held{lock};
+            if (acts) std::ofstream{log, std::ios::app} << std::format("{} {}\n", ++number, term);
+            if (acts && fs::exists(log.string() + std::string{kEnough})) return 0;
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    return 3;
+}};
+
+// Writes down each time how it was started, and how it was told to end; and works until then.
+const child kSession{"session", [](std::vector<std::string> a) {
+    std::ofstream{a.at(0), std::ios::app} << (a.size() > 1 ? a.at(1) : "anew") << '\n';
+    while (!os::interrupt::requested()) {
+        if (fs::exists(a.at(0) + std::string{kEnough})) return 0;
+        std::this_thread::sleep_for(5ms);
+    }
+    std::ofstream{a.at(0), std::ios::app} << "ends\n";
+    return 0;
 }};
 
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
@@ -551,6 +610,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (const auto& n : names) std::println("{}", n);
         } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
+        else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
         else if (what == "holds") {
@@ -567,6 +627,40 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             if (done) std::ofstream{word(1)} << at->port();
             if (auto one = done ? at->accept() : std::unexpected(os::error{})) static_cast<void>(one->write("served"));
             else done = false;
+        } else if (what == "echoes") {
+            // Takes so many connections at port 4430 of every address it has, once the file says so, and tells who each is from.
+            kal_endpoint all {};
+            all.addr_len = 4, all.port = 4430;
+            const auto at = kal::conn::listen(kal::conn::stream, kal::conn::at(all));
+            done = at.e == kal_ok;
+            if (done) std::ofstream{word(1)} << "there";
+            for (int i = done ? std::stoi(word(2)) : 0; i > 0; --i) {
+                const auto one = kal::conn::accept(at.l);
+                if (one.e != kal_ok) break;
+                const auto from = kal::conn::peer(one.c).ep;
+                std::println("{}.{}.{}.{}", from.addr[0], from.addr[1], from.addr[2], from.addr[3]);
+                std::fflush(nullptr);
+                std::array<char, 4096> piece;
+                for (kal_intptr n = 0; (n = kal_stream_read(kal::conn::stream_of(one.c), piece.data(), piece.size())) > 0;)
+                    if (kal_stream_write(kal::conn::stream_of(one.c), piece.data(), static_cast<std::size_t>(n)) != n) break;
+                kal::conn::close(one.c);
+            }
+        } else if (what == "hears" || what == "tells") {
+            // A datagram at port 7412: one that comes, from anybody; or one to the address that is said.
+            kal_endpoint at {};
+            at.addr_len = 4, at.port = 7412;
+            const auto mine = what == "hears" ? kal::datagram::open(at) : kal::datagram::open();
+            done = mine.e == kal_ok;
+            if (what == "tells") {
+                const char* from = step.at(1).data();
+                for (auto& n : std::span{at.addr}.first<4>()) from = std::from_chars(from, step[1].data() + step[1].size(), n).ptr + 1;
+                std::println("{}", done && kal::datagram::send_to(mine.d, step.at(2).data(), step[2].size(), at) == static_cast<kal_intptr>(step[2].size()) ? "told" : "not told");
+            } else if (done) {
+                std::ofstream{word(1)} << "there";
+                std::array<char, 64> bytes;
+                const auto came = kal::datagram::recv_from(mine.d, bytes.data(), bytes.size());
+                std::println("{} from {}.{}.{}.{}", std::string_view{bytes.data(), static_cast<std::size_t>(std::max<kal_intptr>(came.n, 0))}, came.from.addr[0], came.from.addr[1], came.from.addr[2], came.from.addr[3]);
+            }
         } else if (what == "asks") {
             std::uint16_t port = 0;
             const auto text = word(1);
@@ -706,8 +800,8 @@ public:
         std::map<RunId, Record> out;
         for (const auto& one : listed(all)) {
             const auto r = luban::read_record(one);
-            expect(fatal(r.has_value())) << one.dump();
-            out.emplace(r->id, *r);
+            expect(fatal(r.has_value())) << one.dump() << (r ? "" : r.error());
+            if (r) out.emplace(r->id, *r);
         }
         return out;
     }

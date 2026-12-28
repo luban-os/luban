@@ -13,12 +13,12 @@ export namespace luban {
 
 // Who asks: the run's actor, or the person whose home this is.
 openas::Actor asker(const Board& board, From from);
+// And with what it asks: what the run, and each of those above it, was passed on by whoever started it -- another that is called
+// the same has nothing of that -- and whether it read what came from outside.
+Whoever       whoever(const Board& board, From from);
 // Whether a run is the asker's own: itself, one beneath it, or one it asked for beside itself; for a person, all that
 // act for them.
 bool is_own(const Board& board, RunId id, From from);
-// What the run that asks, and each of those above it, was passed on by whoever started it: another that is called the same
-// has nothing of that.
-std::vector<Given> passed(const Board& board, From from);
 
 // The run a question is about, and whether it is the asker's own.
 struct Meant {
@@ -46,6 +46,7 @@ std::string line_of(const Record& record);
 
 module :private;
 
+import luban.service.runs.links;
 import luban.provision.explained;
 import luban.run.shown;
 import luban.environment.contents;
@@ -71,7 +72,7 @@ Problems within_its_parents(const Board& board, const Record& parent, Choice& ch
             wrong.push_back({"limits.memory", std::format("is no less than what is left of run {}'s: {} bytes", parent.id, left), "state less, or wait for another of its runs to end"});
     }
     if (const auto all = parent.environment.limits.time) {
-        const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.started ? now() - parent.started : 0});
+        const auto spent = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::milliseconds{parent.carried(now())});
         const auto left  = *all - std::min(*all, spent);
         const bool said  = !choice.derived_time && limits.time && (choice.from.time || defined);
         if (!said) limits.time = left, choice.derived_time = true;
@@ -130,9 +131,11 @@ std::string all_of(const Choice& choice, bool beside) {
     auto out = std::format("start {}{}{}", word_of(r.path.empty() ? r.arguments.front() : r.path), r.arguments.size() > 1 ? " " : "", words_of(std::span{r.arguments}.subspan(std::min(r.arguments.size(), 1uz))));
     if (!r.path.empty() && called(r.arguments.front()) != called(r.path)) out += std::format(", called {}", word_of(r.arguments.front()));
     for (const auto& one : r.through) out += std::format(", through {}", words_of(one.command));
+    if (r.again.size() > r.arguments.size()) out += std::format(", and with {} where it is woken", words_of(std::span{r.again}.subspan(r.arguments.size())));
     out += std::format(", in {}", word_of(r.work));
     if (choice.agent) out += std::format(", as agent {}", *choice.agent);
     if (beside) out += ", beside what asks for it and not within that";
+    if (r.linked) out += std::format(", on a network with the machines on the link {}", r.linked->link);
     const auto name = word_of(r.environment.name);
     out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
                                                                : std::format(", in `{}`, held to what that gives it", name);
@@ -184,15 +187,16 @@ bool is_own(const Board& board, RunId id, From from) {
     return false;
 }
 
-std::vector<Given> passed(const Board& board, From from) {
-    std::vector<Given> out;
+Whoever whoever(const Board& board, From from) {
+    Whoever out {.who = asker(board, from)};
     const std::scoped_lock held{board.lock};
+    if (const auto* r = from ? board.table.find(*from) : nullptr) out.outside = r->outside;
     for (const auto* r = from ? board.table.find(*from) : nullptr; r;) {
         const auto who = r->active() ? openas::parse(r->actor) : std::nullopt;
         for (const auto& text : r->may)
             if (auto grant = who ? openas::parse_grant("agent:it=" + text) : std::nullopt) {
                 grant->actor = *who;
-                out.push_back({std::move(*grant), Given::By::passed, 0});
+                out.passed.push_back({std::move(*grant), Given::By::passed, 0});
             }
         const auto above = r->parent ? r->parent : r->beside;
         r = above ? board.table.find(*above) : nullptr;
@@ -246,8 +250,7 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
 }
 
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban) {
-    const auto who    = asker(board, from);
-    const auto passes = passed(board, from);
+    const auto by     = whoever(board, from);
     const bool beside = !from || request.beside;
     for (const auto& text : request.may)
         if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
@@ -269,15 +272,15 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     if (!choice) return std::unexpected(std::move(choice.error()));
 
     // Nobody begins as an agent they do not know of: what is kept under its name would be theirs.
-    if (from && choice->agent && !authority.sees(std::format("{}/{}", at::agents, *choice->agent), who, passes))
+    if (from && choice->agent && !authority.sees(std::format("{}/{}", at::agents, *choice->agent), by))
         return refused(std::format("agent {}", *choice->agent), std::string{kNotThere});
 
     // One beside has what the owner could give it, so it is a thing of its own to ask. What is let is this one and no
     // other: its print is in the place.
-    const bool outside = from && request.beside;
-    const Act  act {.verb = verb(outside ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !outside, .known = true};
+    const bool beside_it = from && request.beside;
+    const Act  act {.verb = verb(beside_it ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !beside_it, .known = true};
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, who, passes, all_of(*choice, outside), from, would); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;
@@ -285,8 +288,9 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
         // One that has a name does one thing at a time.
         for (const auto& r : board.table.all() | std::views::values) {
             const auto one = openas::parse(r.actor);
-            if (r.active() && one && one->kind == openas::Kind::agent && one->name == *choice->agent)
-                return refused(std::format("agent {}", *choice->agent), std::format("is at work already, in run {}", r.id));
+            if (!r.active() || !one || one->kind != openas::Kind::agent || one->name != *choice->agent) continue;
+            const auto called = std::format("agent {}", *choice->agent);
+            return r.state == State::asleep ? refused(called, std::format("sleeps, in run {}", r.id), std::format("luban wake {}", r.id)) : refused(called, std::format("is at work already, in run {}", r.id));
         }
     }
     if (!beside)
@@ -298,6 +302,9 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     choice->record.asked  = now();
     choice->record.once   = request.once;
     choice->record.beside = request.beside ? from : std::nullopt;
+    // What it is started with may be what was read.
+    choice->record.outside = choice->record.outside || (asks && asks->outside);
+    if (auto put = put_on_its_link(board, choice->record); !put) return std::unexpected(std::move(put.error()));
     if (const auto added = board.table.add(std::move(choice->record)); !added) return refused("the table of runs", added.error());
     board.held[number].begun = std::make_shared<std::atomic<bool>>(true);
     const auto record = *board.table.find(number);

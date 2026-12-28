@@ -30,6 +30,12 @@ program = ["omp"]
 in      = "confined"
 when    = "asked"                 # `always`: it is there whenever luban is
 tick    = "30m"                   # it looks around after so long without an event; `never`
+wake    = ["message", "run failed", "every 6h"]    # what brings it back, or starts it
+limit   = "40/day"                # how often that may be
+idle    = "10m"                   # it sleeps after so long with nothing in hand
+standby = "study"                 # another node of yours that can go on with it (13)
+lease   = "10m"                   # it goes on there by itself, after so long without a word between the two
+trusts  = 5                       # how often in thirty days it may come to agree with somebody unasked, at most
 hide_secrets_in = [".env"]        # files whose secrets it is given as marks
 ```
 
@@ -52,8 +58,19 @@ luban agent import ./dev                           # there; one that went on els
 A fork is given nothing dev was let, and nothing it keeps to itself (`luban remember --private`). A copy that did not
 go on from the one that is here is refused; `--as <name>` is for one whose name is taken by another. What is brought does
 not act by itself: of its definition come what it is for, its program and its `tick`, and where it runs and whether it is
-always there are said here. The self of an admin becomes the admin of this system only with `--as admin`, and with the
+always there are said here. How one goes on where a computer was lost is said [there](13-others.md#an-agent-whose-computer-is-lost). The self of an admin becomes the admin of this system only with `--as admin`, and with the
 program that is chosen here.
+
+### It sleeps
+
+An agent with nothing in hand needs no program. With `idle` it sleeps: its run is `asleep`, and holds a few kilobytes on the disk. It is
+there again, as the same agent in the same run, when it is spoken to (`luban agent tell`) or when something happens that `wake`
+names: `message`, what an event is called (`run failed`), or `every 30m`. It is told what woke it. Each time costs something, so `limit`
+bounds how often a day; and somebody it has nothing to do with wakes nobody. It does not sleep with a run of its own at work or somebody
+at its terminal, nor where its program cannot go on ([what carries it](10-runs.md#what-carries-it)).
+
+Ten thousand that sleep take about one hundredth of a processor and tens of megabytes; one is back about 20 ms after it was spoken
+to, and then as long as its program takes to start.
 
 ### The admin
 
@@ -137,6 +154,10 @@ owner  = "person"                                     # or an agent: "agent:admi
 cap    = "external"                                   # the highest effect any program may have
 grants = ["agent:dev=external@connect#github.com",    # who, up to which effect, for what, and where
           "agent:dev=reversible@run.*#runs"]
+model  = "guarded"                                    # after it read what came from outside: open, guarded, strict
+
+[models]                                              # narrower ones, for some
+ops    = "strict"
 
 [admin]
 may    = "external"                                   # the highest effect it has, unasked, on what is not its own
@@ -153,6 +174,17 @@ With a `cap` or `grants` in it, what a run does to its own is judged as well.
 | `never` | the same. Not asked but refused, its own included; stopping is kept from nobody | nothing |
 
 `[admin]` does not hold for an owner: where `owner` is `agent:admin`, only `cap` bounds it.
+
+`model` says what a run may still do of itself once it has read [what came from outside](13-others.md#what-came-from-outside):
+
+| `model` | What others have of it, and what cannot be had back |
+|---|---|
+| `open` | as before; that it read such a thing is written down |
+| `guarded` | is asked for, but where a grant names that verb, or it is within what is allowed to whoever it is with |
+| `strict` | is asked for wherever it is done, its own hosts and runs included, whatever was granted beforehand; an answer to the very question lets it |
+
+To make or change an agent, to say something to somebody, to publish, and to share or remove a skill are among these. A marked run
+answers no question for the owner. An agent that is the owner has nobody to ask: there it is not done, and says so.
 
 ## Events
 

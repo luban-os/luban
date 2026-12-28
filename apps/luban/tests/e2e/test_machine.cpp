@@ -330,6 +330,40 @@ UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"mac
     static_cast<void>(works.wait());
 }};
 
+// A machine has a clock, as far from this computer's as its environment says.
+UTest Machine__ItsClockIsAsFarAsIsSaid{"Machine.ItsClockIsAsFarAsIsSaid", tag{"machine"}, clause{"RUN-CLOCK"}, clause{"RUN-ZONE"}, [] {
+    Anywhere me;
+    me.more.emplace_back("TZ", "CST-8");
+    const auto     now = [] { return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())); };
+    for (const auto& [clock, by] : {std::pair{"", 0}, {"clock = \"+40d\"\n", 40 * 86400}, {"clock = \"-90m\"\n", -90 * 60}}) {
+        write(me.home.environments() / "box.toml", std::format("{}{}", kMachine, clock));
+        const auto from = now();
+        const auto said = me.there(agent("does", {"date", ";", "variable", "TZ"}));
+        expect(fatal(eq(said.status, 0))) << said.out << said.err;
+        const auto there = std::strtoll(said.out.c_str(), nullptr, 10) - by;
+        expect(eq(lines(said.out).back(), "CST-8")) << "and the zone is the person's";
+        expect(there >= from - 2 && there <= now() + 2) << clock << there << " and " << from;
+        auto words = agent("does", {"date"});
+        words.insert_range(words.begin(), Words{"--explain", "--in", "box", "--"});
+        const auto shown = me.runs(words).out;
+        expect(eq(shown.contains("40 days ahead of"), by > 0) && eq(shown.contains("90 minutes behind"), by < 0)) << shown;
+    }
+}};
+
+// Its kernel counts from what the clock said when it started, and is told nothing where the computer slept meanwhile: it is set right
+// within seconds. A time set there by its root is as wrong as that.
+UTest Machine__ItsTimeIsKeptAtItsClocks{"Machine.ItsTimeIsKeptAtItsClocks", tag{"machine"}, clause{"RUN-CLOCK"}, [] {
+    const Inside me;
+    me.defines("apart", std::format("{}user = \"root\"\nclock = \"+40d\"\n", kMachine));
+    const auto now  = [] { return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())); };
+    const auto said = me({"run", "--in", "apart", "--", "sh", "-c", "date -s @1000000 > /dev/null; date +%s; for i in $(seq 40); do sleep 0.5; [ $(date +%s) -lt 2000000 ] || break; done; date +%s"});
+    const auto told = lines(said.out);
+    expect(fatal(eq(told.size(), 2uz))) << said.out << said.err;
+    expect(std::strtoll(told[0].c_str(), nullptr, 10) < 1000010) << "it was set: " << said.err;
+    const auto then = std::strtoll(told[1].c_str(), nullptr, 10) - 40 * 86400;
+    expect(then >= now() - 10 && then <= now() + 2) << then << " and " << now();
+}};
+
 // A machine that is ended from outside, with no word to the programs in it, is over at once: nobody waits for what they
 // would have said.
 UTest Machine__OneThatIsEndedOutrightIsOver{"Machine.OneThatIsEndedOutrightIsOver", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
@@ -426,6 +460,56 @@ UTest Machine__ReachesEveryHostWhereItMay{"Machine.ReachesEveryHostWhereItMay", 
     what.insert_range(what.begin(), Words{"--in", "open", "--explain", "--"});
     const auto told = me.runs(std::move(what));
     expect(told.out.contains("every host, and nothing that listens on this computer")) << told.out << told.err;
+}};
+
+// Machines that are on a network with one another: by name and by address on their link, from behind a router as that, and not into it;
+// one that is moved is where it was moved to.
+UTest Machine__ThoseOnALinkFindEachOther{"Machine.ThoseOnALinkFindEachOther", tag{"machine"}, clause{"RUN-LINK"}, [] {
+    const Anywhere me;
+    write(me.home.links(), "[home]\nbehind = \"city\"\n");
+    write(me.home.environments() / "box.toml", std::format("{}[keeps]\nchanges = \"keep\"\n", kMachine));    // they wait for one another by files
+    const auto on = [&](std::string link, Words steps) {
+        auto words = agent("does", steps);
+        words.insert_range(words.begin(), Words{"--in", "box", "--link", std::move(link), "--"});
+        return me.runs(std::move(words));
+    };
+    // One in the city takes four connections, and one at home a datagram.
+    Said server, hears;
+    std::jthread serving {[&] { server = on("city:server", {"echoes", "there", "4"}); }}, hearing {[&] { hears = on("home:desk", {"hears", "hears", "said"}); }};
+    expect(fatal(eventually([&] { return fs::exists(me.project / "there") && fs::exists(me.project / "hears"); }, 60s))) << me.how_it_stands();
+    const auto links = Json::parse(me({"link", "--json"}).out);
+    const auto of = [&](std::string_view link) { return *std::ranges::find_if(links, [&](const Json& one) { return one["link"] == link; }); };
+    const auto address = of("city")["machines"][0]["address"].get<std::string>(), desk = of("home")["machines"][0]["address"].get<std::string>();
+    expect(eq(of("home").value("behind", std::string{}), "city") && eq(of("city")["machines"][0]["as"].get<std::string>(), "server"));
+    // Beside it, by its name and its address; and from home, which a router is before.
+    const auto beside = on("city", {"sends", "server:4430", "hello", ";", "sends", address + ":4430", "again", ";", "sends", "desk:4430", "x", ";", "sends", desk + ":4430", "x"});
+    expect(eq(lines(beside.out), (Words{"hello", "again", "not reached", "not reached"}))) << beside.err;
+    const auto home = on("home", {"sends", "server:4430", "from home", ";", "tells", desk, "psst"});
+    expect(eq(lines(home.out), (Words{"from home", "told"}))) << home.err;
+    hearing.join();
+    expect(eq(hears.out, std::format("psst from {}\n", of("home")["range"].get<std::string>() + ".3"))) << hears.err;
+    // On no link nobody is found; and neither where its cable is out, until it is on one again.
+    auto alone = agent("does", {"sends", "server:4430", "x"});
+    alone.insert_range(alone.begin(), Words{"--in", "box", "--"});
+    expect(eq(me.runs(alone).out, "not reached\n"));
+    Said carried;
+    std::jthread away {[&] { carried = on("none-yet", {"say", "up", ";", "await", "out", ";", "sends", "server:4430", "x", ";", "say", "was", ";", "await", "in", ";", "sends", "server:4430", "at last"}); }};
+    expect(fatal(eventually([&] { return fs::exists(me.project / "up"); }, 60s)));
+    const auto run = std::to_string(me.last());
+    expect(eq(me({"link", "move", run, "none"}).status, 0));
+    write(me.project / "out", "");
+    expect(eventually([&] { return fs::exists(me.project / "was"); }, 60s));
+    expect(eq(me({"link", "move", run, "city"}).status, 0));
+    write(me.project / "in", "");
+    away.join(), serving.join();
+    expect(eq(lines(carried.out), (Words{"not reached", "at last"}))) << carried.err;
+    // Whoever is beside it is seen as they are, and whoever comes through a router as that.
+    const auto range = of("city")["range"].get<std::string>();
+    expect(eq(lines(server.out).size(), 4uz) && eq(lines(server.out)[2], range + ".200")) << server.out << server.err;
+    // Its name is one machine's there, and a link is of machines.
+    auto twice = agent("exit", {"0"});
+    twice.insert_range(twice.begin(), Words{"--in", "direct", "--link", "home", "--"});
+    expect(me.runs(twice).err.contains("a link is a network of machines"));
 }};
 
 // Where the system is a Linux it is started as any program is; elsewhere its run has a machine, and it is the same program.

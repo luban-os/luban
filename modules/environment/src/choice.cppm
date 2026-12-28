@@ -33,6 +33,7 @@ struct Request {
     std::string              otherwise;    // what holds where that says nothing: no person's word
     bool                     beside { false };     // not beneath the run it is asked for in, but as its owner would start it
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
+    std::vector<std::string> again {};     // the arguments it goes on with where it was, where whoever asks knows them
     bool operator==(const Request&) const = default;
 };
 std::vector<std::string>            finds_in(const std::vector<std::string>& variables);
@@ -75,6 +76,7 @@ module :private;
 
 import luban.environment.catalog;
 import luban.environment.devices;
+import luban.environment.links;
 import luban.home.devices;
 import luban.home.programs;
 import luban.environment.project;
@@ -111,6 +113,7 @@ Json to_json(const Asked& a) {
     if (a.agent) out["agent"] = *a.agent;
     if (a.as) out["as"] = *a.as;
     if (a.detached) out["detached"] = *a.detached;
+    if (a.link) out["link"] = *a.link;
     if (a.temp) out["temp"] = *a.temp;
     if (a.memory) out["memory"] = *a.memory;
     if (a.time) out["time"] = a.time->count();
@@ -130,6 +133,7 @@ Asked read_line(const Json& json) {
     take(json, "agent", a.agent);
     take(json, "as", a.as);
     take(json, "detached", a.detached);
+    take(json, "link", a.link);
     take(json, "temp", a.temp);
     take(json, "memory", a.memory);
     std::optional<std::int64_t> seconds;
@@ -147,7 +151,7 @@ std::optional<Text> read_text(const Json& json, const char* name) {
 // What of a request is longer than is looked through.
 std::optional<std::string> too_much(const Request& r) {
     std::vector<std::pair<std::string_view, std::size_t>> lists {
-        {"arguments", r.arguments.size()}, {"finds", r.finds.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
+        {"arguments", r.arguments.size()}, {"finds", r.finds.size()}, {"through", r.through.size()}, {"may", r.may.size()}, {"again", r.again.size()}, {"hide_secrets_in", r.line.hide_secrets_in.size()}};
     for (const auto& one : r.through) lists.emplace_back("through.command", one.command.size());
     for (const auto& [name, entries] : lists)
         if (entries > kMostListed) return std::format("`{}` lists {} entries: at most {} are taken", name, entries, kMostListed);
@@ -249,7 +253,10 @@ public:
             if (owner->disk) wrong_.push_back({"in", std::format("is run {}, whose machine has its own files: what is started there is started beside its program", owner->id), "without --detach, --branch, --agent and --as"});
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
+            if (from.link) wrong_.push_back({"link", std::format("is said by {}, and the run is in the environment of run {}", from.link->by, owner->id), "--in an environment of its own"});
             out_.record.root   = owner->root;
+            out_.record.ahead  = owner->ahead;
+            out_.record.outside = owner->outside;
             out_.record.tools  = owner->tools;
             out_.record.copies = owner->copies;
             if (const auto name = system_in(owner->environment); !name.empty() && !typed().contains('/')) {
@@ -309,6 +316,9 @@ public:
         r.files     = from.files.value;
         r.hide_secrets_in = secrets_hidden();
         r.detached  = from.detached.value;
+        // It is the same program with more words, whoever says how it goes on.
+        r.again     = std::ranges::starts_with(request_.again, r.arguments) ? request_.again : std::vector<std::string>{};
+        if (r.again.empty() && !from.again.empty()) r.again = r.arguments, r.again.append_range(from.again);
         return std::move(out_);
     }
 
@@ -407,6 +417,7 @@ private:
         auto& from = out_.from;
         auto& e    = out_.record.environment = definition.environment;
         if (from.temp.value) e.changes = subos::Changes::discard;
+        on_a_link(definition);
         if (definition.disk) return on_its_disk(definition);
         const auto installed = Installed::of(home_.person_home);
         const auto system    = laid_over(definition, installed);
@@ -503,6 +514,27 @@ private:
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
+        out_.record.ahead = definition.ahead.count();
+        out_.record.outside = definition.outside;
+    }
+
+    // On a network with other machines: its address there is given with its number. By its environment's name it is found, where
+    // nobody says another.
+    void on_a_link(const Definition& definition) {
+        const auto& said = out_.from.link;
+        if (!said && definition.link.empty()) return;
+        const auto  by   = said ? said->by : out_.defined;
+        const auto  word = said ? said->value : definition.link;
+        const auto  mark = word.find(':');
+        On_a_link   is {.link = word.substr(0, mark), .as = mark == word.npos ? out_.record.environment.name : word.substr(mark + 1), .address = {}};
+        if (mark == word.npos)
+            for (auto& c : is.as) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : is_name_on_a_link(std::string{'x', c}) ? c : '-';
+        const auto refuse = [&](std::string what, std::string help) { wrong_.push_back({"link", std::format("is said by {}, and {}", by, what), std::move(help)}); };
+        if (out_.record.environment.kernel == subos::Kernel::outer) return refuse(std::format("`{}` has the kernel outside: a link is a network of machines", definition.environment.name), "kernel = \"linux\" in its environment");
+        if (held_within()) return refuse(std::format("run {} is held to what it is given, which others on a network are not", before_.parent->id), "--beside");
+        for (const auto& [name, good] : {std::pair{is.link, is_name_on_a_link(is.link)}, {is.as, is_name_of_a_machine(is.as)}})
+            if (!good) return refuse(std::format("`{}` is no name there", name), "small letters, digits, `-` and `_`, as in home:build");
+        out_.record.linked = std::move(is);
     }
 
     // A machine whose disk has all its files: the program is one of those, by the name it has there, and nothing of this system's
@@ -535,6 +567,8 @@ private:
         programs_.clear();
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
+        out_.record.ahead = definition.ahead.count();
+        out_.record.outside = definition.outside;
         out_.record.disk  = true;
     }
 
@@ -781,6 +815,7 @@ Json to_json(const Request& r) {
     if (!r.otherwise.empty()) out["otherwise"] = r.otherwise;
     if (r.beside) out["beside"] = true;
     if (!r.may.empty()) out["may"] = r.may;
+    if (!r.again.empty()) out["again"] = r.again;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
     if (r.environment) out["environment"] = {{"name", r.environment->name}, {"text", r.environment->text}};
     return out;
@@ -792,7 +827,7 @@ std::expected<Request, std::string> read_request(const Json& json) {
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .finds = json.value("finds", std::vector<std::string>{}), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
-                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{})};
+                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{})};
         if (auto more = too_much(out)) return std::unexpected(std::move(*more));
         return out;
     } catch (const Json::exception& e) {

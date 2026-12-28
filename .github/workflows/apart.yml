@@ -1,0 +1,101 @@
+name: apart
+
+# Computers that are really apart (tests/nets/apart.py): a Linux, a Windows and a Mac of GitHub's, to none of which anybody can
+# connect, and one more that is had by a tunnel, which joins them, and has another address halfway through. Each asks the next for
+# something and has a file of it. What they need of one another first goes by the artifacts of this run, and they are new each time.
+# Nothing waits for this one: a tunnel of somebody else's, or a Mac that is long in coming, says nothing of luban.
+
+on:
+  schedule:
+    - cron: '23 2 * * 1-6'
+    - cron: '23 2 * * 0'      # for hours
+  workflow_dispatch:
+    inputs:
+      minutes: { description: For how long they are at work, default: '10' }
+  pull_request:
+    paths: [tests/nets/apart.py, .github/workflows/apart.yml]
+
+permissions: { contents: read, actions: read }
+concurrency: { group: 'apart-${{ github.ref }}', cancel-in-progress: true }
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+  XLINGS_NON_INTERACTIVE: '1'
+  MINUTES: ${{ inputs.minutes || (github.event.schedule == '23 2 * * 0' && '280') || '10' }}
+defaults:
+  run: { shell: bash }
+
+jobs:
+  # Of this commit, which `ci` makes meanwhile; or the last of main that is whole.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    outputs: { run: '${{ steps.found.outputs.run }}' }
+    steps:
+      - id: found
+        env: { SHA: '${{ github.event.pull_request.head.sha }}' }
+        run: |
+          api() { gh api "repos/$GITHUB_REPOSITORY/actions/$1" --jq "$2"; }
+          for attempt in $(seq 180); do
+            if [ -n "$SHA" ]; then run=$(api "workflows/ci.yml/runs?head_sha=$SHA&per_page=1" '.workflow_runs[0].id // empty')
+            else run=$(api 'workflows/ci.yml/runs?branch=main&status=success&per_page=1' '.workflow_runs[0].id // empty'); fi
+            if [ -n "$run" ] && [ "$(api "runs/$run/artifacts?per_page=100" '[.artifacts[]|select(.name|startswith("luban-package-"))|select(.expired|not)|.name]|map(select(.=="luban-package-linux-x86_64" or .=="luban-package-windows-x86_64" or .=="luban-package-macos-aarch64"))|length')" = 3 ]; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            [ -n "$SHA" ] || { echo "::notice::the last packages of main are gone, and nothing is new since"; exit 0; }
+            sleep 60
+          done
+          echo "::error::no packages of $SHA"; exit 1
+        shell: bash
+
+  hub:
+    needs: package
+    if: needs.package.outputs.run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: luban-package-linux-x86_64, path: package, run-id: '${{ needs.package.outputs.run }}', github-token: '${{ github.token }}' }
+      - name: The package
+        run: |
+          mkdir luban && tar -xzf package/luban-*.tar.gz -C luban --strip-components=1
+          echo "LUBAN=$PWD/luban/bin/luban" >> "$GITHUB_ENV"
+      - run: python3 -I tests/nets/apart.py hub
+      - uses: actions/upload-artifact@v4
+        with: { name: hub, path: apart/hub, retention-days: 1 }
+      - run: python3 -I tests/nets/apart.py comes
+      - uses: actions/upload-artifact@v4
+        with: { name: all, path: apart/all, retention-days: 1 }
+      - run: python3 -I tests/nets/apart.py stays
+
+  one:
+    name: ${{ matrix.name }}
+    needs: package
+    if: needs.package.outputs.run
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux,   os: ubuntu-24.04, package: linux-x86_64 }
+          - { name: windows, os: windows-2025, package: windows-x86_64 }
+          - { name: macos,   os: macos-15,     package: macos-aarch64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: 'luban-package-${{ matrix.package }}', path: package, run-id: '${{ needs.package.outputs.run }}', github-token: '${{ github.token }}' }
+      - name: The package
+        run: |
+          mkdir luban
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -I -m zipfile -e package/luban-*.zip luban; echo "LUBAN=$(cygpath -m "$PWD"/luban/luban-*/bin/luban.exe)" >> "$GITHUB_ENV"; echo "PYTHON=python" >> "$GITHUB_ENV"
+          else
+            tar -xzf package/luban-*.tar.gz -C luban --strip-components=1; echo "LUBAN=$PWD/luban/bin/luban" >> "$GITHUB_ENV"; echo "PYTHON=python3" >> "$GITHUB_ENV"
+          fi
+      - run: $PYTHON -I tests/nets/apart.py begins ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'is-${{ matrix.name }}', path: 'apart/is-${{ matrix.name }}', retention-days: 1 }
+      - run: $PYTHON -I tests/nets/apart.py works ${{ matrix.name }} "$MINUTES"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'done-${{ matrix.name }}', path: 'apart/done-${{ matrix.name }}', retention-days: 1 }

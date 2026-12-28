@@ -36,8 +36,12 @@ struct Definition {
     std::string        base { kBaseHost };
     std::string        like;                  // the preset it begins with
     bool               root { false };        // its programs are root, on the kernel of their own
+    std::chrono::seconds ahead {};            // of this computer's time, its machine's clock is; below 0: behind
     // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
     bool               disk { false };
+    std::string        link;                  // the network with other machines it is on (luban.environment.links); empty: none
+    // What its programs read is of others from the beginning: whoever may have written it may lead them (luban.authority.may).
+    bool               outside { false };
 
     // The system it is laid over, where it is one.
     std::optional<std::string> system() const { return base == kBaseHost || base == kBaseNone ? std::nullopt : std::optional{base}; }
@@ -55,6 +59,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
 
 module :private;
 
+import luban.environment.links;
 import luban.home.devices;
 import luban.subos.core.path;
 import luban.subos.core.preset;
@@ -120,6 +125,8 @@ Wants read_wants(Written& table) {
     return out;
 }
 
+constexpr std::chrono::seconds kFarthest = std::chrono::days{14'600};    // as mvm has it: within it every clock a machine has can say the date
+
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name) {
     using namespace subos;
     if (toml.size() > kLongestText) return std::unexpected(Problems{{"size", std::format("is {} bytes: a definition of at most {} is read", toml.size(), kLongestText), {}}});
@@ -140,8 +147,17 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         static constexpr std::string_view users[] = {"person", "root"};
         out.root = has.one_of("user", users) == 1u;
         if (out.root && e.kernel == Kernel::outer) has.say("user", "is `root`, which a run is on no kernel but its own", "kernel = \"linux\"");
+        if (const auto clock = has.word("clock")) {
+            const auto by = clock->starts_with('+') || clock->starts_with('-') ? read_time(std::string_view{*clock}.substr(1)) : std::nullopt;
+            if (!by || *by > kFarthest) has.say("clock", std::format("is `{}`, which does not say how far from this computer's it is", in_short(*clock, 64)), "+40d or -90m: at most forty years");
+            else if (e.kernel == Kernel::outer) has.say("clock", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
+            else out.ahead = clock->starts_with('-') ? -*by : *by;
+        }
         out.disk = has.yes("disk").value_or(false);
         if (out.disk && e.kernel == Kernel::outer) has.say("disk", "is of a machine, and this has the kernel outside", "kernel = \"linux\"");
+        out.link = has.word("link").value_or("");
+        if (!out.link.empty() && e.kernel == Kernel::outer) has.say("link", "is a network of machines, and this has the kernel outside", "kernel = \"linux\"");
+        if (!out.link.empty() && !is_name_on_a_link(out.link)) has.say("link", std::format("is `{}`, which is no name of a link", in_short(out.link, 64)), "small letters, digits, `-` and `_`");
         if (out.disk)
             for (const auto name : {"base", "files", "tools", "copies"})
                 if (has.has(name)) has.say(name, "is stated together with `disk`, on which the machine has all its own files", {});
@@ -158,6 +174,7 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         e.limits.memory_bytes = bounds.bytes("memory");
         if (const auto n = bounds.number("processors")) e.limits.processors = static_cast<std::uint32_t>(std::min<std::uint64_t>(*n, 1u << 20));
         e.limits.time = bounds.time("time");
+        out.outside   = bounds.yes("outside").value_or(false);
     }
     {
         auto keeps = file.table("keeps");
@@ -196,6 +213,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     say("has the devices", w.devices);
     if (d.root) say("is", {"root in its machine"});
     if (d.disk) say("is in", {"the Linux on its disk, with whoever else works there"});
+    if (!d.link.empty()) say("is on a network with", {std::format("the machines on the link {}", d.link)});
     return out;
 }
 

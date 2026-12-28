@@ -12,12 +12,13 @@ enum class State : std::uint8_t {
     preparing,    // its environment is put together; nothing has started
     running,      // it has a program
     paused,       // its programs are held still
+    asleep,       // it is what it was, and nothing carries it: it has no program until it is woken
     stopping,     // it was asked to end, and starts nothing new
     ended,        // it has no program left
     lost          // whether it has one cannot be told; never to be taken for ended
 };
 
-enum class Happened : std::uint8_t { started, paused, resumed, stop_asked, ended, not_told, found };
+enum class Happened : std::uint8_t { started, paused, resumed, slept, woken, stop_asked, ended, not_told, found };
 
 enum class How : std::uint8_t {
     returned,      // its program ended itself, with a status
@@ -88,6 +89,13 @@ struct Started {
 // The program at `path` by those it is started through, its own runner first.
 Started started_through(std::span<const Through> through, const std::string& path, const std::vector<std::string>& arguments);
 
+// Where a machine is among those it is on a network with (luban.environment.links): the link, which is empty while it is on none; and
+// the name and the address by which the others there find it.
+struct On_a_link {
+    std::string link, as, address;
+    bool operator==(const On_a_link&) const = default;
+};
+
 struct Record {
     RunId                    id { 0 };
     std::optional<RunId>     parent;       // the run whose program asked for this one
@@ -114,10 +122,13 @@ struct Record {
     std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
     bool                     root { false };    // its programs are root in the machine it has, where its files stay the person's
     bool                     disk { false };    // its machine has a disk for its files, by the environment's name (Home::disks)
+    std::int64_t             ahead { 0 };       // seconds, of this computer's time, its machine's clock is
+    std::optional<On_a_link> linked;       // its machine is on a network with others
     std::string              tools;        // where its environment's tools are started by their names; empty where it names none
     // Places its programs find at another path than their own, where the system shows a directory at no other name.
     std::map<std::string, std::string> elsewhere;
     bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
+    bool                     outside { false };  // it has what came from outside of this system, which may lead it: more is asked for (may.toml)
     Outcome                  outcome { Outcome::undecided };
     std::optional<Undo>      undo;                  // of what was taken into a person's directory
     bool                     going { false };       // they were decided about, and are still to go
@@ -131,7 +142,23 @@ struct Record {
     std::int64_t             asked { 0 }, started { 0 }, over { 0 };    // milliseconds since 1970; 0: not yet
     std::optional<Ending>    ending;
 
+    // What carries it, a supervisor with its program, goes when nothing is in hand, and another one comes: the run is the same.
+    std::uint64_t            term { 1 };          // how many there were, with the one there is: who is of an earlier one says nothing any more
+    std::uint64_t            next { 0 };          // the term of one that is started beside it, to go on in its place; 0: none
+    std::uint64_t            given { 0 };         // the last that was given to one: of what never came about too, whose supervisor may yet come
+    std::vector<std::string> again;               // the arguments its program goes on with where it was; none: it cannot, or saves what it holds itself
+    std::string              saved;               // what its program saved for the next one, a directory beneath `Home::door`; empty: nothing waits there
+    bool                     lies_down { false }; // it is about to sleep: its program ends, and the run does not
+    std::int64_t             before_this { 0 };   // milliseconds it was carried for before the present term, and when that one's program
+    std::int64_t             since { 0 };         // started; 0: it has not
+
     bool active() const { return state != State::ended; }
+    // The term of the one that comes next, which no other ever had.
+    std::uint64_t coming() const { return std::max(term, given) + 1; }
+    // Whether something carries it, or is about to.
+    bool carried() const { return active() && state != State::asleep; }
+    // For how long it had a program, in milliseconds: that counts for its limit of time.
+    std::int64_t carried(std::int64_t now) const { return before_this + (since && carried() ? std::max<std::int64_t>(0, now - since) : 0); }
     // Whether something is still to become of its branches; and whether that is somebody's to say.
     bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
     bool waits() const { return undecided() && !decided_already(); }
@@ -168,8 +195,9 @@ std::string      in_short(std::string_view text, std::size_t most);
 // Whether it is text (UTF-8), as all is that is asked for and written down.
 bool is_text(std::string_view text);
 
-// The name a person calls a program by: its file's, without what a system or an image adds at the end.
+// The name a person calls a program by: its file's, without what a system or an image adds at the end. And with its arguments.
 std::string called(std::string_view path);
+std::string command_line(const Record& record);
 
 // What a shell would say of a program that ended so.
 int status_of(const Ending& ending);
@@ -179,6 +207,9 @@ std::string_view name_of(How how);
 std::string_view name_of(Outcome outcome);
 
 Json                               to_json(const Record& record);
+// Of many, what a person reads of each in one line: a record all the same, whose `command` stands for the program and its
+// arguments, and which says itself whether it `waits` for a word. `command`: all of it, as whoever is told may have it.
+Json in_a_line(const Record& record, std::string_view command);
 std::expected<Record, std::string> read_record(const Json& json);
 
 Json                 to_json(std::span<const Through> through);
@@ -206,7 +237,7 @@ using namespace subos;
 template <class E>
 struct Word { E value; std::string_view word; };
 
-constexpr Word<State>     kStates[]    = {{State::preparing, "preparing"}, {State::running, "running"}, {State::paused, "paused"},
+constexpr Word<State>     kStates[]    = {{State::preparing, "preparing"}, {State::running, "running"}, {State::paused, "paused"}, {State::asleep, "asleep"},
                                           {State::stopping, "stopping"}, {State::ended, "ended"}, {State::lost, "lost"}};
 constexpr Word<How>       kHows[]      = {{How::returned, "returned"}, {How::terminated, "terminated"}, {How::memory, "memory"},
                                           {How::time, "time"}, {How::refused, "refused"}, {How::not_known, "not known"}};
@@ -357,18 +388,20 @@ std::optional<Outcome> Record::decided_already() const {
 bool Record::happen(Happened what) {
     const auto to = [&](State next) { state = next; return true; };
     // One that was lost is what it was, once its supervisor or its unit is found again.
-    if (state == State::lost && what != Happened::not_told && what != Happened::ended) state = before;
+    if (state == State::lost && what != Happened::not_told && what != Happened::ended && what != Happened::slept) state = before;
     switch (what) {
         case Happened::started:
             if (state == State::preparing) return to(State::running);
-            return state != State::ended;    // said again by a supervisor that found the manager again
-        case Happened::found: return state != State::ended;
+            return carried();    // said again by a supervisor that found the manager again
+        case Happened::found: return carried();
         case Happened::paused: return state == State::running && to(State::paused);
         case Happened::resumed: return state == State::paused && to(State::running);
+        case Happened::slept: return carried() && to(State::asleep);
+        case Happened::woken: return state == State::asleep && to(State::preparing);
         case Happened::stop_asked: return state != State::ended && to(State::stopping);
         case Happened::ended: return state != State::ended && to(State::ended);
         case Happened::not_told:
-            if (state == State::ended) return false;
+            if (!carried()) return false;
             if (state != State::lost) before = state;
             return to(State::lost);
     }
@@ -521,9 +554,20 @@ Json to_json(const Record& r) {
     if (!r.proxy.empty()) out["proxy"] = r.proxy;
     if (r.root) out["root"] = true;
     if (r.disk) out["disk"] = true;
+    if (r.ahead) out["ahead"] = r.ahead;
+    if (r.linked) out["linked"] = {{"link", r.linked->link}, {"as", r.linked->as}, {"address", r.linked->address}};
     if (!r.tools.empty()) out["tools"] = r.tools;
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
+    if (r.outside) out["outside"] = true;
+    if (r.term > 1) out["term"] = r.term;
+    if (r.next) out["next"] = r.next;
+    if (r.given) out["given"] = r.given;
+    if (!r.again.empty()) out["again"] = r.again;
+    if (!r.saved.empty()) out["saved"] = r.saved;
+    if (r.lies_down) out["lies_down"] = true;
+    if (r.before_this) out["before_this"] = r.before_this;
+    if (r.since) out["since"] = r.since;
     if (!r.branches.empty()) {
         Json branches = Json::array();
         for (const auto& b : r.branches) {
@@ -543,6 +587,23 @@ Json to_json(const Record& r) {
         if (!r.ending->why.empty()) ending["why"] = to_json(r.ending->why);
         out["ending"] = std::move(ending);
     }
+    return out;
+}
+
+std::string command_line(const Record& r) {
+    std::string out = called(r.arguments.empty() ? r.path : r.arguments.front());
+    for (const auto& a : r.arguments | std::views::drop(1)) out += " " + a;
+    return out;
+}
+
+Json in_a_line(const Record& r, std::string_view command) {
+    Json out {{"run", r.id}, {"actor", r.actor}, {"state", word(kStates, r.state)}, {"asked", r.asked}, {"environment", {{"name", r.environment.name}}}, {"command", in_short(command, 60)}};
+    if (r.parent) out["parent"] = *r.parent;
+    if (!r.belonging.empty()) out["belonging"] = r.belonging;
+    if (r.started) out["started"] = r.started;
+    if (r.over) out["over"] = r.over;
+    if (r.ending) out["ending"] = {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
+    if (r.waits()) out["waits"] = true;
     return out;
 }
 
@@ -579,9 +640,27 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("proxy", out.proxy);
     r.take("root", out.root);
     r.take("disk", out.disk);
+    r.take("ahead", out.ahead);
+    if (const auto* linked = r.at("linked")) {
+        Reading of {*linked};
+        auto&   is = out.linked.emplace();
+        of.take("link", is.link);
+        of.take("as", is.as);
+        of.take("address", is.address);
+        if (!of.wrong().empty()) r.wrong("linked");
+    }
     r.take("tools", out.tools);
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);
+    r.take("outside", out.outside);
+    r.take("term", out.term);
+    r.take("next", out.next);
+    r.take("given", out.given);
+    r.take("again", out.again);
+    r.take("saved", out.saved);
+    r.take("lies_down", out.lies_down);
+    r.take("before_this", out.before_this);
+    r.take("since", out.since);
     r.take("outcome", kOutcomes, out.outcome);
     if (const auto* branches = r.at("branches"); branches && branches->is_array())
         for (const auto& one : *branches) {

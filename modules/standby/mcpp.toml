@@ -1,0 +1,25 @@
+[package]
+namespace   = "luban"
+name        = "standby"
+version     = "0.1.0"
+description = "What another node of the owner's is sent of an agent, to go on with it"
+license     = "Apache-2.0"
+
+[targets.standby]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.subos-core.workspace = true
+mcpplibs.os.workspace      = true
+nlohmann.json.workspace    = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

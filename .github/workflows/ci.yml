@@ -40,7 +40,10 @@ jobs:
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
       # `mcpp test` builds the programs of the packages it tests; luban starts the others.
       - run: mcpp build --workspace --target x86_64-openkal
+      - name: The plugins luban comes with, beside its services
+        run: bash tools/ci/plugins.sh "$(dirname "$(find target/x86_64-openkal -path '*/bin/service/luban-service.oke' | head -1)")" x86_64
       - name: Test
+        env: { LUBAN_E2E_PLUGINS: '1' }
         # A confined run loads luban by a loader that is one file, as it is released; mcpp's own build of it is not.
         run: RUN_TEST_LOADER="$(command -v okrun)" mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
       - name: Gate (failures and requirements)
@@ -48,6 +51,12 @@ jobs:
       - name: Report
         if: always()
         run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: What it said of each case
+        if: always()
+        run: mkdir -p cases && find .mtest/runs -name cases.ndjson -exec cat {} + > "cases/$GITHUB_JOB.ndjson"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cases-requirements, path: cases/, retention-days: 7, include-hidden-files: true, if-no-files-found: ignore }
 
   # The cases of a run in a machine, on a runner with KVM, where none of them is skipped.
   machine:
@@ -66,13 +75,22 @@ jobs:
       - name: A Linux, mvm, the processors' provider and the maker of terminals
         run: bash tools/ci/kvm.sh
       - run: mcpp build --workspace --target x86_64-openkal
+      - name: The plugins luban comes with, beside its services
+        run: bash tools/ci/plugins.sh "$(dirname "$(find target/x86_64-openkal -path '*/bin/service/luban-service.oke' | head -1)")" x86_64
       - name: Test
+        env: { LUBAN_E2E_PLUGINS: '1' }
         run: mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
       - name: Gate (failures and requirements, those of a machine too)
         run: mtest gate --set full --group "$GITHUB_RUN_ID"
       - name: Report
         if: always()
         run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: What it said of each case
+        if: always()
+        run: mkdir -p cases && find .mtest/runs -name cases.ndjson -exec cat {} + > "cases/$GITHUB_JOB.ndjson"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cases-machine, path: cases/, retention-days: 7, include-hidden-files: true, if-no-files-found: ignore }
 
   images:
     name: images (${{ matrix.arch }}, built once)
@@ -93,7 +111,7 @@ jobs:
     name: run (${{ matrix.host }})
     needs: images
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +124,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
-      - run: bash tools/ci/tools.sh okrun
+      - run: bash tools/ci/tools.sh mcpp okrun
+      # By the released one a file does not say yet who may use it: what a run changes is taken without that.
+      - name: The loader is the branch's (Linux; tools/ci/okrun.sh)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir loader && install -m755 out/${{ matrix.arch }}/programs/machine/okrun loader/okrun
+          echo "$PWD/loader" >> "$GITHUB_PATH"
+      - name: The maker of terminals
+        run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
       # One program for Windows, a released one: started as it is there, and through wine on Linux.
       - name: A program for Windows, and wine where that is not the system (x86_64)
         if: matrix.arch == 'x86_64'
@@ -121,7 +147,23 @@ jobs:
             for attempt in 1 2 3; do if xlings install -y -g wine; then break; fi; sleep 30; done
             WINEPREFIX="$RUNNER_TEMP/wine" WINEDEBUG=-all wine "$exe" --version
           fi
-      - run: bash tools/ci/run.sh out/${{ matrix.arch }}
+      - run: bash tools/ci/run.sh out/${{ matrix.arch }} cases.txt
+      - run: mkdir -p cases && mv cases.txt "cases/${{ matrix.host }}.txt"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'cases-${{ matrix.host }}', path: cases/, retention-days: 7, include-hidden-files: true, if-no-files-found: ignore }
+
+  # A case that is skipped where it cannot be is run somewhere else, or nothing is tested by it (tools/ci/waits.txt: those that wait).
+  cases:
+    needs: [run, machine, requirements]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: cases-*, path: cases }
+      - run: python3 -I tools/ci/skipped.py cases
 
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
   # record, the images above, openhal-terminal, and what makes a machine
@@ -143,30 +185,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
 
-      - name: Install xlings (Unix)
-        if: runner.os != 'Windows'
-        run: |
-          bash tools/ci/xlings_install.sh
-          echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-      - name: Install xlings (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          irm -MaximumRetryCount 5 -RetryIntervalSec 30 https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex
-          "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: The build tools of the repository (xlings.toml)
-        run: |
-          for attempt in 1 2 3 4 5; do
-            if xlings install -y; then break; fi
-            [ "$attempt" = 5 ] && { echo "::error::the tools of xlings.toml could not be installed"; exit 1; }
-            sleep 60
-          done
-          mcpp --version
-          # A package that was released a moment ago is in the index as it is now.
-          mcpp index update
-
-      - name: The loader (okrun)
-        run: bash tools/ci/tools.sh okrun
+      - name: The build tools, and the loader (xlings.toml)
+        run: bash tools/ci/tools.sh mcpp okrun
+      - name: The index as it is now, with a package that was released a moment ago
+        run: mcpp index update
 
       - name: The package
         run: |
@@ -313,6 +335,28 @@ jobs:
           bash tools/ci/xlings_tools.sh bwrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bash tests/e2e/luban_package_system.sh package/luban-*
+
+      # Systems that have to do with one another: at home, on the way, behind routers, and after their power was cut. On a Linux in
+      # its own networks; and by luban's links, where each is a machine, as on Windows.
+      - name: Among other systems, in networks of this Linux (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo modprobe -a veth bridge nf_tables nf_nat nft_chain_nat nft_masq sch_netem || true
+          command -v nft > /dev/null || { sudo apt-get update; sudo apt-get install -y --no-install-recommends nftables; }
+          bash tests/e2e/luban_package_nets.sh package/luban-* namespaces
+      - name: Among other systems, each a machine on a link (Linux x86_64)
+        if: matrix.host == 'linux-x86_64'
+        run: |    # in parts: each computer of a scene is a machine with memory of its own
+          sudo timedatectl set-timezone America/St_Johns    # a zone of half an hour, that changes twice a year
+          bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers chain
+          bash tests/e2e/luban_package_nets.sh package/luban-* links standby lease lid power alone
+          bash tests/e2e/luban_package_nets.sh package/luban-* links guests forgets days clock broken
+      - name: Among other systems, each a machine on a link (Windows)
+        if: matrix.host == 'windows-x86_64'
+        run: |
+          tzutil //s "Newfoundland Standard Time"
+          bash tests/e2e/luban_package_nets.sh package/luban-* links link away strangers days
 
   installed-macos:
     name: installed (${{ matrix.host }})

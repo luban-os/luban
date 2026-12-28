@@ -20,6 +20,7 @@ luban diff 3 && luban take 3       # 运行 3 改了什么；把它并入项目
 |---|---|
 | `preparing` | 正在准备它的环境，还没有启动任何程序 |
 | `running`、`paused` | 有程序在运行；暂停时，它的程序都停在原处 |
+| `asleep` | 还是那次运行，但没有程序：只剩它的记录和程序存下的内容（[见下](#由什么承载)） |
 | `stopping` | 已被要求结束，不再启动新的程序 |
 | `ended` | 它的程序一个也不剩；`luban ps --all` 说明怎样结束：`returned 0`、`ended: past its memory` |
 | `lost` | 是否还有程序无从得知；它不会被当作已经结束 |
@@ -33,6 +34,21 @@ luban 保留它的办法时，它随程序一起结束，并会说明。
 
 用 `luban new` 建立的系统直接写名字，不用选项：`luban run box -- make` 在 `box` 里运行一条命令，`luban stop box` 结束在那里运行的一切（见
 [系统](03-environments.md#系统)）。程序与系统同名时，`luban run -- <名字>` 指程序。
+
+### 由什么承载
+
+一次运行不等于承载它的程序。自己继续的运行（`--detach`）可以有一段时间没有程序，之后仍是同一次运行，编号、分支和得到的授权都不变：
+
+```bash
+luban sleep 12       # 只剩它的记录；约 0.1 秒
+luban wake 12        # 从原处接着做，又有了程序
+luban renew 12       # 换成程序现在的版本接着做，中间不中断
+```
+
+这适用于能接着做的程序。agent 程序用它自己的参数接上它在那个目录里的最后一次会话：luban 知道 `omp`、`claude`、`codex` 和 `gemini` 的，别的由 `programs/<名字>.toml` 里的
+`again` 说明。自己持有内容的程序提供 `openbus.handover`（[openbus](https://github.com/luban-os/base/blob/main/specs/openbus/SPEC.md) 第 13 章）：它把内容存下，下一个从那里继续。
+两样都做不到的会被拒绝，照常运行；有人在它的终端前，或有别的运行在它里面工作时也一样。下一个程序没有准备好，原来的就继续。持有的内容由程序自己存，luban 按当时的规定重新给它权限和变量，不保存内存。
+agent 何时自己休眠，见 [agent](11-agents.md#它会休眠)。
 
 ## 在哪里运行
 
@@ -72,6 +88,7 @@ luban 保留它的办法时，它随程序一起结束，并会说明。
 - `luban diff <运行>` 显示改动：先是提交，再是文件。链接显示为链接；指到项目之外的，会说明。
 - `luban take <运行>` 把改动并入项目：提交由 git 自己合并，其余逐个文件合并，并与这里同时发生的改动合到一起。合不到一起的，在写入任何
   东西之前就说明：`--mine` 保留这里的，`--theirs` 用运行的，并且只决定两边都改了的那几处。
+  JSON、TOML 文件和软件包清单（`Cargo.lock`、`package-lock.json` 等）按内容合并，不按行；双方把同一处改成了不同的内容，仍然是冲突。这是 luban 自带的插件 `xfs-data` 做的。
 - `luban take --undo <运行>` 撤回这次取回，七天之内都可以。
 - `luban drop <运行>` 丢弃改动。
 
@@ -178,11 +195,12 @@ luban 为查看一次运行的文件而启动的程序（例如比较提交内�
 luban services                     # 哪些在运行
 luban show service/runs            # 其中一个在做什么、应答要多久，以及它日志的末尾
 luban services restart runs        # 换一个新的
+luban services start               # 不用人要就该在的那些：给计算机启动时用
 ```
 
 ## 文件
 
-全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
-`versions/` 是分支所依据的历史；`secrets.key` 是生成标记所用的密钥；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。`versions/` 里有
+全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`environments/`、`links.toml`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
+`versions/` 是分支所依据的历史；`keys/` 和 `node/` 是谁代表这个系统说话、约定过什么（[13](13-others.md)）；`standby/` 是你其他节点的、可以在这里继续的 agent；`secrets.key` 是生成标记所用的密钥；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。`versions/` 里有
 整个项目的副本，所以在有这种权限的系统上，别人打不开这个目录；项目不在了以后，为它保留的内容也会清除。上一个分支的文件也留在那里，下一个分支
 只处理之后的改动。一个项目一周没有用过，它们就清除；全部加起来超过 10 GB，或者超过磁盘可用空间的十分之一，会更早清除。

@@ -22,12 +22,14 @@ luban.environment          = { path = "../../modules/environment" }
 luban.ipc                  = { path = "../../modules/ipc" }
 luban.secrets              = { path = "../../modules/secrets" }
 luban.provision            = { path = "../../modules/provision" }
+luban.standby              = { path = "../../modules/standby" }
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true
 luban.xbus.workspace       = true
 luban.journal.workspace    = true
 luban.subos-core.workspace = true
 luban.agentsys.workspace   = true
+luban.oself.workspace      = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

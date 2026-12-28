@@ -18,6 +18,7 @@ mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openbus.openbus.workspace  = true
 luban.xbus.workspace       = true
+luban.oself.workspace      = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

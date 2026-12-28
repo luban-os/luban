@@ -28,6 +28,8 @@ inline constexpr Service kServices[] = {
     {"versions", "versions", "the versions of files", When::asked},
     {"network", "network", "the network", When::asked},
     {"windows", "windows", "the windows in memory", When::asked},
+    {"nodes", "nodes", "this node among others", When::asked},
+    {"plugins", "plugins", "what plugins find", When::asked},
     {"agents", "agents", "the agents", When::asked, Part::agent},
 };
 

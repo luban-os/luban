@@ -30,6 +30,8 @@ std::optional<Event> read_event(const Json& json);
 // Asked by several threads; `sees` is asked where nothing is held.
 class Events {
 public:
+    // `after`: the number before the first one's, so that no two managers of one home give a number twice.
+    explicit Events(std::uint64_t after = 0) : last_(after), told_(after) {}
     // The same thing about the same place is one event until somebody was told of it.
     void add(Event event);
     // Those after `told` that `sees` lets through, the weightiest first, and of one weight the latest.
@@ -41,7 +43,7 @@ private:
     static constexpr std::size_t kMost = 200;
     mutable std::mutex lock_;
     std::deque<Event> all_;
-    std::uint64_t     last_ { 0 }, told_ { 0 };
+    std::uint64_t     last_, told_;
 };
 
 // How this system is at a moment, as far as whoever looks after it wants to know.

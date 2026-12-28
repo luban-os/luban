@@ -18,12 +18,13 @@ struct Asked {
     std::optional<bool>                 agent;      // a new agent, or none
     std::optional<std::string>          as;         // an agent that has a name
     std::optional<bool>                 detached;
+    std::optional<std::string>          link;       // the network with other machines it is on, and `:<name>` for what it is called there
     std::optional<bool>                 temp;       // what it writes goes with it: its branch, and what it changed of a system
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
     Wants                               needs;      // of an environment that gives only what it names
-    // Of a program that is the body of an agent, for whoever knows the agents (luban.agentsys): the arguments by which it
-    // is told who it is and by which it goes on. Nothing here reads them.
+    // The arguments by which a program is told who it is, for whoever knows the agents (luban.agentsys), and those by which it
+    // goes on with what it did before: such a run can sleep.
     std::vector<std::string>            told, again;
     std::optional<std::string>          sessions;   // the directory it writes its sessions to
     bool operator==(const Asked&) const = default;
@@ -54,12 +55,14 @@ struct Description {
     Said<bool>                                agent;
     std::optional<Said<std::string>>          as;
     Said<bool>                                detached;
+    std::optional<Said<std::string>>          link;
     Said<bool>                                temp;
     std::optional<Said<std::uint64_t>>        memory;
     std::optional<Said<std::chrono::seconds>> time;
     Wants                                     needs;    // what every source says, the first ones first
     std::vector<std::string>                  hide_secrets_in;
     std::optional<Said<std::string>>          sessions;
+    std::vector<std::string>                  again;    // by which the program goes on, as the first that says it does
 };
 
 // Those items of a TOML text, `needs` a table of its own.
@@ -103,6 +106,7 @@ Asked read_asked(Written& table) {
     out.as       = table.word("as");
     out.agent    = table.yes("agent");
     out.detached = table.yes("detached");
+    out.link     = table.word("link");
     out.temp     = table.yes("temp");
     out.memory   = table.bytes("memory");
     out.time     = table.time("time");
@@ -130,14 +134,17 @@ Description described(std::span<const Source> sources) {
                      .agent    = first_or(sources, &Asked::agent, false),
                      .as       = std::nullopt,
                      .detached = first_or(sources, &Asked::detached, false),
+                     .link     = first(sources, &Asked::link),
                      .temp     = first_or(sources, &Asked::temp, false),
                      .memory   = first(sources, &Asked::memory),
                      .time     = first(sources, &Asked::time),
                      .needs    = {},
                      .hide_secrets_in = {},
-                     .sessions = first(sources, &Asked::sessions)};
+                     .sessions = first(sources, &Asked::sessions),
+                     .again    = {}};
     for (const auto& s : sources) {
         if (out.program.empty()) out.program = s.asked.program;
+        if (out.again.empty()) out.again = s.asked.again;
         add(out.needs, s.asked.needs);
         for (const auto& one : s.asked.hide_secrets_in)
             if (!std::ranges::contains(out.hide_secrets_in, one)) out.hide_secrets_in.push_back(one);

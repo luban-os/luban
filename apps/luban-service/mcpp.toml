@@ -22,6 +22,7 @@ luban.secrets                = { path = "../../modules/secrets" }
 luban.provision              = { path = "../../modules/provision" }
 mcpplibs.openkal.workspace   = true
 mcpplibs.os.workspace        = true
+mcpplibs.mwrap.workspace     = true
 mcpplibs.tinyhttps.workspace = true
 openlifa.openas.workspace    = true
 openbus.openbus.workspace    = true
@@ -29,7 +30,14 @@ luban.xbus.workspace         = true
 luban.journal.workspace      = true
 luban.sha.workspace          = true
 luban.subos-core.workspace   = true
+luban.oself.workspace        = true
 luban.xfs.workspace          = true
+luban.oferry.workspace       = true
+luban.xfs-merging.workspace  = true
+openkal-plugin.workspace     = true
+openlifa.openanet-criterion.workspace = true
+luban.oanet.workspace        = true
+marzer.tomlplusplus.workspace = true
 osal.headless.workspace      = true
 osal.server.workspace        = true
 

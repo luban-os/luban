@@ -21,6 +21,7 @@ luban diff 3 && luban take 3       # what run 3 changed, and into the project wi
 |---|---|
 | `preparing` | its environment is put together; nothing has started |
 | `running`, `paused` | it has a program; paused, its programs are held still |
+| `asleep` | it is what it was and has no program: only its record is left, and what its program saved ([below](#what-carries-it)) |
 | `stopping` | it was asked to end and starts nothing new |
 | `ended` | no program of it is left; `luban ps --all` says how: `returned 0`, `ended: past its memory` |
 | `lost` | whether one is left cannot be told; it is never taken for ended |
@@ -43,6 +44,26 @@ run writes is shown as it is, except what would move or size the window of whoev
 A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
 box` ends what runs there ([a system](03-environments.md#a-system)). Where a program has the name of a system, `luban run -- <name>` means
 the program.
+
+### What carries it
+
+A run is not the programs that carry it. One that goes on by itself (`--detach`) may go without any and be the same run
+afterwards, with its number, its branch and what it was let:
+
+```bash
+luban sleep 12       # nothing is left of it but its record; about 0.1 s
+luban wake 12        # it goes on where it was, with a program again
+luban renew 12       # it goes on with its program as it is now, a newer one, without an end between
+```
+
+This is for programs that can go on. An agent program is started again with the words by which it goes on with its last session of
+that directory: luban knows them of `omp`, `claude`, `codex` and `gemini`, and `again` in `programs/<name>.toml` says them of any
+other. A program that holds something of its own offers `openbus.handover`
+([openbus](https://github.com/luban-os/base/blob/main/specs/openbus/SPEC.md), 13): it saves that, and the next one goes on from
+there. One that can do neither is refused, and runs on. So is one that has somebody at its terminal or a run at work in it. Where the
+next program does not come to it, the one there was goes on. What a program holds is its own to save: luban gives the next one its
+rights and its variables anew, as they are then, and keeps no picture of memory. When an agent sleeps by itself:
+[Agents](11-agents.md#it-sleeps).
 
 ## Where it runs
 
@@ -92,6 +113,8 @@ a program had flushed: look at them before they are taken. The changes wait for 
 - `luban take <run>` brings them into the project: commits by git's own merge, the rest file by file, joined with what
   has changed here meanwhile. What does not join is said before anything is written: `--mine` has it as it is here,
   `--theirs` as the run has it, and only where both changed the same.
+  A JSON or TOML file and a list of packages (`Cargo.lock`, `package-lock.json`, …) are joined by what they say, and not by their
+  lines; what both changed to something else is a conflict there as well. That is a plugin's, `xfs-data`, which comes with luban.
 - `luban take --undo <run>` takes that back, for seven days.
 - `luban drop <run>` forgets them.
 
@@ -216,14 +239,15 @@ of a right, says why to whoever needs it, and `luban services` shows that.
 luban services                     # which run
 luban show service/runs            # what one does, how long its answers take, and the end of its log
 luban services restart runs        # another in its place
+luban services start               # those that are there without being asked for: for what a computer starts with
 ```
 
 ## Files
 
-Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `programs/`, `runners/`, `agents/`, `may.toml`,
+Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `environments/`, `links.toml`, `programs/`, `runners/`, `agents/`, `may.toml`,
 `secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
-made from; `secrets.key`, what marks are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what
-luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
+made from; `keys/` and `node/`, who speaks for this system and what was agreed on ([13](13-others.md)); `standby/`, agents of your other nodes that can go on here; `secrets.key`, what marks
+are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
 such rights; what is kept of a project goes once that is gone. The files of its last branch stay there too, so that the next one is
 made of what changed since: of a project nobody used for a week they go, and before that where all of them take more than 10 GB or
 more than a tenth of what the disk has free.

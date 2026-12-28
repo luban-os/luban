@@ -17,6 +17,7 @@ import luban.xbus*
 import luban.climodel
 import luban.journal
 import luban.sha*
+import luban.oself
 depend nlohmann.json
 depend marzer.tomlplusplus
 depend mcpplibs.*
@@ -29,6 +30,7 @@ depend luban.xbus
 depend luban.climodel
 depend luban.journal
 depend luban.sha
+depend luban.oself
 
 # Where each of the other subsystems is joined, and nowhere else. Their commits are named in the manifest at the root.
 in modules/machine
@@ -47,14 +49,28 @@ depend luban.xfs
 in apps/luban-service
 import luban.xfs*
 depend luban.xfs
+import openself
+import openanet*
+import openferry
+import openlifa.openanet.criterion
+depend luban.xfs-merging
+depend openlifa.openanet-criterion
+import luban.oanet*
+depend luban.oanet
+import luban.oferry*
+depend luban.oferry
 import osal.*
 import openhal.client.displays
 depend osal.*
 in mcpp.toml
+depend luban.xfs-merging
+depend openlifa.openanet-criterion
 depend openhal.disk
 depend osal.*
 depend luban.mvm
 depend luban.agentsys
+depend luban.oanet
+depend luban.oferry
 depend luban.xfs
 # The cases read what the agents' service answers, and one of them is a program with windows.
 in apps/luban/tests

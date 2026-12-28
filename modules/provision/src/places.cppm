@@ -154,9 +154,9 @@ void meet_each_other(const Places& places, const std::vector<std::string>& elsew
         const auto at  = named->rfind(kTrees);
         const auto own = at == named->npos ? git.lies : git.lies + named->substr(at);
         if (!fs::exists(own + "/HEAD")) continue;
-        static_cast<void>(write_file(tree.lies + "/.git", std::format("gitdir: {}\n", own)));
+        static_cast<void>(write_passing(tree.lies + "/.git", std::format("gitdir: {}\n", own)));
         if (at == named->npos) replace_line(own + "/config", "worktree = ", tree.lies);
-        else static_cast<void>(write_file(own + "/gitdir", tree.lies + "/.git\n"));
+        else static_cast<void>(write_passing(own + "/gitdir", tree.lies + "/.git\n"));
         return;
     }
 }
