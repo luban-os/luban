@@ -276,7 +276,17 @@ UTest Network__ANodeIsThereWithItsComputer{"Network.ANodeIsThereWithItsComputer"
     const auto there = [&] { return std::ranges::any_of(told(luban, {"services"}), [](const Json& one) { return one["name"] == "nodes" && one["running"].get<bool>(); }); };
     expect(eventually(there, 30s)) << luban({"services"}).out << luban.how_it_stands();
     expect(eventually([&] { return os::net::connect(*os::net::endpoint::parse(at)).has_value(); }, 30s)) << "and others come in";
-    luban.end_services();
+    // Whoever asks while they end is told what there is, whatever moment it is.
+    for (int i = 0; i < 12; ++i) {
+        expect(eq(luban({"services", "start"}).status, 0)) << luban.how_it_stands();
+        Said said;
+        {
+            std::jthread asks {[&] { said = luban({"services", "--json"}); }};
+            std::this_thread::sleep_for(std::chrono::milliseconds{i * 2});
+            luban.end_services();
+        }
+        expect(eq(said.status, 0) && !Json::parse(said.out, nullptr, false).is_discarded()) << i << ": " << said.out << said.err;
+    }
 
     const Luban other;
     std::filesystem::create_directories(other.home.bus() / "luban" / "in the way");
