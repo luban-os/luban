@@ -15,7 +15,7 @@ jobs:
           curl -fsSL --retry 5 -o old.tar.gz https://github.com/openxlings/xlings/releases/download/v2026.12.5.2/xlings-2026.12.5.2-linux-x86_64.tar.gz; mkdir oldx; tar xzf old.tar.gz -C oldx --strip-components=1; ls oldx oldx/bin; (cd oldx && ./bin/xlings self install) 2>&1 | tail -3; export PATH="$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"
           xlings --version; xlings install -y luban@2026.12.5.2; type -a luban; luban --version; luban --help | head -40
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          for e in tiny core ran moved; do k=$e; [ $e = core ] || k=tiny; timeout 900 luban new old-$e --edition $k --yes < /dev/null 2>&1 | tail -4; echo "new $e: ${PIPESTATUS[0]}"; ls ~/.xlings/domains/xlings/private/subos ~/.xlings/subos 2>/dev/null | tr '\n' ' '; done; luban run old-ran -- true; echo "ran: $?"; ls ~/.xlings/domains/xlings/private/subos | tr '\n' ' '
+          for e in tiny core ran moved; do k=$e; [ $e = core ] || k=tiny; timeout 900 luban new old-$e --edition $k --yes < /dev/null 2>&1 | tail -4; echo "new $e: ${PIPESTATUS[0]}"; [ $e = tiny ] && { luban run old-tiny -- sh -c 'echo mine > /root/mine'; echo "ran: $?"; }; ls ~/.xlings/domains/xlings/private/subos ~/.xlings/subos 2>/dev/null | tr '\n' ' '; done; luban run old-ran -- true; echo "ran: $?"; ls ~/.xlings/domains/xlings/private/subos | tr '\n' ' '
           luban ls; timeout 100 luban run old-core -- sh -c 'id; echo kept > /root/kept; echo home > ~/kept-home; ls -la ~ /root | head -20'; echo "run: $?"
           timeout 300 luban run old-core -- xlings install -y jq 2>&1 | tail -3; luban status old-core 2>&1 | head -30
           cat ~/.xlings/config/subos/*/* 2>/dev/null | head -5; ls ~/.xlings ~/.xlings/subos; true
@@ -30,7 +30,8 @@ jobs:
           s luban run old-core -- sh -c 'id; cat ~/kept-home; ls -la ~ /root /home; jq --version; which gcc git'
           s luban run --in old-ran -- cat /etc/os-release; s luban run --in old-tiny -- cat /etc/os-release
           s ~/.xlings/bin/luban run old-moved -- true; s luban run old-moved -- true
-          s xlings subos --help; s xlings subos info old-tiny; s xlings install -y jq --subos old-tiny; s luban run old-tiny -- true
+          s ~/.xlings/bin/luban run old-tiny -- true; s luban run old-tiny -- true
+          s ~/.xlings/bin/luban export old-tiny t.luban; ls -l t.luban; s luban import t.luban --name tiny2 --yes; s luban run tiny2 -- sh -c 'cat /etc/os-release; ls -la /root'; s luban export old-tiny t2.luban; s luban rm old-tiny --yes; s luban ls
           s luban history old-core; s luban upgrade old-core --dry-run; s luban upgrade old-core --yes; s luban run old-core -- true; s luban rollback old-core --yes
           s luban export old-core old.luban; ls -l old.luban; s luban import old.luban --name again --yes; s luban ls
           s luban rm old-tiny --yes; s luban new fresh --edition tiny --yes; s luban run fresh -- uname -a; s luban ls
@@ -39,22 +40,3 @@ jobs:
         run: |
           set +e
           export PATH="$HOME/.xlings/subos/current/bin:$HOME/.xlings/bin:$PATH"; luban --version; luban ls; timeout 100 luban run old-core -- true; echo "-> $?"; luban run fresh -- true; echo "-> $?"
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 45
-    defaults: { run: { shell: bash } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: luban-package-windows-x86_64, path: package, run-id: 52298469000, github-token: '${{ github.token }}' }
-      - name: A system on Windows
-        run: |
-          set +e
-          export XLINGS_NON_INTERACTIVE=1
-          powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex" 2>&1 | tail -5
-          H=$(cygpath "$USERPROFILE")/.xlings; export PATH="$H/subos/current/bin:$H/bin:$PATH"; xlings --version; xlings install -y linux-kernel-virt 2>&1 | tail -3
-          mkdir new && python -I -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob('package/luban-*.zip')[0]); print([(i.filename.encode('unicode_escape'),i.flag_bits,i.create_system) for i in z.infolist() if not i.filename.isascii() or not i.filename or i.flag_bits]); print(len(z.namelist())); z.extractall('new')"; powershell -NoProfile -Command "Expand-Archive (Get-Item package/luban-*.zip) px; (Get-ChildItem px -Recurse -File).Count"; mkdir tx; (cd tx && /c/Windows/System32/tar.exe -tf ../package/luban-*.zip | tail -3; LC_ALL=C.UTF-8 /c/Windows/System32/tar.exe -tf ../package/luban-*.zip | wc -l); mv new/luban-*/* new/; ls new new/bin; export PATH="$PWD/new/bin:$PATH"; luban --version
-          curl -fsSL --retry 5 -o linux.tar.gz https://github.com/xlings-res/linux-kernel-virt/releases/download/6.12.112-r4/linux-kernel-virt-6.12.112-r4-linux-x86_64.tar.gz; mkdir k; tar xzf linux.tar.gz -C k; export LUBAN_KERNEL=$(cygpath -m "$(find "$PWD/k" -name vmlinuz | head -1)"); echo "$LUBAN_KERNEL"
-          s() { echo; echo "\$ $*"; timeout 900 "$@" < /dev/null 2>&1 | tail -${L:-25}; echo "-> ${PIPESTATUS[0]}"; }
-          s luban setup --check; s luban status; s luban new box --edition tiny --yes; s luban ls; s luban run box -- uname -a; s luban run box -- sh -c 'echo kept > ~/kept; cat /etc/os-release'; s luban run box -- cat .bashrc
-          s luban run --in box -- sh -c 'cat ~/kept; pwd; ls'; s luban ps --all; s luban stop linux; s luban run box -- sh -c 'cat ~/kept'; s luban rm box --yes; s luban ls; for f in ~/.luban/log/*.log; do echo "== $f"; tail -20 "$f"; done
