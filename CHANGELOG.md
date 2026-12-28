@@ -88,17 +88,20 @@ runs in a machine. What is written on the disk may still change until the first 
 - What is left on a branch is found out though a service ended at that moment, or the branch was held still: nobody was told of it before,
   and `luban show` had no number of files.
 - A branch of a project is made while others work in that, `git gc` among them: it was refused where a directory went meanwhile.
-- A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
+- A system from before systems had packages of their own is not moved any more, and the first one that a luban up to 2026.12.5.2 made on
+  a computer is such a one. It comes over as a file, with what is in it: `xlings install luban@2026.12.5.2`, `luban export box`, then with
+  this luban `luban import box.luban --name box-2`. The others are worked in as they are, and by the older luban still.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 - What a run closes behind it, as Go does with the modules it fetches, goes with the run. Its files stayed in `~/.luban` for ever before.
 - **Many runs begin at once**: as many are started together as there are processors, and the others wait for their turn; 500 at once
   all run, where some were given up after ten seconds. `luban run --detach` returns once the program runs, and says with its status where
   nothing was started.
 
-Known: on macOS and Windows no run is `confined` yet, and luban refuses it where a person asks for it; no machine was started on a real
-Mac yet. xlings 2026.12.28.2 may end at its start in a run that is `confined`. A machine has sound with `linux-kernel-virt` 6.12.112-r4
-or later. As before, a Vulkan program that uses a group of cards may end on NVIDIA's, a program that makes itself a background service
-leaves its run where the system gives luban no control group, and the first branch of a project of 50,000 files takes some seconds.
+Known: on macOS and Windows no run is `confined` yet, and luban refuses it where a person asks for it; no machine was started on a
+real Mac yet. xlings 2026.12.28.2 may end at its start in a run that is `confined`. A system in a machine, which it is on macOS
+and Windows, needs `linux-kernel-virt` 6.12.112-r4 or later, and so does sound in a machine. As before, a Vulkan program that uses
+a group of cards may end on NVIDIA's, a program that makes itself a background service leaves its run where the system gives luban
+no control group, and the first branch of a project of 50,000 files takes some seconds.
 
 ## 2026.12.25.1
 
