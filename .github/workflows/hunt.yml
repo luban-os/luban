@@ -1,7 +1,7 @@
 name: soak
 on: { push: { branches: [from-the-old-luban] } }
 permissions: { contents: read, actions: read }
-env: { RUN: '52401652673' }
+env: { RUN: '52404884684' }
 jobs:
   soak:
     strategy:
