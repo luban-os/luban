@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # trial/hunt.sh <seconds>: one case again and again, as many at once as there are processors; what stands still is looked at
 set +e
-MCPP_BIN_LUBAN="$PWD/out/programs/luban.oke"; export MCPP_BIN_LUBAN
+MCPP_BIN_LUBAN="$PWD/out/aarch64/programs/luban.oke"; export MCPP_BIN_LUBAN
 find out -name '*.oke' -exec chmod +x {} +
 end=$((SECONDS + $1)); mkdir -p said; okrun=$(command -v okrun)
 export RUN_TEST_LOADER=$okrun
-one() { local i=$1 r=0; while [ $SECONDS -lt $end ]; do r=$((r + 1)); okrun out/cli-e2e.oke "$CASE" > said/$i.$r 2>&1 && rm said/$i.$r; echo . >> count; done; }
-for i in $(seq $(($(nproc) + 2))); do one $i & done
+okrun out/aarch64/cli-e2e.oke "$CASE" || exit 1
+one() { local i=$1 r=0; while [ $SECONDS -lt $end ] && [ "$(ls said | wc -l)" -lt 20 ]; do r=$((r + 1)); okrun out/aarch64/cli-e2e.oke "$CASE" > said/$i.$r 2>&1 && rm said/$i.$r; echo . >> count; done; }
+for i in $(seq $2); do one $i & done
 looked=0
 while [ $SECONDS -lt $end ]; do
   sleep 5
