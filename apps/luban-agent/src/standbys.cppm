@@ -63,7 +63,7 @@ private:
     std::map<std::string, One, std::less<>>    all_;
     std::map<std::string, Clock::time_point, std::less<>> heard_, taken_;    // of those that can go on here: when last; and until when one is being taken up
     std::map<std::string, std::optional<Clock::time_point>, std::less<>> gone_;    // those removed here whose other node is not told yet: when that was tried; nothing: it is being tried
-    std::set<std::string, std::less<>>         unread_;    // the agents of which it is not known whether they went on elsewhere: it was told
+    std::map<std::string, RunId, std::less<>>  unread_;    // the agents of which it is not known whether they went on elsewhere; and the run that is held still for that
     std::atomic<bool>                          any_ { false };
     std::vector<std::future<void>>             work_;    // of the thread that looks
 };
@@ -273,7 +273,7 @@ void Standbys::look() {
         const auto name = dir.path().filename().string();
         if (!is_agents_name(name)) continue;
         const auto said = agentsys::identity_of({.root = home_.root, .person = home_.person_home}, name);
-        const auto sent = read_sent(home_, name);
+        auto       sent = read_sent(home_, name);
         if (said && !*said) continue;
         // A definition that does not read says nothing new: it is as it was with the other node.
         const auto standby = said ? (**said).standby : sent && !sent->to.empty() && !sent->alone ? std::optional{agentsys::Standby{sent->to, sent->lease}} : std::nullopt;
@@ -284,11 +284,15 @@ void Standbys::look() {
         named.push_back(name);
         if (!sent) {
             // It may be at work elsewhere by now.
-            if (run != runs.end() && !run->paused) static_cast<void>(system_.ask("pause", {{"run", run->id}}));
-            if (unread_.insert(name).second) tell(name, std::format("agent {} does nothing here: whether it went on elsewhere is not known, {} {}", name, plain((home_.agents() / name / "standby.json").string()), sent.error()));
+            const auto [it, first] = unread_.try_emplace(name, RunId{0});
+            if (run != runs.end() && !run->paused && system_.ask("pause", {{"run", run->id}})) it->second = run->id;
+            if (first) tell(name, std::format("agent {} does nothing here: whether it went on elsewhere is not known, {} {}", name, plain((home_.agents() / name / "standby.json").string()), sent.error()));
             continue;
         }
-        unread_.erase(name);
+        if (const auto it = unread_.find(name); it != unread_.end()) {    // it reads again: that run goes on as soon as it may (`hold`)
+            if (it->second && keep(name, [&](Sent& s) { s.held = it->second; })) sent->held = it->second;
+            unread_.erase(it);
+        }
         const bool at_work = run != runs.end();
         if (at_work) {
             const auto is = [&] { const std::scoped_lock held{lock_}; return may(name, *sent); }();
