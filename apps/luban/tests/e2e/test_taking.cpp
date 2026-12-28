@@ -310,20 +310,25 @@ UTest Taking__AFileThatMayNotBeReadHoldsUpNoRun{"Taking.AFileThatMayNotBeReadHol
 UTest Taking__WhoMayUseAFileStays{"Taking.WhoMayUseAFileStays", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-TAKE-UNDONE"}, [] {
     const Luban luban;
     const Project p{luban.here / "app"};
-    if (!os::env::find_executable("chmod") || !os::env::find_executable("ls")) skip("nothing here says who may use a file");
+    // Windows says it by a list of its own, which the `chmod` of the shell git comes with leaves as it is.
+    const bool by_list = os::env::find_executable("icacls").has_value();
+    if (!by_list && (!os::env::find_executable("chmod") || !os::env::find_executable("ls"))) skip("nothing here says who may use a file");
     // KAL_FS_PROP_RENAME_KEEP_ACCESS of openkal 0.27.6, which this is built before.
     if ((volume_says(p.at) >> 21 & 1) == 0) skip("this loader, or this volume, does not carry over who may use a file");
     write(p.at / "secret", "mine\n");
     p.said({"add", "secret"});
     p.said({"commit", "-q", "-m", "secret"});
-    static_cast<void>(program("chmod", p.at, {"640", "secret"}));
-    const auto may = [&] { return program("ls", p.at, {"-l", "secret"}).out.substr(0, 10); };
-    expect(fatal(eq(may(), "-rw-r-----")));
+    const auto may = [&] { return by_list ? program("icacls", p.at, {"secret"}).out : program("ls", p.at, {"-l", "secret"}).out.substr(0, 10); };
+    const auto everybodys = may();
+    const char* const user = std::getenv("USERNAME");
+    static_cast<void>(by_list ? program("icacls", p.at, {"secret", "/inheritance:r", "/grant:r", std::format("{}:F", user ? user : "")}) : program("chmod", p.at, {"640", "secret"}));
+    const auto owners = may();
+    expect(fatal(owners != everybodys && !owners.empty())) << owners;
     const auto run   = works(luban, p.at, {"write", "secret", "of the run\n"});
     const auto taken = decide(luban, "take", run);
-    expect(eq(taken.status, 0) && eq(p.text("secret"), "of the run\n") && eq(may(), "-rw-r-----")) << taken.err << may();
+    expect(eq(taken.status, 0) && eq(p.text("secret"), "of the run\n") && eq(may(), owners)) << taken.err << may();
     const auto back = decide(luban, "take", run, {"--yes", "--undo"});
-    expect(eq(back.status, 0) && eq(p.text("secret"), "mine\n") && eq(may(), "-rw-r-----")) << back.err << may();
+    expect(eq(back.status, 0) && eq(p.text("secret"), "mine\n") && eq(may(), owners)) << back.err << may();
 }};
 
 // The run left its commits on no branch, and the person has gone on: they have a name of luban's.
