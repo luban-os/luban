@@ -421,7 +421,8 @@ UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWh
     fs::create_symlink(me.home.root / "many", me.root("box") / "srv");
     const auto asks = me({"rm", "box"});
     expect(eq(asks.status, 1) && asks.err.contains("--yes") && fs::exists(me.root("box"))) << asks.err;
-    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains("1 file"));
+    // Where nothing is kept apart, what its loader wrote for the program that tried it is there as well.
+    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains(can().held ? "1 file" : " file"));
     // Nobody loses the ground they stand on.
     RunId in = 0;
     auto  there = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, in, me.project);
@@ -454,7 +455,7 @@ UTest SystemCommands__HowRunsAreInOneIsAnEnvironment{"SystemCommands.HowRunsAreI
         auto words = how;
         words.append_range(steps);
         const auto said = me(words);
-        expect(eq(said.out, "x") && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
+        expect((can().held ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
     }
     // One of that name that is about something else is not meant.
     me.defines("box", "[has]\nbase = \"other\"\n");
@@ -476,11 +477,12 @@ UTest SystemCommands__WhatWasSettledBeforeIsTakenOver{"SystemCommands.WhatWasSet
     expect(text.contains("connect = []") && text.contains("changes = \"discard\"") && text.contains("at = \"/srv/notes\"")) << text;
     me.defines("box", "like = \"system\"\n[has]\nbase = \"box\"\nconnect = []\n[keeps]\nchanges = \"discard\"\n");
     const auto said = me(asks);
-    expect(eq(said.out, "x") && !fs::exists(me.root("box") / "etc/passes")) << said.err;
+    expect((can().held ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.err;
 }};
 
 // Whoever is in a run asks for it outside. What the owner started and holds to nothing does it as the owner; for others the owner is asked.
 UTest SystemCommands__WhoeverIsInARunAsksForThem{"SystemCommands.WhoeverIsInARunAsksForThem", tag{"system"}, clause{"SYSTEM-ASK"}, clause{"RUN-MAY"}, clause{"RUN-NEVER-MORE"}, [] {
+    if (!can().held) skip("nothing here holds a program to what it is given");
     const Owner me;
     const Words tiny {"new", "box", "--edition", "tiny"};
     const auto  asks = [&](Words options, Words words) {
@@ -567,7 +569,9 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     const Owner me;
     expect(fatal(eq(me({"new", "box", "--edition", "tiny", "--user", "ann", "--no-password", "--xpkg", "xim:one"}).status, 0)));
     lives_in(me.root("box"), "box");
-    const auto were = state(me.root("box"), "box");
+    // What a loader keeps for itself changes with each start in a system that nothing keeps apart.
+    const auto state_of = [](const Owner& of, const std::string& name = "box") { auto all = state(of.root(name), name); if (!can().held) std::erase_if(all, [](const auto& f) { return f.first.contains(".cache"); }); return all; };
+    const auto were = state_of(me);
     write(me.home.root / "precious", "precious");
     fs::create_symlink(me.home.root / "precious", me.domain / "data/xpkgs/xim-x-shell/1/.xpkg-install.json.new");
     const auto told = me.told({"export", "box", file.string()});
@@ -583,7 +587,7 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(asks.out.contains("1 of them is not here yet") && other({"import", file.string(), "--json"}).out.contains("1 package of it is not here yet")) << asks.out;
     const auto made = other({"import", file.string(), "--yes"});
     expect(fatal(eq(made.status, 0))) << made.out << made.err;
-    const auto are = state(other.root("box"), "box");
+    const auto are = state_of(other);
     for (const auto& [at, is] : were) expect(are.contains(at) && are.at(at) == is) << at << is << (are.contains(at) ? are.at(at) : " is not there");
     expect(eq(are.size(), were.size())) << (are | std::views::keys | std::views::join_with('\n') | std::ranges::to<std::string>());
     // The index that came with it was not here, and is none that later systems are made from; the packages stay.
@@ -608,7 +612,7 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(!me({"import", file.string(), "--name", "twin"}).out.contains("not here yet"));
     const auto twin = me({"import", file.string(), "--yes", "--name", "twin"});
     expect(eq(me({"import", file.string(), "--yes"}).status, 1) && eq(twin.status, 0)) << twin.err;
-    expect(state(me.root("twin"), "twin") == were && eq(fs::read_symlink(me.root("twin") / "etc/own").string(), "/xlings/subos/twin/root/usr/bin/tool"));
+    expect(state_of(me, "twin") == were && eq(fs::read_symlink(me.root("twin") / "etc/own").string(), "/xlings/subos/twin/root/usr/bin/tool"));
     expect(fs::exists(me.domain / "data/xim-pkgindex/pkgs/shell"));
 
     // One that somebody made to do harm leaves nothing.

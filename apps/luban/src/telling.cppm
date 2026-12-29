@@ -29,6 +29,7 @@ std::expected<void, Problems> tried(const Home& home, const std::string& name);
 module :private;
 
 import luban.home.programs;
+import luban.subos.core;
 import luban.ipc.client;
 import luban.cli.output;
 import mcpplibs.os.process;
@@ -68,8 +69,10 @@ std::expected<void, Problems> tried(const Home& home, const std::string& name) {
     // Whose systems an older luban made has none of this one's yet.
     std::error_code none;
     fs::create_directories(home.systems(), none);
-    // In the system as it is: what is asked writes nothing, and not every place could keep it apart.
-    if (const auto done = write_file(file, std::format("like = \"system\"\n[has]\nbase = \"{}\"\n", name)); !done) return no(done.error());
+    // Without a trace. Where nothing is kept apart it is tried in the system as it is, and what is asked writes nothing.
+    const auto             can  = subos::abilities();
+    const std::string_view kept = can.confines && can.holds_off_programs ? "[keeps]\nchanges = \"discard\"\n" : "";
+    if (const auto done = write_file(file, std::format("like = \"system\"\n[has]\nbase = \"{}\"\n{}", name, kept)); !done) return no(done.error());
     const auto command = command_of(Part::luban, {"run", "--in", file.string(), "--", "/bin/sh", "-c", "test -r /etc/passwd && test -d /usr/bin"});
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.cwd = home.root;

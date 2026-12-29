@@ -2,6 +2,14 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## 2026.12.31.1
+
+- **Luban works where Linux gives no namespace**: on a computer no administrator has set up, and in a container. A branch is at the project's
+  own path, and systems are made, entered and worked in there. Nothing holds a program to what it was given then: `confined` is refused as
+  before, and `luban show <run>` says that a run is held by agreement alone. `luban setup` still brings the boundary where an administrator
+  can. x86_64 and aarch64.
+- **A branch is made where the system refuses a second name for a file**, by copying it.
+
 ## 2026.12.30.1
 
 - **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them, a row for each command, and
