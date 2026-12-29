@@ -2,6 +2,12 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **A node knows whom it knew after a loss of power.** Its cards were written again whenever something passed with whoever's they
+  are, and a file that is written so may hold nothing but zeros where the power goes in that moment: rarely, a node forgot another and
+  got no letters by it. Known of 2026.12.28.1. The record of a run is kept in the same way now.
+
 ## 2026.12.28.1
 
 The second preview: agents that sleep, sign, and agree with others; systems that are environments; windows and a network for what

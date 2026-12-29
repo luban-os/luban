@@ -150,7 +150,8 @@ std::expected<void, std::string> Table::change(RunId id, const std::function<voi
     change(it->second);
     changed_[id] = ++changes_;
     const auto text = to_json(it->second).dump(1, ' ', false, Json::error_handler_t::replace);
-    if (it->second.active()) return loose_.insert(id), write_passing(home_.record(id), text);
+    // One that is on the disk is not replaced by what may not be: after a loss of power that could be neither.
+    if (it->second.active() && loose_.contains(id)) return write_passing(home_.record(id), text);
     loose_.erase(id);
     return write_file(home_.record(id), text);
 }
