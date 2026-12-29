@@ -275,7 +275,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     if (!run || w.request.line.files || w.request.line.agent || w.request.line.as || w.detached) return std::nullopt;
     const auto shown  = manager.ask("show", {{"run", *run}});
     const auto record = shown ? read_record(*shown) : std::unexpected(std::string{});
-    if (!record || !record->active() || record->environment.isolation == subos::Isolation::agreed) return std::nullopt;
+    if (!record || !record->active() || record->environment.finds == subos::Finds::all) return std::nullopt;
     const auto direct = started_through(w.request.through, w.request.path, w.request.arguments);
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
     // In a system a program is that system's, which is found by its name there; and a directory it does not have is none to start in.

@@ -196,7 +196,7 @@ const child kShell{"/bin/sh", [](std::vector<std::string> a) { return a.size() =
 struct Owner : Person {
     fs::path xlings = itself / ".xlings", domain = xlings / "domains/xlings/private";
 
-    Owner() {
+    Owner() : Person(About::finding) {
         if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
         std::string starts;
         for (const auto& w : child_command("xlings", {})) starts += std::format("'{}' ", w);

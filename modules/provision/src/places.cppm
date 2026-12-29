@@ -395,6 +395,8 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
         auto directory = p.from.starts_with(kOfSystem) ? system ? of_a_system(home, record, *system, p) : Handle{} : open_here(home, record, covers_of(home, record), p, places->notes);
         if (directory.valid()) places->held.push_back({p.at, std::move(directory), {}});
         else if (const auto word = source(p, kOwn)) wrong.push_back(stands_in_the_way(p.at, own_place(home, record, *word)));
+        else if (system && p.from.starts_with(kOfSystem) && p.write && record.environment.changes != subos::Changes::keep)
+            wrong.push_back({p.at, std::format("is the system {}'s, and what is written there cannot be kept apart here, to go with the run", system->name()), "work in the system itself: luban run " + system->name()});
         else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
@@ -420,11 +422,12 @@ subos::Environment to_read(const Record& record) {
     // What a machine left is looked at here, without one, and without what only a machine holds to.
     if (e.kernel != subos::Kernel::outer) {
         e.kernel    = subos::Kernel::outer;
+        e.finds     = subos::Finds::given;
         e.isolation = subos::Isolation::kernel;
         e.limits.processors.reset();
         if (subos::abilities().memory == subos::Held::no) e.limits.memory_bytes.reset();
     }
-    const bool only_named = e.isolation != subos::Isolation::agreed;
+    const bool only_named = e.finds == subos::Finds::given;
     // Its branches, and of an environment that gives only what it names, what programs of the system need.
     const auto stays = [&](const subos::Place& p) { return p.from.starts_with(kBranched) || (only_named && p.from.starts_with(kHost) && !p.write); };
     std::vector<subos::Place> places;

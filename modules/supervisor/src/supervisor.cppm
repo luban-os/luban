@@ -209,7 +209,7 @@ struct Refusal {
 
 using Started = std::expected<subos::Unit, Refusal>;
 
-bool only_named(const Record& r) { return r.environment.isolation != subos::Isolation::agreed; }
+bool only_named(const Record& r) { return r.environment.finds == subos::Finds::given; }
 
 // The directory of the environment's tools before those the person's programs are looked for in, and after them one
 // `luban` is in, where only what is named is there: its programs ask for runs by that name.
@@ -257,6 +257,8 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     }
     auto opened = open_in(record.environment, places, notes);
     if (!opened) return std::unexpected(Refusal{kFailed, std::move(opened.error())});
+    if (opened->running.plan().boundary < record.boundary)
+        return std::unexpected(Refusal{kFailed, {{"isolation", "is less here than the run was let to begin with", "ask for the run again"}}});
     for (const auto& at : opened->elsewhere) {
         std::println(std::cerr, "luban: run {} works on {} at {}: this system shows a directory at no other name than its own", record.id, at, places.where(at));
         notes.push_back({at, std::format("is at {} for the run", places.where(at)), {}});

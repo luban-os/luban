@@ -888,15 +888,20 @@ void have_machines() {
     else skip(without);
 }
 
-// A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where nothing
-// holds a program to that.
+// What a case is about: that a program finds what is given and nothing else, as in a system, or that it is held to that as well.
+enum class About { finding, holding };
+
+// A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where that cannot be had.
 struct Person : Luban {
     fs::path itself  = scratch->at / "person";
     fs::path project = here / "app";
+    bool     held { false };    // whether a program is held to what it finds
 
-    Person() {
+    explicit Person(About about = About::holding) {
         const auto can = luban::subos::abilities();
-        if (!can.names || !can.confines || !can.holds_off_programs || !can.own_network) skip("nothing here holds a program to what it is given");
+        held = can.names && can.confines && can.holds_off_programs && can.own_network;
+        if (!held && about == About::holding) skip("nothing here holds a program to what it is given");
+        if (!held && (!can.names || !can.roots || !can.no_network)) skip("nothing here gives a program a root of its own");
         write(itself / "notes/one", "a note\n");
         write(itself / ".ssh/id", "a key\n");
         write(itself / ".gitconfig", "[user]\n\tname = me\n");

@@ -15,7 +15,7 @@ using Words = std::vector<std::string>;
 struct Owner : Person {
     fs::path domain = itself / ".xlings/domains/xlings/private", root = domain / "subos/box/rootfs";
 
-    Owner() {
+    Owner() : Person(About::finding) {
         if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
         const auto tool = domain / "data/xpkgs/xim-x-tool/1/bin/tool";
         write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
@@ -94,6 +94,12 @@ UTest Systems__WhereTheSystemHasItsOwnItIsNotTheHosts{"Systems.WhereTheSystemHas
 
 UTest Systems__WhatIsForAMomentGoesWithIt{"Systems.WhatIsForAMomentGoesWithIt", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-DROP"}, [] {
     const Owner me;
+    if (!me.held) {
+        // Nothing keeps apart what is written to a system here: that is said, and nothing begins.
+        const auto refused = me.there({"run", "box", "--temp"}, {"write", "/etc/kept", "x\n"});
+        expect(eq(refused.status, 125) && refused.err.contains("cannot be kept apart here") && !fs::exists(me.root / "etc/kept")) << refused.err;
+        return;
+    }
     const Words steps {"write", "/etc/os-release", "NAME=other\n", ";", "write", "/opt/new", "x\n", ";", "read", "/etc/os-release", ";", "read", "/opt/new", ";", "write", "file", "changed\n", ";", "read", "file"};
     me.defines("like-it", "[has]\nbase = \"box\"\n");
     for (const auto& how : {Words{"run", "box", "--temp"}, Words{"run", "--in", "like-it"}}) {
@@ -161,8 +167,10 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
         expect(!no.out.contains("ended with 4") && !no.out.contains(" for box")) << no.out;
     }
     // Nor for a run whose changes go with it: a package would stay.
-    const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
-    expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
+    if (me.held) {
+        const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
+        expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
+    }
     expect(eq(asked().size(), 1uz));
     // An agent asks for the owner's word, for each system once.
     RunId id = 0;
@@ -202,6 +210,7 @@ UTest Systems__ARunBesideAsksForItsOwnPackages{"Systems.ARunBesideAsksForItsOwnP
 // Whatever it connects to goes through the proxy that is named, also what it asks for; and no other way leads out.
 UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NETWORK"}, [] {
     const Owner me;
+    if (!me.held) skip("nothing here gives a program a network of its own, so no host is named");
     Upstream    upstream;
     me.defines("by-one", std::format("[has]\nbase = \"box\"\nproxy = \"{}\"\n", upstream.at()));
     const auto said = me.there({"run", "--in", "by-one"}, {"sends", "one.example", "hello", ";", "sends", "two.example", "there"});
@@ -232,6 +241,7 @@ UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"s
 // Whoever was given the project and no more does not come into a system of the person's by asking for one.
 UTest Systems__NobodyComesIntoOneByAsking{"Systems.NobodyComesIntoOneByAsking", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NEVER-MORE"}, [] {
     const Owner me;
+    if (!me.held) skip("nothing here holds a program to what it is given");
     for (const auto* in : {"box", "system:box"}) {
         const auto said = me.does({"--in", "confined"}, {"tries", "run", "--in", in, "--", "tool", "--mtest-child", "does", "write", "/etc/by-asking", "x"});
         expect(!fs::exists(me.root / "etc/by-asking")) << said.out;

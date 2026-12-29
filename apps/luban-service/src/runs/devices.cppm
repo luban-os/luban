@@ -30,6 +30,7 @@ namespace os = mcpplibs::os;
 Answer give_device(Board& board, RunId id, const std::string& name, Handles connection) {
     std::shared_ptr<std::atomic<std::size_t>> users;
     subos::Environment                        environment;
+    subos::Isolation                          boundary {};
     std::vector<std::string>                  desktop;
     const auto* const                         one = device(name);
     if (!one) return refused(name, "is no device luban gives");
@@ -38,6 +39,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
         const auto& r   = *board.table.find(id);
         const bool  has = std::ranges::contains(r.environment.devices, name);
         environment     = r.environment;
+        boundary        = r.boundary;
         desktop         = board.held[id].desktop;
         users = board.held[id].users;
         if (*users == 0) board.note(luban::journal::Kind::Perm, has ? "device" : "no device", r, {{"device", name}});
@@ -52,7 +54,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     };
     // Those in memory are a service's, which has them for as long as the program is there, and counts them.
     if (one->name == kVirtualWindows) {
-        auto given = board.ask_service("windows", "give", {{"run", id}, {"confined", environment.isolation == subos::Isolation::agreed ? std::string{} : environment.name}}, std::move(connection));
+        auto given = board.ask_service("windows", "give", {{"run", id}, {"confined", boundary == subos::Isolation::agreed ? std::string{} : environment.name}}, std::move(connection));
         --*users;
         return given;
     }
@@ -62,7 +64,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     if (const auto parts = parts_of(*one, environment.devices); !parts.empty()) how.args.push_back("--parts=" + parts);
     // Windows are told whose they are, and have their screen from its provider.
     if (one->name == kWindows) {
-        if (environment.isolation != subos::Isolation::agreed) how.args.push_back("--confined=" + environment.name);
+        if (boundary != subos::Isolation::agreed) how.args.push_back("--confined=" + environment.name);
         if (const auto screen = provider_of("display", board.home.person_home)) how.env.emplace_back("OPENHAL_DISPLAY", *screen);
         else return done(screen.error().what);
     }

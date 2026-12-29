@@ -97,7 +97,7 @@ int git_of_a_run(const std::vector<std::string>& words) {
     }
     auto variables = os::env::variables();
     std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::format("{}=", kLook)); });
-    if (environment.isolation != subos::Isolation::agreed) variables = told(of->record, std::move(variables), notes);
+    if (environment.finds == subos::Finds::given) variables = told(of->record, std::move(variables), notes);
     for (const auto& [name, value] : kGitAsked) variables.push_back(std::format("{}={}", name, value));
     if (asked.stop_requested()) return kFailed;
     auto unit = opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = std::move(variables), .work = words[2]});

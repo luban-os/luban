@@ -72,6 +72,10 @@ UTest Definition__AnEmptyOneIsWhatItIsLike{"Definition.AnEmptyOneIsWhatItIsLike"
     const auto linux = read_definition("[has]\nkernel = \"linux\"\n", "l");
     expect(fatal(linux.has_value()));
     expect(linux->environment.isolation == subos::Isolation::separate && linux->environment.kernel == subos::Kernel::own_linux);
+    // A boundary is of what is given: whoever states one finds nothing else, whatever it is like.
+    const auto branch = read_definition("like = \"branch\"", "b"), held = read_definition("like = \"branch\"\n[bounds]\nisolation = \"kernel\"\n", "h");
+    expect(fatal(branch.has_value() && held.has_value()));
+    expect(branch->environment.finds == subos::Finds::all && held->environment.finds == subos::Finds::given && subos::problems(held->environment).empty());
 }};
 
 UTest Definition__AllThatIsWrongIsSaidWithItsLine{"Definition.AllThatIsWrongIsSaidWithItsLine", tag{"run"}, clause{"RUN-DEFINITION"}, [] {

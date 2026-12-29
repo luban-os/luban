@@ -104,12 +104,13 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     auto running = open_in(found->environment, found->places, notes);
     if (!running) {
         // Here nothing holds it: that is written down, and said where this node is shown.
+        found->environment.finds     = subos::Finds::all;
         found->environment.isolation = subos::Isolation::agreed;
         running = open_in(found->environment, found->places, notes);
     }
     if (!running) return std::unexpected(line_of(running.error()));
     std::vector<std::string> variables {std::format("{}={}", kHome, plain(home.root.string())),
-                                        std::format("{}={}", kHeld, found->environment.isolation == subos::Isolation::kernel && running->elsewhere.empty() ? "kernel" : "agreed")};
+                                        std::format("{}={}", kHeld, running->running.plan().boundary == subos::Isolation::kernel && running->elsewhere.empty() ? "kernel" : "agreed")};
     if (text) variables.push_back(std::format("{}={}", kSettings, *text));
     for (const auto* name : {"HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMPDIR"})
         if (const auto value = mcpplibs::os::env::get(name)) variables.push_back(std::format("{}={}", name, *value));
