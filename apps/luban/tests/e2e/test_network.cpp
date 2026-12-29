@@ -464,6 +464,20 @@ UTest Network__AnAgentComesBackAndIsRemovedEverywhere{"Network.AnAgentComesBackA
     expect(eventually([&] { return luban::gone_here(mine.lap.home).empty(); }, 30s));
 }};
 
+// What is sent of an agent is put together beneath it: one that is removed at that moment is gone all the same, and stays so.
+UTest Network__OneIsRemovedWhileItIsSent{"Network.OneIsRemovedWhileItIsSent", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-STANDBY"}, [] {
+    const OfOneOwner mine;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    for (int i = 0; i < 8; ++i) {
+        const auto name = std::format("dev{}", i);
+        const auto its  = mine.lap.home.agents() / name;
+        expect(eq(mine.lap({"agent", "new", name}).status, 0) && eq(mine.lap({"agent", "set", name, "--standby", "study"}).status, 0));
+        expect(eventually([&] { return std::filesystem::exists(its / ".given") || std::filesystem::exists(its / "standby.json"); }, 30s)) << "it is sent";
+        const auto gone = mine.lap({"agent", "rm", name, "--yes"});
+        expect(eq(gone.status, 0) && !std::filesystem::exists(its)) << gone.err;
+    }
+}};
+
 UTest Network__OneNodeIsUsedAtItsTerminal{"Network.OneNodeIsUsedAtItsTerminal", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {
     const OfOneOwner mine;
     expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
