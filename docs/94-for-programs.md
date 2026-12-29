@@ -8,7 +8,7 @@ lines, which change; a program says `--json` and reads the same as one JSON answ
 ```bash
 luban --json ps                  # before the command it is never taken for a word of it
 luban help --json                # every command: its words, its options, its effect on the world
-luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.30.1"}
+luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.31.1"}
 ```
 
 ## One answer
