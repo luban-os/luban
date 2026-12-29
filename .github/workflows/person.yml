@@ -1,0 +1,77 @@
+name: person
+
+# The way a person gets luban and works with it: xlings by its own installer, luban from the index, and every start through the
+# names xlings gives a shell. ci.yml starts what is in the package itself. With the packages of a run, those are put in the place of
+# the index's: what a release would be, started as a person starts it. Without, it is what people have now.
+
+on:
+  push: { branches: [from-the-old-luban] }
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      run: { description: 'A run of ci or release whose packages are tried (empty: what the index has)', default: '' }
+  workflow_call:    # a release's, with its own run (release.yml)
+    inputs:
+      run: { type: string, required: true }
+
+permissions: { contents: read, actions: read }
+
+env:
+  XLINGS_NON_INTERACTIVE: '1'
+  RUN: ${{ inputs.run }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  person:
+    name: person (${{ matrix.host }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: linux-x86_64,   os: ubuntu-24.04 }
+          - { host: linux-aarch64,  os: ubuntu-24.04-arm }
+          - { host: macos-aarch64,  os: macos-15 }
+          - { host: windows-x86_64, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: xlings, by its own installer
+        if: runner.os != 'Windows'
+        run: curl -fsSL --retry 3 https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+      - name: xlings, by its own installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex
+      - name: What it puts on a shell's path
+        run: |
+          home="$HOME/.xlings"
+          if [ "$RUNNER_OS" = Windows ]; then home=$(cygpath -w "$home"); printf '%s\n' "$home\\bin" "$home\\subos\\current\\bin"
+          else printf '%s\n' "$home/bin" "$home/subos/current/bin"; fi >> "$GITHUB_PATH"
+      # Outside the checkout: in a project xlings installs for the project alone.
+      - name: luban, from the index
+        run: cd ~; xlings --version; xlings install -y luban; type -a luban; luban --version
+      - uses: actions/download-artifact@v4
+        if: env.RUN != ''
+        with: { name: 'luban-package-${{ matrix.host }}', path: package, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
+      - name: That run's in its place
+        if: env.RUN != ''
+        run: bash tools/ci/person.sh put package/luban-*
+      - name: What a person does
+        run: bash tools/ci/person.sh work
+      - name: The same in PowerShell and cmd
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true; $ErrorActionPreference = 'Stop'
+          cd ~; luban ps; luban run -- cmd /c ver; cmd /c 'luban ps && luban run -- cmd /c ver'
+          luban new psbox --edition tiny --yes
+          luban run psbox -- sh -c 'echo from the system > there.txt; uname -s'; Get-Content there.txt
+          luban rm psbox --yes
+      - name: What its services said
+        if: failure()
+        run: find ~/.luban -name '*.log' -type f -exec sh -c 'echo "== $1"; tail -n 15 "$1"' _ {} \; | tail -80
