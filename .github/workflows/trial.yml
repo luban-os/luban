@@ -49,5 +49,5 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"; adb root; sleep 3; adb shell dmesg | grep -E "type=1326|avc: " | tail -60; adb logcat -d | grep -E "avc: |SIGSYS|seccomp" | tail -40
+          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"; bash tools/ci/android/denied.sh
 
