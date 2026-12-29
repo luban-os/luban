@@ -78,16 +78,35 @@ luban node meet ada.card                              # 从此认识他们
 | 这个节点替别人做什么 | 替认识的人留着信，直到取走（`--takes`）；把同一个 owner 的两个节点接在一起（`--relays`） |
 | 别人可以在这里做什么 | 什么也不行。你自己的其他节点可以做你能做的，只要你在这里说过（`--lets domain`） |
 
-**同一个 owner 的两台计算机。** 在第二台 `luban node card > there.card`，在第一台 `luban node add there.card`；再在第一台 `luban node card --owner > me.card`，
-在第二台 `luban node join me.card`。在同一个网络里它们自己找到对方，换了地址也会重新找到。在别处，它们在一个人人到得了的节点上碰头：owner 自己的，或认识的。
-`luban node rm` 去掉一个，此后的事它都不会知道。
+**同一个 owner 的两台计算机。** 两台上执行同一条命令，前后不超过五分钟：
 
-在一台上说过 `luban node set --lets domain` 之后，从另一台使用它，就像坐在它面前：
+```bash
+luban node pair
+```
+
+它们在网络里找到对方，各显示六位数字。两边一样，就在两边都答 yes：从此它们属于同一个 owner，在一台上可以使用另一台，就像坐在它面前。
+数字不一样，说明中间有别人，答 no。两边都加上 `--apart` 时只属于同一个 owner，互相不能操作。
+
+| | |
+|---|---|
+| 归哪个 owner | 已经有其他计算机的那一台的；两台都是单独的，归先执行命令的那一台 |
+| 互相看不见 | 有的网络不让计算机互通广播：在一台上执行 `luban node pair 192.168.1.10:7411`，写另一台的地址 |
+| 不在同一个网络 | 计算机有别人到得了的地址（`luban node set --at`）时，`luban node pair` 会显示一行文字；拿到另一台执行 `luban node pair openferry:…`。不用比数字，但两边都会问你是不是要这样：看到这行文字的人都可能用过它 |
+| 由程序来做，没有人在 | 有地址的那台 `luban node pair --yes`，把它显示的那行文字带到另一台：`luban node pair openferry:… --yes`。知道这行文字的都会被接纳，所以要用自己的通道传 |
+| 用名片来做 | 第二台 `luban node card > there.card`，第一台 `luban node add there.card`；第一台 `luban node card --owner > me.card`，第二台 `luban node join me.card`；允许对方操作的那台再执行 `luban node set --lets domain` |
+
+在那个网络里换了地址，它们会重新找到对方。在别处，它们在一个人人到得了的节点上碰头：owner 自己的，或认识的。
+`luban node rm` 去掉一个：它在这里打开的都会结束，此后的事它也不会知道。
+
+**在一台上使用另一台：**
 
 ```bash
 luban at study ps                                     # luban 的任何命令，用这里的终端和输入，退出状态也在这里
 luban at study attach 12                              # 在火车上看家里正在工作的 agent
-luban at study run --detach -- make test              # 你离开后它继续；没有 --detach 就随你结束
+luban at study:work/app run --detach -- make test     # 在那边的一个目录里；你离开后它继续，没有 --detach 就随你结束
+luban port study:3000                                 # 那边 3000 端口上的东西，在这里的 127.0.0.1:3000，Ctrl-C 结束
+luban may                                             # 等你答复的问题，这里的和那边的
+luban allow study:4                                   # 在这里答复 study 的第 4 个问题
 ```
 
 **一直在的节点。** 计算机启动以后，luban 的服务从第一条命令开始运行。要让它们随计算机一起开始，就让系统启动 `luban services start`：

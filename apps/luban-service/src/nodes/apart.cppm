@@ -77,9 +77,10 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     if (settings->on) static_cast<void>(write_passing(stays, ""));
     else std::filesystem::remove(stays, ignored);
     // Other settings are for another program, which luban-init starts.
+    std::atomic<bool> others {false};
     std::jthread looks {[&](std::stop_token stop) {
         for (; !stop.stop_requested(); rest(stop, kLooks))
-            if (read_file(home.node_settings()).value_or(std::nullopt) != text) return over.say();
+            if (read_file(home.node_settings()).value_or(std::nullopt) != text) return others = true, over.say();
     }};
     auto found = around(home);
     if (!found) return std::unexpected(found.error());
@@ -116,7 +117,7 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     const auto command = command_of(Part::service, {std::string{kApart}});
     auto unit = running->running.start({.path = command.front(), .arguments = command, .variables = std::move(variables), .work = plain(home.node().string())});
     if (!unit) return std::unexpected(std::format("it cannot be started apart: {}", unit.error().what));
-    // It reads the same input as this one, and ends when that does.
+    // It reads the same input as this one, and ends when that does. Of other settings it knows nothing, and is told.
     bool       by_itself = false, well = false;
     const auto ended = [&](std::chrono::nanoseconds most) {
         const auto is = unit->wait(most);
@@ -125,6 +126,7 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     };
     while (!over.within(0ms) && !(by_itself = ended(200ms)))
         if (const int now = met; now != opened && open()) opened = now;
+    if (!by_itself && others) static_cast<void>(node->call(kIsOver, "{}", 1s));
     if (!by_itself && !ended(kGoing)) running->running.close();
     static_cast<void>(node->call("doors/close", Json{{"nodes", true}}.dump(), 2s));
     node->close();

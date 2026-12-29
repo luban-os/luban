@@ -17,6 +17,7 @@ module :private;
 
 import luban.cli.asking;
 import luban.cli.at;
+import luban.cli.pairing;
 import luban.cli.place;
 import luban.home;
 import luban.ipc.files;
@@ -474,13 +475,8 @@ int set_node(const Typed& t) {
     }
     if (t.has("--off") && !words.empty()) return misunderstood("--off is all there is to say with it", t.command);
     return asks(t, "node-set", {{"words", words}, {"off", t.has("--off")}}, "this node is as it was", [&](Outside& outside, const Json& said) {
-        // Another program answers for this node from then on.
-        for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{15};; std::this_thread::sleep_for(std::chrono::milliseconds{50})) {
-            const auto now   = outside.ask("node");
-            const bool is_it = now && word(*now, "settings") == word(said, "settings");
-            if (!is_it && std::chrono::steady_clock::now() < until) continue;
-            return is_it ? show_node(t, *now) : refuse("it is written down, and does not answer yet", now ? Problems{{"this node", "goes by its settings from before", "luban services restart nodes"}} : now.error(), t.json());
-        }
+        const auto now = node_that_goes_by(outside, said);
+        return now ? show_node(t, *now) : refuse("it is written down, and does not answer yet", now.error(), t.json());
     });
 }
 
@@ -488,6 +484,7 @@ int node(const Typed& t) {
     const auto what = t.command.substr(t.command.rfind(' ') + 1);
     if (t.command == "node") return asks(t, "node", Json::object(), "this node is not known", [&](Outside&, const Json& n) { return show_node(t, n); });
     if (what == "set") return set_node(t);
+    if (what == "pair") return pair(t);
     if (what == "card") {
         Json with {{"owner", t.has("--owner")}};
         if (t.words.empty()) return asks(t, "card", with, "there is no card", [&](Outside&, const Json& said) { return t.json() ? give(said) : (std::print("{}", said.value("cards", std::string{})), 0); });
@@ -522,7 +519,7 @@ int node(const Typed& t) {
 
 std::optional<int> of_the_network(const Typed& t) {
     using Does = int (*)(const Typed&);
-    constexpr std::pair<std::string_view, Does> all[] = {{"matter", matter}, {"task", task}, {"work", work}, {"relation", relation}, {"node", node}, {"at", at}};
+    constexpr std::pair<std::string_view, Does> all[] = {{"matter", matter}, {"task", task}, {"work", work}, {"relation", relation}, {"node", node}, {"at", at}, {"port", port}};
     const auto first = std::string_view{t.command}.substr(0, t.command.find(' '));
     const auto one   = std::ranges::find(all, first, &std::pair<std::string_view, Does>::first);
     return one == std::end(all) ? std::nullopt : std::optional{one->second(t)};

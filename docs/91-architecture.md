@@ -163,6 +163,9 @@ what lies beside a work the same way. What the reader has beside that is the com
 The program beside it, which reads no letter, and the one at the other node prove their names once more inside of the way
 (openferry 5.6), by a statement the reader cannot have signed; then the two speak openbus over it (`luban.service.nodes.visits`).
 
+Two nodes are paired by the same division (openferry 10.5). The reader finds the other, holds it to its number and carries what the two
+persons say; it has no key and takes nobody in. The command does, at each side, once both said yes, by the manager of runs.
+
 ### A part that works something out
 
 A plugin (`openkal.plugin`) is an image that provides an interface and has nothing but what it is handed: two versions of a file to be

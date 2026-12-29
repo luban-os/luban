@@ -384,6 +384,265 @@ UTest Network__OneNodeIsUsedFromAnother{"Network.OneNodeIsUsedFromAnother", clau
     expect(eq(mine.there({"stop", "--all", "--now"}).status, 0) && comes_to_stay(stays));
 }};
 
+// The digits that a pairing shows at a terminal.
+std::string digits_at(const std::string& shown) {
+    for (std::size_t i = 0; i + 7 <= shown.size(); ++i) {
+        const auto is = [&](std::size_t at, std::size_t n) { return std::ranges::all_of(shown.substr(at, n), [](unsigned char c) { return std::isdigit(c) != 0; }); };
+        if (is(i, 3) && shown[i + 3] == ' ' && is(i + 4, 3) && (i == 0 || shown[i - 1] == ' ') && (i + 7 == shown.size() || !std::isalnum(static_cast<unsigned char>(shown[i + 7])))) return shown.substr(i, 7);
+    }
+    return {};
+}
+
+// Two computers that never saw one another, a person at the terminal of each: one command at both, one look at the digits, and each is used
+// from the other.
+// The program that goes by other settings is told that it is over, and not waited for until its time is.
+UTest Network__OtherSettingsHoldAtOnce{"Network.OtherSettingsHoldAtOnce", clause{"RUN-NODES"}, [] {
+    const Luban luban;
+    expect(fatal(eq(luban({"node", "set", "--called", "one", "--link", "no"}).status, 0)));
+    auto best = std::chrono::steady_clock::duration::max();
+    for (const auto* name : {"two", "three", "four"}) {
+        const auto began = std::chrono::steady_clock::now();
+        expect(eq(luban({"node", "set", "--called", name}).status, 0));
+        best = std::min(best, std::chrono::steady_clock::now() - began);
+        expect(eq(told(luban, {"node"})["called"].get<std::string>(), std::string{name}));
+    }
+    expect(best < 5s) << std::chrono::duration_cast<std::chrono::milliseconds>(best);
+}};
+
+UTest Network__TwoComputersBecomeOnePersonsInOneStep{"Network.TwoComputersBecomeOnePersonsInOneStep", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {
+    const AtATerminal study, lap;
+    const auto        at = std::format("127.0.0.1:{}", Port{}.is);
+    // What finds them on a link is oferry's to test; here the one is told where the other is, as where a network lets nobody call to all.
+    expect(fatal(eq(study({"node", "set", "--called", "study", "--listen", at, "--link", "no"}).status, 0)));
+    expect(fatal(eq(lap({"node", "set", "--called", "lap", "--link", "no"}).status, 0)));
+    auto here = study.at({100, 30}, {"node", "pair"});
+    expect(fatal(here.shows("At your other one: luban node pair", 30s))) << here.shown() << study.how_it_stands();
+    auto there = lap.at({100, 30}, {"node", "pair", at});
+    expect(fatal(here.shows("Does it show the same?", 30s) && there.shows("Does it show the same?", 30s))) << here.shown() << there.shown() << study.how_it_stands();
+    const auto digits = digits_at(here.shown());
+    expect(eq(digits.size(), 7u) && eq(digits, digits_at(there.shown()))) << here.shown() << there.shown();
+    expect(here.shown().contains("lap becomes one of yours")) << here.shown();
+
+    // The word of one is not enough.
+    here.types("y\r");
+    expect(here.shows("Waiting for the same at lap")) << here.shown();
+    std::this_thread::sleep_for(1s);
+    expect(eq(told(study, {"node"})["nodes"].size(), 1u) && eq(told(lap, {"node"})["nodes"].size(), 1u));
+    // And nothing is let before both said so.
+    expect(eq(told(study, {"node"})["lets"].get<std::string>(), std::string{"none"}) && eq(told(lap, {"node"})["lets"].get<std::string>(), std::string{"none"}));
+    there.types("y\r");
+    expect(here.shows("lap and this computer are yours", 60s) && there.shows("of one owner, whose key is there", 60s)) << here.shown() << there.shown() << study.how_it_stands() << lap.how_it_stands();
+    expect(eq(here.ends(), 0) && eq(there.ends(), 0));
+    for (const auto* one : {static_cast<const Luban*>(&study), static_cast<const Luban*>(&lap)}) expect(eq(told(*one, {"node"})["nodes"].size(), 2u));
+
+    // Each is used from the other, and in a directory of it.
+    std::filesystem::create_directories(study.here / "work" / "app");
+    const auto home = study.here.string();
+    expect(eventually([&] { return lap({"at", "study", "ps"}).status == 0; }, 60s)) << lap({"at", "study", "ps"}).err;
+    expect(eventually([&] { return study({"at", "lap", "ps"}).status == 0; }, 60s)) << study({"at", "lap", "ps"}).err;
+    auto words = run("does", {"where"});
+    words.insert_range(words.begin(), Words{"at", std::format("study:{}", (study.here / "work" / "app").string())});
+    const auto said = lap(words);
+    expect(eq(said.status, 0) && said.out.contains("app")) << said.out << said.err << home;
+    expect(lap({"at", "study:nowhere/at/all", "ps"}).err.contains("is not there"));
+    // One that is there while it is taken out goes: what it began ends, and it begins nothing more.
+    const auto stays = study.here / "stays";
+    auto       works = run("count", {stays.string()});
+    works.insert_range(works.begin(), Words{"at", "study"});
+    const auto still = os::process::process::spawn(lap.how(works));
+    expect(fatal(still.has_value() && eventually([&] { return size_of(stays) > 0; }, 30s)));
+    const auto out = told(lap, {"node"})["node"].get<std::string>();
+    expect(eq(study({"node", "rm", out, "--yes"}).status, 0));
+    expect(eventually([&] { return comes_to_stay(stays); }, 30s)) << "it works on for one who is not the owner's";
+    expect(ne(lap({"at", "study", "ps"}).status, 0));
+    // Where all may do here what the owner may, one more cannot be kept from it.
+    expect(study({"node", "pair", "--apart", "--yes"}).err.contains("luban node set --lets none"));
+    auto wrong = lap.at({100, 30}, {"node", "pair", "nonsense"});
+    expect(wrong.shows("no address and port", 30s) && ne(wrong.ends(), 0)) << wrong.shown();
+}};
+
+// Without a terminal: a line that somebody carried. And whoever says no is not joined; a node that had to do with nobody has so again.
+// A program does it at both, by the line alone: whoever comes to compare digits meanwhile finds nobody, and ends nothing.
+UTest Network__WhereNobodyIsTheLineIsTaken{"Network.WhereNobodyIsTheLineIsTaken", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
+    const Luban       study, lap;
+    const AtATerminal other;
+    const auto        at = std::format("127.0.0.1:{}", Port{}.is);
+    for (const auto& [one, name] : {std::pair{&study, "study"}, std::pair{&lap, "lap"}, std::pair{static_cast<const Luban*>(&other), "other"}})
+        expect(fatal(eq((*one)({"node", "set", "--called", name, "--link", "no"}).status, 0)));
+    expect(study({"node", "pair", "--yes"}).err.contains("nobody at this terminal"));
+    expect(study({"node", "pair", at, "--yes"}).err.contains("are for a person to compare"));
+    expect(fatal(eq(study({"node", "set", "--listen", at, "--at", at}).status, 0)));
+
+    auto how = study.how({"node", "pair", "--yes"});
+    how.err  = os::process::stdio::pipe;
+    auto here = os::process::process::spawn(how);
+    expect(fatal(here.has_value()));
+    std::string shown;
+    const auto  begins = [&] { return shown.find("openferry:"); };
+    expect(fatal(eventually([&] { shown += here->read_error_for(200ms).value_or(std::nullopt).value_or(""); return begins() != shown.npos && shown.find('\n', begins()) != shown.npos; }, 60s))) << shown << study.how_it_stands();
+    const auto line = shown.substr(begins(), shown.find_first_of(" \r\n", begins()) - begins());
+
+    auto there = other.at({100, 30}, {"node", "pair", at});
+    expect(there.shows("Does it show the same?", 30s)) << there.shown();
+    there.types("y\r");
+    expect(there.shows("Waiting for the same at study")) << there.shown();
+    const auto joined = lap({"node", "pair", line, "--yes", "--json"});
+    expect(eq(joined.status, 0) && joined.out.contains("\"both\"")) << joined.out << joined.err << shown << study.how_it_stands();
+    expect(eq(here->wait().value().shell_code(), 0)) << study.how_it_stands();
+    expect(eq(told(study, {"node"})["nodes"].size(), 2u) && eq(told(other, {"node"})["nodes"].size(), 1u));
+    there.types("\x03");
+    static_cast<void>(there.ends());
+}};
+
+UTest Network__ALineIsCarriedOrADigitIsWrong{"Network.ALineIsCarriedOrADigitIsWrong", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {
+    const AtATerminal study, other;
+    const Luban       lap;
+    const auto        at = std::format("127.0.0.1:{}", Port{}.is);
+    expect(fatal(eq(other({"node", "set", "--called", "other", "--link", "no"}).status, 0)));
+    expect(fatal(eq(study({"node", "set", "--called", "study", "--listen", at, "--at", at, "--link", "no"}).status, 0)));
+    expect(fatal(eq(lap({"node", "set", "--called", "lap", "--link", "no"}).status, 0)));
+    {
+        // Whichever of the two begins: the one that knows the address goes there until the other does.
+        auto there = other.at({100, 30}, {"node", "pair", at});
+        expect(there.shows("Looking for it at", 30s)) << there.shown();
+        std::this_thread::sleep_for(500ms);
+        auto here = study.at({400, 40}, {"node", "pair"});
+        expect(fatal(here.shows("openferry:", 30s))) << here.shown() << study.how_it_stands();
+        // Digits are for a person: without one at a terminal nothing is agreed to.
+        const auto no = lap({"node", "pair", at});
+        expect(ne(no.status, 0) && no.err.contains("are for a person to compare")) << no.err;
+        expect(ne(lap({"node", "pair", "nonsense", "--yes"}).status, 0));
+        expect(here.shows("Does it show the same?", 30s) && there.shows("Does it show the same?", 30s)) << here.shown() << there.shown();
+        here.types("n\r");
+        expect(here.shows("Not with that one")) << here.shown();
+        // A yes at one of the two, whose other has gone.
+        there.types("y\r");
+        here.types("\x03");
+        static_cast<void>(here.ends());
+        there.types("\x03");
+        static_cast<void>(there.ends());
+        expect(eq(told(study, {"node"})["nodes"].size(), 1u) && eq(told(other, {"node"})["nodes"].size(), 1u));
+    }
+    auto here = study.at({400, 30}, {"node", "pair"});
+    expect(fatal(here.shows("openferry:", 30s))) << here.shown() << study.how_it_stands();
+    const auto shown = here.shown();
+    const auto from  = shown.find("openferry:");
+    const auto line  = shown.substr(from, shown.find_first_of(" \r\n", from) - from);
+    // The line proves who has it, and does not say who that is: each is asked, and where nobody can be it is said.
+    const auto nobody = lap({"node", "pair", line});
+    expect(ne(nobody.status, 0) && nobody.err.contains("--yes")) << nobody.err;
+    expect(eq(told(lap, {"node"})["nodes"].size(), 1u) && eq(told(lap, {"node"})["lets"].get<std::string>(), std::string{"none"}));
+    Said joined;
+    {
+        const std::jthread goes {[&] { joined = lap({"node", "pair", line, "--yes", "--json"}); }};
+        expect(here.shows("has the line you gave", 60s) && here.shows("[y/N]")) << here.shown();
+        here.types("y\r");
+    }
+    expect(eq(joined.status, 0) && joined.out.contains("\"both\"")) << line << joined.out << joined.err << lap.how_it_stands() << study.how_it_stands();
+    expect(here.shows("lap and this computer are yours", 60s)) << here.shown();
+    expect(eq(here.ends(), 0));
+    expect(eq(told(lap, {"node"})["nodes"].size(), 2u) && eventually([&] { return told(study, {"node"})["nodes"].size() == 2; }, 30s));
+}};
+
+// What asks for a word at one computer is seen and answered at the other, by the one who is there; and it is that computer's own answer.
+UTest Network__WhatWaitsThereIsAnsweredHere{"Network.WhatWaitsThereIsAnsweredHere", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-QUESTIONS"}, [] {
+    const OfOneOwner mine;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    expect(fatal(eq(mine.study({"agent", "new", "dev"}).status, 0)));
+    // Beside itself an agent starts nothing without a word.
+    const auto mark   = mine.study.here / "mark";
+    Words      beside {"run", "--beside", "--"};
+    beside.append_range(agent("mark", {mark.string()}));
+    Words      asks {"run", "--as", "dev", "--"};
+    asks.append_range(agent("ask", beside));
+    const auto asked = mine.study(asks);
+    expect(fatal(asked.err.contains("question 1"))) << asked.out << asked.err;
+
+    expect(fatal(eventually([&] { return mine.there({"ps"}).status == 0; }, 60s))) << mine.lap.how_it_stands();
+    const auto shown = mine.lap({"may"});
+    expect(shown.out.contains("nothing waits for a word") && shown.out.contains("study: question 1 of agent dev") && shown.out.contains("luban allow study:1")) << shown.out << shown.err;
+    expect(!mine.lap({"may", "--here"}).out.contains("study"));
+    const auto all = told(mine.lap, {"may"});
+    expect(fatal(all.contains("elsewhere") && eq(all["elsewhere"].size(), 1u))) << all.dump();
+    expect(all["elsewhere"][0].value("reached", false) && eq(all["elsewhere"][0]["questions"].size(), 1u)) << all.dump();
+    expect(mine.lap({"may", "study:1"}).out.contains("question 1 of agent dev"));
+    const auto yes = mine.lap({"allow", "study:1", "--for", "1h"});
+    expect(eq(yes.status, 0) && yes.out.contains("let for another")) << yes.out << yes.err;
+    expect(mine.lap({"allow", "study:7"}).status != 0 && mine.lap({"allow", "nowhere:1"}).err.contains("none of the owner's other nodes"));
+    const auto done = mine.study(asks);
+    expect(eq(done.status, 0) && eventually([&] { return std::filesystem::exists(mark); })) << done.out << done.err;
+
+    // One that is away keeps nobody waiting for long, and is said to be.
+    expect(eq(mine.study({"node", "set", "--off"}).status, 0));
+    const auto from = std::chrono::steady_clock::now();
+    const auto away = mine.lap({"may"});
+    expect(eq(away.status, 0) && away.out.contains("study is not reached now")) << away.out << away.err;
+    expect(std::chrono::steady_clock::now() - from < 20s);
+}};
+
+// A port of one is at the other for as long as the command goes on: a program here has what a program there gives, in both directions.
+UTest Network__APortOfOneIsAtTheOther{"Network.APortOfOneIsAtTheOther", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
+    const OfOneOwner mine;
+    // Whoever listens gives back what it gets, each connection for itself.
+    auto listener = os::net::listen({os::net::address::loopback_v4(), 0});
+    expect(fatal(listener.has_value()));
+    const auto   listens = os::net::local(*listener)->port;
+    std::jthread serves{[&](std::stop_token enough) {
+        while (!enough.stop_requested()) {
+            auto one = listener->accept_for(100ms);
+            if (!one) return;
+            if (!*one) continue;
+            std::thread([c = std::make_shared<os::ipc::connection>(std::move(**one))] {
+                for (;;) {
+                    const auto piece = c->read_for(20s, 65536);
+                    if (!piece || !*piece || (*piece)->empty() || !c->write(**piece)) return;
+                }
+            }).detach();
+        }
+    }};
+    const auto there = std::format("study:{}", listens);
+    expect(mine.lap({"port", there}).err.contains("lets nobody do anything there"));
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    expect(fatal(eventually([&] { return mine.there({"ps"}).status == 0; }, 60s)));
+    const auto nobody = mine.lap({"port", std::format("study:{}", Port{}.is)});
+    expect(nobody.err.contains("nobody listens there")) << nobody.out << nobody.err;
+    expect(mine.lap({"port", "study"}).err.contains("luban port study:3000"));
+
+    auto how = mine.lap.how({"port", there});
+    how.out  = os::process::stdio::pipe;
+    auto carries = process::spawn(how);
+    expect(fatal(carries.has_value()));
+    std::string said;
+    expect(fatal(eventually([&] {
+        if (const auto piece = carries->read_output_for(100ms); piece && *piece) said += **piece;
+        return said.contains(" until this ends");
+    }, 30s))) << said << mine.lap.how_it_stands();
+    // The port is taken here, by whoever listens there: it is another, and that is said.
+    std::uint16_t here = 0;
+    std::from_chars(said.data() + said.find(':') + 1, said.data() + said.size(), here);
+    expect(here != 0 && here != listens) << said;
+    const auto comes_back = [&](std::string_view what) {
+        auto to = os::net::connect({os::net::address::loopback_v4(), here});
+        if (!to) return false;
+        const auto one = std::make_shared<os::ipc::connection>(std::move(*to));
+        std::jthread gives{[&] { for (std::size_t at = 0; at < what.size(); at += 60'000) static_cast<void>(one->write(what.substr(at, 60'000))); }};
+        std::string back;
+        while (back.size() < what.size())
+            if (const auto piece = one->read_for(10s, 65536); piece && *piece && !(*piece)->empty()) back += **piece;
+            else break;
+        return back == what;
+    };
+    expect(comes_back("one") && comes_back("two"));
+    std::string large(3'000'000, 'x');
+    for (std::size_t i = 0; i < large.size(); i += 997) large[i] = static_cast<char>('a' + i % 26);
+    std::vector<std::future<bool>> all;
+    for (int i = 0; i < 6; ++i) all.push_back(std::async(std::launch::async, [&] { return comes_back(large); }));
+    for (auto& one : all) expect(one.get());
+    carries->kill();
+    static_cast<void>(carries->wait());
+    expect(!os::net::connect({os::net::address::loopback_v4(), here}).has_value());
+}};
+
 // An agent of the laptop's goes on at the computer at home when its owner says so there; and the one here is none any more. With a lease, and
 // with power that is cut, it is in the scenes (tests/nets/scenes).
 UTest Network__AnAgentGoesOnAtItsStandby{"Network.AnAgentGoesOnAtItsStandby", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-STANDBY"}, [] {

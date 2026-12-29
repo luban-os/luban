@@ -92,17 +92,36 @@ luban node meet ada.card                              # know them from then on
 | what this node does for others | keeps letters for those it knows until they are fetched (`--takes`); joins two nodes of its owner to one another (`--relays`) |
 | what others may do here | nothing. Your own other nodes what you may, where you said so here (`--lets domain`) |
 
-**Two computers of one owner.** `luban node card > there.card` at the second, `luban node add there.card` at the first; then
-`luban node card --owner > me.card` at the first, `luban node join me.card` at the second. They find each other on the same
-network by themselves, and again where either has another address there. Elsewhere they meet at a node that everybody can come to:
-one of the owner's own, or one that is known. `luban node rm` takes one out, and it learns nothing of what comes after.
+**Two computers of one owner.** The same command at both, within five minutes of each other:
 
-From one of them the other is used as if you were there, once `luban node set --lets domain` was said at that one:
+```bash
+luban node pair
+```
+
+Each finds the other on the network and shows six digits. Where they are the same at both, say yes at both: from then on the two are one
+owner's, and each is used from the other as if you were there. Digits that differ mean that somebody is in between: say no.
+With `--apart` at both they are one owner's, and neither may do anything at the other.
+
+| | |
+|---|---|
+| which owner it is | that of the computer that has others already; of two that are alone, the one where the command was given first |
+| one does not see the other | some networks keep computers apart: `luban node pair 192.168.1.10:7411` at one, with the address of the other |
+| there is no network they share | `luban node pair` shows a line where the computer has an address others reach (`luban node set --at`); it is given at the other, `luban node pair openferry:…`. No digits are compared; each is asked whether it is meant, for whoever saw the line could have used it |
+| by a program, with nobody there | `luban node pair --yes` at the one that has an address; the line it shows, at the other: `luban node pair openferry:… --yes`. Whoever knows the line is taken in, so it is carried by a way that is yours |
+| by cards | `luban node card > there.card` at the second, `luban node add there.card` at the first; `luban node card --owner > me.card` at the first, `luban node join me.card` at the second; and `luban node set --lets domain` where the other may do something |
+
+They find each other again where either has another address on that network. Elsewhere they meet at a node that everybody can come to:
+one of the owner's own, or one that is known. `luban node rm` takes one out: what it has open here ends, and it learns nothing of what comes after.
+
+**One used from the other:**
 
 ```bash
 luban at study ps                                     # any command of luban's, with this terminal, its input and its status
 luban at study attach 12                              # an agent that works at home, from a train
-luban at study run --detach -- make test              # it goes on when you are gone; without --detach it ends with you
+luban at study:work/app run --detach -- make test     # in a directory there; it goes on when you are gone, without --detach it ends with you
+luban port study:3000                                 # what is at port 3000 there is at 127.0.0.1:3000 here, until Ctrl-C
+luban may                                             # what waits for your word, here and there
+luban allow study:4                                   # question 4 of study, answered from here
 ```
 
 **A node that is always there.** Luban's services begin with the first command after a computer was started. What starts programs with
