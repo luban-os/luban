@@ -109,7 +109,7 @@ std::expected<Json, Problems> is_here(Outside& outside, const Home& home, const 
 int those_that_could(const Typed& t, const Home& home) {
     const auto all = held_here(home);
     if (t.json()) return give(all | std::views::transform([](const Held& one) { return Json{{"name", one.agent}, {"number", one.number}, {"from", one.from}, {"lease", one.lease.value_or(std::chrono::seconds{0}).count()}}; }) | std::ranges::to<std::vector>());
-    if (all.empty()) return std::println("no node of yours has this one as the standby of an agent"), 0;
+    if (all.empty()) return tell("no node of yours has this one as the standby of an agent"), 0;
     std::vector<std::vector<std::string>> rows {{"AGENT", "AT NODE", "BY ITSELF", "FOR"}};
     for (const auto& one : all)
         rows.push_back({one.agent, one.from.substr(0, 12), one.lease ? std::format("{} after it was last heard of", since(0, more_than(*one.lease).count() * 1000)) : "never", word(one.is, "purpose")});
@@ -156,9 +156,9 @@ int take_over(const Typed& t) {
         const auto set   = alone ? outside->ask("agent-set", {{"name", name}, {"standby", "none"}}) : alone;
         if (!set) return refuse(kNot, set.error(), t.json());
         if (t.json()) return give(*set);
-        std::println("agent {} goes on here, and {} is told as soon as it is reached", name, sent.to);
-        if (sent.lease) std::println(std::cerr, "note: {} goes on with it by itself {} after it heard of this node last, if it is not told before; what is signed here is taken by nobody then", sent.to, since(0, more_than(*sent.lease).count() * 1000));
-        else if (sent.key) std::println(std::cerr, "note: until then its next key is there, and it cannot be given another one here");
+        did("agent {} goes on here, and {} is told as soon as it is reached", name, sent.to);
+        if (sent.lease) noted(std::format("{} goes on with it by itself {} after it heard of this node last, if it is not told before; what is signed here is taken by nobody then", sent.to, since(0, more_than(*sent.lease).count() * 1000)));
+        else if (sent.key) noted("until then its next key is there, and it cannot be given another one here");
         return 0;
     }
     const auto called = t.value("--as").value_or(name);
@@ -181,7 +181,7 @@ int take_over(const Typed& t) {
     if (!agent) return refuse(kNot, agent.error(), t.json());
     if (!notes.empty()) (*agent)["notes"] = to_json(notes);
     if (t.json()) return give(*agent);
-    std::println("agent {} goes on here{}; what it signs from now on is taken, and nothing the one before it signs", called, agent->contains("run") ? std::format(", in run {}", (*agent)["run"].get<RunId>()) : std::format(": luban run --as {}", called));
+    did("agent {} goes on here{}; what it signs from now on is taken, and nothing the one before it signs", called, agent->contains("run") ? std::format(", in run {}", (*agent)["run"].get<RunId>()) : std::format(": luban run --as {}", called));
     tell_notes(*agent);
     return 0;
 }

@@ -9,14 +9,15 @@ luban take 1
 
 | In `src/` | What it holds |
 |---|---|
-| `command_tree.cppm` | every command once: the help, the description for programs and what a command line may hold |
+| `command_tree.cppm`, `examples.cppm` | every command once: its category, its words and options, examples; the description for programs, and what a command line may hold |
+| `help.cppm`, `chinese.cppm`, `language.cppm` | the pages of help, their Chinese, and which language is the person's |
 | `commands.cppm` | the commands of runs |
 | `changes.cppm` | `diff`, `take` and `drop` |
 | `system.cppm` | the commands about the system: who one is, what waits, what may be done, the agents, what happened |
 | `systems.cppm` | the commands of the systems a person has: `new`, `ls`, `upgrade`, `rm` and the others |
 | `packages.cppm` | `luban __packages`: xlings for a system, asked for by a run in it |
 | `attach.cppm` | a person at the terminal of a run that goes on by itself |
-| `output.cppm` | the answers: lines for a person, JSON of the same content for a program, and what can be done next |
+| `output.cppm` | the answers: drawn for a person, plain lines or JSON of the same content for a program, and what can be done next |
 | `shared_linux.cppm` | where this system is no Linux: the one the person's systems are in, whose luban does the commands about them |
 | `beside.cppm` | a program beside the one of a run that goes on, with this program's streams |
 | `git_there.cppm` | `luban __git`: git where a run worked |

@@ -2,8 +2,14 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
-## Next
+## 2026.12.30.1
 
+- **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them whole, and `luban run --help`
+  examples first and the options by what they are for. What a command does to the world, and whether that can be taken back, is said there.
+- **In Chinese as well.** The help is in the language of the system; `luban setup --language zh`, or `en`, says otherwise.
+- **Drawn at a terminal**: signs for what was done and what was not, colour, and rows that keep to the window. In a pipe, and for a coding
+  agent, the same words are plain lines. `NO_COLOR` is heeded. **What a script reads is `--json`**: the lines for a person changed.
+- **A command that is none names the one that was meant**: `luban list` says `luban ls`, `luban undo` says `luban take --undo`.
 - **Two computers become yours with one command.** `luban node pair` at both: they find each other, show the same six digits, and once you
   said yes at both, each is used from the other. It took four commands and two files before, which still do.
 - **`luban at study:work/app run -- make`** runs in a directory of the other computer.

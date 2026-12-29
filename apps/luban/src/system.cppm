@@ -115,7 +115,7 @@ int may(const Typed& t) {
         return asks(t, "may", {{"question", *id}, {"wait", t.has("--wait")}}, "the question is not known", [&](Outside& outside, const Json& q) {
             if (t.json()) give(q, next_of_question(q, outside.in_a_run()));
             else {
-                std::println("{}", line_of_question(q));
+                tell("{}", line_of_question(q));
                 // Of a program all that it would have, as `luban run --explain` says it.
                 if (const auto record = q.contains("would") ? read_record(q["would"]) : std::unexpected(std::string{})) static_cast<void>(show_explained(*record, q["would"]));
             }
@@ -142,24 +142,23 @@ int may(const Typed& t) {
         for (const bool waits : {true, false})
             for (const auto& q : questions)
                 if ((word(q, "state") == "waits") == waits) {
-                    std::println("{}", line_of_question(q));
-                    for (const auto& step : next_of_question(q, outside.in_a_run()) | std::views::take(1)) std::println("  {}: {}", step.why, line_of(step));
+                    tell("{}", line_of_question(q));
+                    go_on(next_of_question(q, outside.in_a_run()), 1);
                     ++shown;
                 }
-        if (shown == 0) std::println("nothing waits for a word");
-        std::cout.flush();
+        if (shown == 0) tell("nothing waits for a word");
         for (const auto& one : others ? elsewhere(outside) : std::vector<Elsewhere>{}) {
             const auto name = one.called.empty() ? one.node.substr(0, 12) : one.called;
-            if (!one.said) std::println("{} is not reached now: what waits there is not known", name);
+            if (!one.said) tell("{} is not reached now: what waits there is not known", name);
             else
                 for (const auto& q : one.said->value("questions", Json::array())) {
                     if (word(q, "state") != "waits") continue;
-                    std::println("{}: {}", name, line_of_question(q));
-                    std::println("  let it be done: luban allow {}:{}", name_to_type(one.called, one.node), q.value("question", 0u));
+                    tell("{}: {}", name, line_of_question(q));
+                    go_on({{"let it be done", {"luban", "allow", std::format("{}:{}", name_to_type(one.called, one.node), q.value("question", 0u))}}});
                 }
         }
-        for (const auto& g : said.value("given", Json::array())) std::println("{} (by {})", word(g, "grant"), word(g, "by"));
-        std::println("the owner is {}{}", word(said, "owner"), said.contains("cap") ? std::format("; nothing above {} is done for anybody else", word(said, "cap")) : "");
+        for (const auto& g : said.value("given", Json::array())) tell("{} (by {})", word(g, "grant"), word(g, "by"));
+        tell("the owner is {}{}", word(said, "owner"), said.contains("cap") ? std::format("; nothing above {} is done for anybody else", word(said, "cap")) : "");
         return 0;
     });
 }
@@ -178,8 +177,8 @@ int answer(const Typed& t) {
     }
     return asks(t, t.command, with, "nothing was said", [&](Outside&, const Json& q) {
         if (t.json()) return give(q);
-        std::println("{}", line_of_question(q));
-        if (let) std::println("  whoever asked goes on when it asks again; take it back: luban deny {}", *id);
+        did("{}", line_of_question(q));
+        if (let) tell("whoever asked goes on when it asks again; take it back: luban deny {}", *id);
         return 0;
     });
 }
@@ -232,8 +231,8 @@ int me(const Typed& t) {
             rows.push_back({std::string{std::exchange(head, "")}, std::format("{} ({} ago)", word(e, "what"), since(e.value("when", std::int64_t{0}), now()))});
         for (std::string_view head = "known"; const auto& l : m.value("known", Json::array())) rows.push_back({std::string{std::exchange(head, "")}, word(l, "how")});
         for (std::string_view head = "notices"; const auto& n : m.value("notices", Json::array()) | std::views::take(5)) rows.push_back({std::string{std::exchange(head, "")}, line_of_notice(n)});
-        table(rows);
-        for (std::string_view head = "next:"; const auto& step : next | std::views::take(6)) std::println("{:<6}{}    {}", std::exchange(head, ""), line_of(step), step.why);
+        facts(rows);
+        go_on(next, 6);
         return 0;
     });
 }
@@ -265,7 +264,7 @@ int show_agent(const Json& a) {
     rows.push_back({"home", word(a, "home")});
     rows.push_back({"written in", word(a, "definition")});
     std::erase_if(rows, [](const auto& row) { return row.back().empty(); });
-    table(rows);
+    facts(rows);
     return 0;
 }
 
@@ -282,10 +281,10 @@ int history(const Typed& t, const std::string& name) {
     return asks(t, "agent-history", {{"name", name}}, "its history is not known", [&](Outside&, const Json& self) {
         if (t.json()) return give(self);
         const auto parent = word(self, "parent");
-        std::println("agent {}, number {}, {} by {} {} ago", name, word(self, "number"), parent.empty() ? word(self, "origin") : std::format("forked from {}", parent), who_of(word(self, "by")), since(self.value("when", std::int64_t{0}), now()));
+        tell("agent {}, number {}, {} by {} {} ago", name, word(self, "number"), parent.empty() ? word(self, "origin") : std::format("forked from {}", parent), who_of(word(self, "by")), since(self.value("when", std::int64_t{0}), now()));
         Rows rows;
         for (const auto& e : self["history"] | std::views::reverse) rows.push_back({std::to_string(e["n"].get<std::uint64_t>()), since(e.value("when", std::int64_t{0}), now()) + " ago", word(e, "what"), e["with"].empty() ? "" : e["with"].dump()});
-        table(rows);
+        table(rows, false);
         return 0;
     });
 }
@@ -308,8 +307,8 @@ int handed_on(const Typed& t, std::string_view what) {
                 }
             }
             if (t.json()) return give(said);
-            std::println("{}", to);
-            if (t.has("--with-key")) std::println(std::cerr, "Whoever has this directory can speak as agent {}: give it to nobody else, and remove the agent here once it is there.", name);
+            put("{}", to);
+            if (t.has("--with-key")) warned(Stream::Err, "Whoever has this directory can speak as agent {}: give it to nobody else, and remove the agent here once it is there.", name);
             tell_notes(said);
             return 0;
         });
@@ -350,8 +349,8 @@ int notify(const Typed& t) {
 int notices(const Typed& t) {
     return asks(t, "notices", {{"all", t.has("--all")}}, "there are none for whoever asks", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        if (all.empty()) return std::println("{}", t.has("--all") ? "there is none" : "nothing you have not seen"), 0;
-        for (const auto& n : all | std::views::reverse) std::println("{}", line_of_notice(n));
+        if (all.empty()) return tell("{}", t.has("--all") ? "there is none" : "nothing you have not seen"), 0;
+        for (const auto& n : all | std::views::reverse) tell("{}", line_of_notice(n));
         return 0;
     });
 }
@@ -359,8 +358,8 @@ int notices(const Typed& t) {
 // The name others know an agent by, and each of its keys with what said that it is the next.
 int show_keys(const Typed& t, const Json& said) {
     if (t.json()) return give(said);
-    std::println("{}", word(said, "name"));
-    std::print("{}", text_in(said, "keys"));
+    put("{}", word(said, "name"));
+    put(Stream::Out, text_in(said, "keys"));
     return 0;
 }
 
@@ -372,8 +371,8 @@ int keys_of(const Typed& t, const std::string& name) {
             const auto key = outside.ask("key-out", {{"subject", word(said, "name")}});
             if (!key) return refuse(kNot, key.error(), t.json());
             if (t.json()) return give(*key);
-            std::print("{}", key->value("key", std::string{}));
-            std::println(std::cerr, "\nThis is the next key of agent {}, and it is nowhere else now: keep it where this computer is not. `luban agent keys {} --bring <file>` takes it back.", name, name);
+            put(Stream::Out, key->value("key", std::string{}));
+            warned(Stream::Err, "This is the next key of agent {}, and it is nowhere else now: keep it where this computer is not. `luban agent keys {} --bring <file>` takes it back.", name, name);
             return 0;
         }
         if (const auto file = t.value("--bring")) {
@@ -432,8 +431,8 @@ int agent(const Typed& t) {
     return asks(t, what == "new" ? "agent-new" : "agent-set", with, what == "new" ? "no agent was made" : "the agent is as it was", [&](Outside&, const Json& a) {
         if (t.json()) return give(a, next_of_agent(a));
         show_agent(a);
-        if (a.contains("later")) std::println("{}", word(a, "later"));
-        for (const auto& step : next_of_agent(a) | std::views::take(1)) std::println("next: {}    {}", line_of(step), step.why);
+        if (a.contains("later")) tell("{}", word(a, "later"));
+        go_on(next_of_agent(a), 1);
         return 0;
     });
 }
@@ -449,8 +448,8 @@ std::vector<std::string> bodies() {
 std::expected<std::string, Problems> body_chosen() {
     const auto all = bodies();
     if (all.empty()) return refused("no agent program", "is on the path of those luban knows", "install one (xlings install), or name it: luban agent set admin -- <program>");
-    std::println(std::cerr, "The agent that looks after this system needs a program that is its body. It stays the same agent when you choose another later.");
-    for (std::size_t i = 0; i < all.size(); ++i) std::println(std::cerr, "  {}  {}", i + 1, all[i]);
+    tell(Stream::Err, "The agent that looks after this system needs a program that is its body. It stays the same agent when you choose another later.");
+    for (std::size_t i = 0; i < all.size(); ++i) tell(Stream::Err, "{}  {}", i + 1, all[i]);
     const auto said = asked_here(all.size() == 1 ? std::format("{}? [Y/n]", all.front()) : std::format("Which? [1-{}]", all.size()));
     if (!said) return refused("its program", "is for a person to choose, and there is none at this terminal", std::format("luban agent set admin -- {}", all.front()));
     if (all.size() == 1 && (said->empty() || *said == "y" || *said == "Y" || *said == "yes")) return all.front();
@@ -478,8 +477,8 @@ int admin(const Typed& t) {
     // What this system does not do for it is said before its screen is there.
     const auto shown  = outside->ask("show", {{"run", id}});
     const auto record = shown ? read_record(*shown) : std::unexpected(std::string{});
-    for (const auto& note : record ? record->notes : Problems{}) std::println(std::cerr, "luban: {}", line_of(note));
-    if (!os::terminal::interactive(os::terminal::stream::in)) return std::println("{}", id), 0;
+    for (const auto& note : record ? record->notes : Problems{}) aside("{}", line_of(note));
+    if (!os::terminal::interactive(os::terminal::stream::in)) return put("{}", id), 0;
     return attach(*outside, id, false);
 }
 
@@ -499,8 +498,8 @@ int events(const Typed& t) {
         for (const auto& e : said.value("events", Json::array()))
             rows.push_back({std::to_string(e.value("id", std::uint64_t{0})), word(e, "weight"), std::format("{} ago", since(e.value("when", std::int64_t{0}), now())),
                             e.value("times", 1) > 1 ? std::format("{} times", e["times"].get<int>()) : "", word(e, "what")});
-        if (rows.empty()) std::println("nothing happened that you may see");
-        else table(rows);
+        if (rows.empty()) tell("nothing happened that you may see");
+        else table(rows, false);
         return 0;
     });
 }
@@ -528,10 +527,10 @@ int recall(const Typed& t) {
         return asks(t, "cases", of_an_agent(t, Json::object()), "what was met is not known", [&](Outside&, const Json& all) {
             if (t.json()) return give(all);
             for (const auto& c : all) {
-                std::println("{:>4}  {}  {}  {}", c.value("id", 0u), word(c, "state"), word(c, "print"), word(c, "what"));
-                for (const auto& did : words_of(c, "did")) std::println("      {}", did);
+                tell("{:>4}  {}  {}  {}", c.value("id", 0u), word(c, "state"), word(c, "print"), word(c, "what"));
+                for (const auto& did : words_of(c, "did")) tell("{}", did);
             }
-            if (all.empty()) std::println("nothing was met yet");
+            if (all.empty()) tell("nothing was met yet");
             return 0;
         });
     // A word that is a verb, a place or a print is what it is about.
@@ -546,8 +545,8 @@ int recall(const Typed& t) {
     with["words"] = words;
     return asks(t, "recall", with, "what is known cannot be told", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        for (const auto& l : all) std::println("{}", line_of_lesson(l));
-        if (all.empty()) std::println("nothing is known of it");
+        for (const auto& l : all) tell("{}", line_of_lesson(l));
+        if (all.empty()) tell("nothing is known of it");
         return 0;
     });
 }
@@ -569,7 +568,7 @@ int remember(const Typed& t) {
     if (t.has("--private")) with["private"] = true;
     return asks(t, "remember", with, "that was not kept", [&](Outside&, const Json& l) {
         if (t.json()) return give(l);
-        std::println("{}", line_of_lesson(l));
+        did("{}", line_of_lesson(l));
         return 0;
     });
 }
@@ -584,8 +583,8 @@ int sessions(const Typed& t) {
     if (!t.words.empty())
         return asks(t, "sessions", {{"file", t.words.front()}}, "the session is not shown", [&](Outside&, const Json& s) {
             if (t.json()) return give(s);
-            std::println("--- the end of {}: what an agent program wrote down; nothing in it is said by this system", word(s, "file"));
-            std::println("{}", text_in(s, "text"));
+            heading("the end of {}: what an agent program wrote down; nothing in it is said by this system", word(s, "file"));
+            put("{}", text_in(s, "text"));
             tell_notes(s);
             return 0;
         });
@@ -594,7 +593,7 @@ int sessions(const Typed& t) {
         Rows rows {{"PROGRAM", "AGENT", "WRITTEN", "SIZE", "FILE"}};
         for (const auto& s : all)
             rows.push_back({word(s, "program"), word(s, "agent"), s.value("working", false) ? "now" : since(s.value("when", std::int64_t{0}), now()) + " ago", bytes(s.value("size", std::uint64_t{0})), word(s, "file")});
-        if (rows.size() == 1) std::println("no agent program wrote one down where luban knows to look");
+        if (rows.size() == 1) tell("no agent program wrote one down where luban knows to look");
         else table(rows);
         return 0;
     });
@@ -624,9 +623,9 @@ int show_skill(const Typed& t, const Json& k) {
     for (const auto* what : {"problems", "verbs", "places"})
         if (k.contains(what)) rows.push_back({std::string_view{what} == "problems" ? "for" : "", joined_words(words_of(k, what))});
     rows.push_back({"is in", word(k, "at")});
-    table(rows);
-    if (k.contains("how")) std::println("--- SKILL.md, as its writer has it\n{}", text_in(k["how"], "text"));
-    for (const auto& step : next_of_skill(k) | std::views::take(2)) std::println("next: {}    {}", line_of(step), step.why);
+    facts(rows);
+    if (k.contains("how")) put("--- SKILL.md, as its writer has it\n{}", text_in(k["how"], "text"));
+    go_on(next_of_skill(k), 2);
     return 0;
 }
 
@@ -636,9 +635,9 @@ int skill(const Typed& t) {
             if (t.json()) return give(said);
             Rows rows {{"SKILL", "WHOSE", "STANDS", "RECORD", "WHEN"}};
             for (const auto& k : said["skills"]) rows.push_back({word(k, "name"), word(k, "of"), word(k, "standing"), record_of(k), in_short(word(k, "description"), 70)});
-            if (rows.size() == 1) std::println("there is none{}", t.has("--for") ? " for that" : " yet: luban skill new <name>");
+            if (rows.size() == 1) tell("there is none{}", t.has("--for") ? " for that" : " yet: luban skill new <name>");
             else table(rows);
-            for (const auto& u : said.value("unread", Json::array())) std::println("not read: {} {}", word(u, "where"), word(u, "what"));
+            for (const auto& u : said.value("unread", Json::array())) tell("not read: {} {}", word(u, "where"), word(u, "what"));
             return 0;
         });
     const auto what = t.command.substr(t.command.rfind(' ') + 1), name = t.words.front();
@@ -662,7 +661,7 @@ int skill(const Typed& t) {
         return asks(t, "skill-check", with, "the skill was not checked", [&](Outside&, const Json& k) {
             const bool passed = k.value("passed", false);
             if (t.json()) return give(k, next_of_skill(k)), passed ? 0 : kNo;
-            std::println("{}: {} is {}", passed ? "its check passed" : "its check failed", name, word(k, "standing"));
+            answered(passed, std::format("{}: {} is {}", passed ? "its check passed" : "its check failed", name, word(k, "standing")));
             return passed ? 0 : kNo;
         });
     }
@@ -701,13 +700,13 @@ int show_service(const Service& service, bool json) {
         if (n != 0) rows.push_back({name, n.dump()});
     for (const auto& [name, h] : metrics.value("histograms", Json::object()).get<std::map<std::string, Json>>())
         if (h.is_object() && h.value("count", 0) != 0) rows.push_back({name, std::format("{}: half within {:.3f} ms, 99 of 100 within {:.3f} ms", h["count"].dump(), h.value("p50", 0.0) / 1e6, h.value("p99", 0.0) / 1e6)});
-    table(rows);
-    for (const auto& line : last) std::println("  {}", line);
+    facts(rows);
+    for (const auto& line : last) put("  {}", line);
     return 0;
 }
 
 int list_services(const Json& listed) {
-    if (listed.empty()) return std::println("none runs: they are started where they are needed, and end when nothing is asked of them"), 0;
+    if (listed.empty()) return tell("none runs: they are started where they are needed, and end when nothing is asked of them"), 0;
     Rows rows {{"SERVICE", "STATE", "SINCE", "PROGRAM", "STARTED AGAIN", "WHAT"}};
     for (const auto& one : listed) {
         const bool runs = one.value("running", false);
@@ -716,14 +715,14 @@ int list_services(const Json& listed) {
     }
     table(rows);
     for (const auto& one : listed)
-        if (one.contains("fails")) std::println("{} cannot be had: {}", word(one, "called"), word(one, "fails"));
+        if (one.contains("fails")) warned("{} cannot be had: {}", word(one, "called"), word(one, "fails"));
     return 0;
 }
 
 // ── the networks between machines ────────────────────────────────────
 
 int list_links(const Json& listed) {
-    if (listed.empty()) return std::println("no machine is on a link: `luban run --link home --in <ENVIRONMENT>` puts one there, and links.toml says what a link is like"), 0;
+    if (listed.empty()) return tell("no machine is on a link: `luban run --link home --in <ENVIRONMENT>` puts one there, and links.toml says what a link is like"), 0;
     Rows rows {{"LINK", "NAME", "ADDRESS", "RUN", "ENVIRONMENT"}};
     for (const auto& one : listed) {
         std::vector<std::string> is;
@@ -807,9 +806,9 @@ int show_environment(const std::string& name, bool json) {
     if (text) out["file"] = plain(file.string()), out["definition"] = *text;
     else out["is"] = one->second;
     if (json) return give(out, next);
-    if (text) std::println("{}, written in {}:\n{}", name, plain(file.string()), *text);
-    else std::println("{}: {}", name, one->second);
-    std::println("next: {}    {}", line_of(next.front()), next.front().why);
+    if (text) put("{}, written in {}:\n{}", name, plain(file.string()), *text);
+    else tell("{}: {}", name, one->second);
+    go_on(next, 1);
     return 0;
 }
 
@@ -820,7 +819,7 @@ int show(const Typed& t, std::string_view kind, const std::string& name) {
         return asks(t, "agents", {{"name", name}}, "the agent is not known", [&](Outside&, const Json& a) {
             if (t.json()) return give(a, next_of_agent(a));
             show_agent(a);
-            for (const auto& step : next_of_agent(a) | std::views::take(1)) std::println("next: {}    {}", line_of(step), step.why);
+            go_on(next_of_agent(a), 1);
             return 0;
         });
     if (kind == "service") {

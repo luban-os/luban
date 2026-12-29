@@ -70,8 +70,8 @@ private:
         if (way->form == Form::tar || way->form == Form::tar_gz) next.append_range(Steps{{"in docker", {"docker", "import", file, name}}, {"on Windows", {"wsl", "--import", name, name, file}}});
         if (way->drive) next.push_back({"onto a drive", {"luban", "write", file, "<device>"}});
         if (t_.json()) return give(Json{{"system", name}, {"file", at}, {"bytes", size}, {"files", *written}}, next);
-        std::println("{} is in {}: {}{}", name, at, count(*written, "file"), directory ? "" : ", " + bytes(size));
-        for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
+        did("{} is in {}: {}{}", name, at, count(*written, "file"), directory ? "" : ", " + bytes(size));
+        go_on(next);
         return 0;
     }
 
@@ -159,7 +159,7 @@ private:
             std::vector<std::vector<std::string>> rows {{"system", name}, {"made from", std::format("{} ({})", what->lineage.title(), what->lineage.layers.front().ref)}, {"holds", std::format("{}, {}", count(what->files, "file"), bytes(fs::file_size(file, none)))},
                                                         {"packages", std::format("{}: {}", what->packages.size(), what->packages | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>())}};
             if (fresh != 0) rows.push_back({"new here", std::format("{} with what they need, {} of them {} not here yet: later systems use {}", count(what->payloads.size(), "package"), fresh, fresh == 1 ? "is" : "are", fresh == 1 ? "it" : "them")});
-            table(rows);
+            facts(rows);
             const auto yes = agreed_here("Its programs are as this file has them. Take it, where you trust whoever gave it to you?");
             if (!yes) return no("nothing was made", {{plain(file.string()), "carries programs from elsewhere, and there is nobody at this terminal to agree to them", "--yes"}});
             if (!*yes) return kNo;
@@ -177,8 +177,8 @@ private:
         Steps next;
         if (!made->shell.empty()) next.push_back({"go into it", {"luban", "enter", name}});
         if (t_.json()) return give(to_json(*made), next);
-        std::println("{}  {}, {}, generation {}", made->name, made->title, count(made->packages.size(), "package"), made->generation);
-        for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
+        did("{}  {}, {}, generation {}", made->name, made->title, count(made->packages.size(), "package"), made->generation);
+        go_on(next);
         return 0;
     }
 
@@ -193,7 +193,7 @@ private:
         const auto say_it = drive.serial.empty() ? std::format("at a terminal, without --yes: luban write {} {}", t_.words[0], t_.words[1])
                                                  : std::format("luban write {} {} --yes --serial {}", t_.words[0], t_.words[1], drive.serial);
         if (t_.has("--yes") || t_.json()) return std::unexpected(Problems{{drive.device, loses + ", and --yes alone does not say that this drive is meant", say_it}});
-        std::println("{} {}.", drive.device, loses);
+        tell("{} {}.", drive.device, loses);
         const auto answer = asked_here(std::format("Its name ({}), to go on:", drive.name));
         if (!answer) return std::unexpected(Problems{{drive.device, loses + ", and there is nobody at this terminal to agree to it", say_it}});
         return *answer == drive.name;
@@ -242,7 +242,7 @@ private:
         const auto done  = put_onto(drive->device, from, std::ref(telling_), [&] { return still_is(*drive).transform([&] { begun = true; }); });
         if (!done) return no(begun ? "it is not written whole, and nothing starts from it" : "nothing was written", done.error());
         if (t_.json()) return give(Json{{"written", source}, {"device", drive->device}, {"serial", drive->serial}});
-        std::println("{} is on {}: a computer starts from it", source, drive->device);
+        did("{} is on {}: a computer starts from it", source, drive->device);
         return 0;
     }
 

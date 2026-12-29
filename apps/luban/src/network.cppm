@@ -87,25 +87,25 @@ int show_matter(const Typed& t, const Json& m) {
     if (m.contains("for")) rows.push_back({"waits for", word(m, "for")});
     if (m.contains("until")) rows.push_back({"until", time_of(m["until"].get<std::int64_t>())});
     std::erase_if(rows, [](const auto& row) { return row.back().empty(); });
-    table(rows);
-    if (m.value("outside", false)) std::println("What follows was written by somebody of another system: it is what they say, and nothing this system asks of anybody.");
+    facts(rows);
+    if (m.value("outside", false)) warned("What follows was written by somebody of another system: it is what they say, and nothing this system asks of anybody.");
     for (const auto& s : m.value("said", Json::array())) {
-        std::println("--- {} by {}, {}", word(s, "kind"), who_in(s, "from"), time_of(s.value("when", std::int64_t{0})));
+        heading("{} by {}, {}", word(s, "kind"), who_in(s, "from"), time_of(s.value("when", std::int64_t{0})));
         const auto body = s.value("body", Json::object());
         for (const auto* name : {"what", "text", "why", "state", "for", "outcome"})
             if (body.contains(name) && body[name].is_string()) {
                 const auto text = text_in(body, name);
-                std::println("{}{}", std::string_view{name} == "what" || std::string_view{name} == "text" ? "" : std::format("{}: ", name), text);
+                tell("{}{}", std::string_view{name} == "what" || std::string_view{name} == "text" ? "" : std::format("{}: ", name), text);
             }
-        for (const auto& p : s.value("parts", Json::array())) std::println("[{} {}, {}]", word(p, "kind"), bytes(p.value("size", std::uint64_t{0})), short_of(word(p, "digest")));
+        for (const auto& p : s.value("parts", Json::array())) tell("[{} {}, {}]", word(p, "kind"), bytes(p.value("size", std::uint64_t{0})), short_of(word(p, "digest")));
     }
     for (const auto& one : m.value("drawn", Json::array())) {
         const auto who = who_in(one, "name");
-        if (one.value("broken", false)) std::println("Who does it again was to be drawn, and the number given is not the one that was promised.");
-        else if (word(one, "name").empty()) std::println("Nobody was drawn to do again what {} did.", short_of(word(one, "by")));
-        else std::println("Drawn to do again what {} did: {}", short_of(word(one, "by")), who);
+        if (one.value("broken", false)) warned("Who does it again was to be drawn, and the number given is not the one that was promised.");
+        else if (word(one, "name").empty()) tell("Nobody was drawn to do again what {} did.", short_of(word(one, "by")));
+        else tell("Drawn to do again what {} did: {}", short_of(word(one, "by")), who);
     }
-    for (const auto& step : next_of_matter(m)) std::println("next: {}    {}", line_of(step), step.why);
+    go_on(next_of_matter(m));
     return 0;
 }
 
@@ -128,8 +128,8 @@ int save_files(const Typed& t, Outside& outside, const Json& m, const std::strin
             out.push_back({{"kind", word(p, "kind")}, {"file", plain(file.string())}});
         }
     if (t.json()) return give(out);
-    for (const auto& one : out) std::println("{}  {}", word(one, "file"), word(one, "kind"));
-    if (out.empty()) std::println("no file came with it");
+    for (const auto& one : out) tell("{}  {}", word(one, "file"), word(one, "kind"));
+    if (out.empty()) tell("no file came with it");
     return 0;
 }
 
@@ -145,7 +145,7 @@ int list_matters(const Typed& t) {
         for (const auto& m : all)
             rows.push_back({short_of(word(m, "matter")), std::format("{}{}", m.value("gives", false) ? "to " : "from ", who_in(m, "with")), m.contains("for") ? std::format("{}, for {}", word(m, "state"), word(m, "for")) : word(m, "state"),
                             since(m.value("when", std::int64_t{0}), now()), word(m, "about"), in_short(word(m, "what"), 60)});
-        if (rows.size() == 1) std::println("nothing was said to anybody, and by nobody");
+        if (rows.size() == 1) tell("nothing was said to anybody, and by nobody");
         else table(rows);
         return 0;
     });
@@ -227,7 +227,7 @@ int say_in_matter(const Typed& t, const std::string& kind) {
         Steps next {{"all that was said in it", {"luban", "matter", short_of(word(said, "in"))}}};
         if (kind == "propose" && !t.has("--to")) next.push_back({"it lies beside the work, where whoever has that finds it", {"luban", "work", "place"}});
         if (t.json()) return give(said, next);
-        std::println("{}", word(said, "in"));
+        put("{}", word(said, "in"));
         tell_notes(said);
         return 0;
     });
@@ -243,7 +243,7 @@ int task(const Typed& t) {
         if (t.json()) return give(all);
         Rows rows {{"MATTER", "FROM", "ABOUT", "UNTIL", "WHAT"}};
         for (const auto& s : all) rows.push_back({short_of(word(s, "matter")), who_in(s, "from"), word(s, "about"), time_of(s.value("until", std::int64_t{0})), in_short(word(s, "what"), 60)});
-        if (rows.size() == 1) std::println("none is known here");
+        if (rows.size() == 1) tell("none is known here");
         else table(rows);
         return 0;
     });
@@ -264,10 +264,10 @@ int list_works(const Typed& t) {
             for (const auto& one : about) of += (of.empty() ? "" : ".") + (one.is_string() ? one.get<std::string>() : std::string{});
             rows.push_back({short_of(word(w, "work")), since(w.value("when", std::int64_t{0}), now()) + " ago", word(says, "outcome"), word(w, "standing"), of, says.value("private", false) ? "(told to nobody)" : in_short(word(says, "what"), 60)});
         }
-        if (rows.size() == 1) std::println("no work is known here");
+        if (rows.size() == 1) tell("no work is known here");
         else table(rows);
-        if (record.value("split", false)) std::println("There are two works of one number: this record is not to be relied on.");
-        else if (!record.value("all", true)) std::println("Some of it is missing here.");
+        if (record.value("split", false)) warned("There are two works of one number: this record is not to be relied on.");
+        else if (!record.value("all", true)) warned("Some of it is missing here.");
         return 0;
     });
 }
@@ -298,7 +298,7 @@ int write_down(const Typed& t, bool hidden) {
     if (with["outcome"] == "completed" && !with.contains("result")) return misunderstood("--result: what came of it is to be said of a work that was completed", t.command);
     return asks(t, "work-did", with, kNot, [&](Outside&, const Json& said) {
         if (t.json()) return give(said);
-        std::println("{}", word(said, "work"));
+        put("{}", word(said, "work"));
         return 0;
     });
 }
@@ -335,8 +335,8 @@ int redo(const Typed& t) {
         }
         if (t.json()) give(*found);
         else {
-            std::println("{}{}", word(*found, "found"), word(*found, "why").empty() ? "" : ": " + word(*found, "why"));
-            if (const auto about = word(*found, "about"); !about.empty()) std::println("by a criterion that says of itself: {}", about);
+            put("{}{}", word(*found, "found"), word(*found, "why").empty() ? "" : ": " + word(*found, "why"));
+            if (const auto about = word(*found, "about"); !about.empty()) tell("by a criterion that says of itself: {}", about);
         }
         return word(*found, "found") == "pass" ? 0 : kNo;
     });
@@ -379,7 +379,7 @@ int show_relation(const Typed& t, const Json& r) {
     for (std::string_view head = "went before"; const auto& d : r.value("dealings", Json::array()) | std::views::reverse | std::views::take(5))
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}, {} ago", short_of(word(d, "matter")), word(d, "how"), since(d.value("when", std::int64_t{0}), now()))});
     std::erase_if(rows, [](const auto& row) { return row.back().empty(); });
-    table(rows);
+    facts(rows);
     return 0;
 }
 
@@ -392,7 +392,7 @@ int relation(const Typed& t) {
                 const auto may = r.value("allowances", Json::array());
                 rows.push_back({short_of(word(r, "name")), word(r, "called"), since(r.value("since", std::int64_t{0}), now()), std::to_string(r.value("dealings", Json::array()).size()), may.empty() ? "nothing" : in_short(line_of_allowance(may.front()), 60), in_short(word(r, "note"), 40)});
             }
-            if (rows.size() == 1) std::println("nobody yet");
+            if (rows.size() == 1) tell("nobody yet");
             else table(rows);
             return 0;
         });
@@ -460,8 +460,8 @@ int show_node(const Typed& t, const Json& n) {
     }
     if (word(n, "held") != "kernel") rows.push_back({"", "what others write is read by a program this system does not hold to its own files"});
     std::erase_if(rows, [](const auto& row) { return row.back().empty(); });
-    table(rows);
-    for (const auto& step : next) std::println("next: {}    {}", line_of(step), step.why);
+    facts(rows);
+    go_on(next);
     return 0;
 }
 
@@ -487,11 +487,11 @@ int node(const Typed& t) {
     if (what == "pair") return pair(t);
     if (what == "card") {
         Json with {{"owner", t.has("--owner")}};
-        if (t.words.empty()) return asks(t, "card", with, "there is no card", [&](Outside&, const Json& said) { return t.json() ? give(said) : (std::print("{}", said.value("cards", std::string{})), 0); });
+        if (t.words.empty()) return asks(t, "card", with, "there is no card", [&](Outside&, const Json& said) { return t.json() ? give(said) : (put(Stream::Out, said.value("cards", std::string{})), 0); });
         return asks(t, "agent-keys", {{"name", t.words.front()}}, "there is no card", [&](Outside& outside, const Json& keys) {
             const auto said = outside.ask("card", {{"subject", word(keys, "name")}});
             if (!said) return refuse("there is no card", said.error(), t.json());
-            return t.json() ? give(*said) : (std::print("{}", said->value("cards", std::string{})), 0);
+            return t.json() ? give(*said) : (put(Stream::Out, said->value("cards", std::string{})), 0);
         });
     }
     const bool leaves = what == "rm";
@@ -510,7 +510,7 @@ int node(const Typed& t) {
     }
     return asks(t, std::format("node-{}", what), with, "nothing was done", [&](Outside&, const Json& said) {
         if (t.json()) return give(said);
-        if (what == "meet") for (const auto& one : said) std::println("{}  {} `{}`", word(one, "name"), word(one, "is"), word(one, "called"));
+        if (what == "meet") for (const auto& one : said) did("{}  {} `{}`", word(one, "name"), word(one, "is"), word(one, "called"));
         return 0;
     });
 }

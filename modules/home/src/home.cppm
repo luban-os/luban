@@ -50,6 +50,7 @@ struct Home {
     std::filesystem::path keys() const { return root / "keys"; }
     std::filesystem::path node() const { return root / "node"; }
     std::filesystem::path node_settings() const { return root / "node.toml"; }    // what a person says of this node and the others
+    std::filesystem::path settings() const { return root / "settings.toml"; }    // what a person chose for all of luban: the language of the help
     std::filesystem::path links() const { return root / "links.toml"; }    // the networks between machines (luban.environment.links)
     std::filesystem::path runners() const { return root / "runners"; }
     // What luban knows of the systems of this person's beside their files: what was agreed to, which edition each generation was made from.
@@ -61,8 +62,8 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 26> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
-                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "skills", "skills.json", "standby", "systems", "versions"};
+inline constexpr std::array<std::string_view, 27> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
 // that looks after the system is there without one. Small letters, digits, `-` and `_`.

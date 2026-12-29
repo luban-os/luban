@@ -15,6 +15,7 @@ import openas
 import luban.subos.core*
 import luban.xbus*
 import luban.climodel
+import luban.i18n
 import luban.journal
 import luban.sha*
 import luban.oself
@@ -28,6 +29,7 @@ depend openlifa.openas
 depend luban.subos-core
 depend luban.xbus
 depend luban.climodel
+depend luban.i18n
 depend luban.journal
 depend luban.sha
 depend luban.oself

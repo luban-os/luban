@@ -135,6 +135,17 @@ Every question is a verb (`luban.authority.verbs`, which the help and the bus ha
 refused, or not there. `luban.service.runs.authority` keeps the questions and the answers, which are grants as openas writes
 them. A question about agents comes to the manager as well, which knows who asks, and hands it on.
 
+### What a person reads
+
+Each command is declared once (`luban.cli.command_tree`): its category, its words, its options and their headings; its sentence and its
+effect are its verb's, and its examples are in `luban.cli.examples`. The help (`luban.cli.help`), `luban help --json`, what a command line
+may hold and the words that were meant by one that is none come from there. The help is in English and in Chinese (`luban.cli.chinese`, by
+the English it stands for); a case asks for every text in both, and has luban read every example.
+
+What is said is content, and [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui) draws it (`luban.cli.output`): at a person's terminal
+with signs, colour and rows broken to the window; in a pipe, in a file and for a coding agent as plain lines of the same words. A number, a
+key or a file's text is given as it is, and `--json` is for programs.
+
 ### What carries a run
 
 The record is the run; a supervisor with its program is what carries it at a moment (`luban.service.runs.carriers`). Each carrier has a

@@ -232,7 +232,7 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     expect(me({"ls"}).out.contains("luban new"));
     const auto said = me({"new", "box", "--edition", "tiny", "--user", "ann", "--password-stdin", "--xpkg", "xim:one"}, "a word\n");
     expect(fatal(eq(said.status, 0))) << said.out << said.err;
-    expect(said.out.starts_with("box  Luban tiny 2") && said.out.contains("luban enter box") && said.err.contains("trying box")) << said.out << said.err;
+    expect(said.out.contains("box  Luban tiny 2") && said.out.contains("luban enter box") && said.err.contains("trying box")) << said.out << said.err;
     // Somebody is in it, whose password nobody can read, and what was asked for with it is there.
     expect(read(me.root("box") / "etc/passwd").contains("\nann:x:") && read(me.root("box") / "etc/shadow").contains("\nann:$6$") && !read(me.xlings / "asked").contains("a word"));
     expect(eq(me({"run", "box", "--", "one", "--mtest-child", "exit", "5"}).status, 5));
@@ -435,7 +435,7 @@ UTest SystemCommands__WhoeverIsInARunAsksForThem{"SystemCommands.WhoeverIsInARun
     std::string question;
     const auto waits = [&] {
         for (const auto& line : lines(me({"may"}).out))
-            if (line.contains("luban new") && line.contains("made")) question = line.substr(9, line.find(' ', 9) - 9);
+            if (line.contains("luban new") && line.contains("made")) question = line | std::views::drop(line.find("question ") + 9) | std::views::take_while([](char c) { return c != ' '; }) | std::ranges::to<std::string>();
         return !question.empty();
     };
     expect(fatal(eventually(waits, 30s))) << me({"may"}).out;

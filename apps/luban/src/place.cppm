@@ -115,9 +115,9 @@ int place(const Typed& t) {
         }
         const Steps next {{"whoever has the work finds it there", {"git", "add", plain(at.string())}}};
         if (t.json()) return give(Json{{"files", out}}, out.empty() ? Steps{} : next);
-        for (const auto& one : out) std::println("{}", one.get<std::string>());
-        if (out.empty()) std::println("all of it is there");
-        else std::println("next: {}    {}", line_of(next.front()), next.front().why);
+        for (const auto& one : out) put("{}", one.get<std::string>());
+        if (out.empty()) did("all of it is there");
+        else go_on(next, 1);
         return 0;
     });
 }

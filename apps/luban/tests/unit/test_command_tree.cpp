@@ -33,6 +33,10 @@ UTest Tree__AProgramsWordsAreItsOwn{"Tree.AProgramsWordsAreItsOwn", tag{"run"}, 
 UTest Tree__WhatDoesNotReadIsSaid{"Tree.WhatDoesNotReadIsSaid", tag{"run"}, clause{"RUN-HELP"}, [] {
     expect(wrong({"run", "--agnet", "x"}).contains("--agent")) << wrong({"run", "--agnet", "x"});
     expect(wrong({"agent", "nwe", "x"}).contains("new")) << wrong({"agent", "nwe", "x"});
+    // A word that is no command names those that may be meant: what others call it, and what is spelled like it.
+    const auto meant = [](std::string word) { return read_line(Words{std::move(word)}).error().near; };
+    expect(eq(meant("list").front(), std::string{"ls"}) && eq(meant("entr"), Words{"enter"}) && eq(meant("undo").front(), std::string{"take --undo"}) && meant("zzzzzz").empty());
+    for (const auto& [other, ours] : tree().synonyms) expect(!is_command(other) && read_line(ours | std::views::split(' ') | std::ranges::to<Words>()).error_or(Misread{}).near.empty()) << other << ours;
     expect(wrong({"allow"}).contains("a word more") && wrong({"show", "1", "2"}).contains("`2`"));
     expect(wrong({"take", "1", "--yes=no"}).contains("no value") && wrong({"run", "--memory"}).contains("needs a value"));
     expect(!is_command("bus") && !is_command("agent new") && is_command("agent"));
@@ -54,7 +58,6 @@ UTest Tree__EveryVerbIsDescribed{"Tree.EveryVerbIsDescribed", tag{"run"}, clause
     expect(eq(verbs["run.stop"]["effect"].get<std::string>(), "irreversible") && verbs["may.allow"].value("owner", false) && !verbs["run.stop"].value("owner", false));
     // A run beside the one that asks is a verb of its own, and a word of `run`.
     expect(eq(verbs["run.beside"]["command"].get<std::string>(), "luban run --beside") && eq(verbs["run.beside"]["effect"].get<std::string>(), "external"));
-    // Both read the same.
-    for (const auto& v : kVerbs)
-        if (verbs.contains(std::string{v.name})) expect(help(nullptr, true).contains(v.does.substr(0, 20)) || v.name.contains('.')) << v.name;
+    // What a person reads is the same.
+    for (const auto& [name, v] : verbs) expect(eq(v["summary"].get<std::string>(), std::string{verb(name).does}) && (v.contains("category") || name == "run.beside")) << name;
 }};

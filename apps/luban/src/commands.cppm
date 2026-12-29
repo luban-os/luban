@@ -45,13 +45,19 @@ import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
 import luban.cli.command_tree;
+import luban.cli.help;
+import luban.cli.language;
+import luban.i18n;
 import luban.subos.core;
+import luban.xbus.node;
 import luban.subos.core.path;
 import openas;
 import openbus;
 import openkal.types;
 import openkal.process;
 import openkal.stream;
+import mcpplibs.cliui.block;
+import mcpplibs.cliui.help;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import mcpplibs.os.interrupt;
@@ -132,7 +138,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
         auto text = text_of(*file);
         if (!text) return std::unexpected(text.error());
         const auto asked = read_asked(text->text);
-        if (!asked) return say(*file, asked.error()), std::unexpected(kFailed);
+        if (!asked) return tell_why(*file, asked.error()), std::unexpected(kFailed);
         if (r.arguments.empty()) r.arguments = asked->program;
         if (!r.line.in && asked->in) r.line.in = beside(*asked->in, *file);
         detached = detached || asked->detached.value_or(false);
@@ -147,7 +153,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     if (r.line.as) {
         auto outside = Outside::here();
         const auto is = outside ? outside->ask("as", {{"name", *r.line.as}, {"program", r.arguments}}) : Answer{std::unexpected(outside.error())};
-        if (!is) return say("nothing was started", is.error()), std::unexpected(kFailed);
+        if (!is) return tell_why("nothing was started", is.error()), std::unexpected(kFailed);
         r.arguments  = is->at("arguments").get<std::vector<std::string>>();
         r.again      = is->value("again", std::vector<std::string>{});
         r.definition = Text{is->at("file").get<std::string>(), is->at("description").get<std::string>()};
@@ -164,7 +170,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     if (!r.path.empty()) {
         const auto home = Home::of_this_person();
         auto       by   = through_here(r.path, home ? std::optional{*home} : std::nullopt);
-        if (!by) return say("nothing was started", by.error()), std::unexpected(kFailed);
+        if (!by) return tell_why("nothing was started", by.error()), std::unexpected(kFailed);
         r.through = std::move(*by);
     }
     // Asked again after an answer that was lost, it is known by this.
@@ -186,7 +192,7 @@ int not_started(const Problems& why, const Wanted& w, bool json) {
 std::expected<Post, int> post_of(const Home& home, RunId id) {
     auto post = Post::open(home);
     if (post) return std::move(*post);
-    say("this supervisor found no manager", post.error());
+    tell_why("this supervisor found no manager", post.error());
     static_cast<void>(write_ending(home, id, {{How::refused, kFailed, post.error()}, now(), false}));
     return std::unexpected(kFailed);
 }
@@ -215,15 +221,14 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (here) return supervisor_here(*started);
     const auto id = started->at("run").get<RunId>();
     if (w.detached) {
-        if (json) std::println("{}", started->dump());
-        else std::println("{}", id);
-        std::cout.flush();
+        if (json) put("{}", started->dump());
+        else put("{}", id);
         // It is told whether it runs: what comes to nothing is no run that goes on.
         const auto now = outside.wait("wait", {{"run", id}, {"until", "started"}});
         if (!now) return refuse(std::format("whether run {} has started is not known", id), now.error(), json), kFailed;
         const auto record = read_record(*now);
-        if (record && record->ending && record->ending->how == How::refused) return say("nothing was started", record->ending->why), status_of(*record->ending);
-        if (!json && os::terminal::interactive(os::terminal::stream::err)) std::println(std::cerr, "luban: run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
+        if (record && record->ending && record->ending->how == How::refused) return tell_why("nothing was started", record->ending->why), status_of(*record->ending);
+        if (!json && os::terminal::interactive(os::terminal::stream::err)) aside("run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
         return 0;
     }
     // A request to end this program is one to end the run.
@@ -236,7 +241,7 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (!ended) return refuse(std::format("how run {} ended is not known", id), ended.error(), json), kFailed;
     const auto record = read_record(*ended);
     if (!record || !record->ending) return kFailed;
-    if (record->ending->how == How::refused) say("nothing was started", record->ending->why);
+    if (record->ending->how == How::refused) tell_why("nothing was started", record->ending->why);
     return status_of(*record->ending);
 }
 
@@ -295,7 +300,7 @@ void greet(const Home& home, const Record& record) {
     const auto system = System::named(Installed::of(home.person_home).directory(), system_in(record.environment));
     if (!system) return;
     const auto title = system->title();
-    std::println(std::cerr, "luban: in the system {}{}{}: `exit` leaves it", system->name(), title.empty() ? "" : std::format(" ({})", title),
+    aside("in the system {}{}{}: `exit` leaves it", system->name(), title.empty() ? "" : std::format(" ({})", title),
                  record.environment.changes == subos::Changes::keep ? "" : ", for this time only");
 }
 
@@ -338,7 +343,7 @@ int supervisor_of(const std::string& number, const std::string& term) {
     std::uint64_t which = 1;
     std::from_chars(term.data(), term.data() + term.size(), which);
     const auto taken = post->manager().ask("take", {{"run", id}, {"term", which}});
-    if (!taken) return say(std::format("run {} is not there", number), taken.error()), kFailed;
+    if (!taken) return tell_why(std::format("run {} is not there", number), taken.error()), kFailed;
     const auto record = read_record(*taken);
     if (!record) return kFailed;
     return supervise(*home, *post, *record, taken->value("variables", std::vector<std::string>{}));
@@ -352,7 +357,7 @@ int ps(const Typed& t) {
     const auto listed = outside->ask("list", {{"all", t.has("--all")}, {"lines", !t.json()}});
     if (!listed) return refuse("what runs is not known", listed.error(), t.json());
     if (t.json()) {
-        std::println("{}", listed->dump());
+        put("{}", listed->dump());
         return 0;
     }
     struct Line { Record record; Json use; std::string command; };
@@ -386,14 +391,14 @@ int ps(const Typed& t) {
     };
     for (const auto& [id, line] : runs)
         if (!line.record.parent || !runs.contains(*line.record.parent)) show(id, 0);
-    if (rows.size() == 1) std::println("nothing runs");
+    if (rows.size() == 1) tell("nothing runs");
     else table(rows);
     if (!waiting.empty())
-        std::println("waiting for a word on what they changed: {}; luban diff, take or drop", waiting | std::views::transform([](RunId id) { return std::format("run {}", id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+        tell("waiting for a word on what they changed: {}; luban diff, take or drop", waiting | std::views::transform([](RunId id) { return std::format("run {}", id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
     if (rows.size() == 1) return 0;
-    if (incomplete) std::println("+ a program that made itself a background service may have left the run: this system keeps none together");
-    if (unmeasured) std::println("what they use takes long to measure here: luban show <run> says it of one, luban ps --json of all");
-    if (lost) std::println("lost: whether a program of it is left cannot be told; luban show says what is known");
+    if (incomplete) tell("+ a program that made itself a background service may have left the run: this system keeps none together");
+    if (unmeasured) tell("what they use takes long to measure here: luban show <run> says it of one, luban ps --json of all");
+    if (lost) tell("lost: whether a program of it is left cannot be told; luban show says what is known");
     return 0;
 }
 
@@ -455,15 +460,15 @@ int show(const Typed& t) {
     if (use.contains("processor")) rows.push_back({"processor", std::format("{:.1f}s", use["processor"].get<double>() / 1000)});
     for (std::string_view head = "programs"; const auto& p : use.value("programs", Json::array()))
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}", p.value("id", std::uint64_t{0}), p.value("name", std::string{}))});
-    table(rows);
+    facts(rows);
     if (r->ending)
-        for (const auto& p : r->ending->why) std::println("  {}", line_of(p));
-    for (const auto& n : r->notes) std::println("note: {}", line_of(n));
-    if (shown->contains("wrote_last")) std::println("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
+        for (const auto& p : r->ending->why) tell("{}", line_of(p));
+    for (const auto& n : r->notes) noted(line_of(n), true);
+    if (shown->contains("wrote_last")) put("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
     if (r->state == State::lost)
-        std::println("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
+        tell("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
-    if (away) std::println("next: {}    {}", line_of(*away), away->why);
+    if (away) go_on({*away});
     return 0;
 }
 
@@ -505,8 +510,8 @@ int act(const Typed& t) {
     }
     const auto done = outside->ask(t.command, with, {}, nullptr, std::chrono::minutes{3});
     if (!done) return refuse(t.command == "stop" ? "not everything has ended" : "not everything was done", done.error(), t.json());
-    if (t.json()) std::println("{}", body_of(done));
-    else if (all) std::println("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
+    if (t.json()) put("{}", body_of(done));
+    else if (all) did("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
     return 0;
 }
 
@@ -518,8 +523,8 @@ int prepare(const Typed& t) {
     if (systems_are_elsewhere()) {
         const auto home = Home::of_this_person();
         const auto can  = home ? can_have_them(*home) : std::unexpected(Problems{{"luban's directory", home.error(), {}}});
-        std::println("\nSystems (luban new): {}", can ? "in a Linux of their own, which is prepared when the first is made" : "not here yet");
-        for (const auto& p : can ? Problems{} : can.error()) std::println("  {}", line_of(p));
+        heading("Systems (luban new): {}", can ? "in a Linux of their own, which is prepared when the first is made" : "not here yet");
+        for (const auto& p : can ? Problems{} : can.error()) tell("{}", line_of(p));
         return can ? 0 : 1;
     }
     // Systems are made by xlings, in an environment of its own, which it prepares itself.
@@ -527,35 +532,63 @@ int prepare(const Typed& t) {
     const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
     std::error_code none;
     if (!std::filesystem::is_regular_file(xlings, none)) return 0;
-    std::println("\nSystems (luban new):");
-    std::fflush(nullptr);
+    heading("Systems (luban new)");
+    hand_over();
     os::process::spawn_options how {.program = xlings, .args = {"self", "doctor", "--isolation", "--fix"}};
     if (t.has("--yes")) how.args.push_back("-y");
     how.in = how.out = how.err = os::process::stdio::inherit;
     auto started = os::process::process::spawn(how);
-    if (!started) return say("systems were not prepared", {{plain(xlings.string()), started.error().message(), {}}}), kNotStarted;
+    if (!started) return tell_why("systems were not prepared", {{plain(xlings.string()), started.error().message(), {}}}), kNotStarted;
     const auto ended = started->wait();
     return ended ? ended->shell_code() : kFailed;
 }
 
-int help(const Typed& t) {
-    if (t.json()) return give(description());
-    std::print("{}", luban::help(nullptr, t.has("--all")));
+// What there is now, where luban's services are at work or this is asked in a run: nothing is started to tell it.
+Now as_it_stands() {
+    bool agents = true;
+    if (!Outside::of_this_run()) {
+        const auto home = Home::of_this_person();
+        if (!home) return {};
+        const auto node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
+        if (!node || !is_there(**node, "runs")) return {};
+        agents = is_there(**node, "agents");
+    }
+    auto outside = Outside::here();
+    if (!outside) return {};
+    const auto told = [&](std::string_view asked) { return outside->ask(asked, Json::object(), {}, nullptr, std::chrono::seconds{3}).value_or(Json::object()); };
+    const auto me   = told("me"), more = agents ? told("mine") : Json::object();
+    const auto questions = me.value("may", Json::object()).value("questions", Json::array());
+    return {.runs = me.value("system", Json::object()).value("running", me.value("runs", Json::array()).size()),
+            .questions = static_cast<std::size_t>(std::ranges::count_if(questions, [](const Json& q) { return q.value("state", std::string{}) == "waits"; })),
+            .notices = more.value("notices", Json::array()).size(), .undecided = me.value("undecided", std::vector<std::uint64_t>{})};
+}
+
+int show_page(const Page& page) {
+    mcpplibs::cliui::show(page, mcpplibs::cliui::screen::Kind::Message);
     return 0;
 }
 
-// What a person who types `luban` alone is after: what it does, in the words that do it.
-int begin() {
-    std::println("Luban OS {}\n", kVersion);
-    for (const auto& [words, does] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
-             {"luban run --branch -- <program>", "on a branch of the project here, which stays as it is"},
-             {"luban run --in confined -- <program>", "with that branch, and nothing else of yours"},
-             {"luban new box", "a system: a Linux of its own, with its packages; luban enter box goes into it"},
-             {"luban ps --all", "what runs, and what has ended and waits to be taken"},
-             {"luban me", "who this is, what it may do, and what waits for a word"},
-             {"luban setup --check", "what can be done on this system"},
-             {"luban help", "every command"}})
-        std::println("  {:<38}{}", words, does);
+// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once.
+int help(std::span<const std::string> words, bool whole, bool json) {
+    if (json) return give(description());
+    if (words.empty()) return show_page(overview(whole));
+    const auto together = words | std::views::join_with(' ') | std::ranges::to<std::string>();
+    if (const auto page = words.size() == 1 ? page_of_category(words.front()) : std::nullopt; page && !found(together)) return show_page(*page);
+    if (found(together)) return show_page(page_of_command(together, whole));
+    const auto t = read_line(words);
+    return misunderstood(t ? i18n::trf("there is no `luban {}`", together) : t.error().what, {}, t ? std::vector<std::string>{} : t.error().near);
+}
+
+// The language of the help is the person's to choose, and nothing else is changed by it.
+int choose_language(const Typed& t) {
+    if (Outside::of_this_run()) return refuse("nothing was changed", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("nothing was changed", {{"luban's directory", home.error(), {}}}, t.json());
+    const auto word = *t.value("--language");
+    if (const auto chosen = luban::choose_language(*home, word); !chosen) return refuse("nothing was changed", {{word, chosen.error(), {}}}, t.json());
+    if (t.json()) return give(Json{{"language", word}});
+    did("the help is in {}", word == "auto" ? "the language of this system" : word);
+    go_on({{"see it", {"luban", "help"}}});
     return 0;
 }
 
@@ -564,7 +597,7 @@ int begin() {
 // has the name too, it is the system's if there is that system; `luban run -- <name>` always means the program.
 bool of_a_system(std::string_view command, std::span<const std::string> rest) {
     if (command == "enter") return true;
-    if (command == "stop") return std::ranges::none_of(rest, [](const auto& w) { return number(w).has_value() || w == "--help" || w == "-h" || w == "--all"; });
+    if (command == "stop") return std::ranges::none_of(rest, [](const auto& w) { return number(w).has_value() || w == "--all"; });
     if (command != "run" || !std::ranges::contains(rest, "--")) return false;
     const auto& first = rest.front();
     if (first.starts_with('-') || plain(first).contains('/')) return false;
@@ -630,8 +663,8 @@ int stop_in(std::span<const std::string> rest) {
         ++ended;
     }
     if (ended == 0) return refuse("nothing was done", {{std::format("the system {}", *name), "has nothing at work in it", "luban ps"}}, json);
-    if (json) std::println("{}", Json{{"stopped", ended}}.dump());
-    else std::println("{} ended in {}", ended, *name);
+    if (json) put("{}", Json{{"stopped", ended}}.dump());
+    else did("{} ended in {}", ended, *name);
     return 0;
 }
 
@@ -650,43 +683,43 @@ int luban(std::vector<std::string> words) {
         before.push_back(words[at]);
         ++at;
     }
-    // `luban help diff` is `luban diff --help`.
-    if (at + 1 < words.size() && words[at] == "help" && !words[at + 1].starts_with('-')) {
-        words.erase(words.begin() + static_cast<std::ptrdiff_t>(at));
-        words.push_back("--help");
-    }
-    const auto said = [&](std::string_view option) { return std::ranges::contains(before, option) || (at < words.size() && std::ranges::contains(std::span{words}.subspan(at + 1), option)); };
-    if ((at < words.size() && words[at] == "help" && at + (said("--json") ? 1 : 0) + (said("--all") ? 1 : 0) + 1 >= words.size()) || (at >= words.size() && (said("--help") || said("-h")))) {
-        Typed t {.command = "help"};
-        for (const auto option : {"--json", "--all"})
-            if (said(option)) t.options.emplace_back(option, "");
-        return help(t);
+    // What is luban's of it: the words of the program it runs are that program's (`luban run omp --help`).
+    const auto viewed = words | std::views::transform([](const auto& w) { return std::string_view{w}; }) | std::ranges::to<std::vector>();
+    const auto own    = std::span{viewed}.first(climodel::spec::passthrough_from(tree(), viewed));
+    const auto said   = [&](std::string_view option) { return std::ranges::contains(own, option); };
+    begin_to_speak(said("--json"));
+    speak_their_language();
+    // Asked for after a command, `--help` is of that command: `luban help diff` and `luban diff --help` are one.
+    if ((at < words.size() && words[at] == "help") || said("--help") || said("-h")) {
+        auto of = own | std::views::filter([](auto w) { return !w.starts_with('-'); }) | std::ranges::to<std::vector<std::string>>();
+        if (!of.empty() && of.front() == "help") of.erase(of.begin());
+        // Behind the words of a command may be others that are none: `luban diff 12 --help`.
+        while (of.size() > 1 && !found(of | std::views::join_with(' ') | std::ranges::to<std::string>()) && is_command(of.front())) of.pop_back();
+        return help(of, said("--all"), said("--json"));
     }
     if (at >= words.size()) {
-        if (said("--version")) return said("--json") ? give(Json{{"client", "luban"}, {"version", kVersion}}) : (std::println("luban {}", kVersion), 0);
+        if (said("--version")) return said("--json") ? give(Json{{"client", "luban"}, {"version", kVersion}}) : (put("luban {}", kVersion), 0);
         if (said("--json")) return give(description());
         if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
-            return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
-        return begin();
+            return misunderstood(read_line({odd, 1}).error().what), kNo;
+        return show_page(beginning(as_it_stands()));
     }
     const auto name = words[at];
-    const bool help_asked = std::ranges::contains(words | std::views::take_while([](const auto& w) { return w != "--"; }), "--help");
     // Of a word before the command that is not looked at nobody would know.
     if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
-        return misunderstood(std::format("`luban` has no option {}", *odd)), kNo;
+        return misunderstood(read_line({odd, 1}).error().what), kNo;
 
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
-    const bool of_one = is_command(name) && !help_asked && of_a_system(name, std::span{rest}.subspan(1));
+    const bool of_one = is_command(name) && of_a_system(name, std::span{rest}.subspan(1));
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
-    if (of_one || (name == "run" && !help_asked && in_a_system_there(std::span{rest}.subspan(1))))
+    if (of_one || (name == "run" && in_a_system_there(std::span{rest}.subspan(1))))
         if (const auto status = in_their_own(rest)) return *status;
     if (of_one) {
         if (name == "stop") return stop_in(rest);
         rest = in_a_system(rest);
     }
     const auto t = read_line(rest);
-    if (!t) return misunderstood(t.error().what, t.error().command), name == "run" ? kFailed : kNo;
-    if (t->has("--help")) return std::print("{}", luban::help(&*t, true)), 0;
+    if (!t) return misunderstood(t.error().what, t.error().command, t.error().near), name == "run" ? kFailed : kNo;
     if (t->command == "skill run") return run_skill(*t);
     if (const auto status = of_the_system(*t)) return *status;
     if (const auto status = of_the_network(*t)) return *status;
@@ -696,7 +729,7 @@ int luban(std::vector<std::string> words) {
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "setup") return t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
         const auto run = number(t->words.front());

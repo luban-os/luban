@@ -13,13 +13,13 @@ luban setup               # 这个系统让 luban 做什么；需要管理员的
 ```
 
 ```
-yes  a branch is found at the project's own path
-yes  a run has nothing but what it is given
-yes  a run can be paused
+✓  a branch is found at the project's own path
+✓  a run has nothing but what it is given
+✓  a run can be paused
 ...
 ```
 
-出现 `no` 不是错误：它说明这里保证不了哪一条。不需要启动任何东西，luban 的服务会在用到时自己启动。
+出现 `⚠` 不是错误：它说明这里保证不了哪一条。不需要启动任何东西，luban 的服务会在用到时自己启动。
 
 ## 2. 把一条命令作为一次运行
 
@@ -134,4 +134,5 @@ luban setup --undo        # 两者都会去掉；先说明会丢掉什么，等�
 ## 接着读
 
 [运行](10-runs.md) | [agent，以及谁能做什么](11-agents.md) | [系统](12-systems.md) |
-`luban help`、`luban <命令> --help`，给程序用的是 `luban help --json`
+`luban help` 按类列出命令，`luban help changes` 是一整类，`luban <命令> --help` 是一条命令，例子在前；`luban help --json` 把这些全部给程序。
+帮助用系统的语言；`luban setup --language en` 或 `zh` 另行指定。

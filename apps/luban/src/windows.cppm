@@ -82,12 +82,12 @@ int list(const Typed& t, RunId run, const Json& said) {
     if (!all.empty()) next.push_back({"see the last one", {"luban", "windows", of, "see", "window.png"}}), next.push_back({"press there", {"luban", "windows", of, "click", "<x>", "<y>"}});
     if (!asks.empty()) next.push_back({"give it a file", {"luban", "windows", of, "choose", "<file>"}});
     if (t.json()) return give(said, next);
-    if (all.empty() && asks.empty()) std::println("run {} has no window now", run);
+    if (all.empty() && asks.empty()) tell("run {} has no window now", run);
     std::vector<std::vector<std::string>> rows {{"WINDOW", "SIZE", "PICTURES", "TITLE"}};
     for (const auto& w : all) rows.push_back({std::to_string(w.value("window", 0)), std::format("{}x{}", w.value("width", 0), w.value("height", 0)), std::to_string(w.value("frames", std::uint64_t{0})), legible(w.value("title", std::string{}))});
     if (rows.size() > 1) table(rows);
-    for (const auto& a : asks) std::println("it asks for {}: {}", legible(a.value("what", std::string{})), legible(a.value("title", std::string{})));
-    for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
+    for (const auto& a : asks) tell("it asks for {}: {}", legible(a.value("what", std::string{})), legible(a.value("title", std::string{})));
+    go_on(next);
     return 0;
 }
 
@@ -159,8 +159,8 @@ int windows(const Typed& t, RunId run) {
     }
     if (does == "list") return list(t, run, *said);
     if (t.json()) return give(*said);
-    if (does == "paste") std::println("{}", said->value("text", std::string{}));
-    if (does == "see") std::println("{}: {}x{}", into, said->value("width", 0), said->value("height", 0));
+    if (does == "paste") put("{}", said->value("text", std::string{}));
+    if (does == "see") did("{}: {}x{}", into, said->value("width", 0), said->value("height", 0));
     return 0;
 }
 

@@ -64,8 +64,8 @@ step() {
     printf '%s\n' "$out" | sed 's/^/      /'
     ((status == 0)) || fail "$what (exit $status)"
 }
-# line <what> <regex>: a line of $out is that.
-line() { grep -qxE -- "$2" <<<"$out" || fail "$1: no line '$2' in the output above"; }
+# line <what> <regex>: a line of $out is that, whatever sign stands before it.
+line() { grep -qxE -- "( *(✓|⚠|✗) +| *)$2" <<<"$out" || fail "$1: no line '$2' in the output above"; }
 
 step "xlings self init" "$xh/bin/xlings" self init
 # The index, fetched here so that a fetch that fails says so: a network's bad minute is not the code's.
@@ -80,7 +80,7 @@ step "in the system: luban --version" timeout 300 luban run box -- /bin/sh -c "l
 line "luban in the system" "luban $version"
 step "in the system: a run started by luban" timeout 300 luban run box -- /bin/sh -c "luban run -- /bin/sh -c 'echo in'"
 line "the run in the system" "in"
-[[ "$out" != *"luban:"* ]] || fail "a run in a run of the system says something is not there"
+[[ "$out" != *"luban:"* && "$out" != *"✗"* && "$out" != *"⚠"* ]] || fail "a run in a run of the system says something is not there"
 step "what stands" luban status box --check
 line "it was tried" "a run in it works"
 step "a package is installed from inside" timeout 600 luban run box -- xlings install -y make

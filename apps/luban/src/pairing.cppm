@@ -145,7 +145,7 @@ int pair(const Typed& t) {
                                           : subos::Problem{"this node", std::format("cannot be come to: {}", shut), "luban node set --listen <another>"}}, t.json());
     const auto me = word(*node, "called");
     // For a person: what this command answers is said at its end.
-    const auto tells = [](std::string_view line) { std::println(std::cerr, "{}", line); };
+    const auto tells = [](std::string_view line) { tell(Stream::Err, "{}", line); };
     if (with.empty()) {
         tells(std::format("This computer is {}. At your other one: luban node pair", me.empty() ? "ready" : std::format("`{}`", me)));
         if (const auto line = word(*began, "line"); !line.empty()) tells(std::format("Where it is on another network: luban node pair {}", line));
@@ -175,9 +175,9 @@ int pair(const Typed& t) {
                 const auto lets = t.has("--apart") ? std::expected<void, Problems>{} : lets_the_other(*outside);
                 if (!lets) return refuse("the two are one owner's, and the other may do nothing here", lets.error(), t.json());
                 if (t.json()) return give({{"node", name}, {"called", who}, {"stays", stays}, {"both", both}});
-                std::println("{} and this computer are {}.", who, here ? "yours" : "of one owner, whose key is there");
-                if (!both) std::println("note: the other was not told of it yet; it is once the two reach each other");
-                else if (!t.has("--apart")) std::println("next: luban at {} ps    use it from here", name_to_type(word(one, "called"), name));
+                did("{} and this computer are {}.", who, here ? "yours" : "of one owner, whose key is there");
+                if (!both) noted("the other was not told of it yet; it is once the two reach each other", true);
+                else if (!t.has("--apart")) go_on({{"use it from here", {"luban", "at", name_to_type(word(one, "called"), name), "ps"}}});
                 return 0;
             }
             // Whoever comes without the line is left alone, and may have it yet: nobody is here to compare digits.

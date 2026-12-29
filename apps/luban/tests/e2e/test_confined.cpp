@@ -769,7 +769,7 @@ UTest Confined__WhatItAsksForOnABranchIsHeldAsWell{"Confined.WhatItAsksForOnABra
     asks.insert_range(asks.begin(), Words{"luban", "run", "--branch", "--"});
     asks.append_range(Words{";", "read", "file", ";", "luban", "take", "--yes", "2", ";", "read", "file"});
     const auto done = me.does({"--in", "confined"}, asks);
-    expect(eq(done.status, 0) && eq(lines(done.out), (Words{"original", "taken: 1 file", "changed"}))) << done.out << done.err;
+    expect(eq(done.status, 0) && eq(lines(done.out), (Words{"original", "\u2713  taken: 1 file", "changed"}))) << done.out << done.err;
     expect(eq(me.of(2).environment.name, "confined") && eq(me.of(2).parent, std::optional<RunId>{1}));
     // One that works on the files themselves has no branch of them to give: what it asks for works there too.
     me.defines("itself", "like = \"confined\"\n[keeps]\nchanges = \"keep\"\n");

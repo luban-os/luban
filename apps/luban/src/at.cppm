@@ -139,8 +139,7 @@ int port(const Typed& t) {
     if (!listener) return refuse(kNot, {{std::format("port {}", *here), "is taken here", std::format("luban port {} <another>", where)}}, t.json());
     const auto at = os::net::local(*listener).transform([](const os::net::endpoint& is) { return is.to_string(); }).value_or("");
     if (t.json()) static_cast<void>(give({{"at", at}, {"node", name}, {"port", *is}}));
-    else std::println("{} is {} of {}, until this ends (Ctrl-C)", at, *is, name);
-    std::cout.flush();
+    else tell("{} is {} of {}, until this ends (Ctrl-C)", at, *is, name);
 
     while (!os::interrupt::token().stop_requested()) {
         if (!visit->node().connected()) return refuse(std::format("{} is reached no more", name), {{"the way there", "ended", {}}}, t.json());
