@@ -12,11 +12,11 @@ put)
     *.zip) python -I -m zipfile -e "$2" "$(cygpath -w "$new")" ;;
     *) tar -xzf "$2" -C "$new" ;;
   esac || exit 1
-  rm -rf "${at:?}"/* && cp -R "$new"/luban-*/. "$at" && rm -rf "$new" && luban --version ;;
+  rm -rf "${at:?}"/* && cp -R "$new"/luban-*/. "$at" && rm -rf "$new" && luban --version
+  exit ;;
 work) ;;
 *) sed -n 2,4p "$0"; exit 2 ;;
 esac
-[ "$1" = work ] || exit
 
 bad=0; system=$(uname -s)
 export LANG=C.UTF-8 MSYS_NO_PATHCONV=1    # the shell git brings to Windows makes paths of its own of words like /etc
