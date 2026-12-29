@@ -61,6 +61,19 @@ UTest Table__ANumberIsGivenOnce{"Table.ANumberIsGivenOnce", tag{"run"}, clause{"
     expect(eq(added(table), 5ull));
 }};
 
+// A file that is replaced by one that was not asked to last may be neither after a loss of power.
+UTest Table__OneThatIsOnTheDiskStaysThere{"Table.OneThatIsOnTheDiskStaysThere", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    const auto at    = home();
+    auto       table = opened(at);
+    const auto one   = added(table);
+    const auto started = [](Record& r) { r.happen(Happened::started); };
+    expect(table.change(one, started).has_value());
+    expect(eq(table.loose(), std::vector{at.record(one)})) << "it is written in passing at first, and is to be made to last";
+    expect(table.change(one, [](Record& r) { r.reference = "R"; }).has_value());
+    expect(table.loose().empty()) << "from then on each time it is written it lasts";
+    expect(eq(opened(at).find(one)->reference, "R"));
+}};
+
 UTest Table__AWriterMayEndAtAnyPoint{"Table.AWriterMayEndAtAnyPoint", tag{"run"}, clause{"RUN-RECORD"}, [] {
     const auto at = home();
     {
