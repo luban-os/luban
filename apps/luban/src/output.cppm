@@ -296,7 +296,10 @@ void give_at_once(const Json& answer, std::string_view kind) {
 
 void begin_to_speak(Reader reader) {
     reads = reader;
-    ui::screen::set_up(ui::screen::detect({.program = a_program_reads()}));
+    auto setup = ui::screen::detect({.program = a_program_reads()});
+    // The last column stays free: a row that reaches it is, for a Windows console, one that goes on in the next (mcpplibs/cliui#4).
+    setup.size = [of = std::move(setup.size)] { auto size = of(); return --size.first, size; };
+    ui::screen::set_up(std::move(setup));
 }
 bool a_program_reads() { return reads != Reader::person; }
 bool each_step_is_read() { return reads == Reader::each_step; }

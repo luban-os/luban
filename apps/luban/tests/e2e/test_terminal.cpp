@@ -226,8 +226,8 @@ UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAt
 }};
 
 // What is asked for daily, looked at as a person has it: what there is to say is longer than any window. Where $LUBAN_PICTURES names a
-// directory, what was looked at is drawn there. A command stays whole, to be copied, and is none of what is wrong where it is
-// wider than the window.
+// directory, what was looked at is drawn there. A command stays whole, to be copied, as a word does, and is none of what is wrong where
+// it is wider than the window.
 UTest Terminal__WhatIsSaidKeepsToTheWindow{"Terminal.WhatIsSaidKeepsToTheWindow", tag{"terminal"}, clause{"RUN-LAYOUT"}, [] {
     namespace looks = mcpplibs::cliui::testing;
     const auto  many = std::views::repeat(std::string{"many words "}, 24) | std::views::join | std::ranges::to<std::string>();
@@ -248,7 +248,11 @@ UTest Terminal__WhatIsSaidKeepsToTheWindow{"Terminal.WhatIsSaidKeepsToTheWindow"
         seen.wrote(screen.all());
         const auto name = std::format("luban{}{}", words.empty() ? "" : " ", words | std::views::join_with(' ') | std::ranges::to<std::string>());
         auto wrong = seen.faults();
-        std::erase_if(wrong, [](const looks::Fault& f) { return f.what == looks::Fault::What::broken && f.text.contains(" luban "); });
+        std::erase_if(wrong, [](const looks::Fault& f) {
+            const auto from = f.text.find_first_not_of(' ');
+            const bool one  = from != std::string::npos && !std::string_view{f.text}.substr(from).contains(' ');
+            return f.what == looks::Fault::What::broken && (one || f.text.contains(" luban "));
+        });
         expect(wrong.empty()) << name << "in" << columns << "columns:" << looks::line_of(wrong) << seen.text();
         if (pictures) {
             auto file = std::format("{}-{}-{}.svg", name, columns, me.reads);
