@@ -1,20 +1,20 @@
 name: soak
 on: { push: { branches: [from-the-old-luban] } }
 permissions: { contents: read, actions: read }
-env: { RUN: '52404884684' }
+env: { RUN: '52418031256' }
 jobs:
   soak:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { on: ubuntu-24.04-arm, arch: aarch64, case: 'Agent.ItsHistoryGoesOn', at: 3, for: 1300 }
-          - { on: ubuntu-24.04-arm, arch: aarch64, case: 'Agent.ItsHistoryGoesOn', at: 6, for: 1300 }
           - { on: ubuntu-24.04-arm, arch: aarch64, case: '*', at: 1, for: 2700 }
           - { on: ubuntu-24.04-arm, arch: aarch64, case: '*', at: 2, for: 2700 }
           - { on: ubuntu-24.04, arch: x86_64, case: '*', at: 1, for: 2700 }
           - { on: ubuntu-24.04, arch: x86_64, case: '*', at: 2, for: 2700 }
           - { on: windows-2025, arch: x86_64, case: '*', at: 1, for: 2700 }
+          - { on: windows-2025, arch: x86_64, case: '*', at: 2, for: 2700 }
+          - { on: ubuntu-24.04-arm, arch: aarch64, case: '*', at: 3, for: 2700 }
     name: ${{ matrix.on }}, ${{ matrix.case }}, ${{ matrix.at }} at once
     runs-on: ${{ matrix.on }}
     timeout-minutes: 75
