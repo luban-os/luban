@@ -15,7 +15,7 @@ What a person who has luban finds changed, the newest first. A release has the s
   JSON as well. `luban --version --json` has `interface`, a number that rises only when something a program reads goes away or changes its
   meaning; `luban setup --check --json` says of each ability whether it is there, what is missing and what brings it.
 - **`--steps` is for a program that shows how far something is**: a line of JSON for each step as it begins and ends, with how much of it is
-  done where that is known, and the answer in the last. `luban new`, `upgrade`, `import`, `export` and `write` have such steps.
+  done where that is known, and the answer in the last. `luban new`, `upgrade`, `rollback`, `rm`, `import`, `export` and `write` have such steps.
 - **`luban --json agent new dev`** reads as it is meant: `--json` before a command of two words was taken for the end of the first.
 
 ## 2026.12.30.1

@@ -36,9 +36,10 @@ A refusal is an object with `code`:
 | `refused` | it may not be done, by the rules or by the person at the terminal | 1 |
 | `failed` | it was tried or looked at, and is not so | 1 |
 
-`run` ends with 125 where nothing was started, and with 127 where there is no such program. `where`, `what` and `help` are for a person to
-read; what is done next by a program is decided by `code`, and by `next`, whose `request` can be given as it stands. The codes are those of
-[openas](https://github.com/openlifa/openas), 6.3.
+`run` ends with 125 where nothing was started, and with 127 where there is no such program. An object without `code` is an answer,
+whatever the status: `setup --check` ends with 1 where `names` is not there, `work redo` where the work does not hold. `where`, `what` and
+`help` are for a person to read; what is done next by a program is decided by `code`, and by `next`, whose `request` can be given as it
+stands. The codes are those of [openas](https://github.com/openlifa/openas), 6.3.
 
 ## Each step
 
@@ -46,11 +47,12 @@ read; what is done next by a program is decided by `code`, and by `next`, whose 
 in the last.
 
 ```json
-{"kind":"phase","phase":"1","state":"begin","text":"fetching xim:glibc@2.44"}
-{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44"}
+{"kind":"phase","phase":"1","state":"begin","text":"making box (Luban Core 2026.10.24.1)"}
+{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44.3"}
 {"kind":"phase","phase":"1","state":"done"}
-{"kind":"notice","text":"the index answered late, and was asked again"}
-{"kind":"result","exitCode":0,"answer":{"name":"box","generation":1}}
+{"kind":"phase","phase":"2","state":"begin","text":"trying box"}
+{"kind":"phase","phase":"2","state":"done"}
+{"kind":"result","exitCode":0,"answer":{"name":"box","edition":"luban:core@2026.10.24.1","generation":1}}
 ```
 
 | `kind` | Is |

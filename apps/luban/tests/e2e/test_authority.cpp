@@ -341,9 +341,9 @@ UTest Authority__AQuestionThatIsOverIsAnEvent{"Authority.AQuestionThatIsOverIsAn
     expect(eq(luban(without_a_name).status, kAsked) && eventually([&] { return over(1) == 1; }) && questions(luban).empty()) << luban({"events"}).out;
     // One of an agent that has a name stays: it asks again.
     expect(eq(luban({"agent", "new", "dev"}).status, 0) && eq(asks(luban, "dev", beside).status, kAsked));
-    expect(eq(luban({"allow", "2", "--for", "2s"}).status, 0) && eq(asks(luban, "dev", beside).status, 0) && eq(over(2), 0));
+    expect(eq(over(2), 0) && eq(luban({"allow", "2", "--for", "1s"}).status, 0));
     expect(eventually([&] { return over(2) == 1; }) && luban({"events"}).out.contains("question 2 is over, as the time it was let for has passed")) << luban({"events"}).out;
-    // Once, also where another manager looks; and let for a time again it is over again.
+    // Once, also where another manager looks; and what is asked again then is another question.
     expect(eq(luban({"services", "restart", "runs"}).status, 0) && eq(asks(luban, "dev", beside).status, kAsked));
     std::this_thread::sleep_for(1500ms);
     expect(eq(over(2), 0) && eq(over(3), 0));

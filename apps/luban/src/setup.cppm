@@ -65,7 +65,11 @@ int ask_the_loader(const std::string& word, std::string_view why, std::string_vi
     if (!tried) return tell_why(otherwise, {{by, tried.error().message(), {}}}), kFailed;
     const int status = tried->status.shell_code();
     if (status == kNotKnown) return tell_why(otherwise, {{by, std::format("does not know {}: a newer one does", word), "xlings install okrun"}}), kFailed;
-    if (status != kNotAdministrator) return put(Stream::Out, tried->out), put(Stream::Err, tried->err), status;
+    if (status != kNotAdministrator) {
+        put(a_program_reads() ? Stream::Err : Stream::Out, tried->out), put(Stream::Err, tried->err);
+        if (status != 0 && a_program_reads()) tell_why(otherwise, {{by, std::format("returned {} to {}", status, word), {}}});
+        return status;
+    }
     const auto sudo = os::env::find_executable("sudo");
     if (!sudo || a_program_reads()) return tell_why("this is an administrator's to do", {{"run as one", std::format("{} {}", by, word), {}}}), kFailed;
     tell("{}", why);

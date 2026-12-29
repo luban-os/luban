@@ -35,7 +35,8 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 | `refused` | 不许做：规则不许，或终端前的人没有同意 | 1 |
 | `failed` | 试过或查过，不成立 | 1 |
 
-`run` 在什么都没启动时返回 125，找不到程序时返回 127。`where`、`what`、`help` 给人读；程序下一步做什么，由 `code` 和 `next` 决定，
+`run` 在什么都没启动时返回 125，找不到程序时返回 127。没有 `code` 的对象就是答复，不论状态码是多少：没有 `names` 时 `setup --check` 返回 1，
+结果不成立时 `work redo` 返回 1。`where`、`what`、`help` 给人读；程序下一步做什么，由 `code` 和 `next` 决定，
 `next` 里的 `request` 可以原样执行。这些代码取自 [openas](https://github.com/openlifa/openas) 6.3。
 
 ## 每一步
@@ -43,11 +44,12 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 耗时的命令用 `--steps` 代替 `--json`：每一步开始和结束时，标准输出上各有一行，最后一行是答复。
 
 ```json
-{"kind":"phase","phase":"1","state":"begin","text":"fetching xim:glibc@2.44"}
-{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44"}
+{"kind":"phase","phase":"1","state":"begin","text":"making box (Luban Core 2026.10.24.1)"}
+{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44.3"}
 {"kind":"phase","phase":"1","state":"done"}
-{"kind":"notice","text":"the index answered late, and was asked again"}
-{"kind":"result","exitCode":0,"answer":{"name":"box","generation":1}}
+{"kind":"phase","phase":"2","state":"begin","text":"trying box"}
+{"kind":"phase","phase":"2","state":"done"}
+{"kind":"result","exitCode":0,"answer":{"name":"box","edition":"luban:core@2026.10.24.1","generation":1}}
 ```
 
 | `kind` | 内容 |
