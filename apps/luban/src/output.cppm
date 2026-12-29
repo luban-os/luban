@@ -68,8 +68,9 @@ void did_text(std::string_view text);
 void tell_text(Stream to, std::string_view text);
 void warned_text(Stream to, std::string_view text);
 void heading_text(std::string_view text);
-// Said beside the output of another program, on standard error.
-void aside_text(std::string_view text);
+// Said beside the output of another program, on standard error: a line that says who says it, or, at a terminal, with the commands that
+// follow beneath it.
+void aside_text(std::string_view text, const Steps& next = {});
 void noted(std::string_view text, bool with_the_answer = false);
 // Whether something is so: that it is not is no failure of the command.
 void answered(bool yes, std::string_view text);
@@ -88,13 +89,32 @@ template <class... A> void aside(std::format_string<A...> f, A&&... a) { aside_t
 void tell_why(std::string_view what, const Problems& problems);
 // The commands that follow from it, the first of them where there are many.
 void go_on(const Steps& next, std::size_t most = std::string_view::npos);
-// While something is done: a step of it, and what is waited for now, until `waited`, with how much of it is done, 0 to 1, where that is known.
+// While something is done: a step of it, and what is waited for now, until `waited`, with how much of it is done, 0 to 1, where that is
+// known; `counted`: a person finds that in the text.
 void step(std::string_view text);
-void waits(std::string_view text, double part = -1);
+void waits(std::string_view text, double part = -1, bool counted = false);
 void waited();
 
-// Rows with their columns beneath each other, each cell as it can be read; the first has the names of the columns where they have any.
-void        table(std::vector<std::vector<std::string>> rows, bool named = true);
+// How a cell stands out: what it says is well; it failed; it waits for somebody; it matters least.
+enum class Tone : std::uint8_t { plain, good, bad, waits, quiet };
+struct Cell {
+    std::string text;
+    Tone        tone { Tone::plain };
+    Cell(std::string is = {}, Tone stands = Tone::plain) : text(std::move(is)), tone(stands) {}
+    Cell(const char* is) : text(is) {}
+};
+// What a column holds. `words` go on, and are cut where the row ends: they are whole where the one thing is shown. `text` is whole here
+// alone, and goes on beneath itself.
+enum class Holds : std::uint8_t { word, number, words, text };
+// Where the window has no room for all, the columns that are looked for the least are not there: the greatest `seldom` goes first, and
+// 0 never does.
+struct Column {
+    std::string name;
+    int         seldom { 0 };
+    Holds       holds { Holds::word };
+};
+// Things of one kind, a row for each at every width. Where no column has a name, there is no row of names.
+void        list(const std::vector<Column>& columns, const std::vector<std::vector<Cell>>& rows);
 // What is known of one thing: a word for each, and what it is. A row without a word goes on with the one before.
 void        facts(const std::vector<std::vector<std::string>>& rows);
 // A question, answered on the row it ends on.
@@ -160,6 +180,11 @@ void said(Stream to, Kind kind, Mark mark, std::string_view text, Role role = Ro
     ui::screen::write(to, kind, ui::draw_lines(mark, text, ui::screen::room(to), role));
 }
 
+std::string drawn(const Steps& next, const ui::screen::Room& room) {
+    const auto those = next | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), s.why}; }) | std::ranges::to<std::vector>();
+    return ui::draw(std::span<const ui::Command>(those), room);
+}
+
 // openas's word for why (6.3), so far as it can be told from the reasons.
 std::string_view code_of(const Problems& why) {
     if (question_in(why)) return "needs-answer";
@@ -168,11 +193,15 @@ std::string_view code_of(const Problems& why) {
     return "failed";
 }
 
-// The help of a problem that is a command.
-std::optional<Step> step_in(const subos::Problem& problem) {
-    if (!problem.help.starts_with("luban ")) return std::nullopt;
-    if (problem.help.find_first_of("<\"',;") != problem.help.npos) return std::nullopt;
-    return Step{problem.where, problem.help | std::views::split(' ') | std::ranges::to<std::vector<std::string>>()};
+// The help of a problem that is commands, `luban diff 1, luban drop 1`: each of them. None where it is a sentence.
+Steps steps_in(const subos::Problem& problem) {
+    Steps out;
+    for (const auto part : problem.help | std::views::split(std::string_view{", "})) {
+        const std::string_view one {part};
+        if (!one.starts_with("luban ") || one.find_first_of("<\"',;") != one.npos) return {};
+        out.push_back({problem.where, one | std::views::split(' ') | std::ranges::to<std::vector<std::string>>()});
+    }
+    return out;
 }
 
 }  // namespace
@@ -236,8 +265,7 @@ int refuse(std::string_view what, const Problems& those, bool json) {
     if (json || a_program_reads()) {
         Json  out {{"why", to_json(why)}, {"code", code_of(why)}};
         Steps next;
-        for (const auto& p : why)
-            if (auto step = step_in(p)) next.push_back(std::move(*step));
+        for (const auto& p : why) next.append_range(steps_in(p));
         if (question) out["question"] = *question;
         if (!next.empty()) out["next"] = to_json(next);
         give(std::move(out));
@@ -294,7 +322,12 @@ void put_text(Stream to, std::string_view text) { ui::screen::write(to, Kind::Te
 void did_text(std::string_view text) { said(Stream::Out, Kind::Result, Mark::Done, legible(text, true)); }
 void tell_text(Stream to, std::string_view text) { said(to, Kind::Step, Mark::None, legible(text, true)); }
 void warned_text(Stream to, std::string_view text) { said(to, Kind::Result, Mark::Warn, legible(text, true)); }
-void aside_text(std::string_view text) { ui::screen::write(Stream::Err, Kind::Step, std::format("luban: {}\n", legible(text))); }
+void aside_text(std::string_view text, const Steps& next) {
+    const auto room = ui::screen::room(Stream::Err);
+    if (room.terminal && !next.empty()) return ui::screen::write(Stream::Err, Kind::Message, ui::draw_lines(Mark::Done, legible(text), room) + drawn(next, room));
+    const auto commands = next | std::views::transform([](const Step& s) { return line_of(s); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+    ui::screen::write(Stream::Err, Kind::Step, std::format("luban: {}{}{}\n", legible(text), next.empty() ? "" : ": ", legible(commands)));
+}
 void noted(std::string_view text, bool with_the_answer) {
     if (each_step_is_read()) return say_line({{"kind", "notice"}, {"text", text}});
     warned_text(with_the_answer ? Stream::Out : Stream::Err, text);
@@ -306,8 +339,8 @@ void step(std::string_view text) {
     ++steps.count, steps.goes_on = true;
     say_line({{"kind", "phase"}, {"phase", std::to_string(steps.count)}, {"state", "begin"}, {"text", text}});
 }
-void waits(std::string_view text, double part) {
-    if (!each_step_is_read()) return ui::screen::status(std::format("{}{}", part >= 0 ? std::format("{:3.0f}%  ", part * 100) : std::string{}, legible(text)));
+void waits(std::string_view text, double part, bool counted) {
+    if (!each_step_is_read()) return ui::screen::status(std::format("{}{}", part >= 0 && !counted ? std::format("{:3.0f}%  ", part * 100) : std::string{}, legible(text)));
     Json line {{"kind", "progress"}, {"phase", std::to_string(steps.count)}, {"text", text}};
     if (part >= 0) line["percent"] = std::min(part, 1.0);
     say_line(line);
@@ -330,29 +363,31 @@ void tell_why(std::string_view what, const Problems& problems) {
     for (const auto& p : problems) {
         out += ui::draw_lines(Mark::None, std::format("{} {}", legible(p.where), legible(p.what, true)), room);
         if (p.help.empty()) continue;
-        if (step_in(p)) {
-            if (std::ranges::none_of(next, [&](const auto& n) { return n.command == p.help; })) next.push_back({p.help, {}});
-        } else out += ui::draw_lines(Mark::None, legible(p.help, true), room, Role::Muted);
+        const auto those = steps_in(p);
+        if (those.empty()) out += ui::draw_lines(Mark::None, legible(p.help, true), room, Role::Muted);
+        for (const auto& one : those)
+            if (const auto command = line_of(one); !std::ranges::contains(next, command, &ui::Command::command)) next.push_back({command, {}});
     }
     ui::screen::write(to, Kind::Message, out + ui::draw(std::span<const ui::Command>(next), room));
 }
 
 void go_on(const Steps& next, std::size_t most) {
-    const auto those = next | std::views::take(most) | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), s.why}; }) | std::ranges::to<std::vector>();
-    const auto room  = ui::screen::room(to_a_person());
-    ui::screen::write(to_a_person(), Kind::Message, ui::draw(std::span<const ui::Command>(those), room));
+    if (!next.empty()) ui::screen::write(to_a_person(), Kind::Message, drawn(next | std::views::take(most) | std::ranges::to<Steps>(), ui::screen::room(to_a_person())));
 }
 
-void table(std::vector<std::vector<std::string>> rows, bool named) {
-    if (rows.empty()) return;
+void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell>>& rows) {
+    constexpr int kOfWords = 20;    // columns, fewer than which say nothing of words that go on
+    constexpr auto role = [](Tone t) { return t == Tone::good ? Role::Success : t == Tone::bad ? Role::Error : t == Tone::waits ? Role::Warn : t == Tone::quiet ? Role::Muted : Role::Plain; };
     ui::Rows out;
-    // What is last says the most, and goes on beneath itself where the window is narrow.
-    out.columns.assign(rows.front().size(), {ui::Overflow::Keep});
-    out.columns.back().overflow = ui::Overflow::Wrap;
-    if (named) out.header = std::move(rows.front());
-    for (const auto& row : rows | std::views::drop(named ? 1 : 0)) {
+    for (const auto& c : columns) {
+        const bool goes_on = c.holds == Holds::words || c.holds == Holds::text;
+        out.columns.push_back({.overflow = c.holds == Holds::words ? ui::Overflow::Cut : c.holds == Holds::text ? ui::Overflow::Wrap : ui::Overflow::Keep, .right = c.holds == Holds::number, .rank = c.seldom, .least = goes_on ? kOfWords : 0});
+        out.header.push_back(c.name);
+    }
+    if (std::ranges::all_of(out.header, &std::string::empty)) out.header.clear();
+    for (const auto& row : rows) {
         ui::Row one;
-        for (const auto& cell : row) one.cells.push_back({{legible(cell)}});
+        for (const auto& cell : row) one.cells.push_back({{legible(cell.text), role(cell.tone)}});
         out.rows.push_back(std::move(one));
     }
     ui::show(out, Kind::Rows, to_a_person());

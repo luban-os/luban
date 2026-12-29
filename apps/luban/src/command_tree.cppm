@@ -192,7 +192,7 @@ All made() {
         {"write", {"system.write", {{"image", "`box.img` or `box.iso`; or the name of a system", true}, {"device", "A whole drive, as /dev/sdb: everything on it is lost", true}},
                    {{"--kernel <FILE>", "Of a system: the kernel a computer starts it with, where it has none"}, {"--size <SIZE>", "Of a system: the size of its files, as in 8G"}, {"--serial <SERIAL>", "With --yes: the serial number the drive must have"}, {"-y, --yes", "Without asking, where --serial says which drive is meant"}}}},
         // permissions
-        {"may", {"may.list", {{"question", "One of them, by its number; `study:12` at another node"}}, {{"--wait", "Until it is answered"}, {"--here", "Without those that wait at your other nodes"}}}},
+        {"may", {"may.list", {{"question", "A question by its number, `study:12` at another node; or a permission by its word"}}, {{"--wait", "Until it is answered"}, {"--here", "Without those that wait at your other nodes"}}}},
         {"allow", {"may.allow", {question}, {{"--for <TIME>", "As often as it is asked for so long, as in 2h"}, {"--always", "Until you take it back with `luban deny`"}}}},
         {"deny", {"may.deny", {{"question", "The number of a question, or the word of what lasts, as `luban may` lists them; `study:12` at another node", true}}}},
         // agents

@@ -34,10 +34,17 @@ private:
 };
 
 // Starts the program of `record` and waits for it to end; the status for whoever waits for this program.
-// `variables`: all the program has, but for the name of its run's directory, which is added. `says_why`: says that nothing was started,
-// where that is not said in words on standard error.
-using Says_why = std::function<void(std::string_view what, const Problems& why)>;
-int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Says_why& says_why = {});
+// `variables`: all the program has, but for the name of its run's directory, which is added. `voice`: how whoever started it is told
+// something; where it does not say so, in a line on standard error.
+struct Follows {    // from what was said: a command, and what for
+    std::string              why;
+    std::vector<std::string> words;
+};
+struct Voice {
+    std::function<void(std::string_view what, const Problems& why)>             why;       // nothing was started
+    std::function<void(std::string_view what, const std::vector<Follows>& next)> of_it;    // what became of the run
+};
+int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Voice& voice = {});
 
 }  // namespace luban
 
@@ -398,8 +405,14 @@ Ending ending_of(const subos::Exit& exit) {
 
 }  // namespace
 
-int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Says_why& says_why) {
-    const auto not_begun = [&](std::string_view what, const Problems& why) { says_why ? says_why(what, why) : say(std::string{what}, why); };
+int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Voice& voice) {
+    const auto not_begun = [&](std::string_view what, const Problems& why) { voice.why ? voice.why(what, why) : say(std::string{what}, why); };
+    const auto of_it     = [&](std::string_view what, const std::vector<Follows>& next) {
+        if (voice.of_it) return voice.of_it(what, next);
+        std::println(std::cerr, "luban: {}: {}", what,
+                     next | std::views::transform([](const Follows& f) { return f.words | std::views::join_with(' ') | std::ranges::to<std::string>(); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+    };
+    const auto number = std::to_string(record.id);
     auto& manager = post.manager();
     post.while_there(home.record(record.id));
     const Json which {{"run", record.id}, {"term", record.term}};
@@ -594,7 +607,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         static_cast<void>(unit->stop());
         left = false;
     }
-    if (left) std::println(std::cerr, "luban: run {} goes on with what it started: luban ps, luban stop {}", record.id, record.id);
+    if (left) of_it(std::format("run {} goes on with what it started", record.id), {{"what that is", {"luban", "show", number}}, {"end it", {"luban", "stop", number}}});
     else if (!record.branches.empty()) {
         const auto changes = Look::at(look, manager, which);
         if (!changes) std::println(std::cerr, "luban: what run {0} changed was not waited for: luban diff {0}; where that does not answer either, luban services restart versions", record.id);
@@ -606,7 +619,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             if ((told.files != 0 || told.commits) && record.environment.changes == subos::Changes::discard)
                 std::println(std::cerr, "luban: run {} changed {} on its branch, which is gone with it", record.id, told.text);
             else if (told.files != 0 || told.commits)
-                std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);
+                of_it(std::format("run {} changed {} on its branch", record.id, told.text), {{"see what it changed", {"luban", "diff", number}}, {"take that into the project", {"luban", "take", number}}});
             else if (!told.kept.empty())
                 std::println(std::cerr, "luban: run {} changed {}, and nothing else: that is a person's, is never taken, and is here as it was", record.id,
                              told.kept | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());

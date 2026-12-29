@@ -29,8 +29,8 @@ luban ps --all
 ```
 
 ```
-RUN  STATE       WHO         IN      SINCE  PROGRAMS  MEMORY  COMMAND
-1    returned 0  person ada  direct  0s                       make test
+RUN  STATE       IN      WHO         FOR  MEMORY  PROGRAMS  COMMAND
+1    returned 0  direct  person ada  0s                     make test
 ```
 
 The output and the status are the command's own. `luban run --detach -- <command>` goes on without the terminal,
@@ -47,9 +47,9 @@ luban take --undo 2       # and out of it again
 ```
 
 ```
-2 files changed in ~/hello
-  M hello.txt  +1
-  A notes.txt  +1
+   2 files changed (+2 -0) in ~/hello
+   M  +1  hello.txt
+   A  +1  notes.txt
 ```
 
 The run found the project at its own path, uncommitted changes included. What it changed waits until somebody takes it.

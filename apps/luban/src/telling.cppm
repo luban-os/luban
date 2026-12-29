@@ -46,7 +46,7 @@ void Telling::operator()(const Progress& p) {
         const auto now = std::chrono::steady_clock::now();
         if (!live_ || now - last_ < std::chrono::milliseconds{100}) return;
         last_ = now;
-        waits(p.text, p.part);
+        waits(p.text, p.part, p.counted);
         begun_ = true;
         return;
     }

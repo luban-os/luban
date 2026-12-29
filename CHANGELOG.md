@@ -4,11 +4,18 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## 2026.12.30.1
 
-- **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them whole, and `luban run --help`
-  examples first and the options by what they are for. What a command does to the world, and whether that can be taken back, is said there.
+- **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them, a row for each command, and
+  `luban run --help` examples first and the options by what they are for. What a command does to the world, and whether that can be taken
+  back, is said there, and with `--all` in the lists as well.
 - **In Chinese as well.** The help is in the language of the system; `luban setup --language zh`, or `en`, says otherwise.
 - **Drawn at a terminal**: signs for what was done and what was not, colour, and rows that keep to the window. In a pipe, and for a coding
   agent, the same words are plain lines. `NO_COLOR` is heeded. **What a script reads is `--json`**: the lines for a person changed.
+- **A list has one row for each thing, however wide the window is.** Where it is narrow, `luban ps`, `agent`, `may`, `search` and the others
+  leave out the columns that are looked for the least. All of one thing is where that is shown: `luban show 12`, `luban may g123456`.
+- **What can be done next stands beneath the answer, as commands.** `luban ps` ends with the runs whose changes wait for you, `luban diff`
+  with `take` and `drop`, and a run on a branch, at a terminal, with what looks at its changes and what takes them.
+- **`luban new` says from the start what it is at**, on one line with one share that only rises. A system another command is making is said to
+  be made now, by `luban ls` and `luban status`.
 - **A command that is none names the one that was meant**: `luban list` says `luban ls`, `luban undo` says `luban take --undo`.
 - **Two computers become yours with one command.** `luban node pair` at both: they find each other, show the same six digits, and once you
   said yes at both, each is used from the other. It took four commands and two files before, which still do.

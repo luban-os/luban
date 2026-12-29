@@ -37,6 +37,13 @@ public:
     void types(std::string_view keys) {
         expect(eventually([&] { return there() && way_->write(keys); })) << keys;
     }
+    // All that is written there until the program has ended.
+    const std::string& all() {
+        for (const auto until = std::chrono::steady_clock::now() + 60s; !way_->ended() && std::chrono::steady_clock::now() < until;)
+            if (const auto piece = way_->read(100ms)) shown_ += piece->bytes;
+        expect(way_->ended()) << "it did not end:" << shown_;
+        return shown_;
+    }
     int  ends() {
         const auto ended = program_.wait_for(30s);
         return ended && *ended ? (*ended)->shell_code() : -1;
@@ -64,13 +71,14 @@ private:
 };
 
 struct AtATerminal : Luban {
-    fs::path where = here;    // the directory the person is in
+    fs::path    where = here;       // the directory the person is in
+    std::string reads { "en" };    // the language of theirs
     // The first question starts the manager, which is the luban under test and not this program.
     luban::Outside manager {(static_cast<void>(runs(true)), luban::Outside::manager(home).value())};
     mutable RunId last { 100 };    // of this person's own terminals, which are no runs
 
     Screen at(luban::TerminalSize size, std::vector<std::string> words) const {
-        words.insert_range(words.begin(), std::vector<std::string>{home.root.string(), where.string()});
+        words.insert_range(words.begin(), std::vector<std::string>{home.root.string(), where.string(), reads});
         return {*manager.node(), home, ++last, size, child_command("person", words)};
     }
     // A run they leave going on by itself; its number.

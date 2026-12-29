@@ -45,7 +45,7 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 
 ```json
 {"kind":"phase","phase":"1","state":"begin","text":"making box (Luban Core 2026.10.24.1)"}
-{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44.3"}
+{"kind":"progress","phase":"1","percent":0.42,"text":"configured glibc"}
 {"kind":"phase","phase":"1","state":"done"}
 {"kind":"phase","phase":"2","state":"begin","text":"trying box"}
 {"kind":"phase","phase":"2","state":"done"}

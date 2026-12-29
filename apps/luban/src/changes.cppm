@@ -138,27 +138,28 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json) {
     }
     for (const auto& u : found->unknown) put("{}", legible(u));
     const auto& files = found->files;
-    put("{} changed in {}", count(files.size(), "file"), found->at);
-    std::size_t width = 0;
-    for (const auto& c : files) width = std::max(width, std::min(c.named().size(), 60uz));
-    for (const auto& c : files) {
-        std::string lines;
-        if (c.text && c.text->added.value_or(0) != 0) lines += "  " + color("32", std::format("+{}", *c.text->added));
-        if (c.text && c.text->removed.value_or(0) != 0) lines += "  " + color("31", std::format("-{}", *c.text->removed));
-        put("  {} {:<{}}{}", mark_of(c.what), legible(c.named()), lines.empty() ? 0 : width, lines);
-    }
+    std::size_t added = 0, removed = 0;
+    for (const auto& c : files)
+        if (c.text) added += c.text->added.value_or(0), removed += c.text->removed.value_or(0);
+    tell("{} changed{} in {}", count(files.size(), "file"), added + removed == 0 ? "" : std::format(" (+{} -{})", added, removed), found->at);
+    std::vector<std::vector<Cell>> rows;
+    const auto lines = [](char sign, std::size_t n) { return n == 0 ? std::string{} : std::format("{}{}", sign, n); };
+    for (const auto& c : files)
+        rows.push_back({std::string{mark_of(c.what)}, {lines('+', c.text ? c.text->added.value_or(0) : 0), Tone::good}, {lines('-', c.text ? c.text->removed.value_or(0) : 0), Tone::bad}, c.named()});
+    list({{""}, {"", 0, Holds::number}, {"", 0, Holds::number}, {"", 0, Holds::text}}, rows);
     for (const auto& line : found->notes) put("{}", legible(line));
     for (const auto& line : lines_of_left(found->left)) put("{}", legible(line));
     if (found->ignored != 0) put("not shown: {} git ignores, which taking leaves (luban take --ignored {})", count(found->ignored, "file"), run);
-    if (names) return 0;
-    for (const auto& c : files) {
-        if (!c.text) continue;
-        put("");
+    for (bool first = true; const auto& c : files) {
+        if (names || !c.text) continue;
+        if (!std::exchange(first, false)) put("");
         put("{}", color("1", std::format("--- {}", c.what == "added" ? "/dev/null" : "a/" + legible(c.path))));
         put("{}", color("1", std::format("+++ {}", c.what == "removed" ? "/dev/null" : "b/" + legible(c.path))));
         if (c.text->body) print_text(*c.text->body, color);
         else put("{}", c.what == "attributes" ? "the same contents: its time or its right to be executed differs" : "no text, or too large to be shown");
     }
+    // What is written to a file is the changes alone.
+    if (const auto id = std::to_string(run); a_person_looks_on()) go_on({{"take that into the project", {"luban", "take", id}}, {"forget it", {"luban", "drop", id}}});
     return 0;
 }
 

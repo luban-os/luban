@@ -187,6 +187,10 @@ RUN-ME
 # every command is described once: its words, its effect, its help; what does not read is said with what would
 RUN-HELP
 
+# what a person reads at a terminal keeps to the window, whatever that is wide, in either language: no row is broken by the
+# terminal, a list has one row for each thing at every width, and the cursor is there again afterwards
+RUN-LAYOUT
+
 # a program that says `--json` reads one JSON answer on standard output, or why there is none, whatever the command and however
 # it ends; with `--steps` it has each step before that, a line each; what luban is, and what it can do here, is told it as well
 RUN-PROGRAMS

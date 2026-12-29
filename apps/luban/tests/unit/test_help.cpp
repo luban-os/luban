@@ -38,7 +38,7 @@ Words commands() {
 
 std::vector<Page> pages() {
     std::vector<Page> out {beginning({.runs = 1, .questions = 1, .notices = 1, .undecided = {7}}), overview(false), overview(true)};
-    for (const auto& g : tree().groups) out.push_back(*page_of_category(g.name));
+    for (const auto& g : tree().groups) out.push_back(*page_of_category(g.name)), out.push_back(*page_of_category(g.name, true));
     for (const auto& words : commands()) out.push_back(page_of_command(words, true)), out.push_back(page_of_command(words, false));
     return out;
 }
@@ -139,6 +139,9 @@ UTest Help__WhatIsUsedDailyFitsAWindow{"Help.WhatIsUsedDailyFitsAWindow", tag{"r
         const auto page = drawn(overview(false), 100);
         expect(le(std::ranges::count(page, '\n'), 40)) << page;
         expect(le(std::ranges::count(drawn(beginning(), 100), '\n'), 24) && !drawn(beginning()).contains("luban ps\n")) << drawn(beginning(), 100);
+        // Of a category each command has one row.
+        for (const auto& g : tree().groups)
+            expect(eq(std::ranges::count(drawn(*page_of_category(g.name), 80), '\n'), std::ranges::count(drawn(*page_of_category(g.name), 200), '\n'))) << drawn(*page_of_category(g.name), 80);
         for (const auto& all : pages())
             for (const auto row : std::views::split(drawn(all, 80), '\n'))
                 expect(ui::prose::columns(std::string_view{row}) <= 80 || std::string_view{row}.contains("luban ")) << std::string_view{row};

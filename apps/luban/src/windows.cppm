@@ -75,7 +75,7 @@ std::expected<Handle, std::string> chosen(const std::filesystem::path& file, boo
     return Handle{static_cast<std::intptr_t>(one.h), kal::kind::file};
 }
 
-int list(const Typed& t, RunId run, const Json& said) {
+int list_windows(const Typed& t, RunId run, const Json& said) {
     const auto of   = std::to_string(run);
     const auto asks = said.value("asks", Json::array()), all = said.value("windows", Json::array());
     Steps next;
@@ -83,9 +83,9 @@ int list(const Typed& t, RunId run, const Json& said) {
     if (!asks.empty()) next.push_back({"give it a file", {"luban", "windows", of, "choose", "<file>"}});
     if (t.json()) return give(said, next);
     if (all.empty() && asks.empty()) tell("run {} has no window now", run);
-    std::vector<std::vector<std::string>> rows {{"WINDOW", "SIZE", "PICTURES", "TITLE"}};
+    std::vector<std::vector<Cell>> rows;
     for (const auto& w : all) rows.push_back({std::to_string(w.value("window", 0)), std::format("{}x{}", w.value("width", 0), w.value("height", 0)), std::to_string(w.value("frames", std::uint64_t{0})), legible(w.value("title", std::string{}))});
-    if (rows.size() > 1) table(rows);
+    if (!rows.empty()) list({{"WINDOW"}, {"SIZE", 1}, {"PICTURES", 2, Holds::number}, {"TITLE", 0, Holds::text}}, rows);
     for (const auto& a : asks) tell("it asks for {}: {}", legible(a.value("what", std::string{})), legible(a.value("title", std::string{})));
     go_on(next);
     return 0;
@@ -157,7 +157,7 @@ int windows(const Typed& t, RunId run) {
         if (!into.empty()) std::filesystem::remove(into, none);    // nothing is in it
         return refuse(does == "list" ? "the windows are not known" : "nothing was done", said.error(), t.json());
     }
-    if (does == "list") return list(t, run, *said);
+    if (does == "list") return list_windows(t, run, *said);
     if (t.json()) return give(*said);
     if (does == "paste") put("{}", said->value("text", std::string{}));
     if (does == "see") did("{}: {}x{}", into, said->value("width", 0), said->value("height", 0));

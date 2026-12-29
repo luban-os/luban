@@ -1,7 +1,10 @@
 // A run that goes on by itself has a terminal, which a person comes to and leaves as often as they like. The person's
 // own terminal is made here the same way, on the same bus.
 import std;
+import luban.test.project;
 import luban.test.terminal;
+import mcpplibs.cliui.testing;
+import mcpplibs.os.env;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
@@ -220,4 +223,52 @@ UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAt
     expect(eq(screen.ends(), 0)) << screen.shown();
     expect(eq(read(me.where / "file"), "changed\n") && eq(read(me.where / "beside"), "and this\n"));
     expect(eq(git(me.where, {"log", "--format=%s", "-1"}), "of the run"));
+}};
+
+// What is asked for daily, looked at as a person has it: what there is to say is longer than any window. Where $LUBAN_PICTURES names a
+// directory, what was looked at is drawn there. A command stays whole, to be copied, and is none of what is wrong where it is
+// wider than the window.
+UTest Terminal__WhatIsSaidKeepsToTheWindow{"Terminal.WhatIsSaidKeepsToTheWindow", tag{"terminal"}, clause{"RUN-LAYOUT"}, [] {
+    namespace looks = mcpplibs::cliui::testing;
+    const auto  many = std::views::repeat(std::string{"many words "}, 24) | std::views::join | std::ranges::to<std::string>();
+    AtATerminal me;
+    me.where = me.here / "app";
+    const Project app {me.where};
+    works(me, app.at, {"write", "src/lines", many, ";", "write", "src/one/directory/in/another/a-long-name.txt", many, ";", "remove", "src/other"});
+    static_cast<void>(me.leaves(agent("talks", {many})));
+    Words fails {"run", "--"}, dev {"agent", "new", "dev", "--purpose", many, "--in", "direct", "--"};
+    fails.append_range(agent("exit", {"3"})), dev.append_range(agent("exit", {"0"}));
+    static_cast<void>(me(fails));
+    expect(fatal(eq(me(dev).status, 0)));
+
+    const auto pictures = mcpplibs::os::env::get("LUBAN_PICTURES");
+    const auto look     = [&](const Words& words, std::uint16_t columns) {
+        auto screen = me.at({columns, 60}, words);
+        looks::Terminal seen {columns, 60};
+        seen.wrote(screen.all());
+        const auto name = std::format("luban{}{}", words.empty() ? "" : " ", words | std::views::join_with(' ') | std::ranges::to<std::string>());
+        auto wrong = seen.faults();
+        std::erase_if(wrong, [](const looks::Fault& f) { return f.what == looks::Fault::What::broken && f.text.contains(" luban "); });
+        expect(wrong.empty()) << name << "in" << columns << "columns:" << looks::line_of(wrong) << seen.text();
+        if (pictures) {
+            auto file = std::format("{}-{}-{}.svg", name, columns, me.reads);
+            std::ranges::replace(file, ' ', '-'), std::ranges::replace(file, '/', '-');
+            write(fs::path{*pictures} / file, looks::svg(seen, std::format("{}  [{}]", name, columns)));
+        }
+        return seen.text();
+    };
+    // Of a list, the rows until the first that is empty.
+    const auto rows = [](std::string_view text) {
+        text.remove_prefix(std::min(text.find_first_not_of('\n'), text.size()));
+        return std::ranges::count(text.substr(0, text.find("\n\n")), '\n') + (text.contains("\n\n") ? 1 : 0);
+    };
+    for (const auto columns : {40, 80, 120}) {
+        for (const auto& [words, things] : std::initializer_list<std::pair<Words, std::ptrdiff_t>>{{{"ps"}, 1}, {{"ps", "--all"}, 3}, {{"agent"}, 2}})
+            expect(eq(rows(look(words, static_cast<std::uint16_t>(columns))), things + 1)) << words.front() << "in" << columns << "columns: a row for each, and one of names";
+        for (const Words& words : {Words{}, {"show", "1"}, {"show", "2"}, {"diff", "1", "--names"}, {"me"}, {"may"}, {"services"}, {"ls"}, {"take", "99"}, {"nothing"}, {"run", "--explain", "--", "nothing"}, {"run", "--help"}, {"help"}})
+            look(words, static_cast<std::uint16_t>(columns));
+    }
+    me.reads = "zh";
+    for (const auto columns : {40, 80})
+        for (const Words& words : {Words{}, {"help"}, {"help", "runs"}, {"help", "--all"}, {"run", "--help"}}) look(words, static_cast<std::uint16_t>(columns));
 }};

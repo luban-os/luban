@@ -392,7 +392,7 @@ UTest SystemCommands__EachStepIsALineForAProgram{"SystemCommands.EachStepIsALine
     };
     const auto [made, box] = lines_of({"new", "box", "--edition", "tiny"});
     expect(eq(box["name"], "box") && eq(box["next"][0]["request"][1], "enter")) << box.dump();
-    expect(made.size() > 3 && std::ranges::any_of(made, [](const Json& l) { return l["kind"] == "progress" && l["percent"] == 1.0 && l["text"].get<std::string>().contains("xim:shell"); })) << Json(made).dump();
+    expect(made.size() > 3 && std::ranges::any_of(made, [](const Json& l) { return l["kind"] == "progress" && l["percent"] == 1.0 && l["text"].get<std::string>().contains("installed shell"); })) << Json(made).dump();
     expect(std::ranges::any_of(made, [](const Json& l) { return l["kind"] == "phase" && l["state"] == "begin" && l["text"].get<std::string>().contains("trying box"); })) << Json(made).dump();
     // The step it failed in is the last of them.
     write(me.xlings / "newest", "3");

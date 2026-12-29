@@ -363,6 +363,10 @@ std::expected<Standing, subos::Problem> Systems::standing(const std::string& nam
         out.wrong = unfinished(name);
         return out;
     }
+    if (std::error_code none; fs::exists(making_of(home_.systems(), name), none)) {    // by another command of luban's, or it would be unfinished
+        out.wrong = {std::format("the system {}", name), "is being made now", {}};
+        return out;
+    }
     const auto system = System::named(xlings_.directory(), name);
     if (!system) {
         if (!System::there(xlings_.directory(), name)) return std::unexpected(system.error());
@@ -444,6 +448,7 @@ std::expected<Plan, Problems> Systems::plan(const Wanted_system& wanted) const {
         if (!out.desktop.empty() && !desktop(*all, out.desktop) && std::ranges::none_of(out.extras, &Extra::desktop))
             return no(std::format("the desktop {}", out.desktop), "is none of luban's", all->desktops | std::views::transform(&Offer::name) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
     }
+    tell(Progress::Kind::detail, std::format("looking up {}", out.from));
     const auto said = xlings_.subos({"new", wanted.name, "--from", out.from, "--dry-run"}, false, tell_);
     if (!said) return std::unexpected(said.error());
     out.lineage = read_lineage(said->last("subos_plan").value_or(Json::object()));

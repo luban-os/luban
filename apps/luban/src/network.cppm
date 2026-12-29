@@ -141,12 +141,12 @@ int list_matters(const Typed& t) {
         });
     return asks(t, "matters", for_whom(t), "what was agreed on is not known", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        Rows rows {{"MATTER", "WITH", "STANDS", "SINCE", "ABOUT", "WHAT"}};
+        std::vector<std::vector<Cell>> rows;
         for (const auto& m : all)
             rows.push_back({short_of(word(m, "matter")), std::format("{}{}", m.value("gives", false) ? "to " : "from ", who_in(m, "with")), m.contains("for") ? std::format("{}, for {}", word(m, "state"), word(m, "for")) : word(m, "state"),
                             since(m.value("when", std::int64_t{0}), now()), word(m, "about"), in_short(word(m, "what"), 60)});
-        if (rows.size() == 1) tell("nothing was said to anybody, and by nobody");
-        else table(rows);
+        if (rows.empty()) tell("nothing was said to anybody, and by nobody");
+        else list({{"MATTER"}, {"WITH", 1}, {"STANDS"}, {"FOR", 3}, {"ABOUT", 2}, {"WHAT", 0, Holds::words}}, rows);
         return 0;
     });
 }
@@ -241,10 +241,10 @@ int task(const Typed& t) {
     if (auto outside = Outside::here()) known_here(*outside);
     return asks(t, "tasks", with, "the open tasks are not known", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        Rows rows {{"MATTER", "FROM", "ABOUT", "UNTIL", "WHAT"}};
+        std::vector<std::vector<Cell>> rows;
         for (const auto& s : all) rows.push_back({short_of(word(s, "matter")), who_in(s, "from"), word(s, "about"), time_of(s.value("until", std::int64_t{0})), in_short(word(s, "what"), 60)});
-        if (rows.size() == 1) tell("none is known here");
-        else table(rows);
+        if (rows.empty()) tell("none is known here");
+        else list({{"MATTER"}, {"FROM", 2}, {"ABOUT", 3}, {"UNTIL", 1}, {"WHAT", 0, Holds::words}}, rows);
         return 0;
     });
 }
@@ -256,7 +256,7 @@ int list_works(const Typed& t) {
     if (!t.words.empty()) with["whom"] = t.words.front();
     return asks(t, "works", with, "what was done is not known", [&](Outside&, const Json& record) {
         if (t.json()) return give(record);
-        Rows rows {{"WORK", "WHEN", "OUTCOME", "STANDS", "ABOUT", "WHAT"}};
+        std::vector<std::vector<Cell>> rows;
         for (const auto& w : record.value("works", Json::array())) {
             const auto says  = w.value("says", Json::object());
             const auto about = says.value("class", Json::array());
@@ -264,8 +264,8 @@ int list_works(const Typed& t) {
             for (const auto& one : about) of += (of.empty() ? "" : ".") + (one.is_string() ? one.get<std::string>() : std::string{});
             rows.push_back({short_of(word(w, "work")), since(w.value("when", std::int64_t{0}), now()) + " ago", word(says, "outcome"), word(w, "standing"), of, says.value("private", false) ? "(told to nobody)" : in_short(word(says, "what"), 60)});
         }
-        if (rows.size() == 1) tell("no work is known here");
-        else table(rows);
+        if (rows.empty()) tell("no work is known here");
+        else list({{"WORK"}, {"WHEN", 2}, {"OUTCOME"}, {"STANDS", 1}, {"ABOUT", 3}, {"WHAT", 0, Holds::words}}, rows);
         if (record.value("split", false)) warned("There are two works of one number: this record is not to be relied on.");
         else if (!record.value("all", true)) warned("Some of it is missing here.");
         return 0;
@@ -387,13 +387,13 @@ int relation(const Typed& t) {
     if (t.command == "relation" && t.words.empty())
         return asks(t, "relations", for_whom(t), "whom it has to do with is not known", [&](Outside&, const Json& all) {
             if (t.json()) return give(all);
-            Rows rows {{"NAME", "CALLED", "SINCE", "MATTERS", "WITHOUT ASKING", "NOTE"}};
+            std::vector<std::vector<Cell>> rows;
             for (const auto& r : all) {
                 const auto may = r.value("allowances", Json::array());
                 rows.push_back({short_of(word(r, "name")), word(r, "called"), since(r.value("since", std::int64_t{0}), now()), std::to_string(r.value("dealings", Json::array()).size()), may.empty() ? "nothing" : in_short(line_of_allowance(may.front()), 60), in_short(word(r, "note"), 40)});
             }
-            if (rows.size() == 1) tell("nobody yet");
-            else table(rows);
+            if (rows.empty()) tell("nobody yet");
+            else list({{"NAME"}, {"CALLED"}, {"FOR", 4}, {"MATTERS", 3, Holds::number}, {"WITHOUT ASKING", 2}, {"NOTE", 1, Holds::words}}, rows);
             return 0;
         });
     auto with = for_whom(t, {{"whom", t.words.front()}});

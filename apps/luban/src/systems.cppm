@@ -204,10 +204,14 @@ private:
                 if (auto is = systems_.standing(one)) all.push_back(std::move(*is));
         if (t_.json()) return give(Json{{"systems", all | std::views::transform([](const Standing& s) { return to_json(s); }) | std::ranges::to<std::vector<Json>>()}});
         if (all.empty()) return tell("{}", t_.words.empty() ? "no systems: luban new <name> makes one" : "none of that name"), 0;
-        std::vector<std::vector<std::string>> rows {{"SYSTEM", "IS", "PACKAGES", "GENERATION", ""}};
+        std::vector<std::vector<Cell>> rows;
         for (const auto& s : all)
-            rows.push_back(s.wrong ? std::vector<std::string>{s.name, "-", "-", "-", s.wrong->what} : std::vector<std::string>{s.name, s.title.empty() ? s.edition : s.title, std::to_string(s.packages.size()), std::to_string(s.generation), ""});
-        table(rows);
+            rows.push_back(s.wrong ? std::vector<Cell>{s.name, "", "", {s.wrong->what, Tone::bad}} : std::vector<Cell>{s.name, std::to_string(s.packages.size()), std::to_string(s.generation), s.title.empty() ? s.edition : s.title});
+        luban::list({{"SYSTEM"}, {"PACKAGES", 1, Holds::number}, {"GENERATION", 2, Holds::number}, {"IS", 0, Holds::words}}, rows);
+        Steps next;
+        for (const auto& s : all)
+            if (s.wrong) next.push_back({"all that is known of it", {"luban", "status", s.name}});
+        go_on(next, 3);
         return 0;
     }
 
@@ -223,12 +227,14 @@ private:
             const auto list_of = [](const std::vector<Offer>& of) { return of | std::views::transform([](const Offer& o) { return to_json(o); }) | std::ranges::to<std::vector<Json>>(); };
             return give(Json{{"systems", list_of(systems)}, {"desktops", list_of(desktops)}});
         }
-        const auto shown = [](std::string_view head, const std::vector<Offer>& of) {
+        // All that is said of it, where it is the only one.
+        const auto says  = systems.size() + desktops.size() == 1 ? Holds::text : Holds::words;
+        const auto shown = [&](std::string_view head, const std::vector<Offer>& of) {
             if (of.empty()) return;
-            std::vector<std::vector<std::string>> rows {{std::string{head}, "VERSION", "FROM", ""}};
+            std::vector<std::vector<Cell>> rows;
             for (const auto& o : of)
-                rows.push_back({o.official ? o.name : o.ref, o.version.empty() ? "-" : o.version, o.official ? "luban" : o.index, !o.cannot.empty() ? o.cannot : std::format("{}{}", o.status == "dev" ? "not finished; " : "", in_short(o.summary.empty() ? o.about : o.summary, 90))});
-            table(rows);
+                rows.push_back({o.official ? o.name : o.ref, o.version, o.official ? "luban" : o.index, !o.cannot.empty() ? Cell{o.cannot, Tone::quiet} : Cell{(o.status == "dev" ? "not finished; " : "") + (o.summary.empty() ? o.about : o.summary)}});
+            luban::list({{std::string{head}}, {"VERSION", 1}, {"FROM", 2}, {"IS", 0, says}}, rows);
         };
         shown("SYSTEM", systems);
         shown("DESKTOP", desktops);
@@ -273,9 +279,9 @@ private:
         const auto all = systems_.history(name());
         if (!all) return no("nothing is known of it", all.error());
         if (t_.json()) return give(Json{{"system", name()}, {"generations", *all | std::views::transform([](const Generation& g) { return to_json(g); }) | std::ranges::to<std::vector<Json>>()}});
-        std::vector<std::vector<std::string>> rows {{"GENERATION", "MADE", "LINKS", ""}};
-        for (const auto& g : *all) rows.push_back({std::to_string(g.number), g.made, std::to_string(g.links), g.in_effect ? "in effect" : ""});
-        table(rows);
+        std::vector<std::vector<Cell>> rows;
+        for (const auto& g : *all) rows.push_back({std::to_string(g.number), g.made, std::to_string(g.links), {g.in_effect ? "in effect" : "", Tone::good}});
+        luban::list({{"GENERATION"}, {"MADE"}, {"LINKS", 1, Holds::number}, {"STANDS"}}, rows);
         return 0;
     }
 

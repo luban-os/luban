@@ -396,7 +396,7 @@ private:
             out_.defined            = kAsItWasMade;
             return out;
         }
-        wrong_.push_back({"in", std::format("there is no environment `{}`, said by {}", name, out_.from.in.by),
+        wrong_.push_back({std::format("environment `{}`", name), std::format("is not known; it is said by {}", out_.from.in.by),
                           std::format("direct, branch, confined, a number of a run, a system, or one written in {}", home_.environments().string())});
         return std::nullopt;
     }

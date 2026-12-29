@@ -197,8 +197,11 @@ std::expected<Post, int> post_of(const Home& home, RunId id) {
     return std::unexpected(kFailed);
 }
 
-// A program is told that nothing was started as it is told all else.
-Says_why says_why() { return a_program_reads() ? tell_why : Says_why{}; }
+// A program is told that nothing was started as it is told all else, and a person at a terminal what became of the run as all else is.
+Voice voice() {
+    return {.why   = a_program_reads() ? tell_why : decltype(Voice::why){},
+            .of_it = [](std::string_view what, const std::vector<Follows>& next) { aside_text(what, next | std::views::transform([](const Follows& f) { return Step{f.why, f.words}; }) | std::ranges::to<Steps>()); }};
+}
 
 // This program is the supervisor of a run it asked for in another: what it was told, and where that luban is at home.
 int supervisor_here(const Json& told) {
@@ -206,7 +209,7 @@ int supervisor_here(const Json& told) {
     const auto record = read_record(told);
     if (!record) return misunderstood(record.error()), kFailed;
     auto post = post_of(home, record->id);
-    return post ? supervise(home, *post, *record, variables(), says_why()) : post.error();
+    return post ? supervise(home, *post, *record, variables(), voice()) : post.error();
 }
 
 // A run asked for inside another, or one that goes on by itself: the manager starts its supervisor. At a terminal that
@@ -231,7 +234,7 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
         const auto record = read_record(*now);
         if (record && record->ending && record->ending->how == How::refused) return tell_why("nothing was started", record->ending->why), status_of(*record->ending);
         if (json) return give(*started);
-        if (os::terminal::interactive(os::terminal::stream::err)) aside("run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
+        if (os::terminal::interactive(os::terminal::stream::err)) aside_text(std::format("run {} goes on by itself", id), {{"see it at its terminal", {"luban", "attach", std::to_string(id)}}, {"end it", {"luban", "stop", std::to_string(id)}}});
         return 0;
     }
     // A request to end this program is one to end the run.
@@ -332,7 +335,7 @@ int run(const Typed& t) {
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
     if (w->request.arguments.empty() && os::terminal::interactive(os::terminal::stream::err)) greet(*home, *record);
-    return supervise(*home, *post, *record, variables(), says_why());
+    return supervise(*home, *post, *record, variables(), voice());
 }
 
 // The supervisor of a run asked for elsewhere.
@@ -354,6 +357,13 @@ int supervisor_of(const std::string& number, const std::string& term) {
 
 // ── what a person reads ──────────────────────────────────────────────
 
+// How a run stands, as a list has it. What it changed waits for a word where `undecided`.
+Cell standing(const Record& r, bool undecided) {
+    if (r.state != State::ended || !r.ending) return {std::string{name_of(r.state)}, r.state == State::running ? Tone::good : r.state == State::lost ? Tone::bad : Tone::quiet};
+    const bool well = r.ending->how == How::terminated || (r.ending->how == How::returned && r.ending->status == 0);
+    return undecided ? Cell{how(*r.ending) + ", undecided", Tone::waits} : Cell{how(*r.ending), well ? Tone::quiet : Tone::bad};
+}
+
 int ps(const Typed& t) {
     auto outside = Outside::here();
     if (!outside) return refuse("what runs is not known", outside.error(), t.json());
@@ -363,45 +373,40 @@ int ps(const Typed& t) {
         give(*listed);
         return 0;
     }
-    struct Line { Record record; Json use; std::string command; };
-    std::vector<std::vector<std::string>> rows {{"RUN", "STATE", "WHO", "IN", "SINCE", "PROGRAMS", "MEMORY", "COMMAND"}};
+    struct Line { Record record; Json use; std::string command; bool undecided; };
+    std::vector<std::vector<Cell>>      rows;
     std::map<RunId, Line>               runs;
     std::map<RunId, std::vector<RunId>> beneath;
-    std::vector<RunId>                  waiting;
+    std::vector<RunId>                  undecided;
     for (const auto& one : *listed)
         if (auto r = read_record(one)) {
-            if (one.value("waits", false)) waiting.push_back(r->id);
-            if (r->active() || t.has("--all")) runs.emplace(r->id, Line{std::move(*r), one.value("use", Json::object()), one.value("command", std::string{})});
+            const bool waits = one.value("waits", false);
+            if (waits) undecided.push_back(r->id);
+            if (r->active() || t.has("--all")) runs.emplace(r->id, Line{std::move(*r), one.value("use", Json::object()), one.value("command", std::string{}), waits});
         }
     for (const auto& [id, line] : runs)
         if (line.record.parent) beneath[*line.record.parent].push_back(id);
-    bool incomplete = false, lost = false, unmeasured = false;
+    Steps next;
+    bool  unmeasured = false;
     // Each beneath the one that asked for it.
     const auto show = [&](this auto&& self, RunId id, std::size_t depth) -> void {
-        const auto& [r, use, command] = runs.at(id);
-        const auto  programs = use.value("programs", Json::array()).size();
-        const bool  maybe    = r.belonging == "grouped" && r.carried();
-        incomplete = incomplete || maybe;
-        lost       = lost || r.state == State::lost;
+        const auto& [r, use, command, waits] = runs.at(id);
         unmeasured = unmeasured || (use.empty() && (r.state == State::running || r.state == State::paused));
-        rows.push_back({std::string(depth * 2, ' ') + std::to_string(id),
-                        r.state == State::ended && r.ending ? how(*r.ending) : std::string{name_of(r.state)}, who_of(r.actor), r.environment.name,
-                        since(r.started ? r.started : r.asked, r.over ? r.over : now()),
-                        use.empty() ? "" : std::format("{}{}", programs, maybe ? "+" : ""), use.contains("memory") ? bytes(use["memory"].get<std::uint64_t>()) : "",
-                        command});
+        if (r.state == State::lost) next.push_back({std::format("what is known of run {}", id), {"luban", "show", std::to_string(id)}});
+        rows.push_back({std::string(depth * 2, ' ') + std::to_string(id), standing(r, waits), r.environment.name, who_of(r.actor), since(r.started ? r.started : r.asked, r.over ? r.over : now()),
+                        use.contains("memory") ? bytes(use["memory"].get<std::uint64_t>()) : "", use.empty() ? "" : std::to_string(use.value("programs", Json::array()).size()), command});
         if (const auto it = beneath.find(id); it != beneath.end())
             for (const auto other : it->second) self(other, depth + 1);
     };
     for (const auto& [id, line] : runs)
         if (!line.record.parent || !runs.contains(*line.record.parent)) show(id, 0);
-    if (rows.size() == 1) tell("nothing runs");
-    else table(rows);
-    if (!waiting.empty())
-        tell("waiting for a word on what they changed: {}; luban diff, take or drop", waiting | std::views::transform([](RunId id) { return std::format("run {}", id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
-    if (rows.size() == 1) return 0;
-    if (incomplete) tell("+ a program that made itself a background service may have left the run: this system keeps none together");
-    if (unmeasured) tell("what they use takes long to measure here: luban show <run> says it of one, luban ps --json of all");
-    if (lost) tell("lost: whether a program of it is left cannot be told; luban show says what is known");
+    if (rows.empty()) tell("nothing runs");
+    else list({{"RUN"}, {"STATE"}, {"IN", 1}, {"WHO", 2}, {"FOR", 3}, {"MEMORY", 4, Holds::number}, {"PROGRAMS", 5, Holds::number}, {"COMMAND", 0, Holds::words}}, rows);
+    if (!undecided.empty()) tell("what {} changed waits for your word", undecided.size() == 1 ? "a run" : std::format("{} runs", undecided.size()));
+    for (const auto id : undecided | std::views::take(3)) next.push_back({std::format("what run {} changed", id), {"luban", "diff", std::to_string(id)}});
+    if (!t.has("--all") && (rows.empty() || undecided.size() > 3)) next.push_back({"those that have ended as well", {"luban", "ps", "--all"}});
+    if (unmeasured) next.push_back({"what one of them uses, which takes a moment to measure here", {"luban", "show", "<run>"}});
+    go_on(next);
     return 0;
 }
 
@@ -438,40 +443,42 @@ int show(const Typed& t) {
                           : std::nullopt;
     if (away) next.push_back(*away);
     if (t.json()) return give(*shown, next);
+    const auto lasted = r->started ? since(r->started, r->over ? r->over : now()) : std::string{};
+    const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {
-        {"run", std::to_string(r->id)}, {"state", std::string{name_of(r->state)}}, {"command", command_line(*r)}, {"file", r->path},
-        {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"in", r->environment.name}};
+        {"run", std::to_string(r->id)}, {"command", command_line(*r)}, {"state", state}, {"in", r->environment.name}, {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"program", r->path}};
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
     for (std::string_view head = "may"; const auto& grant : r->may) rows.push_back({std::string{std::exchange(head, "")}, grant});
-    for (std::string_view head = "branch of"; const auto& b : r->branches) rows.push_back({std::string{std::exchange(head, "")}, b.at});
+    for (std::string_view head = "branch of"; const auto& b : r->branches)
+        if (b.at != r->work) rows.push_back({std::string{std::exchange(head, "")}, b.at});
     for (std::string_view head = "with marks in"; const auto& b : r->branches)
         for (const auto& f : b.marked) rows.push_back({std::string{std::exchange(head, "")}, f});
     if (r->shares) rows.push_back({"on the files of", std::format("run {}", *r->shares)});
-    if (r->terminal && r->active()) rows.push_back({"terminal", std::format("luban attach {}", r->id)});
     if (!r->branches.empty() && !r->active())
-        rows.push_back({"changes", r->half_taken() ? std::format("taken in part: luban take {0} does the rest, luban take --undo {0} takes it back", r->id)
-                                   : r->waits()    ? std::format("{0}undecided: luban diff {1}, luban take {1}, luban drop {1}", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "", r->id)
-                                              : std::string{name_of(r->decided_already().value_or(r->outcome))}
-                                                    + (r->can_be_undone(now()) ? std::format(": luban take --undo {}, for {} more", r->id, since(now(), r->undo->until)) : "")});
-    if (r->ending) rows.push_back({"ending", how(*r->ending)});
-    if (!r->terminal) rows.push_back({"output", "goes to where it was started, and is not kept"});
-    if (r->started) rows.push_back({"for", since(r->started, r->over ? r->over : now())});
+        rows.push_back({"changes", r->half_taken() ? "taken in part"
+                                   : r->waits()    ? std::format("{}undecided", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "")
+                                                   : std::string{name_of(r->decided_already().value_or(r->outcome))} + (r->can_be_undone(now()) ? std::format(", and can be taken back for {}", since(now(), r->undo->until)) : "")});
+    // Whoever looks for why finds that nothing it wrote is here.
+    if (!r->terminal && r->ending && (r->ending->how != How::returned || r->ending->status != 0)) rows.push_back({"output", "went to where it was started, and is not kept"});
     const auto use = shown->value("use", Json::object());
     if (use.contains("memory")) rows.push_back({"memory", bytes(use["memory"].get<std::uint64_t>())});
     if (use.contains("processor")) rows.push_back({"processor", std::format("{:.1f}s", use["processor"].get<double>() / 1000)});
     for (std::string_view head = "programs"; const auto& p : use.value("programs", Json::array()))
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}", p.value("id", std::uint64_t{0}), p.value("name", std::string{}))});
+    if (r->belonging == "grouped" && r->active()) rows.push_back({use.contains("programs") ? "" : "programs", "one that made itself a background service may have left the run: this system keeps none together"});
     facts(rows);
     if (r->ending)
         for (const auto& p : r->ending->why) tell("{}", line_of(p));
-    for (const auto& n : r->notes) noted(line_of(n), true);
+    // Of the unit all is said above, where it matters.
+    for (const auto& n : r->notes)
+        if (n.where != "unit") noted(line_of(n), true);
     if (shown->contains("wrote_last")) put("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
     if (r->state == State::lost)
         tell("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
-    if (away) go_on({*away});
+    go_on(next);
     return 0;
 }
 
@@ -586,7 +593,7 @@ int help(std::span<const std::string> words, bool whole, bool json) {
     if (json) return give(description());
     if (words.empty()) return show_page(overview(whole));
     const auto together = words | std::views::join_with(' ') | std::ranges::to<std::string>();
-    if (const auto page = words.size() == 1 ? page_of_category(words.front()) : std::nullopt; page && !found(together)) return show_page(*page);
+    if (const auto page = words.size() == 1 ? page_of_category(words.front(), whole) : std::nullopt; page && !found(together)) return show_page(*page);
     if (found(together)) return show_page(page_of_command(together, whole));
     const auto t = read_line(words);
     return misunderstood(t ? i18n::trf("there is no `luban {}`", together) : t.error().what, {}, t ? std::vector<std::string>{} : t.error().near);

@@ -29,8 +29,8 @@ luban ps --all
 ```
 
 ```
-RUN  STATE       WHO         IN      SINCE  PROGRAMS  MEMORY  COMMAND
-1    returned 0  person ada  direct  0s                       make test
+RUN  STATE       IN      WHO         FOR  MEMORY  PROGRAMS  COMMAND
+1    returned 0  direct  person ada  0s                     make test
 ```
 
 输出和状态码都是命令自己的。`luban run --detach -- <命令>` 不占终端继续运行，`luban attach <运行>` 接上它，
@@ -47,9 +47,9 @@ luban take --undo 2       # 再从项目里撤回
 ```
 
 ```
-2 files changed in ~/hello
-  M hello.txt  +1
-  A notes.txt  +1
+   2 files changed (+2 -0) in ~/hello
+   M  +1  hello.txt
+   A  +1  notes.txt
 ```
 
 运行在项目自己的路径上看到项目，包括还没提交的改动。它改动的内容会一直等着，直到有人取走。
