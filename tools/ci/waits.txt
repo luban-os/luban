@@ -1,2 +1,1 @@
 # The cases that no job can run yet, each with what it waits for. One that does run is taken out of here (tools/ci/skipped.py).
-Disk.SystemsAreThereWhereThisSystemIsNoLinux    linux-kernel-virt 6.12.112-r4, whose Linux lays one directory over another, is not released

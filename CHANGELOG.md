@@ -2,7 +2,11 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
-## Next
+## 2026.12.28.1
+
+The second preview: agents that sleep, sign, and agree with others; systems that are environments; windows and a network for what
+runs in a machine. What is written on the disk may still change until the first release that is no preview. It takes the place of
+2026.12.25.1 and can go back to it.
 
 - **An agent sleeps when it has nothing in hand**, and is there again as the same one when it is spoken to or when something happens
   that it is woken by: `wake`, `limit` and `idle` in `agent.toml`, or `--wake`, `--limit`, `--idle`. `luban sleep`, `wake` and `renew`
@@ -14,6 +18,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   them; what goes between them is sealed for whoever it is to.
 - **`luban at study ps`**: any command of luban's at another computer of yours, with this terminal, once `luban node set --lets domain` was
   said there. An agent goes to another computer with its key: `luban agent export dev ./dev --with-key`, `luban agent import ./dev`.
+- **An agent goes on elsewhere when its computer is lost**: `luban agent set dev --standby study` keeps another node of yours ready for it,
+  `luban at study agent takeover dev` lets it go on there. With `--lease 10m` it does so by itself, once it is held still here.
 - **What was done in public lies beside the work**: `luban work place` writes `wipublic/` into the project, and whoever has the project
   finds its open tasks, its works and whom to write to.
 - **What came from outside is told as that**, and whoever read it asks for what others would have of it: `model` in `may.toml` is `open`,
@@ -56,8 +62,13 @@ What a person who has luban finds changed, the newest first. A release has the s
   one machine.
 - **A machine has a network card**: any program in it connects, `ssh`, `git` and those that know no proxy among them, and luban makes
   each connection by the name of its host. It has the graphics cards where the environment names them.
-- **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux, macOS and Windows,
-  and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
+- **Machines are on a network with one another**: `link = "home"` in an environment, or `luban run --link home`; `luban link` shows who is
+  on it, and moves a machine to another as a computer is carried elsewhere. `~/.luban/links.toml` gives a link its router, delay and loss.
+- `clock = "+40d"` in an environment sets a machine's clock forty days ahead. The time of day in a machine and in a system is that of
+  this computer's zone.
+- **What luban says is done is there after a loss of power**, the number of a run among it. It was said before the disk had it.
+- **Programs have windows**: `windows = true` in an environment gives its programs windows on this desktop, on Linux (Wayland or X11),
+  macOS and Windows, and nothing else of the desktop; a file a person chooses for one is given to it by that. `windows = "virtual"` has them in memory,
   and `luban windows <run>` shows them as pictures and uses them: an agent tries a program that way, with nothing on your screen.
 - `devices` names a screen (`display`, `input`), `gamepad`, `audio` and `microphone` beside `gpu`; their providers come with luban. In a Linux of
   a run's own the screen is a monitor, on which a desktop runs.
@@ -77,12 +88,20 @@ What a person who has luban finds changed, the newest first. A release has the s
 - What is left on a branch is found out though a service ended at that moment, or the branch was held still: nobody was told of it before,
   and `luban show` had no number of files.
 - A branch of a project is made while others work in that, `git gc` among them: it was refused where a directory went meanwhile.
-- A system from before systems had packages of their own is not moved any more: export it with the luban that made it, or make another.
+- A system from before systems had packages of their own is not moved any more, and the first one that a luban up to 2026.12.5.2 made on
+  a computer is such a one. It comes over as a file, with what is in it: `xlings install luban@2026.12.5.2`, `luban export box`, then with
+  this luban `luban import box.luban --name box-2`. The others are worked in as they are, and by the older luban still.
 - A program in an environment that gives only what it names finds its terminal by a name (`tty`, `tmux`).
 - What a run closes behind it, as Go does with the modules it fetches, goes with the run. Its files stayed in `~/.luban` for ever before.
 - **Many runs begin at once**: as many are started together as there are processors, and the others wait for their turn; 500 at once
   all run, where some were given up after ten seconds. `luban run --detach` returns once the program runs, and says with its status where
   nothing was started.
+
+Known: on macOS and Windows no run is `confined` yet, and luban refuses it where a person asks for it; no machine was started on a
+real Mac yet. xlings 2026.12.28.2 may end at its start in a run that is `confined`; 2026.12.29.1 does not. A system in a machine,
+which it is on macOS and Windows, needs `linux-kernel-virt` 6.12.112-r4 or later, and so does sound in a machine. As before, a
+Vulkan program that uses a group of cards may end on NVIDIA's, a program that makes itself a background service leaves its run where
+the system gives luban no control group, and the first branch of a project of 50,000 files takes some seconds.
 
 ## 2026.12.25.1
 

@@ -84,6 +84,8 @@ private:
     void                          begins(RunId id, std::uint64_t term);
     void                          forget_saved(RunId id, const std::string& but = {}) const;
     void                          call_off(RunId id, std::uint64_t next);
+    void                          stays_after_all(RunId id, std::uint64_t term);
+    void                          until_settled(RunId id) const;
     std::optional<Record>         find(RunId id) const;
 
     Board&          board_;
@@ -129,6 +131,9 @@ std::string of(RunId id) { return std::format("run {}", id); }
 std::string saved_for(std::uint64_t term) { return std::format("saved-{}", term); }
 
 Ending slept() { return {How::terminated, 0, {}}; }
+
+// Nothing is left of what carried it, as far as this system tells that by a reference.
+bool is_empty(const Record& r) { return !r.reference.empty() && subos::observe(r.reference).value_or(subos::Seen::unknown) == subos::Seen::empty; }
 
 bool until(std::chrono::milliseconds most, const std::function<bool()>& holds) {
     for (const auto end = Clock::now() + most; !holds(); std::this_thread::sleep_for(5ms))
@@ -332,7 +337,16 @@ std::expected<void, Problems> Carriers::tell(RunId id, std::uint64_t term, std::
     return answer_of(*said | std::views::join | std::ranges::to<std::string>()).transform([](const Json&) {});
 }
 
-// Its program ends, by itself where it is `asked`, and the run goes on.
+// What a manager before this one was in the middle of is brought to an end by the look, before anything else is begun.
+void Carriers::until_settled(RunId id) const {
+    static_cast<void>(until(kReads, [&] {
+        const auto r = find(id);
+        return !r || !r->carried() || (r->next == 0 && !r->lies_down && r->saved.empty());
+    }));
+}
+
+// Its program ends, by itself where it is `asked`, and the run goes on. That it does is written down before it is told: whoever
+// comes after this manager then sees to it that it goes, and does not call that off.
 std::expected<void, Problems> Carriers::leaves(RunId id, std::uint64_t term, bool asked) {
     const auto gone = [&] {
         const auto r = find(id);
@@ -347,7 +361,8 @@ std::expected<void, Problems> Carriers::leaves(RunId id, std::uint64_t term, boo
 
 std::expected<void, Problems> Carriers::sleep(RunId id) {
     const Turns::Turn turn{turns_, of(id)};
-    const Moves       moves{*this, id};
+    until_settled(id);
+    const Moves moves{*this, id};
     const auto r = find(id);
     if (!r) return refused(of(id), "is not there");
     if (r->state == State::asleep) return {};
@@ -365,14 +380,7 @@ std::expected<void, Problems> Carriers::sleep(RunId id) {
             if (how->itself) r.saved = saved_for(r.coming());
         });
     }
-    if (auto left = leaves(id, r->term, !how->itself); !left) {
-        {
-            const std::scoped_lock held{board_.lock};
-            if (const auto* is = board_.table.find(id); is && is->carried()) board_.change(id, [](Record& r) { r.lies_down = false, r.saved.clear(); });
-        }
-        if (how->itself) static_cast<void>(how->itself->resume());
-        return left;
-    }
+    if (auto left = leaves(id, r->term, !how->itself); !left) return stays_after_all(id, r->term), left;
     const auto is = find(id);
     if (is && is->state == State::asleep) return {};
     return refused(of(id), "was stopped meanwhile");
@@ -409,6 +417,23 @@ void Carriers::sleeps(RunId id) {
     });
 }
 
+// It was told to go and did not: it goes on with what it holds, and nobody comes in its place.
+void Carriers::stays_after_all(RunId id, std::uint64_t term) {
+    std::uint64_t next = 0;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* is = board_.table.find(id);
+        if (!is || !is->carried() || is->term != term) return;
+        next = is->next;
+        board_.change(id, [&](Record& r) {
+            r.lies_down = false;
+            if (next == 0) r.saved.clear();
+        });
+    }
+    if (next != 0) call_off(id, next);
+    for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", id))) static_cast<void>(it.resume());
+}
+
 void Carriers::left(RunId id, std::uint64_t term) {
     std::optional<subos::Unit> unit;
     {
@@ -442,13 +467,16 @@ bool Carriers::goes_on_without(RunId id, const Ending& ending) {
     // It was lying down; or it was woken and did not come to where it was.
     const bool woken = (r->term > 1 && ending.how == How::refused) || !r->saved.empty();
     if (!r->lies_down && !woken) return false;
+    const auto it    = board_.held.find(id);
+    const bool begun = it != board_.held.end() && it->second.next;
     // The next one is there already, and has read what was saved or is about to.
-    if (const auto it = board_.held.find(id); r->next != 0 && it != board_.held.end() && it->second.next && it->second.next->supervised) {
+    if (r->next != 0 && begun && it->second.next->supervised) {
         takes_its_place(id);
         needs_.later([this, id, term = board_.table.find(id)->term] { begins(id, term); });
         return true;
     }
-    if (!r->lies_down) {
+    // Whoever renews it here wakes it then. The one another manager began has not come, and nobody does.
+    if (!r->lies_down || (r->next != 0 && !begun)) {
         std::string why = ending.how == How::returned ? std::format("its program returned {}", ending.status) : std::string{name_of(ending.how)};
         for (const auto& p : ending.why) why += std::format("; {} {}", p.where, p.what);
         needs_.happened(Weight::soon, "wake failed", id, std::format("run {} could not be woken, and sleeps still: {}", id, why));
@@ -468,6 +496,7 @@ std::expected<void, Problems> Carriers::renew(RunId id, std::vector<std::string>
 
 std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector<std::string>& variables, TerminalSize size) {
     {
+        until_settled(id);
         const auto r = find(id);
         if (!r) return refused(of(id), "is not there");
         const auto how = how_it_goes_on(*r);
@@ -476,7 +505,8 @@ std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector
         if (!how->itself) return sleep(id).and_then([&] { return wake(id, {}, variables, size); });
     }
     const Turns::Turn turn{turns_, of(id)};
-    const Moves       moves{*this, id};
+    until_settled(id);
+    const Moves moves{*this, id};
     const auto r = find(id);
     const auto how = r ? how_it_goes_on(*r) : std::unexpected(Problems{{of(id), "is not there", {}}});
     if (!how) return std::unexpected(how.error());
@@ -517,7 +547,11 @@ std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector
     if (refused_) return back(std::move(*refused_));
     if (!reads && !has_it) return back({{"the next one", "did not say that it has read what was saved", {}}});
     // From here on nothing goes back: the first one ends, and the next is told so.
-    if (auto left = has_it ? std::expected<void, Problems>{} : leaves(id, r->term, false); !left) return back(left.error());
+    {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* is = board_.table.find(id); is && is->carried() && is->term == r->term && is->next == next) board_.change(id, [](Record& r) { r.lies_down = true; });
+    }
+    if (auto left = has_it ? std::expected<void, Problems>{} : leaves(id, r->term, false); !left) return stays_after_all(id, r->term), left;
     until(kReads, [&] { const auto is = find(id); return !is || !is->carried() || is->saved.empty(); });
     const auto is = find(id);
     if (is && is->term == next && is->carried() && is->saved.empty()) return {};
@@ -534,11 +568,15 @@ void Carriers::takes_its_place(RunId id) {
         r.before_this = r.carried(now());
         r.term        = std::exchange(r.next, 0);
         r.since       = next ? next->started : now();
-        if (next) r.reference = next->reference, r.belonging = next->belonging;
-        r.lies_down   = false;
+        // Of one that a manager before this one began, and that has not said yet what it holds, nothing is known: it says so.
+        r.reference = next ? next->reference : "";
+        r.belonging = next ? next->belonging : "";
+        r.lies_down = false;
+        r.ending.reset();    // it was that of the first
     });
+    h.unit.reset();
     if (next) {
-        h.unit       = std::move(next->unit);
+        if (next->unit) h.unit.emplace(std::move(*next->unit));
         h.begun      = std::move(next->begun);
         h.supervised = next->supervised;
         h.patience   = next->patience;
@@ -573,31 +611,41 @@ void Carriers::forget_saved(RunId id, const std::string& but) const {
 }
 
 void Carriers::look(const std::set<std::string>& supervisors) {
-    struct Between { RunId id; std::uint64_t term, next; bool first, second; };
+    struct Between { RunId id; std::uint64_t term, next; bool first, second, goes, asked; };
     std::vector<Between> all;
     {
         const std::scoped_lock held{board_.lock};
         const auto there = [&](RunId id, std::uint64_t term) { return supervisors.contains(std::format("{}/{}", board_.node->root(), supervisor_of(id, term))); };
         for (const auto& [id, r] : board_.table.all())
-            if (r.carried() && (r.next != 0 || r.lies_down || !r.saved.empty()) && !moving_.contains(id)) all.push_back({id, r.term, r.next, there(id, r.term), there(id, r.next)});
+            if (r.carried() && (r.next != 0 || r.lies_down || !r.saved.empty()) && !moving_.contains(id)) all.push_back({id, r.term, r.next, there(id, r.term), there(id, r.next), r.lies_down, r.saved.empty()});
     }
     for (const auto& one : all) {
+        // Whether it was told to go, nobody knows; that it goes was settled. Its supervisor says when it did.
+        if (one.first && one.goes) {
+            needs_.later([this, one] {
+                const Moves moves{*this, one.id};
+                if (const auto r = find(one.id); !r || !r->carried() || r->term != one.term || !r->lies_down) return;
+                if (!leaves(one.id, one.term, one.asked)) stays_after_all(one.id, one.term);
+            });
+            continue;
+        }
         if (one.next == 0) {
-            if (!one.first) continue;
-            bool goes_on = false;
+            if (!one.first || one.goes) continue;
             {
                 const std::scoped_lock held{board_.lock};
                 const auto* r = board_.table.find(one.id);
                 if (!r || !r->carried() || r->term != one.term || r->state == State::preparing) continue;
-                goes_on = r->lies_down;    // else it was given what was saved, and nobody told it to begin
-                if (goes_on) board_.change(one.id, [](Record& r) { r.lies_down = false, r.saved.clear(); });
             }
-            if (!goes_on) needs_.later([this, one] { begins(one.id, one.term); });
-            else for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", one.id))) static_cast<void>(it.resume());
+            needs_.later([this, one] { begins(one.id, one.term); });    // it was given what was saved, and nobody told it to begin
             continue;
         }
-        // The first one is there: it goes on, by itself where nobody tells it.
+        // The first one is there: it goes on, by itself where nobody tells it. One whose supervisor is about to say that it ended does not.
         if (one.first) {
+            {
+                const std::scoped_lock held{board_.lock};
+                const auto* r = board_.table.find(one.id);
+                if (!r || r->term != one.term || r->next != one.next || is_empty(*r)) continue;
+            }
             call_off(one.id, one.next);
             for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", one.id))) static_cast<void>(it.resume());
             continue;
@@ -607,8 +655,7 @@ void Carriers::look(const std::set<std::string>& supervisors) {
             const std::scoped_lock held{board_.lock};
             const auto* r = board_.table.find(one.id);
             if (!r || !r->carried() || r->term != one.term || r->next != one.next) continue;
-            const auto seen = r->reference.empty() ? subos::Seen::empty : subos::observe(r->reference).value_or(subos::Seen::unknown);
-            if (seen != subos::Seen::empty) continue;    // something of it is left, or that cannot be told
+            if (!r->reference.empty() && !is_empty(*r)) continue;    // something of it is left, or that cannot be told
             takes_its_place(one.id);
         }
         begins(one.id, one.next);

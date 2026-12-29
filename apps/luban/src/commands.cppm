@@ -572,6 +572,19 @@ bool of_a_system(std::string_view command, std::span<const std::string> rest) {
     return (home && System::there(Installed::of(home->person_home).directory(), first)) || !program_file(first);
 }
 
+// Whether `luban run --in <name>` names one of the systems in their Linux: they are not here, and nothing here has the name.
+bool in_a_system_there(std::span<const std::string> rest) {
+    if (!systems_are_elsewhere()) return false;
+    std::string_view in;
+    for (std::size_t i = 0; i < rest.size() && rest[i] != "--"; ++i)
+        if (rest[i] == "--in" && i + 1 < rest.size()) in = rest[++i];
+        else if (rest[i].starts_with("--in=")) in = std::string_view{rest[i]}.substr(5);
+    const auto home = Home::of_this_person();
+    std::error_code none;
+    return home && !in.empty() && !in.contains('/') && !in.contains('\\') && !number(in) && !subos::preset(in) && in != "system"
+        && !std::filesystem::exists(definition_file(*home, in), none);
+}
+
 // Such a command as one of a run: `luban run --in system:<name> -- <command>`, or in the environment a person wrote for that system.
 std::vector<std::string> in_a_system(std::span<const std::string> rest) {
     const auto before = rest.subspan(1, static_cast<std::size_t>(std::ranges::find(rest, "--") - rest.begin()) - 1);
@@ -665,8 +678,9 @@ int luban(std::vector<std::string> words) {
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
     const bool of_one = is_command(name) && !help_asked && of_a_system(name, std::span{rest}.subspan(1));
     if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
-    if (of_one) {
+    if (of_one || (name == "run" && !help_asked && in_a_system_there(std::span{rest}.subspan(1))))
         if (const auto status = in_their_own(rest)) return *status;
+    if (of_one) {
         if (name == "stop") return stop_in(rest);
         rest = in_a_system(rest);
     }

@@ -63,13 +63,15 @@ void Telling::clear() {
 std::expected<void, Problems> tried(const Home& home, const std::string& name) {
     const auto no   = [&](std::string why) { return std::unexpected(Problems{{std::format("a run in {}", name), std::move(why), {}}}); };
     const auto file = home.systems() / std::format("trial-of-{}.toml", name);
+    // Whose systems an older luban made has none of this one's yet.
+    std::error_code none;
+    fs::create_directories(home.systems(), none);
     if (const auto done = write_file(file, std::format("[has]\nbase = \"{}\"\n[keeps]\nchanges = \"discard\"\n", name)); !done) return no(done.error());
     const auto command = command_of(Part::luban, {"run", "--in", file.string(), "--", "/bin/sh", "-c", "test -r /etc/passwd && test -d /usr/bin"});
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.cwd = home.root;
     how.env = {{std::string{kOutside}, std::nullopt}};
-    const auto      ended = os::process::run(how, os::process::bounds{.hard = std::chrono::minutes{2}});
-    std::error_code none;
+    const auto ended = os::process::run(how, os::process::bounds{.hard = std::chrono::minutes{2}});
     fs::remove(file, none);
     if (!ended) return no(ended.error().message());
     if (ended->timed_out) return no("did not end");

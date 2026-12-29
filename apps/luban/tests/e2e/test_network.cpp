@@ -276,7 +276,17 @@ UTest Network__ANodeIsThereWithItsComputer{"Network.ANodeIsThereWithItsComputer"
     const auto there = [&] { return std::ranges::any_of(told(luban, {"services"}), [](const Json& one) { return one["name"] == "nodes" && one["running"].get<bool>(); }); };
     expect(eventually(there, 30s)) << luban({"services"}).out << luban.how_it_stands();
     expect(eventually([&] { return os::net::connect(*os::net::endpoint::parse(at)).has_value(); }, 30s)) << "and others come in";
-    luban.end_services();
+    // Whoever asks while they end is told what there is, whatever moment it is.
+    for (int i = 0; i < 12; ++i) {
+        expect(eq(luban({"services", "start"}).status, 0)) << luban.how_it_stands();
+        Said said;
+        {
+            std::jthread asks {[&] { said = luban({"services", "--json"}); }};
+            std::this_thread::sleep_for(std::chrono::milliseconds{i * 2});
+            luban.end_services();
+        }
+        expect(eq(said.status, 0) && !Json::parse(said.out, nullptr, false).is_discarded()) << i << ": " << said.out << said.err;
+    }
 
     const Luban other;
     std::filesystem::create_directories(other.home.bus() / "luban" / "in the way");
@@ -452,6 +462,20 @@ UTest Network__AnAgentComesBackAndIsRemovedEverywhere{"Network.AnAgentComesBackA
     expect(eq(gone.status, 0) && gone.err.contains("is told now")) << gone.err;
     expect(is_at(mine.study, 0)) << "one that is no more goes on nowhere";
     expect(eventually([&] { return luban::gone_here(mine.lap.home).empty(); }, 30s));
+}};
+
+// What is sent of an agent is put together beneath it: one that is removed at that moment is gone all the same, and stays so.
+UTest Network__OneIsRemovedWhileItIsSent{"Network.OneIsRemovedWhileItIsSent", tag{"agents"}, clause{"RUN-NETWORK"}, clause{"RUN-STANDBY"}, [] {
+    const OfOneOwner mine;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    for (int i = 0; i < 8; ++i) {
+        const auto name = std::format("dev{}", i);
+        const auto its  = mine.lap.home.agents() / name;
+        expect(eq(mine.lap({"agent", "new", name}).status, 0) && eq(mine.lap({"agent", "set", name, "--standby", "study"}).status, 0));
+        expect(eventually([&] { return std::filesystem::exists(its / ".given") || std::filesystem::exists(its / "standby.json"); }, 30s)) << "it is sent";
+        const auto gone = mine.lap({"agent", "rm", name, "--yes"});
+        expect(eq(gone.status, 0) && !std::filesystem::exists(its)) << gone.err;
+    }
 }};
 
 UTest Network__OneNodeIsUsedAtItsTerminal{"Network.OneNodeIsUsedAtItsTerminal", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {

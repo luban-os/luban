@@ -241,3 +241,30 @@ UTest Carrier__NothingThatEndsMeanwhileMakesTwo{"Carrier.NothingThatEndsMeanwhil
         expect(eq(static_cast<std::uint64_t>(now.term), luban.of(1).term)) << "round " << round << luban.how_it_stands();
     }
 }};
+
+// The manager ends in the moment in which it has a program go: whoever comes after it lets that one go, and what it saved is there.
+UTest Carrier__WhatWasSavedOutlastsTheManager{"Carrier.WhatWasSavedOutlastsTheManager", tag{"run"}, clause{"RUN-RENEW"}, clause{"RUN-SLEEP"}, [] {
+    const Onward luban;
+    for (const std::string_view asked : {"renew", "sleep", "renew", "sleep"}) {
+        std::this_thread::sleep_for(3s);    // one that ends too often is not started again
+        const auto before  = luban.of(1);
+        const auto manager = luban.service("runs");
+        auto how = luban.how({std::string{asked}, "1"});
+        how.in = how.out = how.err = stdio::null;
+        auto asks = process::spawn(how);
+        expect(fatal(asks.has_value()));
+        // That it goes is written down before it is told so. Looked at without a rest: the moment is short.
+        for (const auto end = std::chrono::steady_clock::now() + 20s; !read(luban.home.record(1)).contains("\"lies_down\"") && std::chrono::steady_clock::now() < end;) {}
+        end_abruptly(std::to_string(manager));
+        static_cast<void>(asks->wait_for(60s));
+        if (asked == "sleep") {
+            expect(fatal(stands(luban, State::asleep))) << luban.how_it_stands();
+            expect(!luban.of(1).saved.empty()) << "what it saved is there" << luban.how_it_stands();
+            expect(fatal(eq(luban({"wake", "1"}).status, 0)));
+        }
+        const auto goes_on = eventually([&] { return luban.of(1).state == State::running && luban.of(1).term > before.term && counted(luban.log).term > static_cast<int>(before.term); }, 60s);
+        expect(fatal(goes_on)) << asked << luban.how_it_stands();
+        // From where it was, and nothing twice.
+        expect(fatal(eq(counted(luban.log).wrong, ""))) << asked << ": " << counted(luban.log).wrong;
+    }
+}};

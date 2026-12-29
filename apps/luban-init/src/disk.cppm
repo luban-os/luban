@@ -54,12 +54,14 @@ bool is_prepared(const std::string& home) {
 }
 
 // One program that prepares it: what it writes is for whoever waits, and is no part of what the program they asked for says.
-std::expected<void, Problems> does(std::vector<std::string> words) {
+std::expected<void, Problems> does(std::vector<std::string> words, bool shown = true) {
     const auto errors = os::channel::stream::view(kal_stderr().h);
     os::process::spawn_options how {.program = words.front(), .args = {words.begin() + 1, words.end()}};
+    how.cwd        = "/";    // whoever waits is in a project, which has no part in it: xlings would install what is asked for in that
     how.in         = os::process::stdio::null;
     how.err        = os::process::stdio::inherit;
-    how.out_stream = &errors;
+    if (shown) how.out_stream = &errors;
+    else how.out = os::process::stdio::null;
     auto started = os::process::process::spawn(how);
     if (!started) return refused(words.front(), started.error().message());
     const auto ended = started->wait();
@@ -86,7 +88,8 @@ std::expected<void, Problems> prepare(const std::string& home) {
     fs::create_directories(certificates.parent_path(), why);
     if (const auto done = os::fs::copy_file(begins("ca-certificates.crt"), certificates); !done) return refused(certificates.string(), done.error().message());
     // xlings, by which systems are made, and what those that are not started yet need outside of them.
-    if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}); !done) return done;
+    // How a person goes on in their own shell, which the first of the two ends with, is not for this one.
+    if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}, false); !done) return done;
     if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates", "bwrap"}); !done) return done;
     fs::create_directories(marked(home).parent_path(), why);
     if (const auto written = write_file(marked(home), text_of(begins("xlings/.xlings.json"))); !written) return refused(marked(home).string(), written.error());

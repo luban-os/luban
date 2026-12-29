@@ -247,6 +247,10 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     const auto is = me.told({"status", "box", "--check"});
     expect(eq(is["edition"].get<std::string>(), "luban:tiny@2") && is["works"].get<bool>() && eq(is["users"].get<Words>(), Words{"ann"}) && eq(is["shell"].get<std::string>(), "/bin/sh")) << is.dump();
     expect(std::ranges::contains(is["packages"].get<Words>(), "xim:one@1"));
+    // One that an older luban made is tried as well, where nothing of this one's is beside it yet.
+    std::error_code none;
+    fs::remove_all(me.home.systems(), none);
+    expect(me.told({"status", "box", "--check"})["works"].get<bool>());
     const auto all = me.told({"ls"})["systems"];
     expect(eq(all.size(), 1uz) && eq(all[0]["name"].get<std::string>(), "box") && me.told({"ls", "nothing"})["systems"].empty());
     const auto history = me.told({"history", "box"})["generations"];

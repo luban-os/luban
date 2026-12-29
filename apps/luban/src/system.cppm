@@ -701,7 +701,7 @@ int services(const Typed& t) {
     // Of luban-init itself, for a person: also where the manager is what does not answer; and none is started for the question.
     const auto home = Home::of_this_person();
     if (!home) return refuse("luban's services are not known", {{"luban's directory", home.error(), {}}}, t.json());
-    const auto node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
+    auto       node = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
     const auto ask  = [&](std::string_view verb, const Json& with) {
         const auto said = ask_init(**node, verb, with);
         // The bus itself goes with the question.
@@ -713,8 +713,17 @@ int services(const Typed& t) {
         return done ? 0 : refuse(std::format("{} was not started again", t.words.front()), done.error(), t.json());
     }
     // Whoever sees to them holds this for as long as there are any.
-    const auto there  = [&] { return std::filesystem::exists(home->held()) && !os::fs::lock::acquire(home->held(), os::fs::lock::kind::exclusive, false); };
-    const auto listed = node ? ask("list", Json::object()) : there() ? Answer{refused("the bus", "answers nobody", "ask again: luban-init starts another in its place")} : Answer{Json::array()};
+    const auto there = [&] { return std::filesystem::exists(home->held()) && !os::fs::lock::acquire(home->held(), os::fs::lock::kind::exclusive, false); };
+    const auto list  = [&] {
+        auto said = node ? ask("list", Json::object()) : Answer{refused("the bus", "answers nobody", "ask again: luban-init starts another in its place")};
+        return said || there() ? said : Answer{Json::array()};    // they may end while they are asked
+    };
+    auto listed = list();
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{2}; !listed && std::chrono::steady_clock::now() < until;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+        node   = xbus::Node::connect({.name = "luban", .router = name_in(home->bus()), .telemetry = false});
+        listed = list();
+    }
     if (!listed) return refuse("which services run is not known", listed.error(), t.json());
     return t.json() ? give(*listed) : list_services(*listed);
 }

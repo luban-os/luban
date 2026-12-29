@@ -27,8 +27,8 @@ Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Window
 ## Where it is checked
 
 Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
-branch, a day of work, an upgrade, leaving. On Linux x86_64 a system is made and worked in as well, and machines are started on
-Linux and on Windows. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15.
+branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
+started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine.
 
 ## What the host must have
 
@@ -63,4 +63,5 @@ luban status box --check # a system: what it is made of, and whether something r
 | exit 2, with a question's number | somebody has to say yes | `luban may`, `luban allow <number>` |
 | a branch is found at another path | the system shows a directory at no other name: macOS, Windows, and Linux before `luban setup` | `luban setup --check` says it |
 | "a program that made itself a background service may have left the run" | the system gives luban no control group | nothing: it is said, so that `luban stop` is not trusted further than it goes |
+| `/etc/...` in a system is looked for in `C:/Program Files/Git` | Git Bash on Windows makes such words paths of its own | `MSYS_NO_PATHCONV=1` before the command, or PowerShell |
 | "nobody answers", with the name of a file | luban's services did not start | the end of that file; `luban services` |

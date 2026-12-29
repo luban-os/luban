@@ -25,7 +25,8 @@ public:
     // By the commands: that something came of one (`heard`, with its number and its keys), that it is to go on here (`takes`) or does so (`done`), and that one which is
     // here goes on without the other node, whatever that one does (`alone`).
     Answer      said(const Json& with);
-    // Before one is removed here, and after that was `done` or not: a node that could go on with it is to be told. Its name; empty: there is none.
+    // Before one is removed here, and after that was `done` or not: nothing is sent of it in between, and a node that could go on with it is to
+    // be told. Its name; empty: there is none.
     std::string leaves(std::string_view agent);
     void        left(std::string_view agent, bool done);
 
@@ -61,6 +62,7 @@ private:
     std::condition_variable                    news_;
     std::mutex                                 writing_;
     std::map<std::string, One, std::less<>>    all_;
+    std::set<std::string, std::less<>>         leaving_;    // those that are being removed
     std::map<std::string, Clock::time_point, std::less<>> heard_, taken_;    // of those that can go on here: when last; and until when one is being taken up
     std::map<std::string, std::optional<Clock::time_point>, std::less<>> gone_;    // those removed here whose other node is not told yet: when that was tried; nothing: it is being tried
     std::map<std::string, RunId, std::less<>>  unread_;    // the agents of which it is not known whether they went on elsewhere; and the run that is held still for that
@@ -88,6 +90,7 @@ using namespace std::chrono_literals;
 constexpr auto kAgain = 20s, kRests = 30s;      // after a try that came to nothing; between two while its program is at work
 constexpr auto kAsks  = 2min;                   // it is asked whether the agent went on there, where nothing else goes there
 constexpr auto kMost  = 5min;                   // for one command, and for taking one up
+constexpr auto kLeaves = 10s;                 // one that is removed waits so long for what is on its way of it
 constexpr std::string_view kKeyOnItsWay = ".key-on-its-way", kGiven = ".given";    // beneath the agent's directory
 
 struct Ran {
@@ -236,6 +239,12 @@ void Standbys::is_later(const Json& with) {
 }
 
 std::string Standbys::leaves(std::string_view agent) {
+    {
+        // What is on its way is written down beneath the agent.
+        std::unique_lock held{lock_};
+        leaving_.emplace(agent);
+        news_.wait_for(held, kLeaves, [&] { const auto it = all_.find(agent); return it == all_.end() || !it->second.goes; });
+    }
     const auto sent = read_sent(home_, agent).value_or(Sent{});
     const Gone one {std::string{agent}, number_of(home_, agent), sent.to};
     if (sent.to.empty() || !sent.over.empty() || !write_gone(home_, one)) return {};
@@ -243,6 +252,10 @@ std::string Standbys::leaves(std::string_view agent) {
 }
 
 void Standbys::left(std::string_view agent, bool done) {
+    {
+        const std::scoped_lock held{lock_};
+        if (const auto it = leaving_.find(agent); it != leaving_.end()) leaving_.erase(it);
+    }
     if (done) any_ = true;    // `look` sees to it
     else
         for (const auto& one : gone_here(home_))
@@ -302,7 +315,7 @@ void Standbys::look() {
         auto& one = all_[name];
         one.to    = to;
         one.lease = standby ? standby->lease : std::nullopt;
-        if (one.goes || !sent->over.empty()) continue;
+        if (one.goes || !sent->over.empty() || leaving_.contains(name)) continue;
         const auto since = one.tried ? Clock::now() - *one.tried : Clock::duration::max();
         if (!one.why.empty() && since < (sent->lease ? std::min<Clock::duration>(kAgain, *sent->lease / 6) : kAgain)) continue;
         const bool another = sent->to != to || sent->print.empty() || sent->lease != one.lease;

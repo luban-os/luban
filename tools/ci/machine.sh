@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# What a machine's Linux starts with where the system outside it is none (modules/machine/src/kit.cppm): the loader of images
-# (tools/ci/okrun.sh), and the maker of terminals, from ohal (tools/ci/ohal.sh), each one file for a Linux of its
-# processor; and what the Linux that systems are in begins with (tools/ci/linux.sh):
+# What a machine's Linux starts with where the system outside it is none (modules/machine/src/kit.cppm): the loader of images,
+# okrun as xlings.toml names it, from its release; the maker of terminals, from ohal (tools/ci/ohal.sh), each one file for a Linux
+# of its processor; and what the Linux that systems are in begins with (tools/ci/linux.sh):
 #   tools/ci/machine.sh <out> <processor>...     gives <out>/<processor>/programs/machine
 set -euo pipefail
 out="${1:?usage: machine.sh <out> <processor>...}"; shift
@@ -12,10 +12,11 @@ command -v qemu-img > /dev/null || { sudo apt-get update; sudo apt-get install -
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 bash "$root/tools/ci/ohal.sh" "$work/ohal"
-bash "$root/tools/ci/okrun.sh" "$work/loaders" "$@"
+version=$(sed -n 's/^okrun *= *"\([^"]*\)".*/\1/p' "$root/xlings.toml")
 for arch in "$@"; do
   to="$out/$arch/programs/machine"; mkdir -p "$to"
-  cp "$work/loaders/$arch/okrun" "$to/"
+  curl -fsSL --retry 5 -o "$work/okrun.zip" "https://github.com/openkal-org/openkal-image/releases/download/$version/okrun-$version-linux-$arch.zip"
+  unzip -qjo "$work/okrun.zip" '*/bin/okrun' -d "$to" && chmod +x "$to/okrun"
   (cd "$work/ohal" && mcpp build -p terminal --target "$arch-linux-musl" --profile dist)
   made=$(find "$work/ohal/target/$arch-linux-musl" -type f -name openhal-terminal -path '*/bin/*' -print -quit)
   [ -n "$made" ] || { echo "::error::the build of openhal-terminal for $arch left no program"; exit 1; }

@@ -163,7 +163,7 @@ private:
     bool attended(RunId id);
     void open_doors();
     void look();
-    void settle(RunId id, bool by_its_supervisor = false);
+    void settle(RunId id, std::optional<std::uint64_t> said = {});
     void finish(RunId id, const Ending& ending);
     void becomes(RunId id, Outcome outcome);    // of what it changed, where nobody has to say so
     void look_at_its_changes(RunId id);         // of one that has ended, and on whose branches nobody works any more
@@ -391,17 +391,20 @@ void Manager::open_doors() {
     if (all) opened_ = met;
 }
 
-// One whose supervisor does not answer, or says it is over: what is left of it is told by its unit, by the unit's
-// reference, and by what its supervisor wrote down. What cannot be told is said to be so.
-void Manager::settle(RunId id, bool by_its_supervisor) {
+// One whose supervisor does not answer, or, being that of the term `said`, says it is over: what is left of it is told by its unit,
+// by the unit's reference, and by what its supervisor wrote down. What cannot be told is said to be so.
+void Manager::settle(RunId id, std::optional<std::uint64_t> said) {
     std::optional<subos::Unit> unit;
     Record r;
     {
         const std::scoped_lock held{board_.lock};
         const auto* known = board_.table.find(id);
-        if (!known || !known->carried()) return;
+        if (!known || !known->carried() || (said && known->term != *said)) return;
         r = *known;
-        if (const auto it = board_.held.find(id); it != board_.held.end()) unit = it->second.unit;
+        const auto it = board_.held.find(id);
+        if (it != board_.held.end()) unit = it->second.unit;
+        // Another was to come in its place when the manager before this one ended: whether that one is there is found by the look.
+        if (said && r.next != 0 && (it == board_.held.end() || !it->second.next)) return;
     }
     enum class Left { none, some, unknown } left = Left::unknown;
     if (unit) left = unit->empty() ? Left::none : Left::some;
@@ -417,7 +420,7 @@ void Manager::settle(RunId id, bool by_its_supervisor) {
     const std::scoped_lock held{board_.lock};
     const auto* known = board_.table.find(id);
     if (!known || !known->carried() || known->term != r.term) return;
-    if (const auto it = board_.held.find(id); !by_its_supervisor && it != board_.held.end() && it->second.supervised) return;    // it spoke meanwhile
+    if (const auto it = board_.held.find(id); !said && it != board_.held.end() && it->second.supervised) return;    // it spoke meanwhile
     if (ended && !known->ending) board_.change(id, [&](Record& r) { r.ending = ended->ending; });
     // A supervisor that wrote the end down and left nothing behind has answered for the unit as well.
     if (left == Left::unknown && ended && !ended->left) left = Left::none;
@@ -615,9 +618,12 @@ Answer Manager::hold(const Json& with, Handles brought) {
     if (!record->active()) return refused(std::format("run {}", id), "has ended");
     const auto term = with.value("term", std::uint64_t{1});
     // One of an earlier term, or one that was called off: it is not the run any more.
-    if (!record->carried() || !Carriers::is_of(*record, term) || (term != record->term && !board_.held[id].next)) return Json{{"state", kAnothers}};
+    if (!record->carried() || !Carriers::is_of(*record, term)) return Json{{"state", kAnothers}};
     if (term != record->term) {
-        auto& next = *board_.held[id].next;
+        // One that a manager before this one began waits on, until the look has found which of the two goes on.
+        auto& waits = board_.held[id].next;
+        if (!waits) waits = std::make_shared<Held>();
+        auto& next = *waits;
         next.reference  = with.value("reference", std::string{});
         next.belonging  = with.value("belonging", std::string{});
         next.started    = with.value("started", now());
@@ -699,14 +705,16 @@ Answer Manager::over(RunId id, const Json& with) {
                 for (std::size_t i = 0; i < r.branches.size() && i < changed.size(); ++i) r.branches[i].changed = changed[i];
             });
     }
-    settle(id, true);
+    const auto term = with.value("term", std::uint64_t{1});
+    settle(id, term);
     // The last program of a unit may take a moment to be gone from it.
-    const auto active = [&] {
+    const auto its = [&] {
         const std::scoped_lock held{board_.lock};
-        return board_.table.find(id)->active();
+        const auto* r = board_.table.find(id);
+        return r->active() && r->term == term;
     };
     const auto told = read_ending(board_.home, id);
-    for (const auto until = Clock::now() + 1s; told && !told->left && active() && Clock::now() < until; settle(id, true)) std::this_thread::sleep_for(5ms);
+    for (const auto until = Clock::now() + 1s; told && !told->left && its() && Clock::now() < until; settle(id, term)) std::this_thread::sleep_for(5ms);
     const std::scoped_lock held{board_.lock};
     return Json{{"state", name_of(board_.table.find(id)->state)}};
 }
