@@ -121,11 +121,17 @@ jobs:
           - { host: linux-aarch64,  os: ubuntu-24.04-arm, arch: aarch64 }
           - { host: macos-aarch64,  os: macos-15,         arch: aarch64 }
           - { host: windows-x86_64, os: windows-2025,     arch: x86_64 }
+          # As in a container, and as Android is to an app: the runner gives the names (docs/07-host-support.md).
+          - { host: linux-x86_64-no-namespaces,  os: ubuntu-24.04,     arch: x86_64,  alone: true }
+          - { host: linux-aarch64-no-namespaces, os: ubuntu-24.04-arm, arch: aarch64, alone: true }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
       - run: bash tools/ci/tools.sh mcpp okrun
+      - name: This Linux gives no program a namespace
+        if: matrix.alone
+        run: sudo sysctl -w user.max_user_namespaces=0 && ! unshare --user true
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
       # One program for Windows, a released one: started as it is there, and through wine on Linux.

@@ -197,7 +197,7 @@ struct Owner : Person {
     fs::path xlings = itself / ".xlings", domain = xlings / "domains/xlings/private";
 
     Owner() : Person(About::finding) {
-        if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+        if (!can().images) skip("nothing here starts an image as a program");
         std::string starts;
         for (const auto& w : child_command("xlings", {})) starts += std::format("'{}' ", w);
         for (const auto& at : {xlings, domain}) {
@@ -239,7 +239,9 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     // The value of an option before the name is not taken for the name: its shell is what ends so.
     for (const auto& words : {Words{"enter", "box"}, {"enter", "--time", "5m", "box"}, {"enter", "--time=5m", "--temp", "box"}, {"enter", "--temp", "--time", "5m", "box"}}) {
         const auto entered = me(words);
-        expect(eq(entered.status, 9)) << words[1] << entered.err;
+        // What it writes goes with it only where a directory can be kept apart.
+        if (!can().held && std::ranges::contains(words, "--temp")) expect(eq(entered.status, 125) && entered.err.contains("cannot be kept apart here")) << entered.err;
+        else expect(eq(entered.status, 9)) << words[1] << entered.err;
     }
     // It was tried without a trace.
     expect(!read(me.root("box") / "etc/passwd").contains("user") || me.runs(true).size() > 1);

@@ -16,7 +16,7 @@ struct Owner : Person {
     fs::path domain = itself / ".xlings/domains/xlings/private", root = domain / "subos/box/rootfs";
 
     Owner() : Person(About::finding) {
-        if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+        if (!can().images) skip("nothing here starts an image as a program");
         const auto tool = domain / "data/xpkgs/xim-x-tool/1/bin/tool";
         write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
         write(domain / "data/xpkgs/xim-x-docs/1/share/doc/readme", "read this\n");

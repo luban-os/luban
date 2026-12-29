@@ -22,15 +22,19 @@ struct Whoever : Luban {
         for (const auto* name : {"mine", "linux"}) write(home.environments() / std::format("{}.toml", name), kWithADisk);
         write(project / "file", "original\n");
     }
+    // Passed over where such a Linux cannot be prepared: by the case, and not by one of several that ask at once.
     Said asks(Words words, std::string_view input = {}) const {
+        auto said = told(std::move(words), input);
+        if (!said.err.contains("a Linux with a disk")) return said;    // what it begins with is no part of what makes a machine
+        if (std::getenv("LUBAN_E2E_MACHINE")) expect(fatal(false)) << said.err;
+        skip(lines(said.err).back());
+        return said;
+    }
+    Said told(Words words, std::string_view input = {}) const {
         auto o = how(std::move(words));
         o.cwd  = project;
         const auto done = os::process::run(o, os::process::bounds{.hard = 300s}, input);
         expect(fatal(done.has_value() && !done->timed_out)) << (done ? done->out + done->err : done.error().message()) << how_it_stands();
-        if (done->err.contains("a Linux with a disk")) {    // what it begins with is no part of what makes a machine
-            if (std::getenv("LUBAN_E2E_MACHINE")) expect(fatal(false)) << done->err;
-            skip(lines(done->err).back());
-        }
         return {done->status.shell_code(), done->out, done->err};
     }
     // A program of that Linux, as a shell there has it.
@@ -46,8 +50,9 @@ UTest Disk__IsOneLinuxForWhoeverWorksThere{"Disk.IsOneLinuxForWhoeverWorksThere"
     std::array<Said, 2> both;
     {
         std::vector<std::jthread> at_once;
-        for (auto& one : both) at_once.emplace_back([&] { one = me.there("mine", "echo $HOME; pwd; cat file"); });
+        for (auto& one : both) at_once.emplace_back([&] { one = me.told({"run", "--in", "mine", "--", "sh", "-c", "echo $HOME; pwd; cat file"}); });
     }
+    if (both[0].err.contains("a Linux with a disk")) static_cast<void>(me.there("mine", "true"));    // which passes over the case
     for (const auto& one : both) expect(eq(one.status, 0) && eq(lines(one.out), (Words{"/home/user", "/given/app", "original"}))) << one.out << one.err;
     // Whoever waits is told what for, and is given no advice on a shell of theirs.
     const auto told = both[0].err + both[1].err;

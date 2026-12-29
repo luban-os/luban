@@ -447,6 +447,9 @@ int show(const Typed& t) {
     const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"command", command_line(*r)}, {"state", state}, {"in", r->environment.name}, {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"program", r->path}};
+    // What it was given is all it finds, and that is all: one that looks for a way out has it.
+    const bool by_agreement = r->environment.finds == subos::Finds::given && r->boundary == subos::Isolation::agreed;
+    if (by_agreement) rows.push_back({"held by", "agreement alone: its programs find nothing else, and nothing here holds them to that"}), next.push_back({"what this system can hold", {"luban", "setup", "--check"}});
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});

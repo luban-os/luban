@@ -34,6 +34,14 @@ Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_
 它的内核；不需要从它的包管理器装任何东西。在 Linux 上，运行由 user namespace 限制；系统的软件包、机器的内核和 `openhal-gpu` 来自
 [xlings](https://github.com/openxlings/xlings) 或随 luban 一起安装。需要 git 的地方，用 PATH 上的那个 git。
 
+## Linux 不给命名空间时
+
+有的 Linux 不给程序命名空间：管理员还没有准备过的机器、容器、Android 上的应用。这时由 luban 的装载器自己给出名字：它启动运行里的程序，
+程序按名字向内核要东西时由它来答。不需要管理员，分支就在项目原来的路径上，系统也可以进去工作（x86_64 与 aarch64）。
+
+名字不是边界。给了什么，程序就只找得到什么，但没有东西拦住它们。`confined` 和其他要求被拦住的运行在这里会被拒绝；`luban show <运行>`
+会写明这次运行只凭约定；能请管理员时，`luban setup` 带来边界。每启动一个程序比有命名空间时多 0.1 到 0.2 毫秒，构建最多慢 8 %。
+
 ## 一次性设置
 
 ```bash
