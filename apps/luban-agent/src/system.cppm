@@ -250,7 +250,7 @@ agents::Result<int> Agents_system::try_apart(const std::filesystem::path& progra
         const auto said   = ask("show", {{"run", *as}});
         const auto record = said ? read_record(*said) : std::unexpected(std::string{});
         if (!record) return agents::refused(std::format("run {}", *as), std::string{agents::kNotThere});
-        held_in = record->environment.isolation != subos::Isolation::agreed;
+        held_in = record->environment.finds == subos::Finds::given;
         work    = record->work;
     }
     const auto file = program.string();

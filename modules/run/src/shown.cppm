@@ -74,9 +74,9 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
     if (e.limits.processors) rows.push_back({"processors", std::to_string(*e.limits.processors)});
     if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
     const auto places = places_of(e);
-    const bool all    = e.isolation == subos::Isolation::agreed;
     add(rows, "finds", places);
-    rows.push_back({places.empty() ? "finds" : "", all ? places.empty() ? "all its owner finds: nothing holds it" : "and all else its owner finds: nothing holds it" : places.empty() ? "nothing" : "nothing else"});
+    rows.push_back({places.empty() ? "finds" : "", e.finds == subos::Finds::all ? places.empty() ? "all its owner finds: nothing holds it" : "and all else its owner finds: nothing holds it"
+                         : std::string{places.empty() ? "nothing" : "nothing else"} + (record.boundary == subos::Isolation::agreed ? ", by agreement: nothing holds it to that" : "")});
     rows.push_back({"network", e.network == subos::Network::none ? "none" : !record.proxy.empty() ? std::format("{}, through {} alone", e.hosts == std::vector<std::string>{"*"} ? "every host" : listed(e.hosts), record.proxy)
                                : e.network == subos::Network::named ? listed(e.hosts)
                                : asks_for_hosts(e) ? "every host, and nothing that listens on this computer" : "all of it"});

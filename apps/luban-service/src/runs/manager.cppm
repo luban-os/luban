@@ -112,7 +112,7 @@ private:
     void theirs_to_start(RunId id);
     void runs_now(RunId id);
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
-    bool   held_to_nothing(RunId id);    // but by agreement: its programs do all that the person's do
+    bool   held_to_nothing(RunId id);    // it finds all that the person does, luban's own files with it
     void        watch_the_room();
     void        over_is(const Json& question, std::string_view why);
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
@@ -578,7 +578,7 @@ TerminalSize size_in(const Json& with) {
 bool Manager::held_to_nothing(RunId id) {
     const std::scoped_lock held{board_.lock};
     const auto* r = board_.table.find(id);
-    return r && r->environment.isolation == subos::Isolation::agreed;
+    return r && r->environment.finds == subos::Finds::all;
 }
 
 // A run whose supervisor is started here: one asked for in another run, or one that goes on by itself, which has a

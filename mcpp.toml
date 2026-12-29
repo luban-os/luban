@@ -40,7 +40,7 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "d4c4c027ae9961542ec3f04a111f90206d5e1d29" }
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "aacccaa6f10392e772e33fd31f4e2e6347e9d20e" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "7d4a98335c52a450a63b76b21708d582b5ee02f6" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ab5a465c87c3755edebf753b5b8e69920dee5741" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b5452ed1ed9e295489833b051bf6325163df4ff0" }
@@ -65,6 +65,6 @@ openkal-plugin              = "0.10.2"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "7d4a98335c52a450a63b76b21708d582b5ee02f6" }
 openlifa.openanet-criterion = "0.1.0"
 
-# The images' C library, runner and implementations: the group that holds openkal 0.27.6.
+# The images' C library, runner and implementations: the group that holds openkal 0.27.7.
 [workspace.target.'cfg(os = "openkal")']
-platform = "openkal-platform@0.34.6"
+platform = "openkal-platform@0.34.7"
