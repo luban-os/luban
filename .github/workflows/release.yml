@@ -1,7 +1,7 @@
 name: release
 
-# A tag `v<version>` of a commit: all that ci.yml asks of it is asked again, and the packages it built become a release that is
-# a draft and a preview. Whoever publishes it reads it first.
+# A tag `v<version>` of a commit: all that ci.yml asks of it is asked again, the packages it built are started as a person starts
+# them (person.yml), and they become a release that is a draft and a preview. Whoever publishes it reads it first.
 
 on:
   push:
@@ -11,8 +11,14 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  draft:
+  person:
     needs: ci
+    permissions: { contents: read, actions: read }
+    uses: ./.github/workflows/person.yml
+    with: { run: '${{ github.run_id }}' }
+
+  draft:
+    needs: [ci, person]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:

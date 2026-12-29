@@ -292,7 +292,9 @@ jobs:
         if: matrix.host == 'linux-x86_64'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          last=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+          # The newest of another version than this one: a tree that was just released has the release's.
+          own=$(cd package && ls luban-* | sed -E 's/^luban-([0-9.]+)-.*/v\1/')
+          last=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 5 --json tagName --jq "map(select(.tagName != \"$own\"))[0].tagName // empty")
           [ -n "$last" ] || { echo "nothing was released yet"; exit 0; }
           gh release download "$last" -R "$GITHUB_REPOSITORY" -p '*-linux-x86_64.tar.gz' -D last
           bash tests/e2e/luban_package_upgrade.sh last/luban-* package/luban-*

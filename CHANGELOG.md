@@ -2,8 +2,11 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
-## Next
+## 2026.12.29.1
 
+- **On Windows luban starts from every shell.** Installed with xlings, 2026.12.28.1 answered `okrun: run cannot be opened` in PowerShell
+  and in Git Bash, from the second start on: the name it was started under was that of what xlings puts on the path, and what luban
+  starts with was looked for beside that.
 - **A node knows whom it knew after a loss of power.** Its cards were written again whenever something passed with whoever's they
   are, and a file that is written so may hold nothing but zeros where the power goes in that moment: rarely, a node forgot another and
   got no letters by it. Known of 2026.12.28.1. The record of a run is kept in the same way now.
