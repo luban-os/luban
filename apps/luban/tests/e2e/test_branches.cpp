@@ -845,7 +845,7 @@ UTest Branch__ALookIsOfTheRunItLooksAt{"Branch.ALookIsOfTheRunItLooksAt", tag{"b
                                     "echo e >> '{0}'\ncat\n",
                                     named(log), named(big), named(slow), named(ticks), 300uz << 20);
     Words options {"run", "--branch"};
-    const bool held = luban::subos::abilities().memory != luban::subos::Held::no;
+    const bool held = can().memory;
     if (held) options.append_range(Words{"--memory", "500M"});
     options.push_back("--");
     options.append_range(agent("does", {"write", "filter.sh", filter, ";", "git", "config", "filter.x.clean", "sh filter.sh", ";", "write", ".gitattributes", "src/lines filter=x\n",

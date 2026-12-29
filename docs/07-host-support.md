@@ -36,6 +36,16 @@ Its kernel, and nothing from its package manager. On Linux user namespaces hold 
 machine and `openhal-gpu` come from [xlings](https://github.com/openxlings/xlings) or with luban. What a run needs git for is done
 by the git on the path.
 
+## Where Linux gives no namespace
+
+Some Linuxes give programs no namespace: one that no administrator has set up yet, a container, Android in the place of an app. There
+luban's runner gives a run its names itself: it starts the run's programs, and answers what they ask the kernel by a name. A branch is
+at the project's own path, and a system is worked in, without an administrator (x86_64 and aarch64).
+
+Names are no boundary. What a run was given is all its programs find, and nothing holds them to that. `confined`, and whatever else asks
+to be held, is refused there; `luban show <run>` says that a run is held by agreement alone, and `luban setup` brings the boundary where
+an administrator can. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 8 %.
+
 ## The one-time setup
 
 ```bash

@@ -56,9 +56,9 @@ UTest Shown__WhatHoldsItIsSaid{"Shown.WhatHoldsItIsSaid", tag{"run"}, clause{"RU
         return out;
     };
     const auto held = said(subos::Finds::given, subos::Isolation::kernel), told = said(subos::Finds::given, subos::Isolation::agreed), open = said(subos::Finds::all, subos::Isolation::agreed);
-    expect(held.contains("nothing else\n") && !held.contains("nothing holds it")) << held;
-    expect(told.contains("nothing else, by agreement: nothing holds it to that")) << told;
-    expect(open.contains("and all else its owner finds: nothing holds it")) << open;
+    expect(held.contains("nothing\n") && !held.contains("nothing holds it")) << held;
+    expect(told.contains("nothing, by agreement: nothing holds it to that")) << told;
+    expect(open.contains("all its owner finds: nothing holds it")) << open;
 }};
 
 // A system is made of many directories, and is one thing.

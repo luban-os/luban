@@ -222,7 +222,7 @@ UTest Confined__ADefinitionThatCannotBeMeantIsSaid{"Confined.ADefinitionThatCann
 
 UTest Confined__AProgramOfTheSystemStartsAnImage{"Confined.AProgramOfTheSystemStartsAnImage", tag{"confined"}, clause{"RUN-IMAGES"}, [] {
     const Person me;
-    if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+    if (!can().images) skip("nothing here starts an image as a program");
     // This test program, by a name that says nothing of what it is, and by one that does.
     for (const auto name : {"tool", "tool.oke"}) {
         fs::copy_file(agent("exit", {}).front(), me.project / name);
@@ -795,7 +795,7 @@ UTest Confined__WhatItAsksForOnABranchIsHeldAsWell{"Confined.WhatItAsksForOnABra
 
 UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWithWhatItAsksFor", tag{"confined"}, clause{"RUN-LIMITS"}, [] {
     const Person me;
-    if (luban::subos::abilities().memory == luban::subos::Held::no) skip("nothing here holds a run to its memory");
+    if (!can().memory) skip("nothing here holds a run to its memory");
     auto inner = agent("does", {"where"});
     Words words {"luban", "run", "--"};
     words.append_range(inner);
@@ -822,7 +822,7 @@ UTest Confined__ItsLimitIsSharedWithWhatItAsksFor{"Confined.ItsLimitIsSharedWith
 // What nobody stated is taken from what is left when the run is let, however many are asked for at once.
 UTest Confined__RunsAskedForAtOnceEachHaveOfWhatIsLeft{"Confined.RunsAskedForAtOnceEachHaveOfWhatIsLeft", tag{"confined"}, clause{"RUN-LIMITS"}, [] {
     const Luban luban;
-    if (luban::subos::abilities().memory == luban::subos::Held::no) skip("nothing here holds a run to its memory");
+    if (!can().memory) skip("nothing here holds a run to its memory");
     const auto counter = (luban.here / "count").string();
     Words each {"6", "run", "--in", "direct", "--"};
     each.append_range(agent("count", {counter}));

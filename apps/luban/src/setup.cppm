@@ -122,7 +122,7 @@ bool say_abilities() {
     const bool confined = a.names && a.confines && a.holds_off_programs && a.own_network;
     const Can all[] = {
         {"names", "a branch is found at the project's own path", a.names, "a run works on it at another path", "the system lets no program of luban's show a directory at another name"},
-        {"confined", "a run has nothing but what it is given", confined, "a run that asks for it is refused; agents work on a branch", "the system lets no program of luban's hold another off from files, programs and the network"},
+        {"confined", "a run has nothing but what it is given", confined, a.roots ? "a system's programs find its files, and nothing holds them to that; a run that asks to be held is refused" : "a run that asks for it is refused; agents work on a branch", "the system lets no program of luban's hold another off from files, programs and the network"},
         {"images", "images are started like the system's own programs", a.images, "luban run starts them", "the system does not know an image as a program"},
         {"kept", "all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it", "the system gives luban no group that a program cannot leave"},
         {"pauses", "a run can be paused", a.pauses, {}, "the system gives luban no group that can be paused"},
@@ -139,7 +139,7 @@ bool say_abilities() {
             abilities.push_back(std::move(one));
         };
         // The first two are what an administrator lets luban do once, where that is a Linux.
-        const std::string_view once = !a.names && on_a_linux() ? "luban setup" : "";
+        const std::string_view once = !confined && on_a_linux() ? "luban setup" : "";
         for (const auto& c : all) add(c, &c < all + 2 ? once : "");
         const auto home = Home::of_this_person();
         const auto can  = !systems_are_elsewhere() ? Systems::can_be_made().transform_error([](const subos::Problem& p) { return Problems{p}; })
@@ -156,7 +156,8 @@ bool say_abilities() {
 int say_them_anew() { return at_this_terminal(command_of(Part::luban, !a_program_reads() ? std::vector<std::string>{"setup", "--check"} : std::vector<std::string>{"setup", "--check", each_step_is_read() ? "--steps" : "--json"})); }
 
 int prepare_for_runs() {
-    if (subos::abilities().names) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
+    // Names alone may be there without an administrator, and a boundary not.
+    if (const auto a = subos::abilities(); a.names && a.confines && a.holds_off_programs) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
     const int status = ask_the_loader("--prepare", "An administrator does this once: it installs the program that starts others with the names luban gives them, "
                                                    "and a rule that lets it. Nothing else of the system changes.", "nothing was prepared");
     if (status == 0 && !a_program_reads()) static_cast<void>(say_them_anew());

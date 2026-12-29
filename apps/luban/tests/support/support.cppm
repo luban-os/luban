@@ -888,6 +888,23 @@ void have_machines() {
     else skip(without);
 }
 
+// What luban can do here, as it says itself: the loader it is started by may be another than that of this program. It is asked once, in a home
+// that is no case's.
+struct Can {
+    bool names { false }, held { false }, images { false }, memory { false };    // `held`: to the names it has
+};
+const Can& can() {
+    static const Can known = [] {
+        const Luban me;
+        const auto  said = me({"setup", "--check", "--json"});
+        const auto  all  = Json::parse(said.out, nullptr, false);
+        expect(fatal(all.is_object() && all.contains("abilities"))) << said.out << said.err;
+        const auto there = [&](std::string_view name) { return std::ranges::any_of(all["abilities"], [&](const Json& a) { return a.value("name", std::string{}) == name && a.value("there", false); }); };
+        return Can{.names = there("names"), .held = there("confined"), .images = there("images"), .memory = there("memory")};
+    }();
+    return known;
+}
+
 // What a case is about: that a program finds what is given and nothing else, as in a system, or that it is held to that as well.
 enum class About { finding, holding };
 
@@ -898,10 +915,9 @@ struct Person : Luban {
     bool     held { false };    // whether a program is held to what it finds
 
     explicit Person(About about = About::holding) {
-        const auto can = luban::subos::abilities();
-        held = can.names && can.confines && can.holds_off_programs && can.own_network;
+        held = can().held;
         if (!held && about == About::holding) skip("nothing here holds a program to what it is given");
-        if (!held && (!can.names || !can.roots || !can.no_network)) skip("nothing here gives a program a root of its own");
+        if (!can().names) skip("nothing here gives a program a root of its own");
         write(itself / "notes/one", "a note\n");
         write(itself / ".ssh/id", "a key\n");
         write(itself / ".gitconfig", "[user]\n\tname = me\n");
