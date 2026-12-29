@@ -91,10 +91,12 @@ inline constexpr Verb kVerbs[] = {
     {"node.show",       openas::Effect::read,         "This node: its name, its owner, the others of the owner, and how it is reached"},
     {"node.card",       openas::Effect::read,         "The card of this node, of its owner or of an agent: whoever has it can write to them"},
     {"node.use",        openas::Effect::external,     "Do at another node of yours what you would do there", true},
+    {"node.port",       openas::Effect::external,     "Have a port of another node of yours at one here, for as long as the command goes on", true},
     {"node.set",        openas::Effect::external,     "Have this node reach others, or be reached by them", true},
     {"node.meet",       openas::Effect::reversible,   "Know somebody from then on, by the card they gave", true},
     {"node.add",        openas::Effect::external,     "Have another node be of the same owner as this one", true},
     {"node.join",       openas::Effect::irreversible, "Make this node one of an owner who has others", true},
+    {"node.pair",       openas::Effect::external,     "Find another node whose person is at it as well, to be of one owner", true},
     {"node.remove",     openas::Effect::irreversible, "Let a node be the owner's no more", true},
     {"notify",          openas::Effect::reversible,   "Tell the owner something they should know; it waits for no answer"},
     {"notices",         openas::Effect::read,         "What the owner was told, and what agents did that cannot be taken back"},
@@ -166,7 +168,7 @@ constexpr Ask kAsks[] = {
     {"works", "work.list", kAgents},           {"work-did", "work.publish", kAgents},   {"work-attest", "work.attest", kAgents},   {"work-place", "work.place", kAgents},   {"place-read", "task.list", kNodes},
     {"work-redo", "work.redo", "plugins"},
     {"node", "node.show", kNodes, true},       {"card", "node.card", kNodes, true},     {"node-meet", "node.meet", kNodes, true},    {"node-set", "node.set", kRuns, true},
-    {"node-reach", "node.use", kNodes, true},
+    {"node-reach", "node.use", kNodes, true}, {"pair", "node.pair", kNodes, true},
     {"node-add", "node.add", kRuns, true},     {"node-join", "node.join", kRuns, true}, {"node-rm", "node.remove", kRuns, true},
 };
 

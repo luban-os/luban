@@ -17,6 +17,7 @@ int done(const Typed& t, const Json& said);
 std::string word(const Json& of, const char* name);
 std::string text_in(const Json& of, const char* name);
 std::vector<std::string> words_of(const Json& of, const char* name);
+std::string name_to_type(std::string_view called, std::string_view node);    // of a node, for a command
 std::string joined_words(const std::vector<std::string>& words);
 // What was not done as it was asked, beside the answer and not in it: another program may read that.
 void tell_notes(const Json& said);
@@ -55,6 +56,11 @@ std::string word(const Json& of, const char* name) { return legible(of.value(nam
 std::string text_in(const Json& of, const char* name) { return legible(of.value(name, std::string{}), true); }
 std::vector<std::string> words_of(const Json& of, const char* name) {
     return of.value(name, std::vector<std::string>{}) | std::views::transform([](const std::string& one) { return legible(one); }) | std::ranges::to<std::vector>();
+}
+// A node calls itself what it likes: in a command that is shown to be given, that stands only where it is one plain word.
+std::string name_to_type(std::string_view called, std::string_view node) {
+    const auto plain = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'; };
+    return std::string{!called.empty() && called.front() != '-' && std::ranges::all_of(called, plain) ? called : node.substr(0, 12)};
 }
 std::string joined_words(const std::vector<std::string>& words) { return words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
 

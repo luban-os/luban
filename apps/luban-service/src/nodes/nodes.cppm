@@ -13,6 +13,8 @@ export namespace luban {
 // `settings`: the text of a person's; nothing: it has to do with nobody else. `held`: what keeps it to what is its own, `kernel` or
 // `agreed` (luban.service.nodes.apart).
 std::expected<void, std::string> serve_the_nodes(const Home& home, Over& over, const std::optional<std::string>& settings, std::string held);
+// What it is told when another program is to take its place.
+inline constexpr const char* kIsOver = "nodes/over";
 
 }  // namespace luban
 
@@ -61,7 +63,7 @@ constexpr std::size_t kPlace = 4 << 20;            // the most of a file that li
 constexpr std::uint64_t kPart  = 64 << 20;                 // the most of a file that goes with a statement; and of all that are kept
 constexpr std::uint64_t kRoom  = std::uint64_t{2} << 30;
 constexpr auto        kKeeps   = std::chrono::days{90};    // as long as a statement may be good for
-constexpr std::string_view kAsks[] = {"node", "card", "node-meet", "say", "matters", "matter-keep", "matter-part", "tasks", "did", "attest", "record", "place", "place-read", "path", "known", "changed", "hello"};
+constexpr std::string_view kAsks[] = {"node", "card", "node-meet", "say", "matters", "matter-keep", "matter-part", "tasks", "did", "attest", "record", "place", "place-read", "path", "pair", "known", "changed", "hello"};
 // What the one beside it answers where it has to do with others (luban.service.nodes.visits).
 constexpr std::string_view kReach = "node-reach";
 
@@ -157,6 +159,8 @@ private:
     Answer                   read_place(const Json& with, const Handles& brought);
     Json                     drawn(std::span<const Statement> said) const;
     Answer                   meet(const std::string& cards);
+    Answer                   pair(const Json& with);
+    void                     pairs_no_more();
     Answer                   keep(const Handles& brought);
     Answer                   part(const Json& with, Handles& out);
     std::expected<std::string, std::string> write_down(const char* where, const std::function<std::expected<void, std::string>(const std::function<bool(std::string_view)>&)>& from);
@@ -201,6 +205,7 @@ private:
     std::unique_ptr<oferry::Door>      door_;
     std::string                        no_door_;      // why there is none that was asked for
     std::shared_ptr<oferry::Link>      link_;         // under the lock: the ferry's threads ask for it as well
+    std::shared_ptr<oferry::Pairing>   pairing_;      // under the lock
     oanet::Keeper                      keeper_;
     std::jthread                       worker_;
 };
@@ -228,7 +233,7 @@ Nodes::Nodes(const Home& home, std::shared_ptr<xbus::Node> node, Node_settings s
     auto link = std::make_shared<oferry::Link>(door_ ? door_->port() : std::uint16_t{0}, [this] {
         const auto is = who();
         return oferry::Link::Finds{.secret = is.secret, .joins = joins(is), .lacks = is.secret && ferry_->lacks()};
-    }, [this](std::string at) { ferry_->heard(std::move(at)); });
+    }, [this](std::string at, bool pairs) { pairs ? ferry_->meets(std::move(at)) : ferry_->heard(std::move(at)); });
     const std::scoped_lock one{lock_};
     link_ = std::move(link);
 }
@@ -358,6 +363,74 @@ void Nodes::found(std::string_view) {
         ferry_->changed();
         send_out();
     });
+}
+
+// ── two nodes become one owner's (openferry 10.5) ────────────────────
+
+// What is here finds the other and carries what the two persons say. Whom it takes in, and whose this node is, the command of the person
+// has done by the manager of runs, once both agreed.
+Answer Nodes::pair(const Json& with) {
+    using openferry::Stays;
+    const auto op = word(with, "op");
+    if (!ferry_) return no("this node", "has to do with no others", "luban node set");
+    auto pairing = [&] { const std::scoped_lock held{lock_}; return pairing_; }();
+    if (op == "end") return pairs_no_more(), nothing();
+    if (op == "begin") {
+        forget_who();
+        const auto is = who();
+        if (is.node.empty()) return no("this node", "cannot be told: the manager of runs does not say it");
+        std::vector<std::string>    at;
+        std::optional<oferry::Line> made, read;
+        if (const auto text = word(with, "with"); text.starts_with(openferry::line_word)) {
+            auto line = oferry::read_line(text, now());
+            if (!line) return no("the line", line.error() == openferry::Fault::ended ? "is over: it is good for five minutes" : "does not read", "a new one: luban node pair, at the other computer");
+            at = line->at, read = std::move(*line);
+        } else if (!text.empty()) {
+            if (!oferry::place_in(text)) return no(std::format("`{}`", text), "is no address and port, and no line that `luban node pair` gave", "192.168.1.10:7411");
+            at.push_back(text);
+        } else if (door_ && !settings_.at.empty()) made = oferry::new_line(is.node, settings_.at, now());
+        const bool owns = is.subjects.contains(is.owner);
+        pairing = std::make_shared<oferry::Pairing>(oferry::Pairing::Is{.node = is.node, .called = settings_.called, .adds = owns, .joins = is.nodes.size() <= 1}, made, read);
+        const auto link = [&] {
+            const std::scoped_lock held{lock_};
+            pairing_ = pairing;
+            return link_;
+        }();
+        ferry_->pairs(pairing);
+        if (link && !read) link->pairs(true);
+        for (auto& one : at) ferry_->meets(std::move(one), true);
+        return Json{{"line", made ? oferry::text_of(*made) : std::string{}}, {"comes_in", door_ != nullptr}};
+    }
+    if (!pairing) return no("this node", "does not pair now", "luban node pair");
+    const auto node = word(with, "node");
+    if (op == "refuse") return pairing->refuses(node), nothing();
+    if (op == "added") return pairing->added(node), nothing();
+    if (op == "agree") {
+        // To what the person was shown, and to nothing that was said since.
+        const auto stays = word(with, "stays") == "here" ? Stays::one : Stays::other;
+        const auto is    = who();
+        const auto cards = (stays == Stays::one ? card(is.owner) : std::string{}) + card(is.node);
+        if (!pairing->agrees(node, stays, cards)) return no("that node", "is not there any more, or its time was over", "luban node pair, at both");
+        return nothing();
+    }
+    if (op != "state") return refused("pair", "has no such part");
+    Json out {{"over", pairing->over()}, {"others", Json::array()}};
+    for (const auto& one : pairing->others())
+        out["others"].push_back({{"node", one.node}, {"called", one.called}, {"digits", one.digits}, {"lined", one.lined}, {"stays", one.stays == Stays::one ? "here" : one.stays == Stays::other ? "there" : "neither"},
+                                 {"here", one.here}, {"there", one.there}, {"cards", one.cards}, {"told", one.told}});
+    // Whoever goes away in the middle ends nothing by that: nobody asks any more, and its time ends it.
+    if (pairing->over()) pairs_no_more();
+    return out;
+}
+
+void Nodes::pairs_no_more() {
+    const auto link = [&] {
+        const std::scoped_lock held{lock_};
+        pairing_ = nullptr;
+        return link_;
+    }();
+    ferry_->pairs(nullptr);
+    if (link) link->pairs(false);
 }
 
 // The addresses of a name of the DNS, as the system says it to the program outside: this one finds nothing of the system's.
@@ -985,6 +1058,7 @@ Answer Nodes::answer(std::string_view asked, const Json& with, const Handles& br
     if (const auto subject = word(with, "subject"); !subject.empty() && !who().subjects.contains(subject)) forget_who();
     if (asked == "node") return shown();
     if (asked == "node-meet") return meet(word(with, "cards"));
+    if (asked == "pair") return pair(with);
     if (asked == "card") {
         const auto is   = who();
         const auto name = with.value("owner", false) ? is.owner : word(with, "subject").empty() ? is.node : word(with, "subject");
@@ -1085,12 +1159,14 @@ void Nodes::run(Over& over) {
         offered.push_back(std::format("nodes/{}", asked));
         static_cast<void>(node_->offer(offered.back(), {}, [this, asked](xbus::Call call) { attend(std::move(call), asked); }));
     }
+    static_cast<void>(node_->offer(kIsOver, {}, [&over](xbus::Call call) { answer_call(call, nothing()), over.say(); }));
     std::optional<Clock::time_point> looked;    // no time is before all: a computer that was just switched on has none
     do {
         if (looked && Clock::now() - *looked < kSees) continue;
         looked = Clock::now();
         look();
     } while (!over.within(kTick) && (settings_.on || attending_ > 0 || Clock::now().time_since_epoch() - Clock::duration{asked_.load()} < kIdle));
+    node_->withdraw(kIsOver);
     for (const auto& name : offered | std::views::reverse) node_->withdraw(name);
     std::this_thread::sleep_for(50ms);
     for (const auto until = Clock::now() + kGoing; attending_ > 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);

@@ -48,6 +48,8 @@ std::string who_of(std::string_view actor);
 std::string who_for_whom(std::string_view actor);    // `program make, for agent dev, for person me`
 // What would run, as it was told (luban.provision.explained), and by what each part was decided; the status says whether it can.
 int show_explained(const Record& record, const Json& told);
+// Whether somebody is at the terminal who can be asked.
+bool can_be_asked();
 // One answer from whoever is at the terminal; nothing where nobody is.
 std::optional<std::string> asked_here(std::string_view question);
 // Whether they agree to it.
@@ -209,9 +211,13 @@ int show_explained(const Record& record, const Json& told) {
 
 std::string count(std::size_t n, std::string_view one) { return std::format("{} {}{}", n, one, n == 1 ? "" : "s"); }
 
-std::optional<std::string> asked_here(std::string_view question) {
+bool can_be_asked() {
     using namespace mcpplibs::os;
-    if (!terminal::interactive(terminal::stream::in) || !terminal::interactive(terminal::stream::err)) return std::nullopt;
+    return terminal::interactive(terminal::stream::in) && terminal::interactive(terminal::stream::err);
+}
+
+std::optional<std::string> asked_here(std::string_view question) {
+    if (!can_be_asked()) return std::nullopt;
     std::print(std::cerr, "{} ", question);
     std::cerr.flush();
     std::string word;

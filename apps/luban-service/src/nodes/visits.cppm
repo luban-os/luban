@@ -37,11 +37,13 @@ import luban.home.programs;
 import luban.ipc.client;
 import luban.ipc.signing;
 import luban.ipc.terminal;
+import luban.ipc.wire;
 import luban.journal;
 import luban.oferry;
 import luban.xbus.router;
 import mcpplibs.os.env;
 import mcpplibs.os.ipc;
+import mcpplibs.os.net;
 import mcpplibs.os.process;
 import mcpplibs.tinyhttps;
 
@@ -58,6 +60,7 @@ using Process = std::shared_ptr<os::process::process>;
 constexpr auto kLooks = 200ms;
 constexpr auto kSoon  = 10s;                // for a handshake, and for somebody to come to what was made for them
 constexpr auto kEnds  = 3s;                 // between asking a program to end and ending it
+constexpr auto kStays = 1s;                 // between looks whether one that is here is the owner's still
 constexpr std::size_t kAtOnce = 16;         // visits
 constexpr std::string_view kThem[] = {"TERM", "COLORTERM", "LANG", "LC_ALL"};    // of the variables there, those that say what the terminal is
 
@@ -134,6 +137,11 @@ public:
     Answer start(const Json& with) {
         const auto words = with.value("words", std::vector<std::string>{});
         if (words.empty()) return refused("a visit", "says nothing that is to be done");
+        // Where it is done: beneath the home of whoever's this is, or where a whole path leads.
+        const auto      said = with.value("directory", std::string{});
+        const auto      work = said.empty() ? home_.person_home : (fs::path{home_.person_home} / said).string();
+        std::error_code none;
+        if (!fs::is_directory(work, none)) return refused(std::format("the directory {}", said), "is not there");
         std::vector<std::pair<std::string, std::optional<std::string>>> variables {{std::string{kHome}, home_.root.string()}};
         for (const auto& [name, value] : with.value("variables", std::map<std::string, std::string>{}))
             if (std::ranges::contains(kThem, name)) variables.emplace_back(name, value);
@@ -144,11 +152,11 @@ public:
         std::expected<os::process::process, std::string> started = std::unexpected(std::string{});
         const bool terminal = size != with.end() && no_terminals().empty();
         if (terminal) {
-            started = start_on_a_terminal({.bus = bus_, .work = home_.person_home, .variables = variables}, "at/terminal",
+            started = start_on_a_terminal({.bus = bus_, .work = work, .variables = variables}, "at/terminal",
                                           {.columns = size->value("columns", std::uint16_t{120}), .rows = size->value("rows", std::uint16_t{40})}, command);
         } else {
             os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-            how.cwd = home_.person_home;
+            how.cwd = work;
             how.in  = os::process::stdio::pipe;
             how.env = std::move(variables);
             how.own_unit = true;
@@ -299,7 +307,13 @@ struct Visits::Impl {
         const auto peer = (*path)->name();
         if (!lets || !std::ranges::contains(is.nodes, peer)) return note("a node that is not the owner's came", peer);
         Bus bus {home, "host/visit"};
-        if (const auto begun = bus.begin(); !begun) return note("a visit had no bus", peer, begun.error());
+        // One that is taken out of the owner's while it is here goes: what it began and the ports it has end with the way.
+        const auto begun = bus.begin([this, peer, way = path->get(), next = Clock::now() + kStays]() mutable {
+            if (Clock::now() < next) return;
+            next = Clock::now() + kStays;
+            if (const auto now = who(); !now.node.empty() && !std::ranges::contains(now.nodes, peer)) way->end();
+        });
+        if (!begun) return note("a visit had no bus", peer, begun.error());
         auto here = xbus::Node::connect({.name = "luban-visit", .router = name_in(bus.at), .telemetry = false});
         if (!here) return note("a visit had no bus", peer, here.error());
         const auto one   = std::make_shared<Program>(home, bus.stream.string());
@@ -309,6 +323,23 @@ struct Visits::Impl {
             }));
         };
         static_cast<void>((*here)->offer_stream("at/stream", {}, [one](xbus::Stream s) { std::thread([one, s = std::move(s)]() mutable { one->stream(std::move(s)); }).detach(); }));
+        // A port of this computer, as programs here reach it.
+        const auto reached = [](std::uint16_t port) { return os::net::connect({os::net::address::loopback_v4(), port}); };
+        offer("listens", [reached, this, peer](const Json& with) -> Answer {
+            const auto port = with.value("port", 0);
+            note("another node of the owner's asks for a port", peer, std::to_string(port));
+            if (port <= 0 || port > 65535 || !reached(static_cast<std::uint16_t>(port))) return refused(std::format("port {}", port), "nobody listens there");
+            return nothing();
+        });
+        static_cast<void>((*here)->offer_stream("at/port", {}, [reached](xbus::Stream s) {
+            std::thread([reached, s = std::move(s)]() mutable {
+                std::uint16_t port = 0;
+                std::from_chars(s.body().data(), s.body().data() + s.body().size(), port);
+                auto to = reached(port);
+                if (!to) return s.close();
+                relay(side_of(std::make_shared<os::ipc::connection>(std::move(*to))), side_of(s));
+            }).detach();
+        }));
         offer("wait", [one](const Json&) { return one->wait(); });
         offer("stop", [one](const Json&) { return one->ask_to_end(), nothing(); });
         offer("start", [one, this, peer](const Json& with) {

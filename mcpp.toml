@@ -57,7 +57,7 @@ luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "c6b43d
 openlifa.openas   = "0.4.0"
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "5210b758f93b922f36e24dc32a492954ce617bd4" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "9bce8da35e1e87485810ba9b5b2bb79af7fc66af" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.2"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "7d4a98335c52a450a63b76b21708d582b5ee02f6" }

@@ -24,6 +24,7 @@ import luban.environment.catalog;
 import luban.provision.places;
 import luban.home.services;
 import luban.cli.asking;
+import luban.cli.at;
 import luban.cli.standby;
 import luban.authority.verbs;
 import luban.xbus.node;
@@ -69,7 +70,45 @@ std::string line_of_question(const Json& q) {
     return line;
 }
 
+// A question at another node of the owner's, `study:12`, is that node's to show and to answer.
+std::optional<int> at_its_node(const Typed& t) {
+    const auto colon = t.words.empty() ? std::string::npos : t.words.front().find(':');
+    if (colon == std::string::npos) return std::nullopt;
+    Typed there = t;
+    there.words = {t.words.front().substr(0, colon), t.command, t.words.front().substr(colon + 1)};
+    there.words.insert(there.words.end(), t.words.begin() + 1, t.words.end());
+    for (const auto& [option, value] : t.options) {
+        there.words.push_back(option);
+        if (!value.empty()) there.words.push_back(value);
+    }
+    there.command = "at";
+    return at(there);
+}
+
+// What waits at the owner's other nodes: each is asked at once, and one that is away keeps nobody waiting for long.
+constexpr auto kSoon = std::chrono::seconds{4};
+struct Elsewhere {
+    std::string node, called;
+    Answer      said;
+};
+std::vector<Elsewhere> elsewhere(Outside& outside) {
+    const auto self = outside.ask("node");
+    std::vector<Elsewhere> all;
+    if (!self || !self->value("on", false)) return all;
+    for (const auto& one : self->value("nodes", std::vector<std::string>{}))
+        if (one != self->value("node", std::string{})) all.push_back({one, word(self->value("names", Json::object()), one.c_str()), Json::object()});
+    std::vector<std::jthread> asks;
+    for (auto& one : all)
+        asks.emplace_back([&one] {
+            auto own = Outside::here();    // each has a way of its own
+            one.said = own ? told_there(*own, one.node, {"may", "--here"}, kSoon) : Answer{std::unexpected(own.error())};
+        });
+    asks.clear();
+    return all;
+}
+
 int may(const Typed& t) {
+    if (const auto there = at_its_node(t)) return *there;
     if (!t.words.empty()) {
         const auto id = number<std::uint32_t>(t.words.front());
         if (!id) return misunderstood(std::format("`{}` is no question's number", t.words.front()), t.command);
@@ -85,8 +124,19 @@ int may(const Typed& t) {
             return state == "let" || state == "used" ? 0 : state == "waits" ? kAsked : kNo;
         });
     }
-    return asks(t, "may", Json::object(), "what may be done is not known", [&](Outside& outside, const Json& said) {
-        if (t.json()) return give(said);
+    return asks(t, "may", Json::object(), "what may be done is not known", [&](Outside& outside, Json said) {
+        const bool others = !t.has("--here") && !outside.in_a_run();
+        if (t.json()) {
+            if (others)
+                for (const auto& one : elsewhere(outside)) {
+                    Json waits = Json::array();
+                    if (one.said)
+                        for (const auto& q : one.said->value("questions", Json::array()))
+                            if (word(q, "state") == "waits") waits.push_back(q);
+                    said["elsewhere"].push_back({{"node", one.node}, {"called", one.called}, {"reached", one.said.has_value()}, {"questions", waits}});
+                }
+            return give(said);
+        }
         const auto questions = said.value("questions", Json::array());
         std::size_t shown = 0;
         for (const bool waits : {true, false})
@@ -97,6 +147,17 @@ int may(const Typed& t) {
                     ++shown;
                 }
         if (shown == 0) std::println("nothing waits for a word");
+        std::cout.flush();
+        for (const auto& one : others ? elsewhere(outside) : std::vector<Elsewhere>{}) {
+            const auto name = one.called.empty() ? one.node.substr(0, 12) : one.called;
+            if (!one.said) std::println("{} is not reached now: what waits there is not known", name);
+            else
+                for (const auto& q : one.said->value("questions", Json::array())) {
+                    if (word(q, "state") != "waits") continue;
+                    std::println("{}: {}", name, line_of_question(q));
+                    std::println("  let it be done: luban allow {}:{}", name_to_type(one.called, one.node), q.value("question", 0u));
+                }
+        }
         for (const auto& g : said.value("given", Json::array())) std::println("{} (by {})", word(g, "grant"), word(g, "by"));
         std::println("the owner is {}{}", word(said, "owner"), said.contains("cap") ? std::format("; nothing above {} is done for anybody else", word(said, "cap")) : "");
         return 0;
@@ -104,6 +165,7 @@ int may(const Typed& t) {
 }
 
 int answer(const Typed& t) {
+    if (const auto there = at_its_node(t)) return *there;
     const bool let = t.command == "allow";
     const auto id  = number<std::uint32_t>(t.words.front());
     if (!id) return misunderstood(std::format("`{}` is no question's number: `luban may` lists them", t.words.front()), t.command);

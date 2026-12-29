@@ -2,6 +2,20 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **Two computers become yours with one command.** `luban node pair` at both: they find each other, show the same six digits, and once you
+  said yes at both, each is used from the other. It took four commands and two files before, which still do.
+- **`luban at study:work/app run -- make`** runs in a directory of the other computer.
+- **`luban port study:3000`** has a port of the other computer here, for as long as the command goes on.
+- **Questions of your other computers are answered here.** `luban may` shows what waits there as well, and `luban allow study:4` answers it.
+- **Where another computer was found is kept.** One that was reached by an address you gave, and does not say it by itself, is found
+  there again after a start, and gone to where nobody can come here.
+- **An answer that is not as it should be ends the connection and nothing else.** Another node, also one that is not yours, could end
+  this computer's service of the network by it. Known of 2026.12.28.1 and 2026.12.29.1.
+- **Other settings of the node hold at once**: `luban node set` took between five and six seconds, and takes less than one.
+- **`luban node rm` ends what is open to that computer**: a command that runs there, or a port. It went on until it ended by itself.
+
 ## 2026.12.29.1
 
 - **On Windows luban starts from every shell.** Installed with xlings, 2026.12.28.1 answered `okrun: run cannot be opened` in PowerShell
