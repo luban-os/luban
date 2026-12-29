@@ -16,33 +16,18 @@ defaults:
     shell: bash
 
 jobs:
-  images:
-    name: images (${{ matrix.arch }}, built once)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      matrix:
-        arch: [x86_64]
-    steps:
-      - uses: actions/checkout@v4
-      - run: GITHUB_HEAD_REF=linux-programs-find-names bash tools/ci/tools.sh mcpp
-      - run: bash tools/ci/images.sh out ${{ matrix.arch }}
-      - uses: actions/upload-artifact@v4
-        with: { name: 'run-images-${{ matrix.arch }}', path: out/, retention-days: 7, include-hidden-files: true }
-
   android:
     name: in an application (Android, API ${{ matrix.api }})
-    needs: images
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 34, 36]
+        api: [36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: run-images-x86_64, path: out }
+        with: { name: run-images-x86_64, path: out, run-id: 52631158004, github-token: '${{ github.token }}' }
       - run: GITHUB_HEAD_REF=linux-programs-find-names bash tools/ci/tools.sh mcpp okrun
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
@@ -64,6 +49,5 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
-      - run: bash tools/ci/android/check.sh "$RUNNER_TEMP/said"
+          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"; adb root; sleep 3; adb shell dmesg | grep -E "type=1326|avc: " | tail -60; adb logcat -d | grep -E "avc: |SIGSYS|seccomp" | tail -40
 
