@@ -1,6 +1,6 @@
 // luban.home.finding: the programs luban does not consist of and uses: a loader, a kernel, the providers of processors, terminals
 // and graphics cards. One is where a variable says, beside the loader of images as a package of luban has it, in a
-// package xlings installed, or on PATH.
+// package xlings installed, or on PATH. An application of Android holds its programs as `lib<name>.so`, the loader among them.
 export module luban.home.finding;
 
 import std;
@@ -86,7 +86,12 @@ std::vector<fs::path> Finding::installed(std::string_view package) const {
 
 std::string Finding::program(std::string_view package, std::initializer_list<std::string_view> names) const {
     std::vector<fs::path> in;
-    if (const auto loader = os::env::loader()) in = {loader->parent_path(), loader->parent_path().parent_path() / "programs"};
+    if (const auto loader = os::env::loader()) {
+        in = {loader->parent_path(), loader->parent_path().parent_path() / "programs"};
+        if (const auto itself = loader->filename().string(); itself.starts_with("lib") && itself.ends_with(".so"))
+            for (const auto name : names)
+                if (const auto file = in.front() / std::format("lib{}.so", name); there(file)) return plain(file.string());
+    }
     for (const auto& version : installed(package)) in.push_back(version / "bin"), in.push_back(version);
     for (const auto name : names)
         for (const auto& directory : in)
