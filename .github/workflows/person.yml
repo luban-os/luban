@@ -42,10 +42,10 @@ jobs:
           at=$(echo "$HOME"/there/luban-*/bin); [ "$RUNNER_OS" != Windows ] || at=$(cygpath -w "$at"); echo "$at" >> "$GITHUB_PATH"
       - name: The one from before
         if: matrix.before && !env.RUN
-        run: xlings --version; xlings install -y luban@${{ matrix.before }}; luban --version; xlings update -y luban
+        run: cd ~; xlings --version; xlings install -y luban@${{ matrix.before }}; luban --version; xlings update -y luban
       - name: luban, from the index
         if: '!env.RUN'
-        run: xlings --version; xlings install -y luban; type -a luban; luban --version
+        run: cd ~; xlings --version; xlings install -y luban; type -a luban; luban --version
       - name: What a person does with it
         run: bash trial/person.sh
       - name: The same in PowerShell
