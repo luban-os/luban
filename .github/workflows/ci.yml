@@ -155,6 +155,45 @@ jobs:
         if: always()
         with: { name: 'cases-${{ matrix.host }}', path: cases/, retention-days: 7, include-hidden-files: true, if-no-files-found: ignore }
 
+  # On Android, in an application, which alone is held to the system's list of calls and may execute nothing it did not come with
+  # (docs/07-host-support.md): openkal-linux's, of the branch of this name before the family is released.
+  android:
+    name: in an application (Android, API ${{ matrix.api }})
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: run-images-x86_64, path: out }
+      - run: bash tools/ci/tools.sh mcpp okrun
+      - name: The maker of terminals
+        run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
+      - name: The emulator has the processors
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: The application
+        run: |
+          url=https://github.com/openkal-org/openkal-linux.git; branch="${GITHUB_HEAD_REF:-main}"
+          git ls-remote --exit-code --heads "$url" "$branch" > /dev/null || branch=main
+          git clone --quiet --depth 1 --branch "$branch" "$url" "$RUNNER_TEMP/okl"
+          bash "$RUNNER_TEMP/okl/tests/android/apk.sh" "$RUNNER_TEMP/probe.apk" "okrun=$(command -v okrun)" "openhal-terminal=$(command -v openhal-terminal)"
+          bash tools/ci/android/steps.sh out/x86_64 "$RUNNER_TEMP/day"
+      - name: The day
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
+      - run: bash tools/ci/android/check.sh "$RUNNER_TEMP/said"
+
   # A case that is skipped where it cannot be is run somewhere else, or nothing is tested by it (tools/ci/waits.txt: those that wait).
   cases:
     needs: [run, machine, requirements]
