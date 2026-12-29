@@ -149,7 +149,7 @@ bool say_abilities() {
     return a.names;
 }
 
-int say_them_anew() { return at_this_terminal(command_of(Part::luban, a_program_reads() ? std::vector<std::string>{"setup", "--check", "--json"} : std::vector<std::string>{"setup", "--check"})); }
+int say_them_anew() { return at_this_terminal(command_of(Part::luban, !a_program_reads() ? std::vector<std::string>{"setup", "--check"} : std::vector<std::string>{"setup", "--check", each_step_is_read() ? "--steps" : "--json"})); }
 
 int prepare_for_runs() {
     if (subos::abilities().names) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);

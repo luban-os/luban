@@ -144,7 +144,8 @@ the English it stands for); a case asks for every text in both, and has luban re
 
 What is said is content, and [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui) draws it (`luban.cli.output`): at a person's terminal
 with signs, colour and rows broken to the window; in a pipe, in a file and for a coding agent as plain lines of the same words. A number, a
-key or a file's text is given as it is. With `--json` standard output has one answer and nothing else ([94](94-for-programs.md)).
+key or a file's text is given as it is. With `--json` standard output has one answer and nothing else, and with
+`--steps` each step before it, from the same calls that tell a person ([94](94-for-programs.md)).
 
 ### What carries a run
 

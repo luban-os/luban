@@ -17,7 +17,8 @@ Standard output has one JSON value: the answer, or why there is none. What a per
 to be parsed, and is left out by whoever does not show it. The words are English, whatever language the person's help is in.
 
 `run`, `enter`, `attach` and `at` give their output to the program or the terminal they start. Of these only the refusal is luban's, and
-`run --detach`, which answers with the run. `port` answers once it is there and goes on until it is ended.
+`run --detach`, which answers with the run. What luban is to do at another node has its own word: `luban at study --json ps`. `port` answers
+once it is there and goes on until it is ended.
 
 A refusal is an object with `code`:
 
@@ -39,11 +40,35 @@ A refusal is an object with `code`:
 read; what is done next by a program is decided by `code`, and by `next`, whose `request` can be given as it stands. The codes are those of
 [openas](https://github.com/openlifa/openas), 6.3.
 
+## Each step
+
+`--steps` in the place of `--json` is for what takes its time: standard output has a line for each step as it begins and ends, and the answer
+in the last.
+
+```json
+{"kind":"phase","phase":"1","state":"begin","text":"fetching xim:glibc@2.44"}
+{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44"}
+{"kind":"phase","phase":"1","state":"done"}
+{"kind":"notice","text":"the index answered late, and was asked again"}
+{"kind":"result","exitCode":0,"answer":{"name":"box","generation":1}}
+```
+
+| `kind` | Is |
+|---|---|
+| `phase` | a step, by a number: `state` is `begin`, `done` or `failed`. One ends before the next begins |
+| `progress` | what is waited for within it; `percent`, 0 to 1, where that is known |
+| `notice` | something the person should know |
+| `data` | an answer that is there before the command ends: that of `port` |
+| `result` | the last line: the status, and in `answer` what `--json` would have answered, a refusal as well |
+
+The form is openas's, 6.1. A command that has no steps gives the last line alone. A stream without a `result` was cut off, or belongs to a
+program that was started.
+
 ## What may be counted on
 
 `interface` is a number. It rises only when something a program reads goes away or changes its meaning. A field, a kind of event or a code
 that is added does not raise it, so a program passes over what it does not know. An app that needs what a later luban added looks for the
-command or the option in `luban help --json`.
+command or the option in `luban help --json`, where `options` are those of every command.
 
 ## What can be done here
 

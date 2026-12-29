@@ -1000,7 +1000,7 @@ Answer Manager::bring(RunId id, const Json& with, From from, Handles streams) {
     std::vector<std::string> words {"take", "--yes"};
     for (const auto word : kHow)
         if (with.value(word, false)) words.push_back(std::format("--{}", word));
-    if (with.value("json", false)) words.push_back("--json");
+    if (with.value("json", false)) words.push_back(with.value("steps", false) ? "--steps" : "--json");
     words.push_back(std::to_string(id));
     return for_whoever_asked(std::move(words), streams);
 }

@@ -115,4 +115,14 @@ UTest Programs__ARunIsOneAnswer{"Programs.ARunIsOneAnswer", tag{"programs"}, cla
     const auto not_begun = luban({"run", "--json", "--detach", "--", "no-such-program-anywhere"});
     const auto why       = Json::parse(not_begun.out, nullptr, false);
     expect(eq(not_begun.status, 127) && why.is_object() && !why["why"].empty()) << not_begun.out << not_begun.err;
+    // One that waits for it has the program's output, and an answer only where there was no program.
+    write(luban.here / "no-program", "neither\n");
+    for (const auto& name : {luban.here / "not-there", luban.here / "no-program"}) {
+        const auto none = luban({"run", "--json", "--", plain(name)});
+        const auto said = Json::parse(none.out, nullptr, false);
+        expect(ne(none.status, 0) && said.is_object() && eq(said.value("code", std::string{}), "failed")) << none.status << none.out << none.err;
+    }
+    Words says {"--json", "run", "--"};
+    says.append_range(agent("does", {"write", "file", "text"}));
+    expect(eq(luban(says).status, 0) && luban(says).out.empty()) << luban(says).out;
 }};

@@ -366,6 +366,49 @@ UTest SystemCommands__WhatBecameOfOneIsAnEvent{"SystemCommands.WhatBecameOfOneIs
     expect(eq(me.does({"--branch"}, {"luban", "rm", "--yes", "box"}).status, 0) && eq(news(), Is{"system removed systems/box"})) << me({"events"}).out;
 }};
 
+// A program that shows how far something is has each step as it begins and ends, and the answer in the last line.
+UTest SystemCommands__EachStepIsALineForAProgram{"SystemCommands.EachStepIsALineForAProgram", tag{"system"}, clause{"RUN-PROGRAMS"}, [] {
+    const Owner me;
+    // Each line by itself, the last apart from the others: what `--json` would have answered is in it.
+    const auto lines_of = [&](Words words) {
+        words.insert(words.begin(), "--steps");
+        const auto        said = me(words);
+        std::vector<Json> out;
+        for (const auto& line : lines(said.out)) out.push_back(Json::parse(line, nullptr, false));
+        expect(fatal(!out.empty() && std::ranges::all_of(out, [](const Json& l) { return l.is_object() && l.contains("kind"); }))) << said.out << said.err;
+        const auto last = out.back();
+        out.pop_back();
+        expect(eq(last["kind"], "result") && eq(last["exitCode"], said.status) && last["answer"].is_object()) << said.out;
+        // A step ends before the next begins, and none is left at work.
+        std::string open;
+        for (const auto& l : out) {
+            if (l["kind"] == "progress") expect(eq(l["phase"], open)) << said.out;
+            if (l["kind"] != "phase") continue;
+            if (l["state"] == "begin") expect(open.empty() && !l["text"].get<std::string>().empty()) << said.out, open = l["phase"];
+            else expect(eq(l["phase"], open)) << said.out, open.clear();
+        }
+        expect(open.empty()) << said.out;
+        return std::pair{out, last["answer"]};
+    };
+    const auto [made, box] = lines_of({"new", "box", "--edition", "tiny"});
+    expect(eq(box["name"], "box") && eq(box["next"][0]["request"][1], "enter")) << box.dump();
+    expect(made.size() > 3 && std::ranges::any_of(made, [](const Json& l) { return l["kind"] == "progress" && l["percent"] == 1.0 && l["text"].get<std::string>().contains("xim:shell"); })) << Json(made).dump();
+    expect(std::ranges::any_of(made, [](const Json& l) { return l["kind"] == "phase" && l["state"] == "begin" && l["text"].get<std::string>().contains("trying box"); })) << Json(made).dump();
+    // The step it failed in is the last of them.
+    write(me.xlings / "newest", "3");
+    write(me.xlings / "breaks", "");
+    const auto [moved, why] = lines_of({"upgrade", "box"});
+    expect(eq(why["code"], "failed") && !why["why"].empty() && eq(moved.back()["state"], "failed")) << Json(moved).dump() << why.dump();
+    // Where there is nothing to wait for the answer is all there is, and what does not read is one.
+    expect(lines_of({"status", "box"}).first.empty() && eq(lines_of({"ls", "--no-such-option"}).second["code"], "invalid-argument"));
+    // As one answer it is as it was, with none of this beside it.
+    const auto quiet = me({"--json", "new", "other", "--edition", "tiny"});
+    expect(eq(Json::parse(quiet.out, nullptr, false).value("name", std::string{}), "other") && quiet.err.empty()) << quiet.out << quiet.err;
+    // In a run it is asked for outside, and its lines come from there.
+    const auto inside = me.does({"--branch"}, {"luban", "--steps", "rm", "--yes", "other"});
+    expect(inside.out.contains("{\"answer\":{\"removed\":\"other\"},\"exitCode\":0,\"kind\":\"result\"}")) << inside.out << inside.err;
+}};
+
 UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWhenThatIsMeant", tag{"system"}, clause{"SYSTEM-REMOVE"}, [] {
     const Owner me;
     me.makes("box");

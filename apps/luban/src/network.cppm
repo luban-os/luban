@@ -468,7 +468,7 @@ int show_node(const Typed& t, const Json& n) {
 int set_node(const Typed& t) {
     std::map<std::string, std::vector<std::string>> words;
     for (const auto& [option, value] : t.options) {
-        if (option == "--off" || option == "--json") continue;
+        if (option == "--off" || is_for_a_program(option)) continue;
         if (option == "--unset") words[value].clear();
         else if ((option == "--link" || option == "--introduce") && value != "yes" && value != "no") return misunderstood(std::format("{} is yes or no", option), t.command);
         else words[option.substr(2)].push_back(value);

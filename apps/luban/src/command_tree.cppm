@@ -22,7 +22,7 @@ struct Typed {
     bool                       has(std::string_view name) const;
     std::optional<std::string> value(std::string_view name) const;
     std::vector<std::string>   values(std::string_view name) const;    // of one that may be said more than once
-    bool                       json() const { return has("--json"); }
+    bool                       json() const { return has("--json") || has("--steps"); }
     std::string_view           verb() const;    // which verb it is, `system.new`
     std::vector<std::string>   again() const;   // the words again, options before the rest
 };
@@ -33,6 +33,8 @@ struct Misread {
     std::vector<std::string> near {};    // commands that were meant, perhaps: `enter`, `take --undo`
 };
 std::expected<Typed, Misread> read_line(std::span<const std::string> words);
+// An option of every command that says a program reads: `--json`, and `--steps`.
+bool is_for_a_program(std::string_view option);
 
 // The tree itself, for the pages of help (luban.cli.help); a command of it by its words (`agent new`), or null.
 const luban::climodel::spec::CommandSpec& tree();
@@ -278,7 +280,7 @@ All made() {
                                  {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}}},
     };
     All all {.tree = {.name = "luban", .description = "Starts programs and agents, and keeps track of what runs, for whom, and what it may do",
-                      .options = {{"--json", "The answer as JSON, for a program", true}, {"-h, --help", "This help"}, {"--version", "Which luban this is"}}, .synonyms = kSynonyms},
+                      .options = {{"--json", "The answer as JSON, for a program", true}, {"--steps", "The same, with each step before it as a line of its own", true}, {"-h, --help", "This help"}, {"--version", "Which luban this is"}}, .synonyms = kSynonyms},
              .verbs = {}};
     for (const auto& c : categories()) {
         all.tree.groups.push_back(c.is);
@@ -323,6 +325,8 @@ const spec::CommandSpec* found(std::string_view words) {
     const auto parts = words | std::views::split(' ') | std::views::transform([](auto part) { return std::string_view{part}; }) | std::ranges::to<std::vector<std::string_view>>();
     return spec::find_in(tree(), parts);
 }
+
+bool is_for_a_program(std::string_view option) { return option == "--json" || option == "--steps"; }
 
 bool is_command(std::string_view word) { return !word.contains(' ') && found(word) != nullptr; }
 
@@ -472,7 +476,9 @@ Json description() {
     }
     Json groups = Json::array();
     for (const auto& g : tree().groups) groups.push_back({{"name", g.name}, {"heading", g.heading}, {"description", g.description}});
-    return Json{{"openas", openas::version}, {"client", "luban"}, {"categories", std::move(groups)}, {"verbs", std::move(verbs)}};
+    Json options = Json::array();    // of luban itself: before any command, or behind it
+    for (const auto& o : tree().options) options.push_back({{"name", std::string{spec::option_aliases(o).back()}}, {"description", o.description}, {"flag", true}});
+    return Json{{"openas", openas::version}, {"client", "luban"}, {"options", std::move(options)}, {"categories", std::move(groups)}, {"verbs", std::move(verbs)}};
 }
 
 }  // namespace luban

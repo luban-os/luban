@@ -6,17 +6,18 @@ export import luban.systems;
 
 export namespace luban {
 
-// What is told while something is done: a line for each step, and in one line beneath it how far that is, for whoever looks on.
+// What is told while something is done: a line for each step, and in one line beneath it how far that is, for whoever looks on; or all
+// of it for a program that reads each step.
 class Telling {
 public:
-    explicit Telling(bool json);
+    Telling();
     ~Telling() { clear(); }
     Telling(const Telling&) = delete;
     void operator()(const Progress& p);
 
 private:
     void clear();
-    bool                                  json_, live_, begun_ { false };
+    bool                                  silent_, live_, begun_ { false };    // the first: a program wants nothing but the answer
     std::chrono::steady_clock::time_point last_ {};
 };
 
@@ -37,21 +38,20 @@ namespace luban {
 namespace os = mcpplibs::os;
 namespace fs = std::filesystem;
 
-Telling::Telling(bool json) : json_(json), live_(!json && a_person_looks_on()) {}
+Telling::Telling() : silent_(a_program_reads() && !each_step_is_read()), live_(each_step_is_read() || (!silent_ && a_person_looks_on())) {}
 
 void Telling::operator()(const Progress& p) {
-    if (json_) return;
+    if (silent_) return;
     if (p.kind == Progress::Kind::detail) {
         const auto now = std::chrono::steady_clock::now();
         if (!live_ || now - last_ < std::chrono::milliseconds{100}) return;
         last_ = now;
-        waits(std::format("{}{}", p.part >= 0 ? std::format("{:3.0f}%  ", p.part * 100) : std::string{}, legible(p.text)));
+        waits(p.text, p.part);
         begun_ = true;
         return;
     }
     clear();
-    if (p.kind == Progress::Kind::note) noted(legible(p.text));
-    else step(legible(p.text));
+    p.kind == Progress::Kind::note ? noted(p.text) : step(p.text);
 }
 
 void Telling::clear() {

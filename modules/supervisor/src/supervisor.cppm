@@ -34,8 +34,10 @@ private:
 };
 
 // Starts the program of `record` and waits for it to end; the status for whoever waits for this program.
-// `variables`: all the program has, but for the name of its run's directory, which is added.
-int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables);
+// `variables`: all the program has, but for the name of its run's directory, which is added. `says_why`: says that nothing was started,
+// where that is not said in words on standard error.
+using Says_why = std::function<void(std::string_view what, const Problems& why)>;
+int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Says_why& says_why = {});
 
 }  // namespace luban
 
@@ -396,7 +398,8 @@ Ending ending_of(const subos::Exit& exit) {
 
 }  // namespace
 
-int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables) {
+int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Says_why& says_why) {
+    const auto not_begun = [&](std::string_view what, const Problems& why) { says_why ? says_why(what, why) : say(std::string{what}, why); };
     auto& manager = post.manager();
     post.while_there(home.record(record.id));
     const Json which {{"run", record.id}, {"term", record.term}};
@@ -414,7 +417,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     const auto by_the_bus = std::make_shared<Asked>();
     static_cast<void>(manager.node()->offer(supervisor_of(record.id, record.term), {}, [by_the_bus](xbus::Call call) { by_the_bus->take(std::move(call)); }));
     const auto refuse = [&](int status, const Problems& why) {
-        say("nothing was started", why);
+        not_begun("nothing was started", why);
         by_the_bus->never();
         return over({{How::refused, status, why}, now(), false, record.term});
     };
@@ -611,12 +614,13 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     }
     post.on_another({});
     auto end = machine ? machine->ending(exit) : exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}};
-    if (machine && (end.how == How::refused || end.how == How::not_known)) say(end.how == How::refused ? "the program was not started" : "how the program ended is not known", end.why);
+    if (machine && end.how == How::refused) not_begun("the program was not started", end.why);
+    else if (machine && end.how == How::not_known) say("how the program ended is not known", end.why);
     // One the luban in the environment could not start was not started.
     if (!machine && only_named(record) && end.how == How::returned && (end.status == kNotStarted || end.status == kNotFound))
         if (const auto why = manager.ask("refused", which); why && !why->empty()) {
             end = {How::refused, end.status, end.status == kNotFound ? read_problems(*why) : Problems{what_it_is(started_through(record.through, record.path, record.arguments).path, home)}};
-            say("the program was not started", end.why);
+            not_begun("the program was not started", end.why);
         }
     const int status = over({end, now(), left, record.term});
     manager.node()->withdraw(supervisor_of(record.id, record.term));

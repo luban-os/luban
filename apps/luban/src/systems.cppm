@@ -135,7 +135,7 @@ private:
     std::string said() const {
         std::string out = name();
         for (const auto& [option, value] : t_.options)
-            if (option != "--yes" && option != "--json") out += std::format(" {}{}{}", option, value.empty() ? "" : " ", value);
+            if (option != "--yes" && !is_for_a_program(option)) out += std::format(" {}{}{}", option, value.empty() ? "" : " ", value);
         return out;
     }
 
@@ -382,7 +382,7 @@ private:
     const Typed&    t_;
     Home            home_;
     For             for_;
-    Telling         telling_ {t_.json()};
+    Telling         telling_;
     Systems         systems_;
     Became          became_ { Became::nothing };
     Problems        why_;
@@ -437,12 +437,12 @@ int systems_asked_for(std::vector<std::string> words) {
     if (words.size() < 4) return 2;
     const auto whom = std::ranges::find(kFor, words[2]);
     const auto t    = read_line(std::span{words}.subspan(3));
-    if (std::ranges::contains(words, "--json")) begin_to_speak(true);
+    if (const auto by = std::ranges::find_if(words, is_for_a_program); by != words.end()) begin_to_speak(*by == "--steps" ? Reader::each_step : Reader::program);
     if (!t || whom == std::end(kFor)) return misunderstood(t ? "for whom this is asked is not said" : t.error().what, t ? std::string{} : t.error().command);
     // What was judged is what is done.
     const bool named = words[1].empty() ? t->words.empty() || t->verb() == "system.list" || t->verb() == "system.search" : !t->words.empty() && t->words.front() == words[1];
     if (t->verb() != words[0] || !named) return refuse("nothing was done", {{words[0], "is what was asked for, and the words say another thing", {}}}, t->json());
-    return done_here(*t, static_cast<For>(whom - std::begin(kFor)));
+    return end_with(done_here(*t, static_cast<For>(whom - std::begin(kFor))));
 }
 
 }  // namespace luban

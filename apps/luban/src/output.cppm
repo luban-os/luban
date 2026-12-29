@@ -41,16 +41,22 @@ int not_agreed();
 // name of that environment by this variable (luban.cli.shared_linux).
 inline constexpr std::string_view kThere = "LUBAN_THERE";
 std::optional<std::string>        for_a_person_outside();
-// An answer as a program reads it.
-int give(Json answer, const Steps& next = {});
+// An answer as a program reads it; and one that is there before the command ends, of that kind.
+int  give(Json answer, const Steps& next = {});
+void give_at_once(const Json& answer, std::string_view kind);
 
 // ── what is said ─────────────────────────────────────────────────────
 
 using Stream = mcpplibs::cliui::screen::Stream;
 
-// Before anything is: whether a program reads the answer, as it said itself (`--json`).
-void begin_to_speak(bool to_a_program);
+// Who reads what is said: a person; a program that wants the answer (`--json`), or each step before it as well (`--steps`), a line of
+// JSON for each as openas has them (6.1).
+enum class Reader : std::uint8_t { person, program, each_step };
+// Before anything is said, and once all is done: the last line of `--steps` is the answer, with the status, which this returns.
+void begin_to_speak(Reader reader);
+int  end_with(int status);
 bool a_program_reads();
+bool each_step_is_read();
 // Before another program writes here, and at the end: whether all that was said reached whoever reads it.
 bool hand_over();
 bool a_person_looks_on();
@@ -82,9 +88,9 @@ template <class... A> void aside(std::format_string<A...> f, A&&... a) { aside_t
 void tell_why(std::string_view what, const Problems& problems);
 // The commands that follow from it, the first of them where there are many.
 void go_on(const Steps& next, std::size_t most = std::string_view::npos);
-// While something is done: a step of it, and what is waited for now, until `waited`.
+// While something is done: a step of it, and what is waited for now, until `waited`, with how much of it is done, 0 to 1, where that is known.
 void step(std::string_view text);
-void waits(std::string text);
+void waits(std::string_view text, double part = -1);
 void waited();
 
 // Rows with their columns beneath each other, each cell as it can be read; the first has the names of the columns where they have any.
@@ -129,10 +135,24 @@ using ui::prose::Role;
 
 namespace {
 
-bool program_reads = false;
+Reader reads = Reader::person;
+
+// Of `--steps`: how many there were, whether the last is still at work, and the answer, which is said at the end.
+struct {
+    std::size_t         count { 0 };
+    bool                goes_on { false };
+    std::optional<Json> answer;
+} steps;
+
+void say_line(const Json& line) {
+    put("{}", line.dump(-1, ' ', false, Json::error_handler_t::replace));
+}
+void step_ends(bool well) {
+    if (std::exchange(steps.goes_on, false)) say_line({{"kind", "phase"}, {"phase", std::to_string(steps.count)}, {"state", well ? "done" : "failed"}});
+}
 
 // Where a person is told something.
-Stream to_a_person() { return program_reads ? Stream::Err : Stream::Out; }
+Stream to_a_person() { return a_program_reads() ? Stream::Err : Stream::Out; }
 
 // Lines behind one mark.
 void said(Stream to, Kind kind, Mark mark, std::string_view text, Role role = Role::Plain) {
@@ -185,7 +205,7 @@ Steps next_of(const Record& r) {
 }
 
 int misunderstood(std::string_view what, std::string_view command, const std::vector<std::string>& near) {
-    if (program_reads) {
+    if (a_program_reads()) {
         Steps next;
         for (const auto& one : near) next.push_back({"it may have been meant", std::format("luban {}", one) | std::views::split(' ') | std::ranges::to<std::vector<std::string>>()});
         next.push_back({"every command, and what each does to the world", {"luban", "help", "--json"}});
@@ -213,14 +233,14 @@ int refuse(std::string_view what, const Problems& those, bool json) {
         for (auto& p : why)
             if (p.help.starts_with("xlings ")) p.help = std::format("luban run --in {} -- {}", *there, p.help);
     const auto question = question_in(why);
-    if (json || program_reads) {
+    if (json || a_program_reads()) {
         Json  out {{"why", to_json(why)}, {"code", code_of(why)}};
         Steps next;
         for (const auto& p : why)
             if (auto step = step_in(p)) next.push_back(std::move(*step));
         if (question) out["question"] = *question;
         if (!next.empty()) out["next"] = to_json(next);
-        put("{}", out.dump(-1, ' ', false, Json::error_handler_t::replace));
+        give(std::move(out));
     } else {
         tell_why(question ? "this needs a word first" : what, why);
     }
@@ -228,23 +248,38 @@ int refuse(std::string_view what, const Problems& those, bool json) {
 }
 
 int not_agreed() {
-    if (program_reads) give({{"why", to_json(Problems{{"this", "was asked of the person at the terminal, who said no", {}}})}, {"code", "refused"}});
+    if (a_program_reads()) give({{"why", to_json(Problems{{"this", "was asked of the person at the terminal, who said no", {}}})}, {"code", "refused"}});
     return kNo;
 }
 
 int give(Json answer, const Steps& next) {
     if (!next.empty() && answer.is_object()) answer["next"] = to_json(next);
-    put("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
+    if (each_step_is_read()) steps.answer = std::move(answer);
+    else put("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
     return 0;
+}
+
+void give_at_once(const Json& answer, std::string_view kind) {
+    if (each_step_is_read()) say_line({{"kind", "data"}, {"data_kind", kind}, {"data", answer}});
+    else give(answer);
 }
 
 // ── what is said ─────────────────────────────────────────────────────
 
-void begin_to_speak(bool to_a_program) {
-    program_reads = to_a_program;
-    ui::screen::set_up(ui::screen::detect({.program = to_a_program}));
+void begin_to_speak(Reader reader) {
+    reads = reader;
+    ui::screen::set_up(ui::screen::detect({.program = a_program_reads()}));
 }
-bool a_program_reads() { return program_reads; }
+bool a_program_reads() { return reads != Reader::person; }
+bool each_step_is_read() { return reads == Reader::each_step; }
+
+// Without an answer another program had this one's output, and what is to be said was said there.
+int end_with(int status) {
+    if (!steps.answer) return status;
+    step_ends(status == 0);
+    say_line({{"kind", "result"}, {"exitCode", status}, {"answer", *std::exchange(steps.answer, std::nullopt)}});
+    return status;
+}
 
 bool hand_over() {
     ui::screen::release();
@@ -260,11 +295,26 @@ void did_text(std::string_view text) { said(Stream::Out, Kind::Result, Mark::Don
 void tell_text(Stream to, std::string_view text) { said(to, Kind::Step, Mark::None, legible(text, true)); }
 void warned_text(Stream to, std::string_view text) { said(to, Kind::Result, Mark::Warn, legible(text, true)); }
 void aside_text(std::string_view text) { ui::screen::write(Stream::Err, Kind::Step, std::format("luban: {}\n", legible(text))); }
-void noted(std::string_view text, bool with_the_answer) { warned_text(with_the_answer ? Stream::Out : Stream::Err, text); }
+void noted(std::string_view text, bool with_the_answer) {
+    if (each_step_is_read()) return say_line({{"kind", "notice"}, {"text", text}});
+    warned_text(with_the_answer ? Stream::Out : Stream::Err, text);
+}
 void answered(bool yes, std::string_view text) { said(Stream::Out, Kind::Step, yes ? Mark::Done : Mark::Warn, legible(text)); }
-void step(std::string_view text) { said(Stream::Err, Kind::Step, Mark::None, legible(text)); }
-void waits(std::string text) { ui::screen::status(legible(text)); }
-void waited() { ui::screen::live_end(); }
+void step(std::string_view text) {
+    if (!each_step_is_read()) return said(Stream::Err, Kind::Step, Mark::None, legible(text));
+    step_ends(true);
+    ++steps.count, steps.goes_on = true;
+    say_line({{"kind", "phase"}, {"phase", std::to_string(steps.count)}, {"state", "begin"}, {"text", text}});
+}
+void waits(std::string_view text, double part) {
+    if (!each_step_is_read()) return ui::screen::status(std::format("{}{}", part >= 0 ? std::format("{:3.0f}%  ", part * 100) : std::string{}, legible(text)));
+    Json line {{"kind", "progress"}, {"phase", std::to_string(steps.count)}, {"text", text}};
+    if (part >= 0) line["percent"] = std::min(part, 1.0);
+    say_line(line);
+}
+void waited() {
+    if (!each_step_is_read()) ui::screen::live_end();
+}
 
 void heading_text(std::string_view text) {
     const auto room = ui::screen::room(to_a_person());
@@ -272,7 +322,7 @@ void heading_text(std::string_view text) {
 }
 
 void tell_why(std::string_view what, const Problems& problems) {
-    if (program_reads) return static_cast<void>(refuse(what, problems, true));
+    if (a_program_reads()) return static_cast<void>(refuse(what, problems, true));
     const auto to   = Stream::Err;
     const auto room = ui::screen::room(to);
     std::string            out = ui::draw_lines(question_in(problems) ? Mark::Warn : Mark::Failed, legible(what), room);

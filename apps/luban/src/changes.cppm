@@ -165,7 +165,7 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json) {
 int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
     const auto [yes, json] = told;
     if (outside.in_a_run()) {
-        const Json ask {{"run", run}, {"json", json}, {"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
+        const Json ask {{"run", run}, {"json", json}, {"steps", each_step_is_read()}, {"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
         if (const auto status = by_luban(outside, ask, "nothing was taken")) return *status;
     }
     const auto agree = [run](const Offer& offer) {
@@ -188,7 +188,7 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
 
 int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     if (outside.in_a_run())
-        if (const auto status = by_luban(outside, {{"run", run}, {"json", told.json}, {"undo", true}, {"files", how.files}, {"mine", how.mine}, {"theirs", how.theirs}}, "nothing was taken back")) return *status;
+        if (const auto status = by_luban(outside, {{"run", run}, {"json", told.json}, {"steps", each_step_is_read()}, {"undo", true}, {"files", how.files}, {"mine", how.mine}, {"theirs", how.theirs}}, "nothing was taken back")) return *status;
     const auto tell_it = [](Stream to, const Undoing& u) {
         for (const auto& n : u.names)
             if (n.from != n.to && n.name != "index") tell(to, "{}", legible(std::format("{} {}", n.name == "refs/stash" ? "a stash" : n.name.substr(n.name.starts_with("refs/") ? n.name.find('/', 5) + 1 : 0), n.from.empty() ? "goes" : std::format("is at {} again", n.from.starts_with("refs/heads/") ? n.from.substr(11) : n.from.substr(0, 12)))));

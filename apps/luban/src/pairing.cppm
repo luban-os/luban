@@ -145,7 +145,7 @@ int pair(const Typed& t) {
                                           : subos::Problem{"this node", std::format("cannot be come to: {}", shut), "luban node set --listen <another>"}}, t.json());
     const auto me = word(*node, "called");
     // For a person: what this command answers is said at its end.
-    const auto tells = [](std::string_view line) { tell(Stream::Err, "{}", line); };
+    const auto tells = [](std::string_view line) { each_step_is_read() ? noted(line) : tell(Stream::Err, "{}", line); };
     if (with.empty()) {
         tells(std::format("This computer is {}. At your other one: luban node pair", me.empty() ? "ready" : std::format("`{}`", me)));
         if (const auto line = word(*began, "line"); !line.empty()) tells(std::format("Where it is on another network: luban node pair {}", line));

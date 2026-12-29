@@ -16,8 +16,8 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 标准输出上只有一个 JSON 值：答复，或者没有答复的原因。同时要告诉人的话写到标准错误，不要去解析，不显示就丢掉。文字是英文，与这个人的
 帮助用什么语言无关。
 
-`run`、`enter`、`attach` 和 `at` 的输出属于它们启动的程序或终端，其中只有拒绝的答复来自 luban；`run --detach` 例外，它答复那次运行。`port`
-在端口可用时就答复，然后一直运行到有人结束它。
+`run`、`enter`、`attach` 和 `at` 的输出属于它们启动的程序或终端，其中只有拒绝的答复来自 luban；`run --detach` 例外，它答复那次运行。要在
+另一个节点上执行的命令自己带 `--json`：`luban at study --json ps`。`port` 在端口可用时就答复，然后一直运行到有人结束它。
 
 拒绝是一个带 `code` 的对象：
 
@@ -38,10 +38,32 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 `run` 在什么都没启动时返回 125，找不到程序时返回 127。`where`、`what`、`help` 给人读；程序下一步做什么，由 `code` 和 `next` 决定，
 `next` 里的 `request` 可以原样执行。这些代码取自 [openas](https://github.com/openlifa/openas) 6.3。
 
+## 每一步
+
+耗时的命令用 `--steps` 代替 `--json`：每一步开始和结束时，标准输出上各有一行，最后一行是答复。
+
+```json
+{"kind":"phase","phase":"1","state":"begin","text":"fetching xim:glibc@2.44"}
+{"kind":"progress","phase":"1","percent":0.42,"text":"xim:glibc@2.44"}
+{"kind":"phase","phase":"1","state":"done"}
+{"kind":"notice","text":"the index answered late, and was asked again"}
+{"kind":"result","exitCode":0,"answer":{"name":"box","generation":1}}
+```
+
+| `kind` | 内容 |
+|---|---|
+| `phase` | 一步，用编号表示；`state` 是 `begin`、`done` 或 `failed`。前一步结束，后一步才开始 |
+| `progress` | 这一步里正在等的东西；知道进度时有 `percent`，从 0 到 1 |
+| `notice` | 人应该知道的事 |
+| `data` | 命令结束之前就有的答复，即 `port` 的 |
+| `result` | 最后一行：状态码，以及 `answer`，内容与 `--json` 的答复相同，拒绝也在这里 |
+
+格式取自 openas 6.1。没有步骤的命令只有最后一行。没有 `result` 就是中途断了，或者输出属于被启动的程序。
+
 ## 可以依赖什么
 
 `interface` 是一个数，只有程序读的东西被取消或改了含义时才增加。增加字段、事件种类或代码不改变它，所以程序遇到不认识的就跳过。需要较新
-功能的应用，到 `luban help --json` 里查有没有那条命令或那个选项。
+功能的应用，到 `luban help --json` 里查有没有那条命令或那个选项；其中 `options` 是所有命令共有的选项。
 
 ## 这里能做什么
 
