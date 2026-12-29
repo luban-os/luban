@@ -57,10 +57,11 @@ UTest Programs__WhateverIsAskedIsAnsweredAsJson{"Programs.WhateverIsAskedIsAnswe
         }
         // What prepares this system for everybody is not tried here.
         if (one == "setup") continue;
-        // And words that read, where nothing is what they name: an answer or a refusal, as the whole of what is said.
+        // And words that read, where nothing is what they name: an answer or a refusal, as the whole of what is said. A system may be
+        // made under any name, and is where this one has a Linux of luban's own: that is asked for one no system can have.
         auto all = command;
         all.push_back("--json");
-        for (std::size_t i = 0; i < least; ++i) all.push_back("nothing-here");
+        for (std::size_t i = 0; i < least; ++i) all.push_back(one == "new" ? "no/name" : "nothing-here");
         const auto said   = luban(all);
         const auto answer = Json::parse(said.out, nullptr, false);
         expect(answer.is_object() || answer.is_array()) << one << ", " << said.status << ": " << said.out << said.err;
