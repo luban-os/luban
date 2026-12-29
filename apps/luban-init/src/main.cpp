@@ -4,6 +4,7 @@ import std;
 import luban.init.disk;
 import luban.init.environment;
 import luban.init.services;
+import luban.init.within;
 import luban.ipc.protocol;
 import mcpplibs.os.env;
 
@@ -13,5 +14,6 @@ int main() {
     if (words.size() == 1 && words[0] == "services") return luban::keep_services();
     if (words.size() == 1 && words[0] == luban::kStay) return luban::stay();
     if (words.size() > 1 && words[0] == luban::kPrepared) return luban::prepared({words.begin() + 1, words.end()});
+    if (words.size() > 1 && words[0] == luban::kWithin) return luban::within({words.begin() + 1, words.end()});
     return luban::inside(std::move(words));
 }

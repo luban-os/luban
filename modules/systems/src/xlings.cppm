@@ -42,8 +42,15 @@ private:
 
 class Xlings {
 public:
+    // How one is started that finds other names than this program does: by these words before its own, and with that directory as it finds
+    // its own there.
+    struct Elsewhere {
+        std::vector<std::string> before;
+        std::string              directory;
+    };
     // The one that is installed in this directory. `over`: whoever waits for it wants no more of it.
-    explicit Xlings(std::string directory, std::stop_token over = {}) : directory_(std::move(directory)), over_(std::move(over)) {}
+    explicit Xlings(std::string directory, std::stop_token over = {}, Elsewhere elsewhere = {})
+        : directory_(std::move(directory)), over_(std::move(over)), elsewhere_(std::move(elsewhere)) {}
 
     const std::string& directory() const { return directory_; }
     std::string        program() const { return directory_ + "/bin/xlings"; }
@@ -57,8 +64,13 @@ public:
     std::expected<void, Problems>  install(const std::vector<std::string>& packages, const std::string& system, const Sink& tell = {}) const;
 
 private:
+    // As it finds its own directory, and the words that start it with these.
+    const std::string&       own() const { return elsewhere_.directory.empty() ? directory_ : elsewhere_.directory; }
+    std::vector<std::string> command(std::vector<std::string> words) const;
+
     std::string     directory_;
     std::stop_token over_;
+    Elsewhere       elsewhere_;
 };
 
 }  // namespace luban
@@ -132,6 +144,12 @@ std::optional<Progress> fetched(const Json& payload) {
     return Progress{.text = std::format("{:.0f}{} MB  fetching {}", had / 1e6, all > had ? std::format(" of {:.0f}", all / 1e6) : "", names), .part = all > 0 ? had / all : -1, .counted = true};
 }
 
+// No project is meant, and there is none where it is started.
+os::process::spawn_options started(std::vector<std::string> command, const std::string& in, const std::string& own) {
+    return {.program = command.front(), .args = {command.begin() + 1, command.end()}, .cwd = in,
+            .env = {{"XLINGS_HOME", own}, {"XLINGS_ACTIVE_SUBOS", std::nullopt}, {std::string{kOutside}, std::nullopt}}};
+}
+
 }  // namespace
 
 std::optional<Progress> Heard::line(std::string_view text) {
@@ -177,9 +195,15 @@ bool Xlings::there() const {
     return std::filesystem::is_regular_file(program(), none);
 }
 
+std::vector<std::string> Xlings::command(std::vector<std::string> words) const {
+    words.insert(words.begin(), own() + "/bin/xlings");
+    words.insert_range(words.begin(), elsewhere_.before);
+    return words;
+}
+
 std::string Xlings::version() const {
     if (!there()) return {};
-    const auto said = os::process::run({.program = program(), .args = {"interface", "--version"}, .cwd = directory_, .env = {{"XLINGS_HOME", directory_}}}, os::process::bounds{.hard = std::chrono::seconds{20}});
+    const auto said = os::process::run(started(command({"interface", "--version"}), directory_, own()), os::process::bounds{.hard = std::chrono::seconds{20}});
     const auto json = said ? read_json(said->out) : Json{};
     return json.is_object() ? word(json, "version") : std::string{};
 }
@@ -187,10 +211,8 @@ std::string Xlings::version() const {
 std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Json& with, const Sink& tell) const {
     const auto refuse = [&](std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); };
     if (!there()) return refuse("xlings", std::format("is not installed in {}, and systems are made of its packages", directory_), "https://github.com/openxlings/xlings says how");
-    os::process::spawn_options how {.program = program(), .args = {"interface", std::string{capability}, "--args", with.dump(-1, ' ', false, Json::error_handler_t::replace)}};
-    how.cwd = directory_;    // no project is meant, and there is none
-    how.env = {{"XLINGS_HOME", directory_}, {"XLINGS_ACTIVE_SUBOS", std::nullopt}, {std::string{kOutside}, std::nullopt}};
-    how.in  = os::process::stdio::null;
+    auto how = started(command({"interface", std::string{capability}, "--args", with.dump(-1, ' ', false, Json::error_handler_t::replace)}), directory_, own());
+    how.in = os::process::stdio::null;
     auto started = os::process::process::spawn(how);
     if (!started) return refuse(program(), started.error().message());
 
