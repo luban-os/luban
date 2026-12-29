@@ -1,0 +1,34 @@
+name: look
+on: { push: { branches: [from-the-old-luban] } }
+permissions: { contents: read }
+env: { XLINGS_NON_INTERACTIVE: 1 }
+jobs:
+  look:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        run: irm https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.ps1 | iex
+      - shell: bash
+        run: |
+          set +e; cd ~; export PATH="$HOME/.xlings/bin:$HOME/.xlings/subos/current/bin:$PATH"
+          xlings install -y luban | tail -2
+          P=$(ls -d ~/.xlings/data/xpkgs/xim-x-luban/*/bin); ls -la $P; cat $P/luban.okrun; ls -la ~/.xlings/subos/current/bin | grep -i luban
+          for i in 1 2 3 4; do echo "== $i"; XLINGS_ENTRY_DEBUG=1 luban ls 2>&1 | head -8; done
+          cat ~/.xlings/subos/current/shim-records/luban.json
+          echo "== with --version"; XLINGS_ENTRY_DEBUG=1 luban --version
+          echo "== the file itself"; $P/luban.exe ls | head -3; $P/luban ls | head -3
+          mkdir -p ~/hello; cd ~/hello; git init -q .; echo "== in a project"; XLINGS_ENTRY_DEBUG=1 luban ls 2>&1 | head -8; XLINGS_ENTRY_DEBUG=1 luban run -- git --version 2>&1 | head; luban ps | head -3
+      - if: always()
+        shell: pwsh
+        run: |
+          $env:PATH = "$HOME\.xlings\bin;$HOME\.xlings\subos\current\bin;$env:PATH"; cd ~
+          luban ls; luban run -- cmd /c ver; luban ps; $env:XLINGS_ENTRY_DEBUG=1; luban ls
+          $env:XLINGS_ENTRY_DEBUG=$null; (Get-Command luban).Source
+      - if: always()
+        shell: cmd
+        run: |
+          set "PATH=%USERPROFILE%\.xlings\bin;%USERPROFILE%\.xlings\subos\current\bin;%PATH%"
+          cd /d %USERPROFILE%
+          luban ls
+          luban run -- cmd /c ver
