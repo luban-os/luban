@@ -95,7 +95,7 @@ UTest Disk__SystemsAreThereWhereThisSystemIsNoLinux{"Disk.SystemsAreThereWhereTh
     expect(eq(said.status, 3) && eq(lines(said.out), (Words{"/given/app", "original"})) && eq(read(me.project / "file"), "from box\n")) << said.out << said.err;
     expect(me.asks({"status", "box", "--check"}).out.contains("a run in it works"));
     // It is an environment as one is that is here; what is in neither place is said there.
-    expect(eq(me.asks({"run", "--in", "box", "--", "sh", "-c", "grep -q box file"}).status, 0) && me.asks({"run", "--in=nowhere", "--", "true"}).err.contains("no environment `nowhere`"));
+    expect(eq(me.asks({"run", "--in", "box", "--", "sh", "-c", "grep -q box file"}).status, 0) && me.asks({"run", "--in=nowhere", "--", "true"}).err.contains("environment `nowhere` is not known"));
 
     // A file is one of this system's.
     const auto away = me.asks({"export", "box", "box.luban"});

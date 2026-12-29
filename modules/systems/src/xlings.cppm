@@ -17,6 +17,7 @@ struct Progress {
     std::string text;
     double      part { -1 };          // of that step, 0 to 1; below 0 where it is not known
     bool        counted { false };    // the text says how far that is, in what is counted
+    bool        held_up { false };    // nothing goes on, and why: for whoever sees no share as well
 };
 using Sink = std::function<void(const Progress&)>;
 
@@ -73,7 +74,7 @@ namespace os = mcpplibs::os;
 
 namespace {
 
-constexpr std::chrono::seconds kQuiet {5}, kLongQuiet {60};    // until whoever waits is told that nothing was heard, and until that is told so that it stays
+constexpr auto kQuiet = std::chrono::seconds{5};    // until whoever waits is told that nothing was heard
 
 std::string word(const Json& of, const char* name) {
     const auto it = of.find(name);
@@ -206,10 +207,8 @@ std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Js
         bool                        spoke = false;
         std::jthread waits {[&](std::stop_token over) {
             std::unique_lock held{telling};
-            for (const auto& [until, kind] : {std::pair{kQuiet, Progress::Kind::detail}, {kLongQuiet, Progress::Kind::note}}) {
-                if (said.wait_for(held, over, until, [&] { return spoke; }) || over.stop_requested() || !tell) return;
-                tell({.kind = kind, .text = "waiting for xlings, which does one thing at a time: another command of it may be at work here"});
-            }
+            if (!said.wait_for(held, over, kQuiet, [&] { return spoke; }) && !over.stop_requested() && tell)
+                tell({.text = "waiting for xlings, which does one thing at a time: another command of it may be at work here", .held_up = true});
         }};
         std::string pending;
         const auto  take = [&](std::string_view line) {
