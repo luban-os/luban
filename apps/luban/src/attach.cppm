@@ -219,10 +219,10 @@ int attach(Outside& manager, RunId run, bool json) {
     show("\r\n");
     passing.reset();
     if (record && !record->active() && record->ending) {
-        std::println(std::cerr, "luban: run {} has ended", run);
+        aside("run {} has ended", run);
         return status_of(*record->ending);
     }
-    std::println(std::cerr, "luban: run {0} {1}: luban attach {0}", run, record && record->state == State::asleep ? "sleeps" : "goes on");
+    aside("run {0} {1}: luban attach {0}", run, record && record->state == State::asleep ? "sleeps" : "goes on");
     return 0;
 }
 

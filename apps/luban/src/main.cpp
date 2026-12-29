@@ -1,6 +1,7 @@
 // luban: the program.
 import std;
 import luban.cli.commands;
+import luban.cli.output;
 import mcpplibs.os.env;
 
 int main() {
@@ -12,7 +13,6 @@ int main() {
         if (!std::string_view{e.what()}.contains("write formatted output")) throw;    // as std::print has it
     }
     // Some of its threads may be waiting for an answer still: they end with it, and nothing they use is taken from them before.
-    std::cout.flush();
-    std::fflush(nullptr);
+    if (!luban::hand_over() && status == 0) status = 1;
     std::_Exit(status);
 }

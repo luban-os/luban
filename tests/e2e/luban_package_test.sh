@@ -107,9 +107,9 @@ out=$(as_person "$luban" ps --json 2>&1) || fail "luban ps --json (exit $?): $ou
 grep -qE '"terminal"[[:space:]]*:[[:space:]]*true' <<<"$out" || fail "the run that goes on by itself has no terminal: $out"
 
 log "luban services"
-out=$(as_person "$luban" services 2>&1) || fail "luban services (exit $?): $out"
-echo "$out"
-grep -qE '^bus +running' <<<"$out" && grep -qE '^runs +running' <<<"$out" || fail "the services of a run that goes on do not run: $out"
+out=$(as_person "$luban" services --json 2>&1) || fail "luban services (exit $?): $out"
+runs() { tr -d ' \r\n' <<<"$out" | grep -oE '\{[^{}]*\}' | grep "\"name\":\"$1\"" | grep -q '"running":true'; }
+runs bus && runs runs || fail "the services of a run that goes on do not run: $out"
 
 log "luban stop $run"
 out=$(as_person "$luban" stop "$run" 2>&1) || fail "luban stop $run (exit $?): $out"

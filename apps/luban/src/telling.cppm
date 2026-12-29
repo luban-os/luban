@@ -29,15 +29,15 @@ module :private;
 
 import luban.home.programs;
 import luban.ipc.client;
+import luban.cli.output;
 import mcpplibs.os.process;
-import mcpplibs.os.terminal;
 
 namespace luban {
 
 namespace os = mcpplibs::os;
 namespace fs = std::filesystem;
 
-Telling::Telling(bool json) : json_(json), live_(!json && os::terminal::interactive(os::terminal::stream::err) && os::terminal::sequences(os::terminal::stream::err)) {}
+Telling::Telling(bool json) : json_(json), live_(!json && a_person_looks_on()) {}
 
 void Telling::operator()(const Progress& p) {
     if (json_) return;
@@ -45,19 +45,17 @@ void Telling::operator()(const Progress& p) {
         const auto now = std::chrono::steady_clock::now();
         if (!live_ || now - last_ < std::chrono::milliseconds{100}) return;
         last_ = now;
-        const auto width = os::terminal::size(os::terminal::stream::err).value_or(os::terminal::dimensions{80, 24}).columns;
-        const auto part  = p.part >= 0 ? std::format("{:3.0f}%  ", p.part * 100) : std::string{};
-        std::print(std::cerr, "\r\x1b[K    {}{}", part, in_short(legible(p.text), width > 20 ? width - 12 : 8));
-        std::cerr.flush();
+        waits(std::format("{}{}", p.part >= 0 ? std::format("{:3.0f}%  ", p.part * 100) : std::string{}, legible(p.text)));
         begun_ = true;
         return;
     }
     clear();
-    std::println(std::cerr, "{}{}", p.kind == Progress::Kind::note ? "note: " : "  ", legible(p.text));
+    if (p.kind == Progress::Kind::note) noted(legible(p.text));
+    else step(legible(p.text));
 }
 
 void Telling::clear() {
-    if (std::exchange(begun_, false)) std::print(std::cerr, "\r\x1b[K"), std::cerr.flush();
+    if (std::exchange(begun_, false)) waited();
 }
 
 std::expected<void, Problems> tried(const Home& home, const std::string& name) {
@@ -81,7 +79,7 @@ std::expected<void, Problems> tried(const Home& home, const std::string& name) {
     for (const auto part : ended->err | std::views::split('\n')) {
         std::string_view line {part};
         line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
-        if (!line.empty() && !line.starts_with("luban: nothing was started")) said += std::format("{}{}", said.empty() ? ": " : "; ", legible(line));
+        if (!line.empty() && !line.contains("nothing was started")) said += std::format("{}{}", said.empty() ? ": " : "; ", legible(line));
     }
     return no(std::format("ended with {}{}", ended->status.shell_code(), said));
 }

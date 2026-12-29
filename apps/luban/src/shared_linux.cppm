@@ -109,7 +109,7 @@ std::expected<Record, Problems> meet(const Home& home, Outside& manager, const s
                 return std::unexpected(why.empty() ? Problems{{std::format("the machine `{}`", environment), "ended as it began", {}}} : why);
             continue;
         }
-        if (!std::exchange(told, true) && os::terminal::interactive(os::terminal::stream::err)) std::println(std::cerr, "luban: the Linux of your systems starts");
+        if (!std::exchange(told, true) && os::terminal::interactive(os::terminal::stream::err)) aside("the Linux of your systems starts");
         const auto first = std::format("{}/luban-init.oke", kGivenInSystem);
         Request asked {.path = first, .arguments = {first, std::string{kStay}}, .work = "/", .finds = {}, .person = persons_name(), .line = {}, .file = {}, .environment = {}};
         asked.line.in       = environment;
@@ -224,7 +224,7 @@ std::optional<int> stop_on_its_disk(const Home& home, const std::string& environ
     if (now) with["grace"] = 0;
     if (const auto done = manager->ask("stop", with, {}, nullptr, 3min); !done) return refuse("not everything has ended", done.error(), json);
     if (json) std::println("{}", Json{{"stopped", 1}}.dump());
-    else std::println("the Linux `{}` has ended", environment);
+    else did("the Linux `{}` has ended", environment);
     return 0;
 }
 

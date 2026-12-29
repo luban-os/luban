@@ -57,6 +57,33 @@ UTest Run__HelpIsOfTheCommandThatIsNamed{"Run.HelpIsOfTheCommandThatIsNamed", ta
     }
 }};
 
+// In the person's language: what they chose, else what their system says; and in plain words where nobody is at a terminal.
+UTest Run__HelpIsInThePersonsLanguage{"Run.HelpIsInThePersonsLanguage", tag{"run"}, clause{"RUN-HELP"}, [] {
+    Luban luban;
+    const auto english = luban({"help"});
+    expect(eq(english.status, 0) && english.out.contains("Take what a run changed into the project") && !english.out.contains('\x1b')) << english.out;
+    luban.more = {{"LUBAN_LANG", ""}, {"LC_ALL", "zh_CN.UTF-8"}};
+    expect(luban({"help"}).out.contains("把一次运行的改动取回项目")) << luban({"help"}).out;
+    const auto chosen = luban({"setup", "--language", "en"});
+    expect(eq(chosen.status, 0) && luban({"help"}).out.contains("Take what a run changed into the project")) << chosen.err;
+    expect(eq(luban({"setup", "--language", "auto"}).status, 0) && luban({"help"}).out.contains("把一次运行的改动取回项目"));
+    const auto none = luban({"setup", "--language", "tlh"});
+    expect(ne(none.status, 0) && none.err.contains("tlh")) << none.err;
+    // A category, by its name in either; and a word that is no command names the one that was meant.
+    expect(luban({"help", "changes"}).out.contains("luban diff 12") && eq(luban({"help", "changes"}).out, luban({"help", "改动"}).out));
+    const auto meant = luban({"undo", "3"});
+    expect(ne(meant.status, 0) && meant.err.contains("luban take --undo") && meant.out.empty()) << meant.err;
+    // `luban` alone says what waits, and with which command.
+    auto changes = agent("does", {"write", "file", "changed\n"});
+    changes.insert_range(changes.begin(), std::vector<std::string>{"run", "--branch", "--"});
+    expect(!luban({}).out.contains("luban diff")) << luban({}).out;
+    expect(eq(luban(changes).status, 0) && luban({}).out.contains("luban diff 1")) << luban({}).out;
+    // Of the words of the program that is run none is luban's.
+    auto words = agent("tell", {"--help", "--json"});
+    words.insert(words.begin(), "run");
+    expect(luban(words).out.contains("[--help]")) << luban(words).out;
+}};
+
 UTest Run__WhatDoesNotStartIsExplained{"Run.WhatDoesNotStartIsExplained", tag{"run"}, clause{"RUN-REFUSED"}, clause{"RUN-KIND"}, [] {
     const Luban luban;
     const auto none = luban({"run", "no-such-program-anywhere"});

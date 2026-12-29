@@ -65,7 +65,7 @@ std::string name_to_type(std::string_view called, std::string_view node) {
 std::string joined_words(const std::vector<std::string>& words) { return words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
 
 void tell_notes(const Json& said) {
-    for (const auto& n : read_problems(said.value("notes", Json::array()))) std::println(std::cerr, "note: {}", line_of(n));
+    for (const auto& n : read_problems(said.value("notes", Json::array()))) noted(line_of(n));
 }
 
 std::string path_here(std::string_view said) {

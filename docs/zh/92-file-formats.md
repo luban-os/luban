@@ -16,7 +16,7 @@ qcow2、PNG。
 | `.qcow2` | 机器的磁盘：qcow2 的一部分，加上一个身份 | qcow2 | [ohal](https://github.com/luban-os/ohal/blob/main/docs/disk-format.md) |
 | `versions/` | 目录的各个版本：一个目录，其中有打包的文件 | 文件 | [xfs](https://github.com/luban-os/xfs/blob/main/docs/store.md) |
 | 名片、约定、工作 | 陈述，各由说话的一方签名 | 一行 JSON 和一行证明 | [openself](https://github.com/openlifa/openself/blob/main/SPEC.md) 第 4 章；[openanet](https://github.com/openlifa/openanet/blob/main/SPEC.md) |
-| `environments/`、`programs/`、`runners/`、`may.toml`、`node.toml` | 人写的定义 | TOML | [03](03-environments.md)、[11](11-agents.md#maytoml)、[13](13-others.md#这个节点与其他节点) |
+| `environments/`、`programs/`、`runners/`、`may.toml`、`node.toml`、`settings.toml` | 人写的定义，或命令替人写的 | TOML | [03](03-environments.md)、[11](11-agents.md#maytoml)、[13](13-others.md#这个节点与其他节点) |
 | `keys/` | owner、节点和 agent 的密钥，密封存放；旁边是说明先后次序的那一行 | 文本 | `luban.service.runs.keys` |
 | `node/` | 约定过和做过的事、随它们的文件、认识的人、在路上的信 | openself 的文本、文件 | `luban.oanet.keeper`、`luban.oferry.ferry` |
 | `runs/<n>/run.json`、`ending.json`、`journal.ndjson` | 一次运行是什么、怎样结束，以及做过什么 | JSON | `luban.run.record`、`luban.journal` |

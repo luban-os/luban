@@ -16,7 +16,7 @@ define is taken as it is: `tar`, ISO 9660, FAT, ext4, GPT, qcow2, PNG.
 | `.qcow2` | a disk of a machine: a part of qcow2, with an identity added to it | qcow2 | [ohal](https://github.com/luban-os/ohal/blob/main/docs/disk-format.md) |
 | `versions/` | the versions of directories: a directory, and packs in it | files | [xfs](https://github.com/luban-os/xfs/blob/main/docs/store.md) |
 | a card, a matter, a work | statements, each signed by whoever says it | a line of JSON and a line that proves it | [openself](https://github.com/openlifa/openself/blob/main/SPEC.md), 4; [openanet](https://github.com/openlifa/openanet/blob/main/SPEC.md) |
-| `environments/`, `programs/`, `runners/`, `may.toml`, `node.toml` | what a person writes | TOML | [03](03-environments.md), [11](11-agents.md#maytoml), [13](13-others.md#this-node-and-others) |
+| `environments/`, `programs/`, `runners/`, `may.toml`, `node.toml`, `settings.toml` | what a person writes, or a command for them | TOML | [03](03-environments.md), [11](11-agents.md#maytoml), [13](13-others.md#this-node-and-others) |
 | `keys/` | the keys of the owner, the node and the agents, sealed; beside each the line that says which came after which | text | `luban.service.runs.keys` |
 | `node/` | what was agreed on and done, files that go with it, whom this node knows, letters on their way | text of openself, files | `luban.oanet.keeper`, `luban.oferry.ferry` |
 | `runs/<n>/run.json`, `ending.json`, `journal.ndjson` | what a run was, how it ended, and what was done | JSON | `luban.run.record`, `luban.journal` |

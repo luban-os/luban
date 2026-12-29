@@ -1,9 +1,13 @@
 // luban.cli.output: how the commands answer. A person reads lines, a program reads JSON of the same content; both are
 // told what can be done next, as commands that can be given as they are; and a refusal says what is refused, why, and
 // what would let it be done.
+//
+// What is said to a person is drawn by mcpplibs.cliui: with signs, colour and rows broken to the window at their terminal, and as plain
+// lines of the same words anywhere else. What is given to be used further (a number, a key, a file's text) is given as it is (`put`).
 export module luban.cli.output;
 
 import std;
+import mcpplibs.cliui.screen;
 export import luban.ipc.client;
 export import luban.run.record;
 export import luban.run.shown;
@@ -25,8 +29,8 @@ std::string line_of(const subos::Problem& problem);
 Json to_json(const Steps& steps);
 Steps next_of(const Record& record);
 
-// A command line that does not read, said with the help that is meant.
-int misunderstood(std::string_view what, std::string_view command = {});
+// A command line that does not read, said with the help that is meant, and with the commands that may have been.
+int misunderstood(std::string_view what, std::string_view command = {}, const std::vector<std::string>& near = {});
 // Why something was not done; the status that says whether it waits for a word.
 int refuse(std::string_view what, const Problems& why, bool json);
 // Where systems are in a Linux of their own, a command about them is done by the luban there, for the person here. It is told the
@@ -36,10 +40,54 @@ std::optional<std::string>        for_a_person_outside();
 // An answer as a program reads it.
 int give(Json answer, const Steps& next = {});
 
-// ── words for a person ───────────────────────────────────────────────
+// ── what is said ─────────────────────────────────────────────────────
 
-// Rows with their columns beneath each other, each cell as it can be read.
-void        table(std::vector<std::vector<std::string>> rows);
+using Stream = mcpplibs::cliui::screen::Stream;
+
+// Before anything is: whether a program reads the answer, as it said itself (`--json`).
+void begin_to_speak(bool to_a_program);
+// Before another program writes here, and at the end: whether all that was said reached whoever reads it.
+bool hand_over();
+bool a_person_looks_on();
+
+// As it is, with nothing before or behind it.
+void put_text(Stream to, std::string_view text);
+// It was done; it is so; something to know about it; what follows is about this.
+void did_text(std::string_view text);
+void tell_text(Stream to, std::string_view text);
+void warned_text(Stream to, std::string_view text);
+void heading_text(std::string_view text);
+// Said beside the output of another program, on standard error.
+void aside_text(std::string_view text);
+void noted(std::string_view text, bool with_the_answer = false);
+// Whether something is so: that it is not is no failure of the command.
+void answered(bool yes, std::string_view text);
+
+template <class... A> void put(std::format_string<A...> f, A&&... a) { put_text(Stream::Out, std::format(f, std::forward<A>(a)...) + "\n"); }
+inline void                put(Stream to, std::string_view text) { put_text(to, text); }
+template <class... A> void did(std::format_string<A...> f, A&&... a) { did_text(std::format(f, std::forward<A>(a)...)); }
+template <class... A> void tell(std::format_string<A...> f, A&&... a) { tell_text(Stream::Out, std::format(f, std::forward<A>(a)...)); }
+template <class... A> void tell(Stream to, std::format_string<A...> f, A&&... a) { tell_text(to, std::format(f, std::forward<A>(a)...)); }
+template <class... A> void warned(std::format_string<A...> f, A&&... a) { warned_text(Stream::Out, std::format(f, std::forward<A>(a)...)); }
+template <class... A> void warned(Stream to, std::format_string<A...> f, A&&... a) { warned_text(to, std::format(f, std::forward<A>(a)...)); }
+template <class... A> void heading(std::format_string<A...> f, A&&... a) { heading_text(std::format(f, std::forward<A>(a)...)); }
+template <class... A> void aside(std::format_string<A...> f, A&&... a) { aside_text(std::format(f, std::forward<A>(a)...)); }
+
+// What was not done, and why: each problem with what would let it be done.
+void tell_why(std::string_view what, const Problems& problems);
+// The commands that follow from it, the first of them where there are many.
+void go_on(const Steps& next, std::size_t most = std::string_view::npos);
+// While something is done: a step of it, and what is waited for now, until `waited`.
+void step(std::string_view text);
+void waits(std::string text);
+void waited();
+
+// Rows with their columns beneath each other, each cell as it can be read; the first has the names of the columns where they have any.
+void        table(std::vector<std::vector<std::string>> rows, bool named = true);
+// What is known of one thing: a word for each, and what it is. A row without a word goes on with the one before.
+void        facts(const std::vector<std::vector<std::string>>& rows);
+// A question, answered on the row it ends on.
+void        ask(std::string_view question);
 std::string since(std::int64_t from, std::int64_t to);
 std::string count(std::size_t n, std::string_view one);    // `1 file`, `2 files`
 std::string how(const Ending& ending);
@@ -60,13 +108,24 @@ std::optional<bool> agreed_here(std::string_view question);
 module :private;
 
 import luban.authority.verbs;
+import luban.i18n;
+import luban.cli.command_tree;
+import mcpplibs.cliui.block;
 import mcpplibs.os.env;
 import mcpplibs.os.terminal;
 import openas;
 
 namespace luban {
 
+namespace ui = mcpplibs::cliui;
+using ui::Mark;
+using Kind = ui::screen::Kind;
+using ui::prose::Role;
+
 namespace {
+
+// Lines behind one mark.
+void said(Stream to, Kind kind, Mark mark, std::string_view text, Role role = Role::Plain) { ui::screen::write(to, kind, ui::draw_lines(mark, text, ui::screen::room(to), role)); }
 
 // openas's word for why (6.3), so far as it can be told from the reasons.
 std::string_view code_of(const Problems& why) {
@@ -112,9 +171,14 @@ Steps next_of(const Record& r) {
     return out;
 }
 
-int misunderstood(std::string_view what, std::string_view command) {
-    std::println(std::cerr, "luban: {}", legible(what));
-    std::println(std::cerr, "  luban {}", command.empty() ? std::string{"help"} : std::format("{} --help", command));
+int misunderstood(std::string_view what, std::string_view command, const std::vector<std::string>& near) {
+    ui::Message said {.mark = Mark::Failed, .summary = legible(what)};
+    for (const auto& one : near) {
+        const auto* is = found(one.substr(0, one.find(" --")));
+        said.next.push_back({std::format("luban {}", one), is ? std::string{i18n::tr(is->description)} : std::string{}});
+    }
+    said.next.push_back({std::format("luban {}", command.empty() ? std::string{"help"} : std::format("{} --help", command)), {}});
+    ui::show(said, Kind::Message, Stream::Err);
     return kNo;
 }
 
@@ -137,33 +201,95 @@ int refuse(std::string_view what, const Problems& those, bool json) {
             if (auto step = step_in(p)) next.push_back(std::move(*step));
         if (question) out["question"] = *question;
         if (!next.empty()) out["next"] = to_json(next);
-        std::println("{}", out.dump(-1, ' ', false, Json::error_handler_t::replace));
+        put("{}", out.dump(-1, ' ', false, Json::error_handler_t::replace));
     } else {
-        say(question ? "this needs a word first" : what, why);
+        tell_why(question ? "this needs a word first" : what, why);
     }
     return question ? kAsked : kNo;
 }
 
 int give(Json answer, const Steps& next) {
     if (!next.empty() && answer.is_object()) answer["next"] = to_json(next);
-    std::println("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
+    put("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
     return 0;
 }
 
-void table(std::vector<std::vector<std::string>> rows) {
-    std::vector<std::size_t> width;
-    for (auto& row : rows)
-        for (std::size_t c = 0; c < row.size(); ++c) {
-            if (c == width.size()) width.push_back(0);
-            row[c]   = legible(row[c]);
-            width[c] = std::max(width[c], row[c].size());
-        }
-    for (const auto& row : rows) {
-        std::string line;
-        for (std::size_t c = 0; c < row.size(); ++c) line += std::format("{:<{}}", row[c], c + 1 == row.size() ? 0 : width[c] + 2);
-        while (line.ends_with(' ')) line.pop_back();
-        std::println("{}", line);
+// ── what is said ─────────────────────────────────────────────────────
+
+void begin_to_speak(bool to_a_program) { ui::screen::set_up(ui::screen::detect({.program = to_a_program})); }
+
+bool hand_over() {
+    ui::screen::release();
+    std::cout.flush();
+    std::fflush(nullptr);
+    return std::cout.good();
+}
+
+bool a_person_looks_on() { return ui::screen::room(Stream::Out).terminal; }
+
+void put_text(Stream to, std::string_view text) { ui::screen::write(to, Kind::Text, text); }
+void did_text(std::string_view text) { said(Stream::Out, Kind::Result, Mark::Done, legible(text, true)); }
+void tell_text(Stream to, std::string_view text) { said(to, Kind::Step, Mark::None, legible(text, true)); }
+void warned_text(Stream to, std::string_view text) { said(to, Kind::Result, Mark::Warn, legible(text, true)); }
+void aside_text(std::string_view text) { ui::screen::write(Stream::Err, Kind::Step, std::format("luban: {}\n", legible(text))); }
+void noted(std::string_view text, bool with_the_answer) { warned_text(with_the_answer ? Stream::Out : Stream::Err, text); }
+void answered(bool yes, std::string_view text) { said(Stream::Out, Kind::Step, yes ? Mark::Done : Mark::Warn, legible(text)); }
+void step(std::string_view text) { said(Stream::Err, Kind::Step, Mark::None, legible(text)); }
+void waits(std::string text) { ui::screen::status(legible(text)); }
+void waited() { ui::screen::live_end(); }
+
+void heading_text(std::string_view text) {
+    const auto room = ui::screen::room(Stream::Out);
+    ui::screen::write(Stream::Out, Kind::Message, ui::line(ui::lead(Mark::None, room), {{legible(text), Role::Plain, true}}, room));
+}
+
+void tell_why(std::string_view what, const Problems& problems) {
+    const auto to   = Stream::Err;
+    const auto room = ui::screen::room(to);
+    std::string            out = ui::draw_lines(question_in(problems) ? Mark::Warn : Mark::Failed, legible(what), room);
+    std::vector<ui::Command> next;
+    for (const auto& p : problems) {
+        out += ui::draw_lines(Mark::None, std::format("{} {}", legible(p.where), legible(p.what, true)), room);
+        if (p.help.empty()) continue;
+        if (step_in(p)) {
+            if (std::ranges::none_of(next, [&](const auto& n) { return n.command == p.help; })) next.push_back({p.help, {}});
+        } else out += ui::draw_lines(Mark::None, legible(p.help, true), room, Role::Muted);
     }
+    ui::screen::write(to, Kind::Message, out + ui::draw(std::span<const ui::Command>(next), room));
+}
+
+void go_on(const Steps& next, std::size_t most) {
+    const auto those = next | std::views::take(most) | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), s.why}; }) | std::ranges::to<std::vector>();
+    const auto room  = ui::screen::room(Stream::Out);
+    ui::screen::write(Stream::Out, Kind::Message, ui::draw(std::span<const ui::Command>(those), room));
+}
+
+void table(std::vector<std::vector<std::string>> rows, bool named) {
+    if (rows.empty()) return;
+    ui::Rows out;
+    // What is last says the most, and goes on beneath itself where the window is narrow.
+    out.columns.assign(rows.front().size(), {ui::Overflow::Keep});
+    out.columns.back().overflow = ui::Overflow::Wrap;
+    if (named) out.header = std::move(rows.front());
+    for (const auto& row : rows | std::views::drop(named ? 1 : 0)) {
+        ui::Row one;
+        for (const auto& cell : row) one.cells.push_back({{legible(cell)}});
+        out.rows.push_back(std::move(one));
+    }
+    ui::show(out, Kind::Rows);
+}
+
+void facts(const std::vector<std::vector<std::string>>& rows) {
+    std::vector<ui::Field> group;
+    for (const auto& row : rows) group.push_back({.label = legible(row.front()), .value = {{legible(row.back())}}});
+    ui::show(ui::Fields{.groups = {std::move(group)}}, Kind::Fields);
+}
+
+void ask(std::string_view question) {
+    const auto room = ui::screen::room(Stream::Err);
+    auto       text = ui::draw_lines(Mark::Next, question, room);
+    while (text.ends_with('\n')) text.pop_back();
+    ui::screen::ask(Stream::Err, text + " ");
 }
 
 std::string since(std::int64_t from, std::int64_t to) {
@@ -203,8 +329,8 @@ std::string who_for_whom(std::string_view text) {
 }
 
 int show_explained(const Record& record, const Json& told) {
-    table(shown_rows(record, told));
-    for (const auto& n : record.notes) std::println("note: {}", line_of(n));
+    facts(shown_rows(record, told));
+    for (const auto& n : record.notes) noted(line_of(n), true);
     if (told.contains("missing")) return refuse("this would not run", read_problems(told["missing"]), false);
     return 0;
 }
@@ -218,8 +344,7 @@ bool can_be_asked() {
 
 std::optional<std::string> asked_here(std::string_view question) {
     if (!can_be_asked()) return std::nullopt;
-    std::print(std::cerr, "{} ", question);
-    std::cerr.flush();
+    ask(question);
     std::string word;
     if (!std::getline(std::cin, word)) return std::nullopt;
     if (word.ends_with('\r')) word.pop_back();    // a console may end a line with both, as Windows' does

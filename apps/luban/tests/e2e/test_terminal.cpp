@@ -181,6 +181,18 @@ UTest Terminal__AQuestionInARunIsAnsweredOnce{"Terminal.AQuestionInARunIsAnswere
 }};
 
 // What git says of a run's files is said by one that luban's service starts for the person, with the streams of their terminal.
+// At a terminal it is drawn: with signs, and to the width of the window. What goes through a pipe is neither.
+UTest Terminal__WhatIsSaidIsDrawnForAPerson{"Terminal.WhatIsSaidIsDrawnForAPerson", tag{"terminal"}, clause{"RUN-HELP"}, [] {
+    AtATerminal me;
+    {
+        auto screen = me.at({60, 40}, {"entr"});
+        expect(screen.shows("there is no") && screen.shows("luban enter") && ne(screen.ends(), 0)) << screen.shown();
+        expect(screen.shown().contains('\x1b') && !screen.shown().contains("\u2717")) << "a sign of a terminal's, and no plain one" << screen.shown();
+    }
+    const auto plain = me({"entr"});
+    expect(!plain.err.contains('\x1b') && plain.err.contains("\u2717  there is no")) << plain.err;
+}};
+
 UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAtWhatARunChangedAndTakesIt", tag{"terminal"}, clause{"RUN-TERMINAL"}, clause{"RUN-TAKE"}, [] {
     AtATerminal me;
     me.where = me.here / "app";

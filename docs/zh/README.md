@@ -24,5 +24,5 @@ Luban OS 运行程序和 agent，每个都在一个环境里；环境说明它�
 | [92 —— 文件格式](92-file-formats.md) | 给开发者：Luban 各仓库定义的文件、各在哪里说明，以及对所有格式都成立的约定 |
 | [93 —— 选择文件](93-desktop-pick.md) | 给开发者：程序怎样请人为它选择文件（`desktop/pick`） |
 
-每条命令都会说明自己：`luban help`、`luban <命令> --help`；给程序看的是 `luban help --json`。编写 edition：索引的
+每条命令都会说明自己：`luban help`、`luban <命令> --help`；给程序看的是 `luban help --json`；中文或英文（`luban setup --language zh`）。编写 edition：索引的
 [Luban 包](https://github.com/openxlings/xim-pkgindex/blob/main/docs/zh/12-luban-packages.md)。

@@ -122,6 +122,15 @@
 时间的函数，结果是做、要问、拒绝，或者不存在。`luban.service.runs.authority` 保管问题和答复，答复就是 openas 写法的授权。
 关于 agent 的问题也到运行管理那里，它知道是谁在问，再转过去。
 
+### 人读到的文字
+
+每条命令只声明一次（`luban.cli.command_tree`）：它的类别、参数、选项和选项的标题；说明和后果取自它的动作，例子在 `luban.cli.examples`。帮助（`luban.cli.help`）、
+`luban help --json`、一行命令可以写什么、输错时本来想写哪一条，都由此得出。帮助有英文和中文（`luban.cli.chinese`，以英文原文为键）；有一个用例逐句核对两种语言，
+另一个让 luban 读一遍每个例子。
+
+要说的是内容，画法归 [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui)（`luban.cli.output`）：人的终端上有图标、颜色，按窗口宽度折行；管道、文件和编码 agent
+得到同样文字的纯文本。编号、密钥和文件内容按原样给出，程序读 `--json`。
+
 ### 由什么承载一次运行
 
 记录就是运行；某一刻承载它的是守护者和它的程序（`luban.service.runs.carriers`）。每个载体有一个任期，比上一个大一；任期更早的说什么都不接受，所以不会有两个同时行动。

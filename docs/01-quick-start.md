@@ -13,13 +13,13 @@ luban setup               # what this system lets luban do; where that takes an 
 ```
 
 ```
-yes  a branch is found at the project's own path
-yes  a run has nothing but what it is given
-yes  a run can be paused
+✓  a branch is found at the project's own path
+✓  a run has nothing but what it is given
+✓  a run can be paused
 ...
 ```
 
-A `no` is no error: it names what is not held here. Nothing has to be started; luban's services come when they are needed.
+A `⚠` is no error: it names what is not held here. Nothing has to be started; luban's services come when they are needed.
 
 ## 2. A command, as a run
 
@@ -134,4 +134,5 @@ luban setup --undo        # both are gone, once you agreed to what is lost with 
 ## Further
 
 [Runs](10-runs.md) | [Agents, and who may do what](11-agents.md) | [Systems of their own](12-systems.md) |
-`luban help`, `luban <command> --help`, and `luban help --json` for a program
+`luban help` has the commands by category, `luban help changes` one category whole, and `luban <command> --help` one command, with examples
+first; `luban help --json` has all of it for a program. The help is in the language of the system: `luban setup --language zh`, or `en`, says otherwise.

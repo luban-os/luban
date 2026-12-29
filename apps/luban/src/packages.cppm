@@ -48,7 +48,7 @@ int change_packages(std::vector<std::string> words) {
     if (words.size() < 2) return 2;
     const auto system = words.front();
     words.erase(words.begin());
-    if (const auto why = not_of_a_system(words); !why.empty()) return say("nothing was changed", {{"xlings in a system", why, {}}}), kNo;
+    if (const auto why = not_of_a_system(words); !why.empty()) return tell_why("nothing was changed", {{"xlings in a system", why, {}}}), kNo;
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
     const auto installed = Installed::of(home->person_home);
@@ -63,7 +63,7 @@ int change_packages(std::vector<std::string> words) {
     how.in = how.out = how.err = os::process::stdio::inherit;
     static_cast<void>(os::interrupt::requested());
     auto started = os::process::process::spawn(how);
-    if (!started) return say("nothing was changed", {{program.string(), started.error().message(), {}}}), kNotStarted;
+    if (!started) return tell_why("nothing was changed", {{program.string(), started.error().message(), {}}}), kNotStarted;
     const std::stop_callback ask {os::interrupt::token(), [&] { started->terminate(); }};
     const auto ended = started->wait();
     return ended ? ended->shell_code() : kFailed;

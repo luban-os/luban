@@ -33,7 +33,7 @@ step() {
 }
 there() { [ -f "$1" ] || { echo "::error::$system: no $1 after \`$2\`"; bad=1; }; }
 
-step 1 "^no  " luban setup --check    # 1: something is not there yet
+step 1 "⚠" luban setup --check    # 1: something is not there yet
 [ "$system" != Linux ] || step 0 . luban setup -y
 
 mkdir -p ~/hello && cd ~/hello && git init -q . && git config user.name ada && git config user.email ada@example.org || exit 1

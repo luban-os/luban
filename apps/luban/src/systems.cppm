@@ -56,8 +56,7 @@ std::string joined(const std::vector<std::string>& words) { return words | std::
 // A word nobody sees who looks on; nothing where nobody is at a terminal.
 std::optional<std::string> hidden_here(std::string_view question) {
     if (!os::terminal::interactive(os::terminal::stream::in) || !os::terminal::interactive(os::terminal::stream::err)) return std::nullopt;
-    std::print(std::cerr, "{} ", question);
-    std::cerr.flush();
+    ask(question);
     auto        raw = os::terminal::raw_mode::enter({.keep_interrupt = true});
     std::string word;
     if (!raw) return std::nullopt;
@@ -66,7 +65,7 @@ std::optional<std::string> hidden_here(std::string_view question) {
             while (!word.empty() && (word.back() & 0xc0) == 0x80) word.pop_back();
             if (!word.empty()) word.pop_back();
         } else word += c;
-    std::println(std::cerr, "");
+    put(Stream::Err, "\n");
     return word;
 }
 
@@ -104,7 +103,7 @@ private:
         for (std::string_view head = "with"; const auto& e : p.extras) rows.push_back({std::string{std::exchange(head, "")}, std::format("{}{}", e.ref, e.official() ? "" : std::format(", from the index {}", e.index))});
         if (!p.desktop.empty()) rows.push_back({"desktop", p.desktop});
         for (std::string_view head = "not luban's"; const auto& b : p.lineage.beyond()) rows.push_back({std::string{std::exchange(head, "")}, b});
-        table(rows);
+        facts(rows);
     }
 
     // What is not luban's own is made once a person has seen it and wants it.
@@ -153,7 +152,7 @@ private:
                     out.password = *word;
                     break;
                 }
-                std::println(std::cerr, "The two are not the same.");
+                tell(Stream::Err, "The two are not the same.");
             }
         }
         return out;
@@ -178,9 +177,9 @@ private:
         const auto system = System::named(systems_.xlings().directory(), name());
         if (system && !system->settled().empty()) next.insert(next.begin(), {"say how runs are held in it, as its edition does", {"luban", "config", name(), "--write"}});
         if (t_.json()) return give(to_json(*made), next);
-        std::println("{}  {}, {}, generation {}", made->name, plan->lineage.title(), count(made->packages.size(), "package"), made->generation);
-        for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
-        if (made->shell.empty()) std::println("  it has no shell: xlings install <package> --subos {}", name());
+        did("{}  {}, {}, generation {}", made->name, plan->lineage.title(), count(made->packages.size(), "package"), made->generation);
+        go_on(next);
+        if (made->shell.empty()) tell("it has no shell: xlings install <package> --subos {}", name());
         return 0;
     }
 
@@ -192,7 +191,7 @@ private:
             if (const auto part = t_.words.empty() ? std::string{} : t_.words.front(); one.contains(part))
                 if (auto is = systems_.standing(one)) all.push_back(std::move(*is));
         if (t_.json()) return give(Json{{"systems", all | std::views::transform([](const Standing& s) { return to_json(s); }) | std::ranges::to<std::vector<Json>>()}});
-        if (all.empty()) return std::println("{}", t_.words.empty() ? "no systems: luban new <name> makes one" : "none of that name"), 0;
+        if (all.empty()) return tell("{}", t_.words.empty() ? "no systems: luban new <name> makes one" : "none of that name"), 0;
         std::vector<std::vector<std::string>> rows {{"SYSTEM", "IS", "PACKAGES", "GENERATION", ""}};
         for (const auto& s : all)
             rows.push_back(s.wrong ? std::vector<std::string>{s.name, "-", "-", "-", s.wrong->what} : std::vector<std::string>{s.name, s.title.empty() ? s.edition : s.title, std::to_string(s.packages.size()), std::to_string(s.generation), ""});
@@ -220,9 +219,8 @@ private:
             table(rows);
         };
         shown("SYSTEM", systems);
-        if (!systems.empty() && !desktops.empty()) std::println("");
         shown("DESKTOP", desktops);
-        if (systems.empty() && desktops.empty()) std::println("nothing is about `{}`", word);
+        if (systems.empty() && desktops.empty()) tell("nothing is about `{}`", word);
         return 0;
     }
 
@@ -232,7 +230,7 @@ private:
         const auto can       = elsewhere ? can_have_them(home_) : Systems::can_be_made().transform_error([](const subos::Problem& p) { return Problems{p}; });
         const auto names     = systems_.names();
         if (t_.json()) return give(Json{{"luban", kVersion}, {"xlings", version}, {"xlings_at", systems_.xlings().program()}, {"can_make", can.has_value()}, {"systems", names}});
-        table({{"luban", std::string{kVersion}}, {"xlings", version.empty() ? "is not here" : version}, {"systems", elsewhere ? "in a Linux of their own: luban ls" : names.empty() ? "none" : joined(names)}, {"makes systems", can ? "yes" : "no: " + (elsewhere ? line_of(can.error().front()) : can.error().front().help)}});
+        facts({{"luban", std::string{kVersion}}, {"xlings", version.empty() ? "is not here" : version}, {"systems", elsewhere ? "in a Linux of their own: luban ls" : names.empty() ? "none" : joined(names)}, {"makes systems", can ? "yes" : "no: " + (elsewhere ? line_of(can.error().front()) : can.error().front().help)}});
         return 0;
     }
 
@@ -251,11 +249,11 @@ private:
         }
         if (is->wrong) return no(std::format("the system {} is not as it should be", name()), *is->wrong);
         const auto written = is_defined(home_, name());
-        table({{"system", is->name}, {"is", is->title}, {"made from", std::format("{}{}{}", is->edition, is->chain.empty() ? "" : ", upon ", joined(is->chain))}, {"generation", std::to_string(is->generation)},
+        facts({{"system", is->name}, {"is", is->title}, {"made from", std::format("{}{}{}", is->edition, is->chain.empty() ? "" : ", upon ", joined(is->chain))}, {"generation", std::to_string(is->generation)},
                {"packages", std::format("{}: {}", is->packages.size(), joined(is->packages))}, {"users", is->accounts.empty() ? "root" : "root, " + joined(is->accounts)}, {"shell", is->shell.empty() ? "none" : is->shell},
                {"desktops", is->desktops.empty() ? "none" : joined(is->desktops)}, {"runs", written ? "as " + plain(definition_file(home_, name()).string()) + " says" : "as every system's: luban config " + name()}});
-        if (looks && works) std::println("a run in it works");
-        if (t_.has("--check") && !looks) std::println("it has no shell, and nothing was tried in it");
+        if (looks && works) did("a run in it works");
+        if (t_.has("--check") && !looks) tell("it has no shell, and nothing was tried in it");
         return works ? 0 : no(std::format("nothing runs in {}", name()), works.error());
     }
 
@@ -283,7 +281,7 @@ private:
             if (fs::exists(file, none)) return no("nothing was written", {{plain(file.string()), "is there, and is yours to change", {}}});
             fs::create_directories(file.parent_path(), none);
             if (const auto done = write_file(file, as_definition(name(), before)); !done) return no("nothing was written", {{plain(file.string()), done.error(), {}}});
-            return t_.json() ? give(Json{{"system", name()}, {"written", plain(file.string())}}) : (std::println("{} says how runs are in {}, and is yours to change", plain(file.string()), name()), 0);
+            return t_.json() ? give(Json{{"system", name()}, {"written", plain(file.string())}}) : (did("{} says how runs are in {}, and is yours to change", plain(file.string()), name()), 0);
         }
         Request request {.path = {}, .arguments = {}, .work = home_.person_home, .finds = finds_in(os::env::variables()), .person = persons_name(), .line = {}, .file = {}, .environment = {}};
         request.line.in = defined ? name() : std::string{kOfSystem} + name();
@@ -299,12 +297,12 @@ private:
             else out["why"] = to_json(choice.error());
             return give(std::move(out));
         }
-        std::println("{}", defined ? std::format("as {} says:", plain(file.string())) : std::format("nobody has written how runs are in {}, and they are as in every system; luban config {} --write begins {}", name(), name(), plain(file.string())));
+        tell("{}", defined ? std::format("as {} says:", plain(file.string())) : std::format("nobody has written how runs are in {}, and they are as in every system; luban config {} --write begins {}", name(), name(), plain(file.string())));
         if (choice) static_cast<void>(show_explained(choice->record, said));
         if (!defined && before.any()) {
-            std::println("what was settled of it before, in the words of that file; --write takes them over:");
-            for (const auto& l : lines) std::println("  {}", l);
-            for (const auto& l : before.lost) std::println("  nothing a run has: {}", l);
+            tell("what was settled of it before, in the words of that file; --write takes them over:");
+            for (const auto& l : lines) put("  {}", l);
+            for (const auto& l : before.lost) tell("nothing a run has: {}", l);
         }
         return choice ? 0 : no("nothing runs in it as it is", choice.error());
     }
@@ -319,13 +317,13 @@ private:
         if (moved->any && t_.has("--dry-run")) next.push_back({"move it", {"luban", "upgrade", name()}});
         if (moved->goes_back) next.push_back({"go back", {"luban", "rollback", name()}});
         if (t_.json()) return give(to_json(*moved), next);
-        if (!moved->any) return std::println("{} is the newest there is: {}", name(), moved->to), 0;
+        if (!moved->any) return did("{} is the newest there is: {}", name(), moved->to), 0;
         std::vector<std::vector<std::string>> rows {{t_.has("--dry-run") ? "would move" : "moved", std::format("{} to {}", moved->from, moved->to)}};
         for (std::string_view head = "upgraded"; const auto& [package, versions] : moved->upgraded) rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}", package, versions)});
         if (!moved->added.empty()) rows.push_back({"added", joined(moved->added)});
         if (!moved->kept.empty()) rows.push_back({"stay as they are", joined(moved->kept)});
-        table(rows);
-        for (const auto& step : next) std::println("  {}: {}", step.why, line_of(step));
+        facts(rows);
+        go_on(next);
         return 0;
     }
 
@@ -340,7 +338,7 @@ private:
         const auto went = systems_.go_back(name(), to);
         if (!went) return no("nothing has changed", went.error());
         if (t_.json()) return give(Json{{"system", name()}, {"from", went->first}, {"to", went->second}});
-        std::println("{} is on generation {}, and was on {}; what runs there already goes on as it was", name(), went->second, went->first);
+        did("{} is on generation {}, and was on {}; what runs there already goes on as it was", name(), went->second, went->first);
         return 0;
     }
 
@@ -360,9 +358,9 @@ private:
         }
         if (const auto gone = systems_.remove(name()); !gone) return no("nothing was removed", gone.error());
         if (t_.json()) return give(Json{{"removed", name()}});
-        std::println("{} is removed", name());
+        did("{} is removed", name());
         std::error_code none;
-        if (fs::exists(definition_file(home_, name()), none)) std::println("  {} says how runs were in it, and stays: it is yours", plain(definition_file(home_, name()).string()));
+        if (fs::exists(definition_file(home_, name()), none)) tell("{} says how runs were in it, and stays: it is yours", plain(definition_file(home_, name()).string()));
         return 0;
     }
 

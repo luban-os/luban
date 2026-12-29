@@ -244,6 +244,14 @@ const std::vector<std::pair<std::string, std::string>>& of_nobody() {
     return all;
 }
 
+// A person reads what luban says here, in English, whoever started the cases: a coding agent is given plain text at a terminal too, and
+// says by these that it is one.
+constexpr std::string_view kSaysAgent[] = {"AI_AGENT", "CLAUDE_CODE_CHILD_SESSION", "CODEX_SANDBOX_NETWORK_DISABLED", "CURSOR_AGENT", "GEMINI_CLI"};
+void read_by_a_person(std::vector<std::pair<std::string, std::optional<std::string>>>& env) {
+    env.emplace_back("LUBAN_LANG", "en");
+    for (const auto name : kSaysAgent) env.emplace_back(name, std::nullopt);
+}
+
 struct Answer {
     int         status { -1 };
     std::string out, err;
@@ -465,6 +473,7 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
     how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
+    read_by_a_person(how.env);
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
     if (why || !started) return 99;
@@ -747,6 +756,7 @@ public:
         o.cwd = here;
         o.env = {{"LUBAN_HOME", home.root.string()}, {"LUBAN_OUTSIDE", std::nullopt}, {"LUBAN_SYSTEMS", std::nullopt}, {"RUN_TEST", "given"}, {std::string{luban::kPrograms}, programs()}};
         for (const auto& [name, value] : of_nobody()) o.env.emplace_back(name, value);
+        read_by_a_person(o.env);
         for (const auto& [name, value] : more) o.env.emplace_back(name, value);
         return o;
     }

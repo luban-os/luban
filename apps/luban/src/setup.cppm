@@ -53,18 +53,18 @@ int at_this_terminal(std::vector<std::string> words) {
 // and is told `why` then. `otherwise`: what is said where it is not done.
 int ask_the_loader(const std::string& word, std::string_view why, std::string_view otherwise) {
     const auto loader = os::env::loader();
-    if (!loader) return say(otherwise, {{"the loader of this program", "is not known", {}}}), kFailed;
+    if (!loader) return tell_why(otherwise, {{"the loader of this program", "is not known", {}}}), kFailed;
     constexpr int kNotAdministrator = 77, kNotKnown = 2;
     const auto by = plain(loader->string());
     const auto tried = os::process::run({.program = by, .args = {word}}, os::process::bounds{.hard = std::chrono::minutes{1}});
-    if (!tried) return say(otherwise, {{by, tried.error().message(), {}}}), kFailed;
+    if (!tried) return tell_why(otherwise, {{by, tried.error().message(), {}}}), kFailed;
     const int status = tried->status.shell_code();
-    if (status == kNotKnown) return say(otherwise, {{by, std::format("does not know {}: a newer one does", word), "xlings install okrun"}}), kFailed;
-    if (status != kNotAdministrator) return std::print("{}", tried->out), std::print(std::cerr, "{}", tried->err), status;
+    if (status == kNotKnown) return tell_why(otherwise, {{by, std::format("does not know {}: a newer one does", word), "xlings install okrun"}}), kFailed;
+    if (status != kNotAdministrator) return put(Stream::Out, tried->out), put(Stream::Err, tried->err), status;
     const auto sudo = os::env::find_executable("sudo");
-    if (!sudo) return say("this is an administrator's to do", {{"run as one", std::format("{} {}", by, word), {}}}), kFailed;
-    std::println("{}", why);
-    std::fflush(nullptr);
+    if (!sudo) return tell_why("this is an administrator's to do", {{"run as one", std::format("{} {}", by, word), {}}}), kFailed;
+    tell("{}", why);
+    hand_over();
     return at_this_terminal({plain(sudo->string()), by, word});
 }
 
@@ -118,7 +118,7 @@ bool say_abilities() {
         {"all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it"},
         {"a run can be paused", a.pauses, {}},
         {"a run is held to its memory", a.memory != subos::Held::no, {}}};
-    for (const auto& c : all) std::println("{}  {}{}{}", c.yes ? "yes" : "no ", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise);
+    for (const auto& c : all) answered(c.yes, std::format("{}{}{}", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise));
     return a.names;
 }
 
@@ -132,27 +132,26 @@ int prepare_for_runs() {
 }
 
 int undo(bool agreed) {
-    if (Outside::of_this_run()) return say("nothing was done", {{"this", "is asked in a run", "ask it outside of every run"}}), kFailed;
+    if (Outside::of_this_run()) return tell_why("nothing was done", {{"this", "is asked in a run", "ask it outside of every run"}}), kFailed;
     const auto home = Home::of_this_person();
-    if (!home) return say("nothing was done", {{"luban's directory", home.error(), {}}}), kFailed;
+    if (!home) return tell_why("nothing was done", {{"luban's directory", home.error(), {}}}), kFailed;
     const auto at = plain(home->root.string());
     std::error_code none;
     if (std::filesystem::exists(home->root, none)) {
         const auto lost = held_by(*home);
-        if (!lost) return say("nothing was done", lost.error()), kFailed;
-        std::println("{} is removed{}", at, lost->empty() ? "; nothing in it is yours alone" : ", and with it:");
-        for (const auto& one : *lost) std::println("  {}", one);
-        std::fflush(nullptr);
+        if (!lost) return tell_why("nothing was done", lost.error()), kFailed;
+        tell("{} is removed{}", at, lost->empty() ? "; nothing in it is yours alone" : ", and with it:");
+        for (const auto& one : *lost) tell("{}", one);
         if (!agreed) {
             const auto word = agreed_here("Nothing of it can be had again. Remove it?");
-            if (!word) return say("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}), kFailed;
+            if (!word) return tell_why("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}), kFailed;
             if (!*word) return kNo;
         }
-        if (!leaves(*home)) return say("nothing was removed", {{"luban's services", "did not end", "luban services"}}), kFailed;
-        if (const auto gone = forget_all(*home); !gone) return say("not all of it was removed", {{at, gone.error(), {}}}), kFailed;
+        if (!leaves(*home)) return tell_why("nothing was removed", {{"luban's services", "did not end", "luban services"}}), kFailed;
+        if (const auto gone = forget_all(*home); !gone) return tell_why("not all of it was removed", {{at, gone.error(), {}}}), kFailed;
     }
     const int status = ask_the_loader("--unprepare", "An administrator takes back what was installed once: the program that starts others, and its rule.", "what an administrator prepared is still there");
-    if (status == 0) std::println("What is left is luban itself: xlings remove luban, or the directory it was unpacked into");
+    if (status == 0) tell("What is left is luban itself: xlings remove luban, or the directory it was unpacked into");
     return status;
 }
 

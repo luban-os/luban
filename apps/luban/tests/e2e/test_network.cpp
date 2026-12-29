@@ -527,7 +527,7 @@ UTest Network__ALineIsCarriedOrADigitIsWrong{"Network.ALineIsCarriedOrADigitIsWr
     expect(fatal(here.shows("openferry:", 30s))) << here.shown() << study.how_it_stands();
     const auto shown = here.shown();
     const auto from  = shown.find("openferry:");
-    const auto line  = shown.substr(from, shown.find_first_of(" \r\n", from) - from);
+    const auto line  = shown.substr(from, shown.find_first_of(" \r\n\x1b", from) - from);    // what a terminal says after it is none of it
     // The line proves who has it, and does not say who that is: each is asked, and where nobody can be it is said.
     const auto nobody = lap({"node", "pair", line});
     expect(ne(nobody.status, 0) && nobody.err.contains("--yes")) << nobody.err;

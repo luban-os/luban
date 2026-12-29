@@ -52,7 +52,7 @@ void print_text(std::string_view text, const Paint& paint) {
         const auto line = read_here ? legible(std::string_view{part}) : std::string{std::string_view{part}};
         if (line.empty() && part.end() == text.end()) break;
         const char first = line.empty() ? ' ' : line.front();
-        std::println("{}", first == '+' ? paint("32", line) : first == '-' ? paint("31", line) : first == '@' ? paint("36", line) : line);
+        put("{}", first == '+' ? paint("32", line) : first == '-' ? paint("31", line) : first == '@' ? paint("36", line) : line);
     }
 }
 
@@ -81,17 +81,17 @@ std::vector<std::string> lines_of_left(const Json& left) {
 void list_some(const std::vector<Changed>& changes, std::size_t files, std::string_view more) {
     constexpr std::size_t kShown = 20;
     for (const auto& c : changes | std::views::filter([](const auto& c) { return !c.directory; }) | std::views::take(kShown))
-        std::println(std::cerr, "  {} {}", mark_of(c.what), legible(c.named()));
-    if (files > kShown) std::println(std::cerr, "  ... and {} more{}", files - kShown, more);
+        tell(Stream::Err, "{} {}", mark_of(c.what), legible(c.named()));
+    if (files > kShown) tell(Stream::Err, "... and {} more{}", files - kShown, more);
 }
 
 // What goes with an offer: what is told of it, and what stays behind.
-void tell_of(std::ostream& to, const Offer& offer) {
+void tell_of(Stream to, const Offer& offer) {
     auto lines = offer.notes;
     lines.append_range(lines_of_left(offer.left));
     if (offer.without_commits) lines.push_back("not taken: what the run committed, as commits: its files are taken alone (--files)");
     if (!offer.behind.empty()) lines.push_back(std::format("not taken: {} git ignores, gone with the run: {} (--ignored takes them)", count(offer.behind.size(), "file"), some_of(offer.behind)));
-    for (const auto& line : lines) std::println(to, "{}", legible(line));
+    for (const auto& line : lines) tell(to, "{}", legible(line));
 }
 std::string size_of(const Offer& offer) {
     return offer.commits == 0 ? count(offer.files, "file") : std::format("{} and {}", count(offer.commits, "commit"), count(offer.files, "file"));
@@ -131,33 +131,33 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json) {
 
     const auto color = paint();
     for (const auto& [at, anew, lines, stashes] : found->commits) {
-        for (const auto& l : stashes) std::println("put away with git stash: {}", legible(l));
+        for (const auto& l : stashes) put("put away with git stash: {}", legible(l));
         if (lines.empty() && !stashes.empty()) continue;
-        std::println("{}{}", count(lines.size(), "commit"), anew ? std::format(" in {}, a repository the run made", at) : found->repositories > 1 ? std::format(" in {}", at) : "");
-        for (const auto& l : lines) std::println("  {}", legible(l));
+        put("{}{}", count(lines.size(), "commit"), anew ? std::format(" in {}, a repository the run made", at) : found->repositories > 1 ? std::format(" in {}", at) : "");
+        for (const auto& l : lines) put("  {}", legible(l));
     }
-    for (const auto& u : found->unknown) std::println("{}", legible(u));
+    for (const auto& u : found->unknown) put("{}", legible(u));
     const auto& files = found->files;
-    std::println("{} changed in {}", count(files.size(), "file"), found->at);
+    put("{} changed in {}", count(files.size(), "file"), found->at);
     std::size_t width = 0;
     for (const auto& c : files) width = std::max(width, std::min(c.named().size(), 60uz));
     for (const auto& c : files) {
         std::string lines;
         if (c.text && c.text->added.value_or(0) != 0) lines += "  " + color("32", std::format("+{}", *c.text->added));
         if (c.text && c.text->removed.value_or(0) != 0) lines += "  " + color("31", std::format("-{}", *c.text->removed));
-        std::println("  {} {:<{}}{}", mark_of(c.what), legible(c.named()), lines.empty() ? 0 : width, lines);
+        put("  {} {:<{}}{}", mark_of(c.what), legible(c.named()), lines.empty() ? 0 : width, lines);
     }
-    for (const auto& line : found->notes) std::println("{}", legible(line));
-    for (const auto& line : lines_of_left(found->left)) std::println("{}", legible(line));
-    if (found->ignored != 0) std::println("not shown: {} git ignores, which taking leaves (luban take --ignored {})", count(found->ignored, "file"), run);
+    for (const auto& line : found->notes) put("{}", legible(line));
+    for (const auto& line : lines_of_left(found->left)) put("{}", legible(line));
+    if (found->ignored != 0) put("not shown: {} git ignores, which taking leaves (luban take --ignored {})", count(found->ignored, "file"), run);
     if (names) return 0;
     for (const auto& c : files) {
         if (!c.text) continue;
-        std::println("");
-        std::println("{}", color("1", std::format("--- {}", c.what == "added" ? "/dev/null" : "a/" + legible(c.path))));
-        std::println("{}", color("1", std::format("+++ {}", c.what == "removed" ? "/dev/null" : "b/" + legible(c.path))));
+        put("");
+        put("{}", color("1", std::format("--- {}", c.what == "added" ? "/dev/null" : "a/" + legible(c.path))));
+        put("{}", color("1", std::format("+++ {}", c.what == "removed" ? "/dev/null" : "b/" + legible(c.path))));
         if (c.text->body) print_text(*c.text->body, color);
-        else std::println("{}", c.what == "attributes" ? "the same contents: its time or its right to be executed differs" : "no text, or too large to be shown");
+        else put("{}", c.what == "attributes" ? "the same contents: its time or its right to be executed differs" : "no text, or too large to be shown");
     }
     return 0;
 }
@@ -169,9 +169,9 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
         if (const auto status = by_luban(outside, ask, "nothing was taken")) return *status;
     }
     const auto agree = [run](const Offer& offer) {
-        std::println(std::cerr, "run {}: {} for {}", run, size_of(offer), offer.at);
+        tell(Stream::Err, "run {}: {} for {}", run, size_of(offer), offer.at);
         list_some(offer.changes, offer.files, std::format(": luban diff {}", run));
-        tell_of(std::cerr, offer);
+        tell_of(Stream::Err, offer);
         return agreed("take them?");
     };
     const auto taken = take(outside, run, how, yes ? Agree<Offer>{} : agree);
@@ -180,32 +180,32 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
     const auto& [offer, before, undone] = **taken;
     if (json)
         return give({{"run", run}, {"files", offer.files}, {"commits", offer.commits}, {"before", before}, {"undone", undone && offer.anything}, {"notes", offer.notes}, {"ignored", offer.behind.size()}, {"left", offer.left}});
-    std::println("{}", offer.anything ? std::format("taken: {}", size_of(offer)) : "it is all there already");
-    tell_of(std::cout, offer);
-    if (undone && offer.anything) std::println("back again: luban take --undo {}", run);
+    did("{}", offer.anything ? std::format("taken: {}", size_of(offer)) : "it is all there already");
+    tell_of(Stream::Out, offer);
+    if (undone && offer.anything) go_on({{"put it back", {"luban", "take", "--undo", std::to_string(run)}}});
     return 0;
 }
 
 int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     if (outside.in_a_run())
         if (const auto status = by_luban(outside, {{"run", run}, {"json", told.json}, {"undo", true}, {"files", how.files}, {"mine", how.mine}, {"theirs", how.theirs}}, "nothing was taken back")) return *status;
-    const auto tell = [](std::ostream& to, const Undoing& u) {
+    const auto tell_it = [](Stream to, const Undoing& u) {
         for (const auto& n : u.names)
-            if (n.from != n.to && n.name != "index") std::println(to, "{}", legible(std::format("{} {}", n.name == "refs/stash" ? "a stash" : n.name.substr(n.name.starts_with("refs/") ? n.name.find('/', 5) + 1 : 0), n.from.empty() ? "goes" : std::format("is at {} again", n.from.starts_with("refs/heads/") ? n.from.substr(11) : n.from.substr(0, 12)))));
-        for (const auto& line : u.notes) std::println(to, "{}", legible(line));
+            if (n.from != n.to && n.name != "index") tell(to, "{}", legible(std::format("{} {}", n.name == "refs/stash" ? "a stash" : n.name.substr(n.name.starts_with("refs/") ? n.name.find('/', 5) + 1 : 0), n.from.empty() ? "goes" : std::format("is at {} again", n.from.starts_with("refs/heads/") ? n.from.substr(11) : n.from.substr(0, 12)))));
+        for (const auto& line : u.notes) tell(to, "{}", legible(line));
     };
     const auto agree = [&](const Undoing& u) {
-        std::println(std::cerr, "run {} is taken back: {} in {}", run, count(u.files, "file"), u.at);
+        tell(Stream::Err, "run {} is taken back: {} in {}", run, count(u.files, "file"), u.at);
         list_some(u.changes, u.files, "");
-        tell(std::cerr, u);
+        tell_it(Stream::Err, u);
         return agreed("take it back?");
     };
     const auto done = undo(outside, run, how, told.yes ? Agree<Undoing>{} : agree);
     if (!done) return refuse(done.error().what, done.error().why, told.json);
     if (!*done) return kNo;
     if (told.json) return give({{"run", run}, {"files", (*done)->files}, {"notes", (*done)->notes}});
-    std::println("taken back: {}; what run {} changed waits for a word again", count((*done)->files, "file"), run);
-    tell(std::cout, **done);
+    did("taken back: {}; what run {} changed waits for a word again", count((*done)->files, "file"), run);
+    tell_it(Stream::Out, **done);
     return 0;
 }
 
