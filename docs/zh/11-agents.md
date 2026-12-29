@@ -188,7 +188,20 @@ never  = []                                           # 这些不许
 要不要让 owner 知道，由 agent 自己判断。`luban notify <内容>` 告诉 owner；它留在 `luban me` 和 `luban notices` 里直到被看到，
 不需要答复。
 
-`luban events` 列出自己看得见的；`luban events --wait` 等下一件。
+`luban events` 列出自己看得见的；`luban events --wait` 等下一件。每件事有种类和地点：
+
+| 种类 | 地点 | 何时发生 |
+|---|---|---|
+| `question` | `questions/<编号>` | 有人提问，在等答复 |
+| `answer` | `questions/<编号>` | 已准许或拒绝 |
+| `question over` | `questions/<编号>` | 不用再看了：提问的运行已经结束，或准许的时间已过 |
+| `run ended`、`run failed`、`run lost` | `runs/<编号>` | 程序已经不在，或无法得知它的情况 |
+| `changes wait` | `runs/<编号>` | 它的改动在等决定 |
+| `wake failed` | `runs/<编号>` | 它在休眠，该继续时没能继续 |
+| `standby` | `agents/<名字>` | 你的另一个节点接替了一个 agent，或者没能把它送过去 |
+| `little room` | `services/versions` | 磁盘快满了 |
+
+同一地点的同一种事，在有人得知之前只算一件。
 
 ## 学到的
 

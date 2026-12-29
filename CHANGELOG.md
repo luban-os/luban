@@ -7,6 +7,7 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **What lasts is in one list.** `luban may` shows every grant that holds for longer than one answer, whoever let it: whose it is, for how
   long, when it was used last, and by what word it is taken back. `luban deny` takes back one of `may.toml` as well, and changes nothing
   else of that file. For a program it is `lasting` in `luban may --json`.
+- **A question that is over is an event**, `question over`: the run that asked has ended, or the time it was let for has passed.
 
 ## 2026.12.30.1
 

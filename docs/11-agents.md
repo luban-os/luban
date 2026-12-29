@@ -211,7 +211,20 @@ except what is told at once.
 Whether the owner should know is the agent's to judge. `luban notify <words>` tells them; it waits in `luban me` and
 `luban notices` until it was seen, and needs no answer.
 
-`luban events` lists what one may see; `luban events --wait` waits for the next.
+`luban events` lists what one may see; `luban events --wait` waits for the next. Each has a kind and a place:
+
+| Kind | Place | When |
+|---|---|---|
+| `question` | `questions/<id>` | somebody asked, and it waits for an answer |
+| `answer` | `questions/<id>` | it was let or denied |
+| `question over` | `questions/<id>` | nobody has to look at it any more: the run that asked has ended, or the time it was let for has passed |
+| `run ended`, `run failed`, `run lost` | `runs/<id>` | its program is no more, or cannot be told of |
+| `changes wait` | `runs/<id>` | what it changed waits for a decision |
+| `wake failed` | `runs/<id>` | it sleeps, and could not go on when it was to |
+| `standby` | `agents/<name>` | another node of yours goes on with an agent, or cannot be sent it |
+| `little room` | `services/versions` | the disk is nearly full |
+
+The same about the same place is one event until somebody was told of it.
 
 ## What is learnt
 

@@ -329,6 +329,26 @@ UTest Authority__WhatLastsIsInOneList{"Authority.WhatLastsIsInOneList", tag{"aut
     expect(of("agent:dev", "whoever started it").is_null());
 }};
 
+// Whoever shows a question takes it away when nobody has to look at it any more: its run has ended, or the time it was let for.
+UTest Authority__AQuestionThatIsOverIsAnEvent{"Authority.AQuestionThatIsOverIsAnEvent", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    const auto over = [&](int question) {
+        return std::ranges::count_if(Json::parse(luban({"events", "--json"}).out)["events"], [&](const Json& e) { return e["kind"] == "question over" && e["place"] == std::format("questions/{}", question); });
+    };
+    Words beside {"run", "--beside", "--"}, without_a_name {"run", "--agent", "--"};
+    beside.append_range(agent("exit", {"0"}));
+    without_a_name.append_range(agent("ask", beside));
+    expect(eq(luban(without_a_name).status, kAsked) && eventually([&] { return over(1) == 1; }) && questions(luban).empty()) << luban({"events"}).out;
+    // One of an agent that has a name stays: it asks again.
+    expect(eq(luban({"agent", "new", "dev"}).status, 0) && eq(asks(luban, "dev", beside).status, kAsked));
+    expect(eq(luban({"allow", "2", "--for", "2s"}).status, 0) && eq(asks(luban, "dev", beside).status, 0) && eq(over(2), 0));
+    expect(eventually([&] { return over(2) == 1; }) && luban({"events"}).out.contains("question 2 is over, as the time it was let for has passed")) << luban({"events"}).out;
+    // Once, also where another manager looks; and let for a time again it is over again.
+    expect(eq(luban({"services", "restart", "runs"}).status, 0) && eq(asks(luban, "dev", beside).status, kAsked));
+    std::this_thread::sleep_for(1500ms);
+    expect(eq(over(2), 0) && eq(over(3), 0));
+}};
+
 UTest Authority__TheAdminAnswersForOthers{"Authority.TheAdminAnswersForOthers", tag{"authority"}, clause{"RUN-ANSWERS"}, [] {
     const Luban luban;
     expect(eq(luban({"agent", "new", "dev"}).status, 0));

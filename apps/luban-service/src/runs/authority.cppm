@@ -25,6 +25,7 @@ struct Question {
     enum class State : std::uint8_t { waits, let, denied } state { State::waits };
     std::optional<openas::Grant> grant;        // once it is let
     std::uint32_t        ran { 0 };
+    bool                 lapsed { false };     // it was let for a time, that is over, and it was said
 };
 
 // Where this stands in what a question says, its number is said.
@@ -70,6 +71,8 @@ public:
     // What waits once the runs at the top it came of are over: a program may be started again and asks the same, so the last
     // of these stay; an agent without a name of its own is another one then. Those that went now, as they are told.
     std::vector<Json> gone_with_their_runs();
+    // Those let for a time that is over by now, each once.
+    std::vector<Json> lapsed();
 
     // What waits and what was let, and every grant that lasts: all there is for whoever sees questions, and else their own.
     Answer list(const Whoever& by);
@@ -148,13 +151,14 @@ Json to_json(const Question& q) {
     if (q.said) out["said"] = q.said;
     if (q.grant) out["grant"] = openas::format(*q.grant);
     if (q.ran) out["ran"] = q.ran;
+    if (q.lapsed) out["lapsed"] = true;
     return out;
 }
 
 std::optional<Question> read_question(const Json& json) {
     Question q {.id = json.value("question", 0u), .who = {}, .verb = json.value("verb", std::string{}), .place = json.value("place", std::string{}),
                 .own = json.value("own", false), .what = json.value("what", std::string{}), .would = json.value("would", Json{}), .run = std::nullopt,
-                .asked = json.value("asked", std::int64_t{0}), .said = json.value("said", std::int64_t{0}), .state = {}, .grant = std::nullopt, .ran = json.value("ran", 0u)};
+                .asked = json.value("asked", std::int64_t{0}), .said = json.value("said", std::int64_t{0}), .state = {}, .grant = std::nullopt, .ran = json.value("ran", 0u), .lapsed = json.value("lapsed", false)};
     const auto who   = openas::parse(json.value("who", std::string{}));
     const auto state = std::ranges::find(kStates, json.value("state", std::string{}));
     if (!who || q.id == 0 || !is_verb(q.verb) || state == std::end(kStates)) return std::nullopt;
@@ -352,6 +356,17 @@ std::vector<Json> Authority::gone_with_their_runs() {
     return gone;
 }
 
+std::vector<Json> Authority::lapsed() {
+    const std::scoped_lock held{lock_};
+    std::vector<Json> out;
+    for (auto& q : book_.all) {
+        if (q.lapsed || q.state != Question::State::let || !q.grant || q.grant->holds_at(clock())) continue;
+        q.lapsed = unsettled_ = true;
+        out.push_back(told(q));
+    }
+    return out;
+}
+
 Json Authority::told(const Question& q) const {
     auto out = to_json(q);
     if (q.state == Question::State::let && !open(q)) out["state"] = "used";
@@ -486,10 +501,11 @@ Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) 
     auto grant = grant_of(act, q->who);
     if (how.lasts) grant.until = clock() + *how.lasts;
     else if (!how.always) grant.runs = 1;
-    q->grant = std::move(grant);
-    q->ran   = 0;
-    q->state = Question::State::let;
-    q->said  = now();
+    q->grant  = std::move(grant);
+    q->ran    = 0;
+    q->lapsed = false;
+    q->state  = Question::State::let;
+    q->said   = now();
     use(next, *approved, given);
     auto out = told(*q);
     if (auto kept = keep(std::move(next)); !kept) return std::unexpected(std::move(kept.error()));

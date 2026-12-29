@@ -173,7 +173,8 @@ RUN-MAY-STOP
 
 # what no rule lets waits for the owner under a number, once, and nobody else waits; the owner's answer lets that one do
 # that, once, for a time or always, is there after any service ended, and is given by nobody for themselves; what lasts,
-# whoever let it, is in one list with its last use, and is taken back by the word it has there
+# whoever let it, is in one list with its last use, and is taken back by the word it has there; that a question is over is
+# told once
 RUN-QUESTIONS
 
 # the owner is the person or an agent; an agent that is one stays beneath the cap and is not held to `[admin]`; everybody

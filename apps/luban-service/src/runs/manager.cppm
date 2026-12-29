@@ -114,6 +114,7 @@ private:
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
     bool   held_to_nothing(RunId id);    // but by agreement: its programs do all that the person's do
     void        watch_the_room();
+    void        over_is(const Json& question, std::string_view why);
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
     // `within`: it is within what is allowed to whoever it is with, which somebody said or which was earned.
     std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from, bool within = false);
@@ -235,6 +236,12 @@ void Manager::watch_the_room() {
     else if (!std::exchange(little_, true)) happened(Weight::now, "little room", std::format("{}/versions", at::services), std::format("there is little room left for luban's files, with {}", line_of(is)));
 }
 
+// A question nobody has to look at any more, and why: whoever shows it takes it away.
+void Manager::over_is(const Json& question, std::string_view why) {
+    const auto id = question.value("question", 0u);
+    happened(Weight::later, "question over", std::format("{}/{}", at::questions, id), std::format("question {} is over, {}: {}", id, why, question.value("what", std::string{})));
+}
+
 // ── the runs ─────────────────────────────────────────────────────────
 
 // Under the lock.
@@ -303,7 +310,10 @@ void Manager::finish(RunId id, const Ending& ending) {
     if (r.parent && r.environment.limits.memory_bytes) later([this, parent = *r.parent] { static_cast<void>(board_.share_out(parent)); });
     // And the questions nobody waits for any more.
     later([this] {
-        for (const auto& one : authority_.gone_with_their_runs()) tell_who_waits(one.value("question", 0u), one);
+        for (const auto& one : authority_.gone_with_their_runs()) {
+            over_is(one, "as the run that asked has ended");
+            tell_who_waits(one.value("question", 0u), one);
+        }
     });
     const auto told = body_of(to_json(r));
     if (const auto it = board_.held.find(id); it != board_.held.end()) {
@@ -1670,6 +1680,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
         open_doors();
         look();
         watch_the_room();
+        for (const auto& one : authority_.lapsed()) over_is(one, "as the time it was let for has passed");
         if (const auto now = Clock::now(); now >= swept) {
             swept = now + 1min;
             later([this] { files_.tidy(); authority_.settle(); });
