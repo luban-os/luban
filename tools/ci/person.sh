@@ -20,6 +20,7 @@ esac
 
 bad=0; system=$(uname -s)
 export LANG=C.UTF-8 MSYS_NO_PATHCONV=1    # the shell git brings to Windows makes paths of its own of words like /etc
+command -v timeout > /dev/null || timeout() { shift; "$@"; }    # macOS has none; the job has a limit of its own
 
 # step <its status> <what its words hold> <command...>
 step() {

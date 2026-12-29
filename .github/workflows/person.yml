@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true; $ErrorActionPreference = 'Stop'
-          cd ~; luban ps; luban run -- cmd /c ver; cmd /c 'luban ps && luban run -- cmd /c ver'
+          cd ~\hello; luban ps; luban run -- cmd /c ver; cmd /c 'luban ps && luban run -- cmd /c ver'
           luban new psbox --edition tiny --yes
           luban run psbox -- sh -c 'echo from the system > there.txt; uname -s'; Get-Content there.txt
           luban rm psbox --yes
