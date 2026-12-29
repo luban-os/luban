@@ -116,7 +116,7 @@ private:
             show(p);
             const auto yes = agreed_here(std::format("Not all of this is luban's own. Make {} of it?", p.name));
             if (!yes) return waits("is not luban's own, and there is nobody at this terminal to agree to it", "--yes");
-            if (!*yes) return kNo;
+            if (!*yes) return not_agreed();
         }
         if (const auto kept = systems_.agree(p); !kept) return no("nothing was made", kept.error());
         return std::nullopt;
@@ -354,7 +354,7 @@ private:
             if (t_.json()) return no("nothing was removed", {{std::format("the system {}", name()), std::format("holds {} ({}) nobody can have again", count(files, "file"), bytes(size)), "--yes"}});
             const auto yes = agreed_here(std::format("{} and all in it is removed, with {} ({}) of whoever worked there. Remove it?", name(), count(files, "file"), bytes(size)));
             if (!yes) return no("nothing was removed", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}});
-            if (!*yes) return kNo;
+            if (!*yes) return not_agreed();
         }
         if (const auto gone = systems_.remove(name()); !gone) return no("nothing was removed", gone.error());
         if (t_.json()) return give(Json{{"removed", name()}});
@@ -420,6 +420,7 @@ int systems_asked_for(std::vector<std::string> words) {
     if (words.size() < 4) return 2;
     const auto whom = std::ranges::find(kFor, words[2]);
     const auto t    = read_line(std::span{words}.subspan(3));
+    if (std::ranges::contains(words, "--json")) begin_to_speak(true);
     if (!t || whom == std::end(kFor)) return misunderstood(t ? "for whom this is asked is not said" : t.error().what, t ? std::string{} : t.error().command);
     // What was judged is what is done.
     const bool named = words[1].empty() ? t->words.empty() || t->verb() == "system.list" || t->verb() == "system.search" : !t->words.empty() && t->words.front() == words[1];

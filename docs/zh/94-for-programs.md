@@ -1,0 +1,91 @@
+# 94 —— 给程序用的 Luban
+
+[English](../94-for-programs.md) | **简体中文**
+
+给开发者：使用 luban 的程序可以依赖什么，不论它是带窗口的应用、脚本还是 agent。给人看的是一行行文字，会变；程序加 `--json`，得到内容相同
+的一个 JSON 答复。
+
+```bash
+luban --json ps                  # 写在命令前面，就不会被当成命令自己的一个词
+luban help --json                # 所有命令：参数、选项、对外界的后果
+luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.30.1"}
+```
+
+## 一个答复
+
+标准输出上只有一个 JSON 值：答复，或者没有答复的原因。同时要告诉人的话写到标准错误，不要去解析，不显示就丢掉。文字是英文，与这个人的
+帮助用什么语言无关。
+
+`run`、`enter`、`attach` 和 `at` 的输出属于它们启动的程序或终端，其中只有拒绝的答复来自 luban；`run --detach` 例外，它答复那次运行。`port`
+在端口可用时就答复，然后一直运行到有人结束它。
+
+拒绝是一个带 `code` 的对象：
+
+```json
+{"code": "not-found",
+ "why":  [{"where": "run 12", "what": "is not there for whoever asks", "help": "luban ps"}],
+ "next": [{"why": "run 12", "request": ["luban", "ps"]}]}
+```
+
+| `code` | 含义 | 状态码 |
+|---|---|---|
+| `invalid-argument` | 命令写得不对，或缺一个词 | 1 |
+| `needs-answer` | 要 owner 同意；`question` 是问题的编号 | 2 |
+| `not-found` | 对提问者来说没有这个东西 | 1 |
+| `refused` | 不许做：规则不许，或终端前的人没有同意 | 1 |
+| `failed` | 试过或查过，不成立 | 1 |
+
+`run` 在什么都没启动时返回 125，找不到程序时返回 127。`where`、`what`、`help` 给人读；程序下一步做什么，由 `code` 和 `next` 决定，
+`next` 里的 `request` 可以原样执行。这些代码取自 [openas](https://github.com/openlifa/openas) 6.3。
+
+## 可以依赖什么
+
+`interface` 是一个数，只有程序读的东西被取消或改了含义时才增加。增加字段、事件种类或代码不改变它，所以程序遇到不认识的就跳过。需要较新
+功能的应用，到 `luban help --json` 里查有没有那条命令或那个选项。
+
+## 这里能做什么
+
+`luban --json setup --check` 不改动任何东西，逐项答复：
+
+```json
+{"abilities": [
+  {"name": "names", "what": "a branch is found at the project's own path", "there": false,
+   "missing": "the system lets no program of luban's show a directory at another name",
+   "otherwise": "a run works on it at another path", "brings": ["luban", "setup"]},
+  {"name": "pauses", "what": "a run can be paused", "there": true}]}
+```
+
+名字有 `names`、`confined`、`images`、`kept`、`pauses`、`memory` 和 `systems`。`otherwise` 说明没有它时会怎样；有命令能带来它时才有
+`brings`。`luban --json setup` 要安装东西时需要管理员，它会说明用哪条命令，由程序用自己的方式请人确认。
+
+## 问题和准许
+
+`luban --json may` 里，`questions` 是在等的和已经准许的问题，`lasting` 是所有不止一次有效的准许（[11](11-agents.md#能做什么)）。
+
+```json
+{"word": "g3fa9c1", "by": "may.toml", "who": "agent:dev", "effect": "external", "verbs": ["connect"], "places": ["github.com"],
+ "grant": "agent:dev=external@connect#github.com", "used": 1798565079532, "back": ["luban", "deny", "g3fa9c1"]}
+```
+
+| 字段 | 内容 |
+|---|---|
+| `word` | 代号：问题的编号，或 `g` 加六位十六进制数 |
+| `by` | `answer`、`may.toml`、`whoever started it`（此时 `run` 是运行的编号）或 `luban` |
+| `who`、`effect`、`verbs`、`places` | 给了谁、最高到哪一级后果、哪些命令、在哪里；没有 `verbs` 或 `places` 就是全部 |
+| `answers` | 准许 `who` 替 owner 答复这一位的问题；`*` 是任何人的 |
+| `question`、`what`、`since` | 来自答复的：问题编号、准许了什么、何时准许 |
+| `until`、`left` | 何时到期；还能用几次。两个都没有就一直有效 |
+| `used` | 上次使用的时间；没有就是还没用过 |
+| `asks_first`、`never` | 哪些要先问 owner，哪些不许 |
+| `back` | 收回它的命令。luban 自带的没有这一项，而有 `instead`：在 `may.toml` 里写什么 |
+
+时间是 1970 年以来的毫秒数。
+
+## 发生了什么
+
+```bash
+luban --json events --wait --since 41     # {"events":[…],"last":43}，在这个编号之后有了事件就答复
+```
+
+应用保持一条这样的命令在等，读它的答复，重新查询自己显示的内容，再用 `last` 发出下一条。事件的种类见 [11](11-agents.md#事件)。同一地点的
+同一种事，在有人得知之前只算一件：事件说明有东西要看，不说明它现在是什么样。

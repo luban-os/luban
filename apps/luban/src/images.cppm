@@ -162,7 +162,7 @@ private:
             facts(rows);
             const auto yes = agreed_here("Its programs are as this file has them. Take it, where you trust whoever gave it to you?");
             if (!yes) return no("nothing was made", {{plain(file.string()), "carries programs from elsewhere, and there is nobody at this terminal to agree to them", "--yes"}});
-            if (!*yes) return kNo;
+            if (!*yes) return not_agreed();
         }
         fs::create_directories(home_.systems(), none);
         const auto made = make_from(systems_, *what, file, name, home_.systems(), [this](const std::string& system) { return tried(home_, system); }, std::ref(telling_), os::interrupt::token());
@@ -219,7 +219,7 @@ private:
         const auto agreed = meant(*drive, std::format("({}, {}, {}) loses all that is on it", drive->model.empty() ? "a drive" : drive->model, bytes(drive->bytes),
                                                       drive->serial.empty() ? std::string{"no serial number"} : "serial number " + drive->serial));
         if (!agreed) return refused(agreed.error());
-        if (!*agreed) return kNo;
+        if (!*agreed) return not_agreed();
 
         fs::path from = file;
         struct Made {

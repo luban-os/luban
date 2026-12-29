@@ -187,6 +187,10 @@ RUN-ME
 # every command is described once: its words, its effect, its help; what does not read is said with what would
 RUN-HELP
 
+# a program that says `--json` reads one JSON answer on standard output, or why there is none, whatever the command and however
+# it ends; what luban is, and what it can do here, is told it as well
+RUN-PROGRAMS
+
 # a run asked for beside the one that asks is a thing of its own to let, `run.beside`: that program with those words, and
 # no other; so is saying, from within a run, which program an agent is, where it runs or that it is always there
 RUN-BESIDE

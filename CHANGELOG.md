@@ -8,6 +8,11 @@ What a person who has luban finds changed, the newest first. A release has the s
   long, when it was used last, and by what word it is taken back. `luban deny` takes back one of `may.toml` as well, and changes nothing
   else of that file. For a program it is `lasting` in `luban may --json`.
 - **A question that is over is an event**, `question over`: the run that asked has ended, or the time it was let for has passed.
+- **What a program may count on is written down** ([docs/94-for-programs.md](docs/94-for-programs.md)). With `--json` standard output has one
+  answer, whatever the command and however it ends: words that do not read, a refusal and a command that has nothing to say to a person are
+  JSON as well. `luban --version --json` has `interface`, a number that rises only when something a program reads goes away or changes its
+  meaning; `luban setup --check --json` says of each ability whether it is there, what is missing and what brings it.
+- **`luban --json agent new dev`** reads as it is meant: `--json` before a command of two words was taken for the end of the first.
 
 ## 2026.12.30.1
 

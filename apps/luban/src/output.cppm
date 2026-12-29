@@ -4,6 +4,8 @@
 //
 // What is said to a person is drawn by mcpplibs.cliui: with signs, colour and rows broken to the window at their terminal, and as plain
 // lines of the same words anywhere else. What is given to be used further (a number, a key, a file's text) is given as it is (`put`).
+// Where a program reads (`--json`), standard output has the answer or why there is none (docs/94-for-programs.md), and what a person
+// would be told goes to standard error.
 export module luban.cli.output;
 
 import std;
@@ -33,6 +35,8 @@ Steps next_of(const Record& record);
 int misunderstood(std::string_view what, std::string_view command = {}, const std::vector<std::string>& near = {});
 // Why something was not done; the status that says whether it waits for a word.
 int refuse(std::string_view what, const Problems& why, bool json);
+// Somebody was asked, and said no: that is the status, and a program is told it as why.
+int not_agreed();
 // Where systems are in a Linux of their own, a command about them is done by the luban there, for the person here. It is told the
 // name of that environment by this variable (luban.cli.shared_linux).
 inline constexpr std::string_view kThere = "LUBAN_THERE";
@@ -46,6 +50,7 @@ using Stream = mcpplibs::cliui::screen::Stream;
 
 // Before anything is: whether a program reads the answer, as it said itself (`--json`).
 void begin_to_speak(bool to_a_program);
+bool a_program_reads();
 // Before another program writes here, and at the end: whether all that was said reached whoever reads it.
 bool hand_over();
 bool a_person_looks_on();
@@ -124,13 +129,21 @@ using ui::prose::Role;
 
 namespace {
 
+bool program_reads = false;
+
+// Where a person is told something.
+Stream to_a_person() { return program_reads ? Stream::Err : Stream::Out; }
+
 // Lines behind one mark.
-void said(Stream to, Kind kind, Mark mark, std::string_view text, Role role = Role::Plain) { ui::screen::write(to, kind, ui::draw_lines(mark, text, ui::screen::room(to), role)); }
+void said(Stream to, Kind kind, Mark mark, std::string_view text, Role role = Role::Plain) {
+    if (to == Stream::Out) to = to_a_person();
+    ui::screen::write(to, kind, ui::draw_lines(mark, text, ui::screen::room(to), role));
+}
 
 // openas's word for why (6.3), so far as it can be told from the reasons.
 std::string_view code_of(const Problems& why) {
     if (question_in(why)) return "needs-answer";
-    if (std::ranges::any_of(why, [](const auto& p) { return p.what == kNotThere; })) return "not-found";
+    if (std::ranges::any_of(why, [](const auto& p) { return p.what == kNotThere || p.what == "is not there"; })) return "not-found";
     if (why.size() == 1 && is_verb(why.front().where)) return "refused";
     return "failed";
 }
@@ -172,6 +185,12 @@ Steps next_of(const Record& r) {
 }
 
 int misunderstood(std::string_view what, std::string_view command, const std::vector<std::string>& near) {
+    if (program_reads) {
+        Steps next;
+        for (const auto& one : near) next.push_back({"it may have been meant", std::format("luban {}", one) | std::views::split(' ') | std::ranges::to<std::vector<std::string>>()});
+        next.push_back({"every command, and what each does to the world", {"luban", "help", "--json"}});
+        return give({{"why", to_json(Problems{{command.empty() ? "luban" : std::format("luban {}", command), std::string{what}, {}}})}, {"code", "invalid-argument"}}, next), kNo;
+    }
     ui::Message said {.mark = Mark::Failed, .summary = legible(what)};
     for (const auto& one : near) {
         const auto* is = found(one.substr(0, one.find(" --")));
@@ -194,7 +213,7 @@ int refuse(std::string_view what, const Problems& those, bool json) {
         for (auto& p : why)
             if (p.help.starts_with("xlings ")) p.help = std::format("luban run --in {} -- {}", *there, p.help);
     const auto question = question_in(why);
-    if (json) {
+    if (json || program_reads) {
         Json  out {{"why", to_json(why)}, {"code", code_of(why)}};
         Steps next;
         for (const auto& p : why)
@@ -208,6 +227,11 @@ int refuse(std::string_view what, const Problems& those, bool json) {
     return question ? kAsked : kNo;
 }
 
+int not_agreed() {
+    if (program_reads) give({{"why", to_json(Problems{{"this", "was asked of the person at the terminal, who said no", {}}})}, {"code", "refused"}});
+    return kNo;
+}
+
 int give(Json answer, const Steps& next) {
     if (!next.empty() && answer.is_object()) answer["next"] = to_json(next);
     put("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
@@ -216,7 +240,11 @@ int give(Json answer, const Steps& next) {
 
 // ── what is said ─────────────────────────────────────────────────────
 
-void begin_to_speak(bool to_a_program) { ui::screen::set_up(ui::screen::detect({.program = to_a_program})); }
+void begin_to_speak(bool to_a_program) {
+    program_reads = to_a_program;
+    ui::screen::set_up(ui::screen::detect({.program = to_a_program}));
+}
+bool a_program_reads() { return program_reads; }
 
 bool hand_over() {
     ui::screen::release();
@@ -239,11 +267,12 @@ void waits(std::string text) { ui::screen::status(legible(text)); }
 void waited() { ui::screen::live_end(); }
 
 void heading_text(std::string_view text) {
-    const auto room = ui::screen::room(Stream::Out);
-    ui::screen::write(Stream::Out, Kind::Message, ui::line(ui::lead(Mark::None, room), {{legible(text), Role::Plain, true}}, room));
+    const auto room = ui::screen::room(to_a_person());
+    ui::screen::write(to_a_person(), Kind::Message, ui::line(ui::lead(Mark::None, room), {{legible(text), Role::Plain, true}}, room));
 }
 
 void tell_why(std::string_view what, const Problems& problems) {
+    if (program_reads) return static_cast<void>(refuse(what, problems, true));
     const auto to   = Stream::Err;
     const auto room = ui::screen::room(to);
     std::string            out = ui::draw_lines(question_in(problems) ? Mark::Warn : Mark::Failed, legible(what), room);
@@ -260,8 +289,8 @@ void tell_why(std::string_view what, const Problems& problems) {
 
 void go_on(const Steps& next, std::size_t most) {
     const auto those = next | std::views::take(most) | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), s.why}; }) | std::ranges::to<std::vector>();
-    const auto room  = ui::screen::room(Stream::Out);
-    ui::screen::write(Stream::Out, Kind::Message, ui::draw(std::span<const ui::Command>(those), room));
+    const auto room  = ui::screen::room(to_a_person());
+    ui::screen::write(to_a_person(), Kind::Message, ui::draw(std::span<const ui::Command>(those), room));
 }
 
 void table(std::vector<std::vector<std::string>> rows, bool named) {
@@ -276,13 +305,13 @@ void table(std::vector<std::vector<std::string>> rows, bool named) {
         for (const auto& cell : row) one.cells.push_back({{legible(cell)}});
         out.rows.push_back(std::move(one));
     }
-    ui::show(out, Kind::Rows);
+    ui::show(out, Kind::Rows, to_a_person());
 }
 
 void facts(const std::vector<std::vector<std::string>>& rows) {
     std::vector<ui::Field> group;
     for (const auto& row : rows) group.push_back({.label = legible(row.front()), .value = {{legible(row.back())}}});
-    ui::show(ui::Fields{.groups = {std::move(group)}}, Kind::Fields);
+    ui::show(ui::Fields{.groups = {std::move(group)}}, Kind::Fields, to_a_person());
 }
 
 void ask(std::string_view question) {

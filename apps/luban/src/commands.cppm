@@ -221,14 +221,14 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (here) return supervisor_here(*started);
     const auto id = started->at("run").get<RunId>();
     if (w.detached) {
-        if (json) put("{}", started->dump());
-        else put("{}", id);
+        if (!json) put("{}", id);
         // It is told whether it runs: what comes to nothing is no run that goes on.
         const auto now = outside.wait("wait", {{"run", id}, {"until", "started"}});
         if (!now) return refuse(std::format("whether run {} has started is not known", id), now.error(), json), kFailed;
         const auto record = read_record(*now);
         if (record && record->ending && record->ending->how == How::refused) return tell_why("nothing was started", record->ending->why), status_of(*record->ending);
-        if (!json && os::terminal::interactive(os::terminal::stream::err)) aside("run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
+        if (json) return give(*started);
+        if (os::terminal::interactive(os::terminal::stream::err)) aside("run {0} goes on by itself: luban attach {0}, luban stop {0}", id);
         return 0;
     }
     // A request to end this program is one to end the run.
@@ -517,9 +517,32 @@ int act(const Typed& t) {
 
 // ── what is not of runs ──────────────────────────────────────────────
 
+// Systems are made by xlings, in an environment of its own, which it prepares itself. What it says goes where a person reads.
+int prepare_systems(bool agreed) {
+    const auto home   = Home::of_this_person();
+    const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
+    std::error_code none;
+    if (systems_are_elsewhere() || !std::filesystem::is_regular_file(xlings, none)) return 0;
+    heading("Systems (luban new)");
+    hand_over();
+    os::process::spawn_options how {.program = xlings, .args = {"self", "doctor", "--isolation", "--fix"}};
+    if (agreed) how.args.push_back("-y");
+    if (a_program_reads()) {
+        const auto ran = os::process::run(how);
+        if (ran) put(Stream::Err, ran->out + ran->err);
+        return ran ? ran->status.shell_code() : kFailed;
+    }
+    how.in = how.out = how.err = os::process::stdio::inherit;
+    auto started = os::process::process::spawn(how);
+    if (!started) return tell_why("systems were not prepared", {{plain(xlings.string()), started.error().message(), {}}}), kNotStarted;
+    const auto ended = started->wait();
+    return ended ? ended->shell_code() : kFailed;
+}
+
 int prepare(const Typed& t) {
     if (t.has("--check")) return say_abilities() ? 0 : 1;
     if (const int status = prepare_for_runs(); status != 0) return status;
+    if (t.json()) return prepare_systems(t.has("--yes")), say_them_anew();
     if (systems_are_elsewhere()) {
         const auto home = Home::of_this_person();
         const auto can  = home ? can_have_them(*home) : std::unexpected(Problems{{"luban's directory", home.error(), {}}});
@@ -527,20 +550,7 @@ int prepare(const Typed& t) {
         for (const auto& p : can ? Problems{} : can.error()) tell("{}", line_of(p));
         return can ? 0 : 1;
     }
-    // Systems are made by xlings, in an environment of its own, which it prepares itself.
-    const auto home   = Home::of_this_person();
-    const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
-    std::error_code none;
-    if (!std::filesystem::is_regular_file(xlings, none)) return 0;
-    heading("Systems (luban new)");
-    hand_over();
-    os::process::spawn_options how {.program = xlings, .args = {"self", "doctor", "--isolation", "--fix"}};
-    if (t.has("--yes")) how.args.push_back("-y");
-    how.in = how.out = how.err = os::process::stdio::inherit;
-    auto started = os::process::process::spawn(how);
-    if (!started) return tell_why("systems were not prepared", {{plain(xlings.string()), started.error().message(), {}}}), kNotStarted;
-    const auto ended = started->wait();
-    return ended ? ended->shell_code() : kFailed;
+    return prepare_systems(t.has("--yes"));
 }
 
 // What there is now, where luban's services are at work or this is asked in a run: nothing is started to tell it.
@@ -688,7 +698,7 @@ int luban(std::vector<std::string> words) {
     const auto own    = std::span{viewed}.first(climodel::spec::passthrough_from(tree(), viewed));
     const auto said   = [&](std::string_view option) { return std::ranges::contains(own, option); };
     begin_to_speak(said("--json"));
-    speak_their_language();
+    speak_their_language(a_program_reads());
     // Asked for after a command, `--help` is of that command: `luban help diff` and `luban diff --help` are one.
     if ((at < words.size() && words[at] == "help") || said("--help") || said("-h")) {
         auto of = own | std::views::filter([](auto w) { return !w.starts_with('-'); }) | std::ranges::to<std::vector<std::string>>();
@@ -698,7 +708,7 @@ int luban(std::vector<std::string> words) {
         return help(of, said("--all"), said("--json"));
     }
     if (at >= words.size()) {
-        if (said("--version")) return said("--json") ? give(Json{{"client", "luban"}, {"version", kVersion}}) : (put("luban {}", kVersion), 0);
+        if (said("--version")) return said("--json") ? give(Json{{"client", "luban"}, {"version", kVersion}, {"interface", kInterface}}) : (put("luban {}", kVersion), 0);
         if (said("--json")) return give(description());
         if (const auto odd = std::ranges::find_if(before, [](const auto& o) { return o != "--json"; }); odd != before.end())
             return misunderstood(read_line({odd, 1}).error().what), kNo;
@@ -711,7 +721,15 @@ int luban(std::vector<std::string> words) {
 
     std::vector<std::string> rest {words.begin() + static_cast<std::ptrdiff_t>(at), words.end()};
     const bool of_one = is_command(name) && of_a_system(name, std::span{rest}.subspan(1));
-    if (std::ranges::contains(before, "--json")) rest.insert(rest.begin() + 1, "--json");
+    if (std::ranges::contains(before, "--json")) {
+        // Behind all the words of the command, as in `agent new`, and before what is said with it.
+        std::ptrdiff_t of_it = 1;
+        while (of_it < std::ssize(rest) && found(rest | std::views::take(of_it + 1) | std::views::join_with(' ') | std::ranges::to<std::string>())) ++of_it;
+        rest.insert(rest.begin() + of_it, "--json");
+    }
+    // The words of `luban stop` are read before it is looked for where that system is.
+    const auto stops = of_one && name == "stop" ? read_line(rest) : Typed{};
+    if (!stops) return misunderstood(stops.error().what, stops.error().command, stops.error().near);
     if (of_one || (name == "run" && in_a_system_there(std::span{rest}.subspan(1))))
         if (const auto status = in_their_own(rest)) return *status;
     if (of_one) {

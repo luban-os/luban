@@ -506,7 +506,7 @@ int node(const Typed& t) {
         const auto agreed = agreed_here(leaves ? std::format("Take node {} from its owner's? It is told what the others know no more.", t.words.front())
                                                : "Make this node one of the owner whose card this is? What the owner of this system said until now was said by another.");
         if (!agreed) return refuse("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}, t.json());
-        if (!*agreed) return kNo;
+        if (!*agreed) return not_agreed();
     }
     return asks(t, std::format("node-{}", what), with, "nothing was done", [&](Outside&, const Json& said) {
         if (t.json()) return give(said);

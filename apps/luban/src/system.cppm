@@ -448,7 +448,7 @@ int agent(const Typed& t) {
         if (!t.has("--yes")) {
             const auto agreed = agreed_here(std::format("Remove agent {}, with its home and what it knows?", name));
             if (!agreed) return refuse("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}, t.json());
-            if (!*agreed) return kNo;
+            if (!*agreed) return not_agreed();
         }
         return asks(t, "agent-remove", with, "the agent was not removed", [&](Outside&, const Json& said) { return tell_notes(said), done(t, said); });
     }
@@ -783,8 +783,9 @@ int services(const Typed& t) {
         const auto home = Home::of_this_person();
         if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, t.json());
         // Whoever is asked anything sees to it that they are there.
-        const auto there = Outside::manager(*home);
-        return there ? 0 : refuse("nothing was started", there.error(), t.json());
+        auto       there = Outside::manager(*home);
+        const auto all   = there && t.json() ? there->ask("services") : there.transform([](const Outside&) { return Json{}; });
+        return !all ? refuse("nothing was started", all.error(), t.json()) : t.json() ? give(*all) : 0;
     }
     const bool again = t.command != "services";
     if (again && !service(t.words.front())) return misunderstood(std::format("`{}` is none of luban's services: `luban services` lists them", t.words.front()), t.command);
@@ -804,7 +805,7 @@ int services(const Typed& t) {
     };
     if (again) {
         const auto done = node ? ask("restart", {{"name", t.words.front()}}) : Answer{refused("luban's services", "do not run: they are started where they are needed")};
-        return done ? 0 : refuse(std::format("{} was not started again", t.words.front()), done.error(), t.json());
+        return done ? luban::done(t, *done) : refuse(std::format("{} was not started again", t.words.front()), done.error(), t.json());
     }
     // Whoever sees to them holds this for as long as there are any.
     const auto there = [&] { return std::filesystem::exists(home->held()) && !os::fs::lock::acquire(home->held(), os::fs::lock::kind::exclusive, false); };

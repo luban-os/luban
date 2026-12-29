@@ -129,7 +129,7 @@
 另一个让 luban 读一遍每个例子。
 
 要说的是内容，画法归 [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui)（`luban.cli.output`）：人的终端上有图标、颜色，按窗口宽度折行；管道、文件和编码 agent
-得到同样文字的纯文本。编号、密钥和文件内容按原样给出，程序读 `--json`。
+得到同样文字的纯文本。编号、密钥和文件内容按原样给出。带 `--json` 时标准输出上只有一个答复（[94](94-for-programs.md)）。
 
 ### 由什么承载一次运行
 

@@ -176,7 +176,7 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
     };
     const auto taken = take(outside, run, how, yes ? Agree<Offer>{} : agree);
     if (!taken) return refuse(taken.error().what, taken.error().why, json);
-    if (!*taken) return kNo;
+    if (!*taken) return not_agreed();
     const auto& [offer, before, undone] = **taken;
     if (json)
         return give({{"run", run}, {"files", offer.files}, {"commits", offer.commits}, {"before", before}, {"undone", undone && offer.anything}, {"notes", offer.notes}, {"ignored", offer.behind.size()}, {"left", offer.left}});
@@ -202,7 +202,7 @@ int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     };
     const auto done = undo(outside, run, how, told.yes ? Agree<Undoing>{} : agree);
     if (!done) return refuse(done.error().what, done.error().why, told.json);
-    if (!*done) return kNo;
+    if (!*done) return not_agreed();
     if (told.json) return give({{"run", run}, {"files", (*done)->files}, {"notes", (*done)->notes}});
     did("taken back: {}; what run {} changed waits for a word again", count((*done)->files, "file"), run);
     tell_it(Stream::Out, **done);
@@ -213,7 +213,7 @@ int do_drop(Outside& outside, RunId run, const Told& told) {
     const auto agree = [run](const std::string& changed) { return agreed(std::format("drop what run {} changed: {}? Nothing of it can be had again.", run, changed)); };
     const auto done = drop(outside, run, told.yes ? Agree<std::string>{} : agree);
     if (!done) return refuse(done.error().what, done.error().why, told.json);
-    if (!*done) return kNo;
+    if (!*done) return not_agreed();
     return told.json ? give(**done) : 0;
 }
 

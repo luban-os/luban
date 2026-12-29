@@ -24,6 +24,7 @@ its changes. Begin with the first two pages.
 | [91 — Architecture](91-architecture.md) | for developers: the programs, the modules, the services, and who joins what |
 | [92 — File Formats](92-file-formats.md) | for developers: the files luban's repositories define, where each is described, and what holds for all of them |
 | [93 — A Chosen File](93-desktop-pick.md) | for developers: how a program has a person choose a file for it (`desktop/pick`) |
+| [94 — For a Program](94-for-programs.md) | for developers: what an app, a script or an agent reads with `--json`, and what it may count on |
 
 Every command says of itself what it does: `luban help`, `luban <command> --help`, and `luban help --json` for a program; in English or
 in Chinese (`luban setup --language zh`). Writing an edition: the index's [Luban packages](https://github.com/openxlings/xim-pkgindex/blob/main/docs/12-luban-packages.md).
