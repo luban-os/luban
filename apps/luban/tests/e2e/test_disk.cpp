@@ -106,6 +106,9 @@ UTest Disk__SystemsAreThereWhereThisSystemIsNoLinux{"Disk.SystemsAreThereWhereTh
     expect(eq(me.asks({"rm", "again", "--yes"}).status, 0));
     const auto left = me.asks({"ls"});
     expect(left.out.contains("box") && !left.out.contains("again")) << left.out;
+    // What became of them there is told here.
+    const auto news = me({"events"}).out;
+    expect(news.contains("the system box is made") && news.contains("the system again is removed")) << news;
 
     expect(eq(me.runs(false).size(), 1uz) && eq(me({"stop", "linux"}).status, 0) && me.runs(false).empty());
     expect(eq(me.asks({"run", "box", "--", "true"}).status, 0));

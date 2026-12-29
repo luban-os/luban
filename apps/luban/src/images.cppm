@@ -15,6 +15,7 @@ std::optional<int> of_the_images(const Typed& t);
 module :private;
 
 import luban.image;
+import luban.cli.became;
 import luban.cli.output;
 import luban.cli.shared_linux;
 import luban.cli.systems;
@@ -35,9 +36,8 @@ public:
     Command(const Typed& t, Home home) : t_(t), home_(std::move(home)), systems_(home_, std::ref(telling_), os::interrupt::token()) {}
 
     int run() {
-        if (t_.command == "export") return carry_out();
-        if (t_.command == "import") return bring_in();
-        return onto_a_drive();
+        const int status = t_.command == "export" ? carry_out() : t_.command == "import" ? bring_in() : onto_a_drive();
+        return told(home_, done_, status);
     }
 
 private:
@@ -166,6 +166,7 @@ private:
         }
         fs::create_directories(home_.systems(), none);
         const auto made = make_from(systems_, *what, file, name, home_.systems(), [this](const std::string& system) { return tried(home_, system); }, std::ref(telling_), os::interrupt::token());
+        done_ = {t_.command, name, made ? Became::made : Became::failed, made ? Problems{} : made.error()};
         if (!made) return no("nothing was made", made.error());
         // How its runs were held, where that was settled beside it and nobody has written it here.
         const auto before = read_settled(what->settings, what->policy);
@@ -250,6 +251,7 @@ private:
     Home         home_;
     mutable Telling telling_ {t_.json()};
     Systems      systems_;
+    Done         done_ {t_.command, {}};
 };
 
 }  // namespace
@@ -265,7 +267,7 @@ std::optional<int> of_the_images(const Typed& t) {
         const auto words = t.again();
         Files      files {words.size() - (t.verb() == "system.export" ? 1 : t.words.size())};
         if (const auto kernel = std::ranges::find(words, "--kernel"); kernel != words.end()) files.push_back(static_cast<std::size_t>(kernel - words.begin()) + 1);
-        if (const auto status = in_their_linux(*home, words, t.verb() == "system.import" ? Needs::nothing : Needs::systems, t.json(), files)) return *status;
+        if (const auto status = in_their_linux(*home, words, t.verb() == "system.import" ? Needs::nothing : Needs::systems, t.json(), files)) return told_from_there(*home, {t.command, t.value("--name").value_or("")}, *status);
     }
     return Command{t, *home}.run();
 }

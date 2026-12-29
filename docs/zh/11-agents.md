@@ -199,6 +199,10 @@ never  = []                                           # 这些不许
 | `changes wait` | `runs/<编号>` | 它的改动在等决定 |
 | `wake failed` | `runs/<编号>` | 它在休眠，该继续时没能继续 |
 | `standby` | `agents/<名字>` | 你的另一个节点接替了一个 agent，或者没能把它送过去 |
+| `system made` | `systems/<名字>` | `luban new` 或 `luban import` 已完成 |
+| `system changed` | `systems/<名字>` | 换到了另一代：升级、回退，或装了、删了软件包 |
+| `system removed` | `systems/<名字>` | 已经删除 |
+| `system failed` | `systems/<名字>` | 以上某一件开始了，没有做成 |
 | `little room` | `services/versions` | 磁盘快满了 |
 
 同一地点的同一种事，在有人得知之前只算一件。

@@ -222,6 +222,10 @@ Whether the owner should know is the agent's to judge. `luban notify <words>` te
 | `changes wait` | `runs/<id>` | what it changed waits for a decision |
 | `wake failed` | `runs/<id>` | it sleeps, and could not go on when it was to |
 | `standby` | `agents/<name>` | another node of yours goes on with an agent, or cannot be sent it |
+| `system made` | `systems/<name>` | `luban new` or `luban import` is done |
+| `system changed` | `systems/<name>` | it is on another generation: an upgrade, a rollback, a package |
+| `system removed` | `systems/<name>` | it is there no more |
+| `system failed` | `systems/<name>` | one of these was begun and did not come about |
 | `little room` | `services/versions` | the disk is nearly full |
 
 The same about the same place is one event until somebody was told of it.

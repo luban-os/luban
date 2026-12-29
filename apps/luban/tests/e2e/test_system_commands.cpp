@@ -335,6 +335,37 @@ UTest SystemCommands__AnUpgradeThatDoesNotWorkIsUndone{"SystemCommands.AnUpgrade
     expect(eq(me.generation("box"), 3));
 }};
 
+// Whoever shows the systems looks again when one is made, goes on another generation, is removed, or was to be and is not; and only then.
+UTest SystemCommands__WhatBecameOfOneIsAnEvent{"SystemCommands.WhatBecameOfOneIsAnEvent", tag{"system"}, clause{"SYSTEM-EVENTS"}, [] {
+    const Owner   me;
+    std::uint64_t last = 0;
+    const auto    news = [&] {
+        const auto said = me.told({"events", "--since", std::to_string(last)});
+        last = said["last"].get<std::uint64_t>();
+        std::vector<std::string> out;
+        for (const auto& e : said["events"])
+            if (e["kind"].get<std::string>().starts_with("system")) out.push_back(std::format("{} {}", e["kind"].get<std::string>(), e["place"].get<std::string>()));
+        return out;
+    };
+    using Is = std::vector<std::string>;
+    me.makes("box");
+    expect(eq(news(), Is{"system made systems/box"}));
+    expect(eq(me({"upgrade", "box"}).status, 0) && ne(me({"upgrade", "none"}).status, 0) && eq(me({"new", "box"}).status, 1) && ne(me({"rm", "box"}).status, 0) && news().empty()) << "nothing became of one";
+    write(me.xlings / "newest", "3");
+    expect(eq(me({"upgrade", "box", "--dry-run"}).status, 0) && news().empty());
+    write(me.xlings / "breaks", "");
+    expect(eq(me({"upgrade", "box"}).status, 1) && eq(news(), Is{"system failed systems/box"}));
+    expect(eq(me({"upgrade", "box"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
+    expect(eq(me({"rollback", "box"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
+    // In a Linux of the systems' own it is said by the status alone, to the luban outside which started this one and tells it.
+    auto there = me.how({"rollback", "box", "--to", "3"});
+    there.env.emplace_back("LUBAN_THERE", "linux");
+    const auto said = os::process::run(there, os::process::bounds{.hard = 60s}), again = os::process::run(there, os::process::bounds{.hard = 60s});
+    expect(said && again && eq(said->status.shell_code(), 64 + 2) && eq(again->status.shell_code(), 64 + 8 + 4) && news().empty()) << (said ? said->err : "") << (again ? again->err : "");
+    // Whoever asks for it in a run has it done outside, and that is told as well.
+    expect(eq(me.does({"--branch"}, {"luban", "rm", "--yes", "box"}).status, 0) && eq(news(), Is{"system removed systems/box"})) << me({"events"}).out;
+}};
+
 UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWhenThatIsMeant", tag{"system"}, clause{"SYSTEM-REMOVE"}, [] {
     const Owner me;
     me.makes("box");
