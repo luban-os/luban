@@ -6,9 +6,11 @@ luban() { ${HELD:-} "$PROGRAMS/libokrun.so" "$HOME/programs/luban.oke" "$@"; }
 sh=${SH:-/system/bin/sh}
 echo "== what is there"; luban --version; luban setup --check --json
 echo "== a run"; luban run -- $sh -c 'echo of the run; exit 3'; echo "ended $?"
-echo "== a branch"; mkdir -p "$HOME/app"; cd "$HOME/app"; echo one > file; echo old > gone
+mkdir -p "$HOME/app"; cd "$HOME/app"; printf '#!%s\necho from a file of the project; exit 4\n' "$sh" > start; chmod +x start
+luban run -- $sh -c './start'; echo "ended $?"; rm start
+echo "== a branch"; echo one > file; echo old > gone
 luban run --branch -- $sh -c 'echo two >> file; echo new > made; rm gone'; echo "ended $?"; cat file; ls
-luban diff 2 --names; luban take --yes 2; echo "ended $?"; cat file made; ls
-echo "== beside"; luban run --detach -- $sh -c 'echo said there; sleep 60'; sleep 1; luban ps --json; luban stop 3; echo "ended $?"; luban ps --all
-echo "== at a terminal"; luban run --detach -- $sh -c 'tty; stty size; echo typed; sleep 60'; sleep 2; luban show 4; luban stop 4; echo "ended $?"
+luban diff 3 --names; luban take --yes 3; echo "ended $?"; cat file made; ls
+echo "== beside"; luban run --detach -- $sh -c 'echo said there; sleep 60'; sleep 1; luban ps --json; luban stop 4; echo "ended $?"; luban ps --all
+echo "== at a terminal"; luban run --detach -- $sh -c 'tty; stty size; echo typed; sleep 60'; sleep 2; luban show 5; luban stop 5; echo "ended $?"
 echo "== over"
