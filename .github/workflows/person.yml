@@ -19,7 +19,7 @@ permissions: { contents: read, actions: read }
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
-  RUN: ${{ inputs.run }}
+  RUN: '52466046266'
 
 defaults:
   run:
@@ -54,10 +54,15 @@ jobs:
           else printf '%s\n' "$home/bin" "$home/subos/current/bin"; fi >> "$GITHUB_PATH"
       # Outside the checkout: in a project xlings installs for the project alone.
       - name: luban, from the index
-        run: cd ~; xlings --version; xlings install -y luban; type -a luban; luban --version
+        run: |
+          cd ~; xlings --version; xlings update > /dev/null 2>&1 || true
+          f=$(find ~/.xlings/data -path '*pkgs/luban/luban.lua' | head -1)
+          sed -i.bak '/then at.alias = "luban.exe" end/d' "$f"; ! grep -n 'at.alias' "$f"
+          xlings install -y luban; type -a luban
+          [ "$RUNNER_OS" != Windows ] || grep '"fallback"' ~/.xlings/subos/current/shim-records/luban.json || true
       - uses: actions/download-artifact@v4
         if: env.RUN != ''
-        with: { name: 'luban-package-${{ matrix.host }}', path: package, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
+        with: { name: 'luban-package-${{ matrix.host }}', path: package, run-id: '52466046266', github-token: '${{ github.token }}' }
       - name: That run's in its place
         if: env.RUN != ''
         run: bash tools/ci/person.sh put package/luban-*
