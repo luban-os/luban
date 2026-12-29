@@ -70,6 +70,30 @@ std::string line_of_question(const Json& q) {
     return line;
 }
 
+// A grant that lasts, as a row a person reads: by what word it is taken back, whose it is, what it lets, and for how long.
+std::string what_it_lets(const Json& g) {
+    if (g.contains("what")) return word(g, "what");
+    auto out = g.contains("answers") ? std::format("answers for the owner what {} asks, up to {}", word(g, "answers") == "*" ? "anybody" : who_of(word(g, "answers")), word(g, "effect")) : word(g, "effect");
+    for (const auto& [name, says] : {std::pair{"verbs", ": "}, {"places", ", at "}, {"asks_first", "; asks first: "}, {"never", "; never: "}})
+        if (const auto those = words_of(g, name); !those.empty()) out += says + joined_words(those);
+    return out;
+}
+
+void show_lasting(const Json& all, bool can_take_back) {
+    if (all.empty()) return;
+    const auto time = [](const Json& g, const char* name) { return g.value(name, std::int64_t{0}); };
+    Rows rows {{"word", "who", "for how long", "last used", "by", "may"}};
+    for (const auto& g : all) {
+        const auto left = g.value("left", 0u);
+        rows.push_back({word(g, "word"), who_of(word(g, "who")),
+                        g.contains("run") ? std::format("as long as run {}", g["run"].get<RunId>()) : g.contains("until") ? std::format("for another {}", since(now(), time(g, "until")))
+                            : left != 0 ? std::format("{} more", left == 1 ? "once" : std::format("{} times", left)) : "always",
+                        g.contains("used") ? std::format("{} ago", since(time(g, "used"), now())) : "", word(g, "by"), what_it_lets(g)});
+    }
+    table(std::move(rows));
+    if (can_take_back) tell("take one back by its word: luban deny WORD");
+}
+
 // A question at another node of the owner's, `study:12`, is that node's to show and to answer.
 std::optional<int> at_its_node(const Typed& t) {
     const auto colon = t.words.empty() ? std::string::npos : t.words.front().find(':');
@@ -139,9 +163,11 @@ int may(const Typed& t) {
         }
         const auto questions = said.value("questions", Json::array());
         std::size_t shown = 0;
+        // What was let for longer is with all else that lasts.
+        const auto lasts = [](const Json& q) { return word(q, "state") == "let" && until(q) != "once"; };
         for (const bool waits : {true, false})
             for (const auto& q : questions)
-                if ((word(q, "state") == "waits") == waits) {
+                if ((word(q, "state") == "waits") == waits && !lasts(q)) {
                     tell("{}", line_of_question(q));
                     go_on(next_of_question(q, outside.in_a_run()), 1);
                     ++shown;
@@ -157,7 +183,7 @@ int may(const Typed& t) {
                     go_on({{"let it be done", {"luban", "allow", std::format("{}:{}", name_to_type(one.called, one.node), q.value("question", 0u))}}});
                 }
         }
-        for (const auto& g : said.value("given", Json::array())) tell("{} (by {})", word(g, "grant"), word(g, "by"));
+        show_lasting(said.value("lasting", Json::array()), !outside.in_a_run());
         tell("the owner is {}{}", word(said, "owner"), said.contains("cap") ? std::format("; nothing above {} is done for anybody else", word(said, "cap")) : "");
         return 0;
     });
@@ -167,7 +193,14 @@ int answer(const Typed& t) {
     if (const auto there = at_its_node(t)) return *there;
     const bool let = t.command == "allow";
     const auto id  = number<std::uint32_t>(t.words.front());
-    if (!id) return misunderstood(std::format("`{}` is no question's number: `luban may` lists them", t.words.front()), t.command);
+    // A grant that lasts and is no answer has a word: `g` and six digits.
+    if (!id && !let && t.words.front().size() == 7 && t.words.front().starts_with('g'))
+        return asks(t, t.command, {{"grant", t.words.front()}}, "nothing was taken back", [&](Outside&, const Json& g) {
+            if (t.json()) return give(g);
+            did("taken back from {}: {}", who_of(word(g, "who")), what_it_lets(g));
+            return 0;
+        });
+    if (!id) return misunderstood(std::format("`{}` is no question's number{}: `luban may` lists them", t.words.front(), let ? "" : ", and no grant's word"), t.command);
     if (t.has("--for") && t.has("--always")) return misunderstood("--for and --always are two answers to one question", t.command);
     Json with {{"question", *id}, {"always", t.has("--always")}};
     if (const auto time = t.value("--for")) {

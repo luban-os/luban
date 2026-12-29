@@ -216,6 +216,10 @@ Manager::Manager(Home home, Table table)
     number_events();
     authority_.at_the_top = [this](RunId id) { return board_.at_the_top(id); };
     authority_.at_work    = [this](RunId top) { return board_.at_work(top); };
+    authority_.handed     = [this] {
+        const std::scoped_lock held{board_.lock};
+        return board_.table.all() | std::views::values | std::views::transform(handed_to) | std::views::join | std::ranges::to<std::vector>();
+    };
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
     };
@@ -1165,6 +1169,11 @@ void Manager::told_to_those_who_wait() {
 Answer Manager::answered_by(const Json& with, bool let, From from) {
     const auto id  = with.value("question", 0u);
     const auto by  = whoever(board_, from);
+    if (!let && with.contains("grant")) {
+        auto said = authority_.take_back(with["grant"].get<std::string>(), by);
+        if (said) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "taken back"}, {"grant", (*said)["grant"]}, {"actor", openas::format(by.who)}, {"for", (*said)["who"]}}});
+        return said;
+    }
     Let how {.lasts = with.contains("lasts") ? std::optional{std::chrono::seconds{with["lasts"].get<std::int64_t>()}} : std::nullopt, .always = with.value("always", false)};
     auto said = let ? authority_.let(id, how, by) : authority_.deny(id, by);
     if (!said) return said;
@@ -1663,7 +1672,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
         watch_the_room();
         if (const auto now = Clock::now(); now >= swept) {
             swept = now + 1min;
-            later([this] { files_.tidy(); });
+            later([this] { files_.tidy(); authority_.settle(); });
         }
     } while (!over.within(kTick) && !idle());
     // What is asked from now on is asked of the next one. What was asked before the names went is answered, but for what
@@ -1677,6 +1686,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
     std::this_thread::sleep_for(50ms);
     for (const auto until = Clock::now() + kGoing; attending_ > 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
     board_.node->close();
+    authority_.settle();
     return {};
 }
 

@@ -2,6 +2,12 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **What lasts is in one list.** `luban may` shows every grant that holds for longer than one answer, whoever let it: whose it is, for how
+  long, when it was used last, and by what word it is taken back. `luban deny` takes back one of `may.toml` as well, and changes nothing
+  else of that file. For a program it is `lasting` in `luban may --json`.
+
 ## 2026.12.30.1
 
 - **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them whole, and `luban run --help`

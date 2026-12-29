@@ -229,7 +229,7 @@ UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedO
     const auto denied = asks(luban, "admin", another);
     expect(eq(denied.status, 1) && denied.err.contains("was denied") && questions(luban).empty() && fs::exists(luban.home.agents() / "dev")) << denied.err;
     // A no is taken back like a yes.
-    expect(eq(luban({"allow", "2", "--for", "1h"}).status, 0) && luban({"may"}).out.contains("let for another"));
+    expect(eq(luban({"allow", "2", "--for", "1h"}).status, 0) && luban({"may"}).out.contains("for another"));
     expect(eq(asks(luban, "admin", another).status, 0) && !fs::exists(luban.home.agents() / "dev"));
 }};
 
@@ -270,6 +270,63 @@ UTest Authority__AYesThatLastsIsForTheSameAgain{"Authority.AYesThatLastsIsForThe
     luban.more = {{"PATH", os::env::join_list(places)}};
     const auto later = asks(luban, "dev", beside);
     expect(eq(later.status, 0)) << later.err;
+}};
+
+// All that lasts is in one list, whoever let it, and is taken back by the word it has there.
+UTest Authority__WhatLastsIsInOneList{"Authority.WhatLastsIsInOneList", tag{"authority"}, clause{"RUN-QUESTIONS"}, [] {
+    const Luban luban;
+    Works one{luban};
+    const auto file    = luban.home.root / "may.toml";
+    const auto lasting = [&] { return Json::parse(luban({"may", "--json"}).out, nullptr, false).value("lasting", Json::array()); };
+    const auto of      = [&](std::string_view who, std::string_view by) {
+        for (const auto& g : lasting())
+            if (g["who"].get<std::string>().starts_with(who) && g["by"] == by) return g;
+        return Json(nullptr);
+    };
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    // What goes with being the admin is there without a word, is no answer's to take back, and says what is.
+    const auto admins = of("agent:admin", "luban");
+    expect(admins.is_object() && eq(admins["asks_first"][0], "run.beside") && !admins.contains("back") && admins["instead"].get<std::string>().contains("[admin]")) << admins.dump();
+    const auto luban_s = luban({"deny", admins.value("word", std::string{"g000000"})});
+    expect(ne(luban_s.status, 0) && luban_s.err.contains("luban's own") && luban_s.err.contains("may = \"none\"")) << luban_s.err;
+    // One a person wrote, and one that is an answer: when each was used last is known, after another start as well.
+    write(file, "# mine\ngrants = [\n  \"agent:dev=reversible@run.pause#runs\",   # only for now\n  \"agent:spare=read#runs\",\n]\n");
+    const auto before = Json::parse(luban({"may", "--json"}).out);
+    expect(eq(before["given"].size(), 4uz) && eq(before["lasting"].size(), 4uz)) << before.dump();
+    expect(!of("agent:dev", "may.toml").contains("used") && eq(asks(luban, "dev", {"pause", one.number()}).status, 0) && of("agent:dev", "may.toml").value("used", 0ll) > 0);
+    Words beside {"run", "--beside", "--"};
+    beside.append_range(agent("exit", {"0"}));
+    expect(eq(asks(luban, "dev", beside).status, kAsked) && eq(luban({"allow", "1"}).status, 0) && of("agent:dev", "answer").is_null()) << "once is not for longer";
+    expect(eq(asks(luban, "dev", beside).status, 0) && eq(asks(luban, "dev", beside).status, kAsked) && eq(luban({"allow", "2", "--for", "2h"}).status, 0));
+    expect(eq(asks(luban, "dev", beside).status, 0) && of("agent:dev", "answer").value("used", 0ll) > 0);
+    expect(eq(luban({"services", "restart", "runs"}).status, 0));
+    const auto answer = of("agent:dev", "answer"), written = of("agent:dev", "may.toml");
+    expect(eq(answer["word"], "2") && eq(answer["back"], Json({"luban", "deny", "2"})) && answer.value("until", 0ll) > answer.value("used", 0ll) && answer.value("used", 0ll) >= answer.value("since", 0ll)) << answer.dump();
+    expect(written.value("used", 0ll) > 0 && eq(written["verbs"], Json({"run.pause"})) && eq(written["places"], Json({"runs"}))) << written.dump();
+    const auto told = luban({"may"}).out;
+    expect(told.contains("for another") && told.contains(written["word"].get<std::string>()) && told.contains("reversible: run.pause, at runs")) << told;
+    // An agent finds its own there, and takes back none of them.
+    const auto its = Json::parse(asks(luban, "dev", {"may", "--json"}).out)["lasting"];
+    expect(eq(its.size(), 2uz) && std::ranges::all_of(its, [](const Json& g) { return g["who"].get<std::string>().starts_with("agent:dev"); })) << its.dump();
+    const auto word = written["word"].get<std::string>();
+    expect(ne(asks(luban, "dev", {"deny", word}).status, 0) && of("agent:dev", "may.toml").is_object());
+    // Taken back it is gone out of the file, which is otherwise as it was; and what it let is not let any more.
+    const auto back = Json::parse(luban({"deny", word, "--json"}).out, nullptr, false);
+    expect(eq(back.value("state", std::string{}), "taken back") && eq(read(file), "# mine\ngrants = [\n  \"agent:spare=read#runs\",\n]\n")) << back.dump();
+    expect(eq(asks(luban, "dev", {"resume", one.number()}).status, 1) && of("agent:dev", "may.toml").is_null() && ne(luban({"deny", word}).status, 0));
+    expect(eq(luban({"deny", "2"}).status, 0) && of("agent:dev", "answer").is_null());
+    const auto denied = asks(luban, "dev", beside);
+    expect(ne(denied.status, 0) && denied.err.contains("was denied")) << denied.status << denied.err;
+    // What a run was started with is there for as long as it runs.
+    Words with {"run", "--detach", "--as", "dev", "--may", "read#runs", "--"};
+    with.append_range(agent("count", {(luban.here / "other").string()}));
+    const auto started = luban(with);
+    const auto handed  = of("agent:dev", "whoever started it");
+    expect(eq(started.status, 0) && handed.contains("run") && eq(handed["back"][1], "stop")) << started.err << handed.dump();
+    const auto runs_on = luban({"deny", handed.value("word", std::string{"g000000"})});
+    expect(ne(runs_on.status, 0) && runs_on.err.contains("ends with it")) << runs_on.err;
+    if (handed.contains("run")) static_cast<void>(luban({"stop", "--now", std::to_string(handed["run"].get<int>())}));
+    expect(of("agent:dev", "whoever started it").is_null());
 }};
 
 UTest Authority__TheAdminAnswersForOthers{"Authority.TheAdminAnswersForOthers", tag{"authority"}, clause{"RUN-ANSWERS"}, [] {

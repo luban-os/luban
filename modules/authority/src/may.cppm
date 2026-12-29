@@ -33,9 +33,10 @@ enum class Model : std::uint8_t {
 };
 inline constexpr std::string_view kModels[] = {"open", "guarded", "strict"};
 
-// `may.toml` of luban's directory, which a person writes and luban does not: `owner`, whose system this is (`person`,
-// or an agent that has a name); `cap`, the highest effect anybody but a person who is the owner may have, or `none`;
-// `[admin]`; `grants`, each as openas writes one; `model`, and `[models]` for agents that are to have a narrower one.
+// `may.toml` of luban's directory, which a person writes, and luban only where the owner takes a grant back: `owner`,
+// whose system this is (`person`, or an agent that has a name); `cap`, the highest effect anybody but a person who is the
+// owner may have, or `none`; `[admin]`; `grants`, each as openas writes one; `model`, and `[models]` for agents that are to
+// have a narrower one.
 struct May {
     openas::Actor              owner {openas::Kind::person, {}, {}};
     openas::Cap                cap;
@@ -50,6 +51,8 @@ struct May {
 };
 std::expected<May, Problems> read_may(const Home& home);
 std::expected<May, Problems> read_may(std::string_view toml);
+// The text of that file without one of its grants, however it is written there; the rest is as it was.
+std::expected<std::string, Problems> without_grant(std::string_view toml, const openas::Grant& grant);
 
 // The places there are that are not a host: what is in one is at `<place>/<its name>`.
 namespace at {
@@ -293,6 +296,13 @@ std::expected<May, Problems> read_may(const Home& home) {
     if (may) return may;
     for (auto& p : may.error()) p.where = std::format("{}: {}", file.string(), p.where);
     return may;
+}
+
+std::expected<std::string, Problems> without_grant(std::string_view toml, const openas::Grant& grant) {
+    auto       text = without_those(toml, "grants", [&](std::string_view one) { return openas::parse_grant(one) == grant; });
+    const auto left = text ? read_may(*text) : std::unexpected(Problems{});
+    if (!left || std::ranges::contains(left->grants, grant)) return std::unexpected(Problems{{"grants", std::format("cannot be left without `{}` as it stands there", openas::format(grant)), "take it out of the file yourself"}});
+    return std::move(*text);
 }
 
 std::vector<Given> given_by(const May& may) {

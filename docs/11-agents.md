@@ -121,6 +121,18 @@ the last 20 of such questions: once it is let, the program is started again and 
 own asked goes with its run, for the next one is another agent; one with a name asks again in its next run. The owner's
 `luban deny 4` says no, or takes back what was let.
 
+**What lasts is in one list**, whoever let it. `luban may` shows it beneath what waits: whose it is, for how long, when it
+was used last, and by what word it is taken back:
+
+| `by` | It was let by | Taken back with |
+|---|---|---|
+| `answer` | an answer with `--for` or `--always` | `luban deny 4`, the question's number |
+| `may.toml` | what a person wrote into that file | `luban deny g3fa9c1`; the line goes out of the file |
+| `whoever started it` | `luban run --may`, for as long as that runs | the end of that run |
+| `luban` | what goes with being the admin | `[admin]` in `may.toml`, which says how far that goes |
+
+Only the owner takes back. When one was used last is written down within a minute.
+
 `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
 of the system and not those of the run that asks.
 
@@ -147,7 +159,8 @@ A run beside its environment can be given all a person has, `may.toml` included,
 
 ### may.toml
 
-`~/.luban/may.toml` is the person's file; luban reads it and never writes it:
+`~/.luban/may.toml` is the person's file. Luban reads it, and writes it only where the owner takes a grant back: that one
+goes, and the rest stays as it was written:
 
 ```toml
 owner  = "person"                                     # or an agent: "agent:admin"; the person then looks on

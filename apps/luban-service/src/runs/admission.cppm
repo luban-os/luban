@@ -16,6 +16,8 @@ openas::Actor asker(const Board& board, From from);
 // And with what it asks: what the run, and each of those above it, was passed on by whoever started it -- another that is called
 // the same has nothing of that -- and whether it read what came from outside.
 Whoever       whoever(const Board& board, From from);
+// What a run that goes on was started with (`luban run --may`).
+std::vector<Handed> handed_to(const Record& r);
 // Whether a run is the asker's own: itself, one beneath it, or one it asked for beside itself; for a person, all that
 // act for them.
 bool is_own(const Board& board, RunId id, From from);
@@ -187,17 +189,23 @@ bool is_own(const Board& board, RunId id, From from) {
     return false;
 }
 
+std::vector<Handed> handed_to(const Record& r) {
+    std::vector<Handed> out;
+    const auto who = r.active() ? openas::parse(r.actor) : std::nullopt;
+    for (const auto& text : r.may)
+        if (auto grant = who ? openas::parse_grant("agent:it=" + text) : std::nullopt) {
+            grant->actor = *who;
+            out.push_back({std::move(*grant), r.id, r.asked});
+        }
+    return out;
+}
+
 Whoever whoever(const Board& board, From from) {
     Whoever out {.who = asker(board, from)};
     const std::scoped_lock held{board.lock};
     if (const auto* r = from ? board.table.find(*from) : nullptr) out.outside = r->outside;
     for (const auto* r = from ? board.table.find(*from) : nullptr; r;) {
-        const auto who = r->active() ? openas::parse(r->actor) : std::nullopt;
-        for (const auto& text : r->may)
-            if (auto grant = who ? openas::parse_grant("agent:it=" + text) : std::nullopt) {
-                grant->actor = *who;
-                out.passed.push_back({std::move(*grant), Given::By::passed, 0});
-            }
+        for (auto& one : handed_to(*r)) out.passed.push_back({std::move(one.grant), Given::By::passed, 0});
         const auto above = r->parent ? r->parent : r->beside;
         r = above ? board.table.find(*above) : nullptr;
     }

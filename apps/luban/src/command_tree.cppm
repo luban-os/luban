@@ -192,7 +192,7 @@ All made() {
         // permissions
         {"may", {"may.list", {{"question", "One of them, by its number; `study:12` at another node"}}, {{"--wait", "Until it is answered"}, {"--here", "Without those that wait at your other nodes"}}}},
         {"allow", {"may.allow", {question}, {{"--for <TIME>", "As often as it is asked for so long, as in 2h"}, {"--always", "Until you take it back with `luban deny`"}}}},
-        {"deny", {"may.deny", {question}}},
+        {"deny", {"may.deny", {{"question", "The number of a question, or the word of what lasts, as `luban may` lists them; `study:12` at another node", true}}}},
         // agents
         {"admin", {"agent.admin"}},
         {"agent", {"agent.list", {}, {},

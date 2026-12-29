@@ -49,7 +49,7 @@ const std::vector<Of>& all() {
         {"write", {{"luban write box.iso /dev/sdb", "over that whole drive"}}},
         {"may", {{"luban may", "what waits for you"}, {"luban may 4", "all of what it asks for"}}},
         {"allow", {{"luban allow 4", "once"}, {"luban allow 4 --for 2h", "as often as it is asked for two hours"}, {"luban allow study:4", "a question of your node study"}}},
-        {"deny", {{"luban deny 4", "no; or no longer"}}},
+        {"deny", {{"luban deny 4", "no; or no longer"}, {"luban deny g3fa9c1", "a grant of may.toml no longer holds"}}},
         {"admin", {{"luban admin", "Ctrl-\\ leaves it"}}},
         {"agent", {{"luban agent", "all of them"}, {"luban agent new dev --purpose \"write tests\" -- omp", "one that has a name"}, {"luban agent tell dev the build is red", "a line at its terminal"}}},
         {"agent new", {{"luban agent new dev --purpose \"write tests\" -- omp", "started with `luban run --as dev`"}, {"luban agent new ops --when always --tick 30m -- omp", "it is always there, and looks around every half hour"}}},

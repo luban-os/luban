@@ -315,3 +315,19 @@ UTest May__HowFarThatGoesIsForWhoeversSystemItIs{"May.HowFarThatGoesIsForWhoever
     expect(!wider && wider.error().front().where.contains("models") && wider.error().front().what.contains("wider"));
     expect(!read_may("model = \"loose\"\n"));
 }};
+
+UTest May__AGrantIsTakenOutOfTheFile{"May.AGrantIsTakenOutOfTheFile", tag{"run"}, clause{"RUN-QUESTIONS"}, [] {
+    const auto without = [](std::string_view toml, std::string_view grant) { return without_grant(toml, openas::parse_grant(grant).value()); };
+    constexpr std::string_view kFirst = "agent:dev=external@connect#github.com", kSecond = "agent:dev=reversible@run.*#runs";
+    // The rest of it stays as a person wrote it, their notes as well.
+    const std::string file = std::format("cap = \"external\"   # the most\ngrants = [\n  # for the sources\n  \"{}\",   # since May\n  \"{}\"\n]\n\n[admin]\nnever = [\"run.drop\"]\n", kFirst, kSecond);
+    expect(eq(without(file, kFirst).value_or(""), std::format("cap = \"external\"   # the most\ngrants = [\n  # for the sources\n  \"{}\"\n]\n\n[admin]\nnever = [\"run.drop\"]\n", kSecond)));
+    expect(eq(without(file, kSecond).value_or(""), std::format("cap = \"external\"   # the most\ngrants = [\n  # for the sources\n  \"{}\",   # since May\n]\n\n[admin]\nnever = [\"run.drop\"]\n", kFirst)));
+    // In one line, and written another way than openas writes it; the same twice goes twice.
+    const auto line = std::format("grants = [\"{0}\", '{1}', \"{0}\"]", kFirst, kSecond);
+    expect(eq(without(line, kFirst).value_or(""), std::format("grants = ['{}']", kSecond)));
+    expect(eq(without(line, kSecond).value_or(""), std::format("grants = [\"{0}\", \"{0}\"]", kFirst)));
+    // Where the last of them goes, what a run does to its own is judged as before.
+    const auto none = without(std::format("grants = [\"{}\"]", kFirst), kFirst).value_or("");
+    expect(eq(none, "grants = []") && read_may(none).value().strict);
+}};

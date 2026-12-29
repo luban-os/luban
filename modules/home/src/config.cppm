@@ -60,6 +60,8 @@ private:
 std::optional<std::string> with_word(std::string_view toml, std::string_view name, std::string_view value);
 // The same text without a word of its own, each line of it.
 std::optional<std::string> without_word(std::string_view toml, std::string_view name);
+// The same text without those words of a list for which `goes` holds: one that has a line to itself goes with that line.
+std::optional<std::string> without_those(std::string_view toml, std::string_view list, const std::function<bool(std::string_view)>& goes);
 // Words as TOML writes them.
 std::string as_toml(std::string_view word);
 std::string as_toml(std::span<const std::string> words);
@@ -302,6 +304,35 @@ std::optional<std::string> without_word(std::string_view toml, std::string_view 
             if (key.str() != name) continue;
             const auto from = place_in(text, key.source().begin), to = text.find('\n', place_in(text, one.source().end));
             return text.erase(from, to == text.npos ? to : to + 1 - from);
+        }
+        return text;
+    } catch (const toml::parse_error&) {
+        return std::nullopt;
+    }
+}
+
+std::optional<std::string> without_those(std::string_view toml, std::string_view list, const std::function<bool(std::string_view)>& goes) {
+    std::string text {toml};
+    const auto  past_blanks = [&](std::size_t at) { return std::min(text.find_first_not_of(" \t\r", at), text.size()); };
+    try {
+        const auto  table = toml::parse(toml);
+        const auto* all   = table[list].as_array();
+        if (!all) return text;
+        // From the last on, so that the places of those before it stay what they are.
+        for (std::size_t i = all->size(); i-- > 0;) {
+            const auto* word = all->get(i)->as_string();
+            if (!word || !goes(word->get())) continue;
+            auto from = place_in(text, word->source().begin), to = past_blanks(place_in(text, word->source().end));
+            const bool followed = to < text.size() && text[to] == ',';
+            if (followed) to = past_blanks(to + 1);
+            const auto line = text.rfind('\n', from) + 1;    // 0 where there is none before it
+            if (past_blanks(line) == from && (to == text.size() || text[to] == '\n' || text[to] == '#')) {
+                from = line;
+                to   = std::min(text.find('\n', to), text.size() - 1) + 1;
+            } else if (const auto before = text.find_last_not_of(" \t", from - 1); !followed && text[before] == ',') {
+                from = before;
+            }
+            text.erase(from, to - from);
         }
         return text;
     } catch (const toml::parse_error&) {
