@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [36]
+        api: [29, 34, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -49,5 +49,5 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"; bash tools/ci/android/denied.sh
-
+          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
+      - run: bash tools/ci/android/check.sh "$RUNNER_TEMP/said"
