@@ -2,22 +2,6 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
-## Next
-
-- **What lasts is in one list.** `luban may` shows every grant that holds for longer than one answer, whoever let it: whose it is, for how
-  long, when it was used last, and by what word it is taken back. `luban deny` takes back one of `may.toml` as well, and changes nothing
-  else of that file. For a program it is `lasting` in `luban may --json`.
-- **A question that is over is an event**, `question over`: the run that asked has ended, or the time it was let for has passed.
-- **What becomes of a system is an event**: `system made`, `system changed` (another generation), `system removed`, `system failed`, also where
-  the systems are in a Linux of their own.
-- **What a program may count on is written down** ([docs/94-for-programs.md](docs/94-for-programs.md)). With `--json` standard output has one
-  answer, whatever the command and however it ends: words that do not read, a refusal and a command that has nothing to say to a person are
-  JSON as well. `luban --version --json` has `interface`, a number that rises only when something a program reads goes away or changes its
-  meaning; `luban setup --check --json` says of each ability whether it is there, what is missing and what brings it.
-- **`--steps` is for a program that shows how far something is**: a line of JSON for each step as it begins and ends, with how much of it is
-  done where that is known, and the answer in the last. `luban new`, `upgrade`, `rollback`, `rm`, `import`, `export` and `write` have such steps.
-- **`luban --json agent new dev`** reads as it is meant: `--json` before a command of two words was taken for the end of the first.
-
 ## 2026.12.30.1
 
 - **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them whole, and `luban run --help`
@@ -37,6 +21,19 @@ What a person who has luban finds changed, the newest first. A release has the s
   this computer's service of the network by it. Known of 2026.12.28.1 and 2026.12.29.1.
 - **Other settings of the node hold at once**: `luban node set` took between five and six seconds, and takes less than one.
 - **`luban node rm` ends what is open to that computer**: a command that runs there, or a port. It went on until it ended by itself.
+- **What lasts is in one list.** `luban may` shows every grant that holds for longer than one answer, whoever let it: whose it is, for how
+  long, when it was used last, and by what word it is taken back. `luban deny` takes back one of `may.toml` as well, and changes nothing
+  else of that file. For a program it is `lasting` in `luban may --json`.
+- **A question that is over is an event**, `question over`: the run that asked has ended, or the time it was let for has passed.
+- **What becomes of a system is an event**: `system made`, `system changed` (another generation), `system removed`, `system failed`, also where
+  the systems are in a Linux of their own.
+- **What a program may count on is written down** ([docs/94-for-programs.md](docs/94-for-programs.md)). With `--json` standard output has one
+  answer, whatever the command and however it ends: words that do not read, a refusal and a command that has nothing to say to a person are
+  JSON as well. `luban --version --json` has `interface`, a number that rises only when something a program reads goes away or changes its
+  meaning; `luban setup --check --json` says of each ability whether it is there, what is missing and what brings it.
+- **`--steps` is for a program that shows how far something is**: a line of JSON for each step as it begins and ends, with how much of it is
+  done where that is known, and the answer in the last. `luban new`, `upgrade`, `rollback`, `rm`, `import`, `export` and `write` have such steps.
+- **`luban --json agent new dev`** reads as it is meant: `--json` before a command of two words was taken for the end of the first.
 
 ## 2026.12.29.1
 
