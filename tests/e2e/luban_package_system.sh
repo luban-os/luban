@@ -42,7 +42,6 @@ if [[ -n "${XLINGS_TARBALL:-}" ]]; then
 else
     from="$(dirname "$(dirname "${XLINGS_BIN:?the xlings of a release: XLINGS_TARBALL or XLINGS_BIN}")")"
 fi
-for part in bin lib libexec; do [[ ! -d "$from/$part" ]] || cp -R "$from/$part" "$xh/"; done
 index="${XLINGS_TEST_INDEX:-}"
 if [[ -n "$index" ]]; then
     printf '{"mirror":"%s","index_repos":[{"name":"xim","url":"%s"}]}\n' "${XLINGS_TEST_MIRROR:-GLOBAL}" "$index" > "$xh/.xlings.json"
@@ -67,7 +66,7 @@ step() {
 # line <what> <regex>: a line of $out is that, whatever sign stands before it.
 line() { grep -qxE -- "( *(✓|⚠|✗) +| *)$2" <<<"$out" || fail "$1: no line '$2' in the output above"; }
 
-step "xlings self init" "$xh/bin/xlings" self init
+step "xlings self install" "$from/bin/xlings" self install
 # The index, fetched here so that a fetch that fails says so: a network's bad minute is not the code's.
 for attempt in 1 2 3; do
     if as_person "$xh/bin/xlings" update; then break; fi

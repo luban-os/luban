@@ -17,6 +17,7 @@ Record full() {
                               .tools = {"xim:git"}, .devices = {"gpu"}, .network = subos::Network::named, .hosts = {"example.org"},
                               .isolation = subos::Isolation::kernel, .limits = {8ull << 30, 4, std::chrono::hours{2}},
                               .changes = subos::Changes::branch, .life = subos::Life::agent},
+              .boundary = subos::Isolation::kernel,
               .notes = {{"unit", "may be incomplete", ""}},
               .branches = {{"/work", "sha256:1", 3}, {"/repository", "", std::nullopt}}, .shares = 2, .copies = {".gitconfig"},
               .keys = {"KEY"}, .tools = "/usr/bin", .elsewhere = {{"/work", "/kept/run-7/files"}}, .still = true, .outcome = Outcome::dropped,

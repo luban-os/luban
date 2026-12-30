@@ -21,6 +21,7 @@ int stay();
 
 module :private;
 
+import luban.environment.beginning;
 import luban.home;
 import luban.ipc.client;
 import luban.ipc.protocol;
@@ -87,10 +88,12 @@ std::expected<void, Problems> prepare(const std::string& home) {
     const fs::path certificates {"/etc/ssl/certs/ca-certificates.crt"};
     fs::create_directories(certificates.parent_path(), why);
     if (const auto done = os::fs::copy_file(begins("ca-certificates.crt"), certificates); !done) return refused(certificates.string(), done.error().message());
+    // What packages are laid out in, which nobody has here later.
+    if (const auto root = beginning(Home{.root = fs::path{home} / ".luban", .person_home = home}, std::string{kGivenToBegin}); !root) return std::unexpected(root.error());
     // xlings, by which systems are made, and what those that are not started yet need outside of them.
     // How a person goes on in their own shell, which the first of the two ends with, is not for this one.
     if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}, false); !done) return done;
-    if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates", "bwrap"}); !done) return done;
+    if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates"}); !done) return done;
     fs::create_directories(marked(home).parent_path(), why);
     if (const auto written = write_file(marked(home), text_of(begins("xlings/.xlings.json"))); !written) return refused(marked(home).string(), written.error());
     return {};

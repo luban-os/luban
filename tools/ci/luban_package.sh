@@ -21,8 +21,9 @@
 #   bin/mvm.oke           the machine's program (tools/ci/programs.sh), taken from beside <luban.oke>
 #   bin/openhal-cpu       the processors' provider (luban-os/ohal), over this system's hypervisor: on Linux static and by
 #                         whichever C library the build of its processor takes, on macOS signed for the hypervisor
-#   lib/<arch>/machine/   where this system is no Linux, the machine's own loader and maker of terminals, and what the Linux
-#                         that systems are in begins with (tools/ci/machine.sh), taken from beside <luban.oke>
+#   lib/<arch>/machine/   a busybox and the certificates of the web, which a system is made with (luban.environment.beginning); where
+#                         this system is no Linux, the machine's own loader and maker of terminals as well, and what the Linux that
+#                         systems are in begins with (tools/ci/machine.sh); taken from beside <luban.oke>
 # The Linux itself is a package of its own, linux-kernel-virt. LICENSE is luban's; share/licenses/ has those of all that is
 # linked into the programs (tools/ci/licenses.py).
 #
@@ -65,11 +66,11 @@ case "$(uname -s)" in
     *) fail "unknown host $(uname -s)" ;;
 esac
 python=python3; [[ -z "$exe" ]] || python=python
-if [[ -z "$target" ]]; then
-    for program in okrun openhal-terminal linux.qcow2 busybox ca-certificates.crt xlings/bin/xlings; do
-        [[ -f "$(dirname "$image")/machine/$program" ]] || fail "no machine/$program beside $image"
-    done
-fi
+begins=(busybox ca-certificates.crt licenses/busybox)
+[[ -n "$target" ]] || begins+=(okrun openhal-terminal linux.qcow2 xlings/bin/xlings)
+for program in "${begins[@]}"; do
+    [[ -f "$(dirname "$image")/machine/$program" ]] || fail "no machine/$program beside $image"
+done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -171,12 +172,14 @@ for file in sorted(pathlib.Path(licenses).rglob("*")):
     name = "share/licenses/" + file.relative_to(licenses).as_posix()
     if file.is_file() and name not in have:
         files.append((name, 0o644, file.read_bytes()))
-if "-linux-" not in top:
-    beside = pathlib.Path(image).with_name("machine")
-    for file in sorted(beside.rglob("*")):
-        name = file.relative_to(beside).as_posix()
-        if file.is_file() and not file.is_symlink():
-            files.append((f"share/{name}" if name.startswith("licenses/") else f"lib/{arch}/machine/{name}", 0o755 if runs(file) else 0o644, file.read_bytes()))
+beside = pathlib.Path(image).with_name("machine")
+for file in sorted(beside.rglob("*")):
+    name = file.relative_to(beside).as_posix()
+    # On a Linux a machine is started from what is there already.
+    if "-linux-" in top and name not in ("busybox", "ca-certificates.crt", "licenses/busybox"):
+        continue
+    if file.is_file() and not file.is_symlink():
+        files.append((f"share/{name}" if name.startswith("licenses/") else f"lib/{arch}/machine/{name}", 0o755 if runs(file) else 0o644, file.read_bytes()))
 # Windows' own tar passes over a name it cannot say in the letters of its system.
 if foreign := [name for name, _, _ in files if not name.isascii()]:
     sys.exit(f"[luban-package] {foreign[0]!r} cannot be unpacked everywhere")

@@ -27,11 +27,11 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
 
     // Each of these is every field there is: one more does not build here until it is said whether it gives a run
     // something, and then it is shown.
-    const auto& [name, kernel, places, tools, devices, network, hosts, isolation, limits, changes, life] = r.environment;
+    const auto& [name, kernel, finds, places, tools, devices, network, hosts, isolation, limits, changes, life] = r.environment;
     const auto& [at, from, write, hidden, read_only] = r.environment.places.front();
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
-                                  environment, notes, branches, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
+                                  environment, boundary, notes, branches, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
                                   asked, started, over, ending, term, next, given, again, saved, lies_down, before_this, since] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
@@ -46,12 +46,28 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     expect(shown.contains("processors\n3\n")) << shown;
 }};
 
+// What it finds and what holds it are two things, and both are said.
+UTest Shown__WhatHoldsItIsSaid{"Shown.WhatHoldsItIsSaid", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    const auto said = [](subos::Finds finds, subos::Isolation boundary) {
+        Record r;
+        r.environment.finds = finds, r.boundary = boundary;
+        std::string out;
+        for (const auto& row : shown_rows(r, Json::object())) out += row.back() + "\n";
+        return out;
+    };
+    const auto held = said(subos::Finds::given, subos::Isolation::kernel), told = said(subos::Finds::given, subos::Isolation::agreed), open = said(subos::Finds::all, subos::Isolation::agreed);
+    expect(held.contains("nothing\n") && !held.contains("nothing holds it")) << held;
+    expect(told.contains("nothing, by agreement: nothing holds it to that")) << told;
+    expect(open.contains("all its owner finds: nothing holds it")) << open;
+}};
+
 // A system is made of many directories, and is one thing.
 UTest Shown__ASystemIsOneThing{"Shown.ASystemIsOneThing", tag{"run"}, clause{"RUN-SYSTEM"}, [] {
     Record r;
     r.environment.places = {{.at = "/work", .from = "host:/work", .write = true}, {.at = "/", .from = "system:box", .write = true}, {.at = "/usr", .from = "system:box/usr"},
                             {.at = "/packages/subos", .from = "empty:/packages/subos"}, {.at = "/tmp", .from = "own:tmp", .write = true}, {.at = "/run/luban/door", .from = "luban:door"}};
     r.environment.changes = subos::Changes::keep;
+    r.boundary            = subos::Isolation::kernel;
     const auto finds = [&] {
         std::string out;
         for (const auto& row : shown_rows(r, Json::object())) out += row.back() + "\n";

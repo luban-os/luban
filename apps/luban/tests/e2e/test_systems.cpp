@@ -2,6 +2,7 @@
 // test program; one of `luban new` is worked in by tests/e2e/luban_package_system.sh.
 import std;
 import luban.test;
+import luban.test.terminal;
 import luban.subos.core;
 import mcpplibs.mtest;
 
@@ -15,8 +16,8 @@ using Words = std::vector<std::string>;
 struct Owner : Person {
     fs::path domain = itself / ".xlings/domains/xlings/private", root = domain / "subos/box/rootfs";
 
-    Owner() {
-        if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+    Owner() : Person(About::finding) {
+        if (!can().images) skip("nothing here starts an image as a program");
         const auto tool = domain / "data/xpkgs/xim-x-tool/1/bin/tool";
         write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
         write(domain / "data/xpkgs/xim-x-docs/1/share/doc/readme", "read this\n");
@@ -73,6 +74,7 @@ UTest Systems__WhoeverIsInOneIsSomebodyThere{"Systems.WhoeverIsInOneIsSomebodyTh
     me.more.emplace_back("DEPLOY_TOKEN", "a key");
     const Words asks {"variable", "USER", ";", "variable", "HOME", ";", "variable", "LUBAN_KIND", ";", "variable", "DEPLOY_TOKEN", ";", "write", "/home/user/mine", "x"};
     expect(eq(lines(me.there({"run", "box"}, asks).out), (Words{"user", "/home/user", "sandbox", "unset"})));
+    expect(me.there({"run", "box"}, {"variable", "PATH"}).out.starts_with("/home/user/.xlings/subos/current/bin:/usr/local/sbin:"));
     const auto users = read(me.root / "etc/passwd");
     expect(users.starts_with("root:x:0:0:") && users.contains("\nuser:x:") && users.ends_with(":/home/user:/usr/bin/tool\n") && !users.contains("ann")) << users;
     expect(fs::exists(me.root / "home/user/mine") && read(me.root / "etc/group").contains("\nuser:x:"));
@@ -94,6 +96,12 @@ UTest Systems__WhereTheSystemHasItsOwnItIsNotTheHosts{"Systems.WhereTheSystemHas
 
 UTest Systems__WhatIsForAMomentGoesWithIt{"Systems.WhatIsForAMomentGoesWithIt", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-DROP"}, [] {
     const Owner me;
+    if (!me.held) {
+        // Nothing keeps apart what is written to a system here: that is said, and nothing begins.
+        const auto refused = me.there({"run", "box", "--temp"}, {"write", "/etc/kept", "x\n"});
+        expect(eq(refused.status, 125) && refused.err.contains("cannot be kept apart here") && !fs::exists(me.root / "etc/kept")) << refused.err;
+        return;
+    }
     const Words steps {"write", "/etc/os-release", "NAME=other\n", ";", "write", "/opt/new", "x\n", ";", "read", "/etc/os-release", ";", "read", "/opt/new", ";", "write", "file", "changed\n", ";", "read", "file"};
     me.defines("like-it", "[has]\nbase = \"box\"\n");
     for (const auto& how : {Words{"run", "box", "--temp"}, Words{"run", "--in", "like-it"}}) {
@@ -148,39 +156,72 @@ UTest Systems__WhatCannotBeMeantIsSaid{"Systems.WhatCannotBeMeantIsSaid", tag{"s
 UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFromInside", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-MAY"}, [] {
     const Owner me;
     const auto  xlings = me.itself / ".xlings/bin/xlings";
-    write(xlings, "#!/bin/sh\necho \"xlings $* for $XLINGS_ACTIVE_SUBOS\"\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
+    write(xlings, "#!/bin/sh\n[ \"$1\" != interface ] || { echo '{\"kind\":\"error\",\"message\":\"unknown capability: domain_prepare\"}'; echo '{\"kind\":\"result\",\"exitCode\":1}'; exit 1; }\necho \"xlings $* for $XLINGS_ACTIVE_SUBOS\"\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
     fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
     const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
     const auto said = me.there({"run", "box"}, {"xlings", "install", "-y", "xim:make@4.3"});
     expect(eq(said.status, 0) && eq(lines(said.out), (Words{"xlings install --subos box -y xim:make@4.3 for box", "ended with 4 "}))) << said.out << said.err;
+    // What a project there needs is kept with the packages, and is no change of the system.
+    const auto kept = me.there({"run", "box"}, {"xlings", "__store-add", "xim:make@4.3"});
+    expect(eq(lines(kept.out), (Words{"xlings __store-add xim:make@4.3 for box", "ended with 4 "}))) << kept.out << kept.err;
     // Nothing else is done for whoever asks there: no other system, no other command, no recipe of their own.
-    for (const auto& words : {Words{"install", "--subos", "other", "make"}, {"install", "./mine.lua"}, {"install", "mine.lua"}, {"self", "update"}, {"install", "-g", "make"}, {}}) {
+    for (const auto& words : {Words{"install", "--subos", "other", "make"}, {"install", "./mine.lua"}, {"install", "mine.lua"}, {"self", "update"}, {"install", "-g", "make"}, {"install"}, {}}) {
         Words steps {"xlings"};
         steps.append_range(words);
         const auto no = me.there({"run", "box"}, steps);
         expect(!no.out.contains("ended with 4") && !no.out.contains(" for box")) << no.out;
     }
     // Nor for a run whose changes go with it: a package would stay.
-    const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
-    expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
-    expect(eq(asked().size(), 1uz));
+    if (me.held) {
+        const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
+        expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
+    }
+    expect(eq(asked().size(), 2uz));
     // An agent asks for the owner's word, for each system once.
     RunId id = 0;
     auto agents = me.start({"--agent", "--in", "box"}, {"tool", "--mtest-child", "does", "xlings", "install", "one", ";", "await", "go", ";", "xlings", "install", "one", ";", "await", "never"}, id, me.project);
     const auto waits = [&] { return me({"may"}).out.contains("xlings install one in the system box"); };
     expect(eventually(waits)) << me({"may"}).out;
-    expect(eq(me({"allow", "1"}).status, 0) && eq(asked().size(), 1uz));
+    expect(eq(me({"allow", "1"}).status, 0) && eq(asked().size(), 2uz));
     write(me.project / "go", "");
-    expect(eventually([&] { return asked().size() == 2; })) << me({"may"}).out;
+    expect(eventually([&] { return asked().size() == 3; })) << me({"may"}).out;
     // Outside of a system there is nobody to ask.
     expect(ne(me.does({"--in", "confined"}, {"xlings", "install", "one"}).status, 0));
+}};
+
+// Who asks at a terminal holds it raw: what is run for them outside has a terminal of its own, where a line is a line.
+UTest Systems__AQuestionAboutPackagesIsAnsweredWhereItIsAsked{"Systems.AQuestionAboutPackagesIsAnsweredWhereItIsAsked", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-TERMINAL"}, [] {
+    const Owner me;
+    if (const auto none = luban::no_terminals(); !none.empty()) skip(none);
+    const auto xlings = me.itself / ".xlings/bin/xlings";
+    write(xlings, "#!/bin/sh\n[ \"$1\" != interface ] || { echo '{\"kind\":\"error\",\"message\":\"unknown capability: domain_prepare\"}'; echo '{\"kind\":\"result\",\"exitCode\":1}'; exit 1; }\n[ ! -t 0 ] || [ ! -t 1 ] || echo at a terminal\nprintf 'Proceed? [Y/n] '\nread answer\necho \"answered <$answer>\"\n");
+    fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    luban::Outside manager {(static_cast<void>(me.runs(true)), luban::Outside::manager(me.home).value())};
+    const auto asks = me.how({"run", "box", "--", "tool", "--mtest-child", "does", "xlings", "install", "one"});
+    Words command {asks.program};
+    command.append_range(asks.args);
+    Screen screen {*manager.node(), luban::Elsewhere{.bus = luban::stream_in(me.home.bus()).where, .work = me.project, .variables = asks.env}, 101, {90, 20}, command};
+    expect(fatal(screen.shows("Proceed? [Y/n]", 60s))) << screen.shown();
+    expect(screen.shown().contains("at a terminal")) << screen.shown();
+    screen.types("y\r");
+    expect(screen.shows("answered <y>")) << screen.shown();
+    expect(screen.shows("ended with 0")) << screen.shown();
+    expect(eq(screen.ends(), 0)) << screen.shown();
+    // What luban itself says there returns as well as feeds a line: that terminal is raw while it is answered.
+    const auto refused = me.how({"run", "box", "--", "tool", "--mtest-child", "does", "xlings", "install", "./mine.lua"});
+    Words again {refused.program};
+    again.append_range(refused.args);
+    Screen other {*manager.node(), luban::Elsewhere{.bus = luban::stream_in(me.home.bus()).where, .work = me.project, .variables = refused.env}, 102, {90, 20}, again};
+    expect(fatal(other.shows("ended with", 60s))) << other.shown();
+    const auto& said = other.all();
+    for (std::size_t at = said.find('\n'); at != said.npos; at = said.find('\n', at + 1)) expect(fatal(at > 0 && said[at - 1] == '\r')) << said;
 }};
 
 // A run that is asked for in one at work has its directories and not its way to packages: what its programs ask for is asked by it.
 UTest Systems__ARunBesideAsksForItsOwnPackages{"Systems.ARunBesideAsksForItsOwnPackages", tag{"system"}, clause{"RUN-MAY"}, clause{"RUN-NEVER-MORE"}, [] {
     const Owner me;
     const auto  xlings = me.itself / ".xlings/bin/xlings";
-    write(xlings, "#!/bin/sh\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
+    write(xlings, "#!/bin/sh\n[ \"$1\" != interface ] || { echo '{\"kind\":\"error\",\"message\":\"unknown capability: domain_prepare\"}'; echo '{\"kind\":\"result\",\"exitCode\":1}'; exit 1; }\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
     fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
     const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
     RunId id = 0;
@@ -202,6 +243,7 @@ UTest Systems__ARunBesideAsksForItsOwnPackages{"Systems.ARunBesideAsksForItsOwnP
 // Whatever it connects to goes through the proxy that is named, also what it asks for; and no other way leads out.
 UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NETWORK"}, [] {
     const Owner me;
+    if (!me.held) skip("nothing here gives a program a network of its own, so no host is named");
     Upstream    upstream;
     me.defines("by-one", std::format("[has]\nbase = \"box\"\nproxy = \"{}\"\n", upstream.at()));
     const auto said = me.there({"run", "--in", "by-one"}, {"sends", "one.example", "hello", ";", "sends", "two.example", "there"});
@@ -232,6 +274,7 @@ UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"s
 // Whoever was given the project and no more does not come into a system of the person's by asking for one.
 UTest Systems__NobodyComesIntoOneByAsking{"Systems.NobodyComesIntoOneByAsking", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NEVER-MORE"}, [] {
     const Owner me;
+    if (!me.held) skip("nothing here holds a program to what it is given");
     for (const auto* in : {"box", "system:box"}) {
         const auto said = me.does({"--in", "confined"}, {"tries", "run", "--in", in, "--", "tool", "--mtest-child", "does", "write", "/etc/by-asking", "x"});
         expect(!fs::exists(me.root / "etc/by-asking")) << said.out;

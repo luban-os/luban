@@ -28,13 +28,43 @@ Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Window
 
 Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
 branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
-started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine.
+started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine. The cases run on a Linux
+without namespaces too, and a day of work in an application on the emulator of Android 10, 14 and 16 (x86_64). No phone was tried yet.
 
 ## What the host must have
 
 Its kernel, and nothing from its package manager. On Linux user namespaces hold a run; a system's packages, the kernel of a
 machine and `openhal-gpu` come from [xlings](https://github.com/openxlings/xlings) or with luban. What a run needs git for is done
 by the git on the path.
+
+## Where Linux gives no namespace
+
+Some Linuxes give programs no namespace: one that no administrator has set up yet, a container, Android in the place of an app. There
+luban's runner gives a run its names itself: it starts the run's programs, and answers what they ask the kernel by a name. A branch is
+at the project's own path, and a system is made and worked in, without an administrator (x86_64 and aarch64).
+
+Names are no boundary. What a run was given is all its programs find, and nothing holds them to that. `confined`, and whatever else asks
+to be held, is refused there; `luban show <run>` says that a run is held by agreement alone, and `luban setup` brings the boundary where
+an administrator can. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 10 %.
+
+## In an application of Android
+
+An application carries luban as it carries any program: Android 10 and later, x86_64 and aarch64, the same images as elsewhere, no root.
+
+| What the application gives | Where |
+|---|---|
+| the runner, named `libokrun.so`, and the maker of terminals, `libopenhal-terminal.so`, both of the package for Linux | its native libraries, unpacked at the installation: Android starts files from there alone |
+| luban's images, the directory `machine` with them | a directory of its own |
+| `HOME`, a directory that is its own | the environment of `libokrun.so <images>/luban.oke <words>` |
+| `KAL_ETC`, a directory with `resolv.conf`, written from what Android tells the application of its network | the same |
+
+Runs, branches, terminals and systems are there. No boundary, no kernel of its own and no unit that keeps all its programs is, and
+`luban setup --check --json` says so. A program that is no image is started by the runner, also one of the project's own files.
+
+Android 12 and later end programs when applications have more than 32 child processes on the whole device: a command ends with 137 then.
+luban itself has about six. A build stays below that with few jobs, and with `MCPP_BMI_SCHEDULE=off` where mcpp's project turns that
+schedule on: mcpp was built so by itself in an application on the emulator of Android 14, with 23 at most (`-j 3`), in 23 minutes. A
+person can lift the limit in the developer options of Android 14 and later ("Disable child process restrictions").
 
 ## The one-time setup
 
@@ -45,8 +75,8 @@ luban setup --undo       # that taken back, and what luban keeps of yours gone, 
 ```
 
 Ubuntu 23.10 and later keep programs without an AppArmor profile from user namespaces. The setup installs one profile that lets
-one program of luban's have them, and leaves the restriction as it is for all others. Where xlings is installed it prepares what
-systems need as well. Unattended, `luban setup -y`.
+one program of luban's have them, and leaves the restriction as it is for all others. Making a system needs nothing more, but by an xlings
+from before 2026.12.29.2, which `luban setup` has prepare its own part as well. Unattended, `luban setup -y`.
 
 ## When something fails
 

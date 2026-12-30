@@ -177,6 +177,9 @@ constexpr std::string_view kKept[] = {
     // The providers of devices (luban.home.devices), and what they find this person's cards, desktop and sound by.
     "OPENHAL_GPU", "OPENHAL_DISPLAY", "OPENHAL_AUDIO", "OPENSAL", "VK_DRIVER_FILES", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE",
     "XDG_CURRENT_DESKTOP", "PULSE_SERVER", "PULSE_COOKIE", "SDL_VIDEO_DRIVER",
+    // What a system begins with, where another directory than luban's package has it (luban.environment.beginning); and where the names of
+    // hosts are asked on a system without a file for that.
+    "LUBAN_MACHINE", "KAL_ETC",
     // How this person reaches other hosts: packages a run asks for are fetched outside of it.
     "https_proxy", "http_proxy", "all_proxy", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
     "USERNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir",

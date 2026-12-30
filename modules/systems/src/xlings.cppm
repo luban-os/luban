@@ -42,10 +42,22 @@ private:
 
 class Xlings {
 public:
+    // How one is started that finds other names than this program does: by these words before its own, and with that directory as it finds
+    // its own there.
+    struct Elsewhere {
+        std::vector<std::string> before;
+        std::string              directory;
+    };
     // The one that is installed in this directory. `over`: whoever waits for it wants no more of it.
-    explicit Xlings(std::string directory, std::stop_token over = {}) : directory_(std::move(directory)), over_(std::move(over)) {}
+    explicit Xlings(std::string directory, std::stop_token over = {}, Elsewhere elsewhere = {})
+        : directory_(std::move(directory)), over_(std::move(over)), elsewhere_(std::move(elsewhere)) {}
 
     const std::string& directory() const { return directory_; }
+    // Whether it is started so, and what another who starts it does it by: its program with these words.
+    bool                     is_elsewhere() const { return !elsewhere_.before.empty(); }
+    std::vector<std::string> command(std::vector<std::string> words) const;
+    // The same, which goes on to its end whoever waits for it.
+    Xlings                   to_its_end() const { return Xlings{directory_, {}, elsewhere_}; }
     std::string        program() const { return directory_ + "/bin/xlings"; }
     bool               there() const;
     std::string        version() const;    // empty where it says none
@@ -57,8 +69,12 @@ public:
     std::expected<void, Problems>  install(const std::vector<std::string>& packages, const std::string& system, const Sink& tell = {}) const;
 
 private:
+    // As it finds its own directory.
+    const std::string& own() const { return elsewhere_.directory.empty() ? directory_ : elsewhere_.directory; }
+
     std::string     directory_;
     std::stop_token over_;
+    Elsewhere       elsewhere_;
 };
 
 }  // namespace luban
@@ -84,6 +100,20 @@ std::string word(const Json& of, const char* name) {
 std::string first_line(std::string text) {
     if (const auto end = text.find('\n'); end != text.npos) text.resize(end);
     return text;
+}
+
+// What a program wrote to nobody in particular before it ended, as one line: its first few.
+std::string in_one_line(const std::string& text) {
+    std::string out;
+    int         lines = 0;
+    for (const auto part : text | std::views::split('\n')) {
+        std::string_view line {part};
+        line.remove_prefix(std::min(line.find_first_not_of(" \t\r"), line.size()));
+        if (line.empty()) continue;
+        out += std::format("{}{}", out.empty() ? "" : "; ", line);
+        if (++lines == 3) break;
+    }
+    return out;
 }
 
 // What it says is to be done, by the command that is luban's where there is one.
@@ -132,6 +162,12 @@ std::optional<Progress> fetched(const Json& payload) {
     return Progress{.text = std::format("{:.0f}{} MB  fetching {}", had / 1e6, all > had ? std::format(" of {:.0f}", all / 1e6) : "", names), .part = all > 0 ? had / all : -1, .counted = true};
 }
 
+// No project is meant, and there is none where it is started.
+os::process::spawn_options started(std::vector<std::string> command, const std::string& in, const std::string& own) {
+    return {.program = command.front(), .args = {command.begin() + 1, command.end()}, .cwd = in,
+            .env = {{"XLINGS_HOME", own}, {"XLINGS_ACTIVE_SUBOS", std::nullopt}, {std::string{kOutside}, std::nullopt}}};
+}
+
 }  // namespace
 
 std::optional<Progress> Heard::line(std::string_view text) {
@@ -177,9 +213,15 @@ bool Xlings::there() const {
     return std::filesystem::is_regular_file(program(), none);
 }
 
+std::vector<std::string> Xlings::command(std::vector<std::string> words) const {
+    words.insert(words.begin(), own() + "/bin/xlings");
+    words.insert_range(words.begin(), elsewhere_.before);
+    return words;
+}
+
 std::string Xlings::version() const {
     if (!there()) return {};
-    const auto said = os::process::run({.program = program(), .args = {"interface", "--version"}, .cwd = directory_, .env = {{"XLINGS_HOME", directory_}}}, os::process::bounds{.hard = std::chrono::seconds{20}});
+    const auto said = os::process::run(started(command({"interface", "--version"}), directory_, own()), os::process::bounds{.hard = std::chrono::seconds{20}});
     const auto json = said ? read_json(said->out) : Json{};
     return json.is_object() ? word(json, "version") : std::string{};
 }
@@ -187,10 +229,8 @@ std::string Xlings::version() const {
 std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Json& with, const Sink& tell) const {
     const auto refuse = [&](std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); };
     if (!there()) return refuse("xlings", std::format("is not installed in {}, and systems are made of its packages", directory_), "https://github.com/openxlings/xlings says how");
-    os::process::spawn_options how {.program = program(), .args = {"interface", std::string{capability}, "--args", with.dump(-1, ' ', false, Json::error_handler_t::replace)}};
-    how.cwd = directory_;    // no project is meant, and there is none
-    how.env = {{"XLINGS_HOME", directory_}, {"XLINGS_ACTIVE_SUBOS", std::nullopt}, {std::string{kOutside}, std::nullopt}};
-    how.in  = os::process::stdio::null;
+    auto how = started(command({"interface", std::string{capability}, "--args", with.dump(-1, ' ', false, Json::error_handler_t::replace)}), directory_, own());
+    how.in = os::process::stdio::null;
     auto started = os::process::process::spawn(how);
     if (!started) return refuse(program(), started.error().message());
 
@@ -226,7 +266,7 @@ std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Js
     }
     const auto ended = started->wait();
     if (over_.stop_requested()) return refuse("this", "was ended before it was done");
-    if (!heard.status()) return refuse("xlings", std::format("ended without an answer{}{}", errors.empty() ? "" : ": ", first_line(errors)), ended ? "" : ended.error().message());
+    if (!heard.status()) return refuse("xlings", std::format("ended without an answer{}{}", errors.empty() ? "" : ": ", in_one_line(errors)), ended ? "" : ended.error().message());
     if (*heard.status() == 0) return heard;
     if (heard.wrong().empty()) return refuse("xlings", std::format("did not do it, and says no more than {}", *heard.status()));
     return std::unexpected(heard.wrong());

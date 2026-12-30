@@ -114,6 +114,7 @@ struct Record {
     bool                     detached { false };
     bool                     terminal { false };    // it has one of its own, which is left and joined again
     subos::Environment       environment;
+    subos::Isolation         boundary { subos::Isolation::agreed };    // the one its programs are held by: at least what the environment asks for
     Problems                 notes;        // what of the environment is held otherwise than it reads
     std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
     std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
@@ -244,6 +245,7 @@ constexpr Word<How>       kHows[]      = {{How::returned, "returned"}, {How::ter
 constexpr Word<Outcome>   kOutcomes[]  = {{Outcome::undecided, "undecided"}, {Outcome::none, "none"}, {Outcome::taken, "taken"},
                                           {Outcome::dropped, "dropped"}};
 constexpr Word<Isolation> kIsolation[] = {{Isolation::agreed, "agreed"}, {Isolation::kernel, "kernel"}, {Isolation::separate, "separate"}};
+constexpr Word<Finds>     kFinds[]     = {{Finds::given, "given"}, {Finds::all, "all"}};
 constexpr Word<Network>   kNetwork[]   = {{Network::none, "none"}, {Network::named, "named"}, {Network::all, "all"}};
 constexpr Word<Changes>   kChanges[]   = {{Changes::discard, "discard"}, {Changes::branch, "branch"}, {Changes::keep, "keep"}};
 constexpr Word<Life>      kLife[]      = {{Life::run, "run"}, {Life::task, "task"}, {Life::agent, "agent"}};
@@ -478,7 +480,7 @@ Problems read_problems(const Json& json) {
 
 Json to_json(const Environment& e) {
     Json out {{"name", e.name}, {"kernel", word(kKernel, e.kernel)}, {"network", word(kNetwork, e.network)},
-              {"isolation", word(kIsolation, e.isolation)}, {"changes", word(kChanges, e.changes)}, {"life", word(kLife, e.life)}};
+              {"finds", word(kFinds, e.finds)}, {"isolation", word(kIsolation, e.isolation)}, {"changes", word(kChanges, e.changes)}, {"life", word(kLife, e.life)}};
     Json places = Json::array();
     for (const auto& p : e.places) {
         Json one {{"at", p.at}, {"from", p.from}, {"write", p.write}};
@@ -503,6 +505,9 @@ std::expected<Environment, std::string> read_environment(const Json& json) {
     r.take("kernel", kKernel, e.kernel);
     r.take("network", kNetwork, e.network);
     r.take("isolation", kIsolation, e.isolation);
+    // One written before the two were told apart: what nothing held found all.
+    e.finds = e.isolation == Isolation::agreed ? Finds::all : Finds::given;
+    r.take("finds", kFinds, e.finds);
     r.take("changes", kChanges, e.changes);
     r.take("life", kLife, e.life);
     r.take("tools", e.tools);
@@ -531,7 +536,7 @@ std::expected<Environment, std::string> read_environment(const Json& json) {
 
 Json to_json(const Record& r) {
     Json out {{"run", r.id}, {"actor", r.actor}, {"agent", r.agent}, {"path", r.path}, {"arguments", r.arguments},
-              {"work", r.work}, {"files", r.files}, {"detached", r.detached}, {"environment", to_json(r.environment)},
+              {"work", r.work}, {"files", r.files}, {"detached", r.detached}, {"environment", to_json(r.environment)}, {"boundary", word(kIsolation, r.boundary)},
               {"state", word(kStates, r.state)}, {"asked", r.asked}};
     if (r.parent) out["parent"] = *r.parent;
     if (!r.through.empty()) out["through"] = to_json(r.through);
@@ -687,7 +692,9 @@ std::expected<Record, std::string> read_record(const Json& json) {
         auto read = read_environment(*environment);
         if (!read) return std::unexpected(std::format("`environment`: {}", read.error()));
         out.environment = std::move(*read);
+        out.boundary    = out.environment.isolation;    // one written before the two were told apart
     }
+    r.take("boundary", kIsolation, out.boundary);
     if (const auto* ending = r.at("ending")) {
         out.ending.emplace();
         Reading of {*ending};

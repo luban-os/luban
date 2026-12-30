@@ -18,13 +18,14 @@ User user_here();
 // A program's variables with what they say of its user, and of where it starts.
 std::vector<std::string> as_user(const User& user, const std::string& work, std::vector<std::string> variables);
 
-// Hears what the system's xlings is asked to change, `install make`, and has `changes` do it with the streams it was asked with. The
-// answer is what a program would end with, and why where it did nothing. What serves it goes with this program.
+// Hears what the system's xlings is asked to change, `install make`, and has `changes` do it with the streams it was asked with. One
+// asked at a terminal holds that terminal raw until it is answered, and what is run for it is to have one of its own. The answer is
+// what a program would end with, and why where it did nothing. What serves it goes with this program.
 struct Changed {
     int         status { 0 };
     std::string why, help;
 };
-std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<std::string> words, Handles streams)> changes);
+std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<std::string> words, Handles streams, bool at_a_terminal)> changes);
 
 }  // namespace luban
 
@@ -105,12 +106,15 @@ std::vector<std::string> as_user(const User& user, const std::string& work, std:
     const std::pair<std::string_view, std::string_view> all[] {{"HOME", user.home}, {"USER", user.name}, {"LOGNAME", user.name}, {"SHELL", user.shell}, {"PWD", work}};
     std::erase_if(variables, [&](std::string_view v) { return std::ranges::contains(all | std::views::keys, v.substr(0, v.find('='))); });
     for (const auto& [name, value] : all) variables.push_back(std::format("{}={}", name, value));
+    // What xlings has for this user alone, a project's programs with it, comes before the system's.
+    for (auto& v : variables)
+        if (v.starts_with("PATH=")) v.insert(5, user.home + "/.xlings/subos/current/bin:");
     return variables;
 }
 
 // As xlings asks (luban-os/base, luban.subos.broker): a message with `argv` and the three streams at this name, and one with `exit`
 // back when it is done.
-std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<std::string>, Handles)> changes) {
+std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<std::string>, Handles, bool)> changes) {
     namespace channel = mcpplibs::os::channel;
     const fs::path  at {"/run/xlings"};
     std::error_code none;
@@ -129,7 +133,7 @@ std::expected<void, std::string> hear_changes(std::function<Changed(std::vector<
                 if (with.is_object() && with.value("op", "") == "run" && asked->streams.size() == 3) {
                     Handles streams;
                     for (const auto& s : asked->streams) streams.push_back(Handle::lent(static_cast<std::intptr_t>(s.handle()), kal::kind::stream));
-                    done = changes(with.value("argv", std::vector<std::string>{}), std::move(streams));
+                    done = changes(with.value("argv", std::vector<std::string>{}), std::move(streams), with.value("tty", false));
                 }
                 Json said {{"exit", done.status}};
                 if (!done.why.empty()) said["error"] = done.why, said["hint"] = done.help;

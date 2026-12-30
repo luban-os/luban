@@ -19,6 +19,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
 module :private;
 
 import luban.sha.sha256;
+import luban.ipc.protocol;
 import openas;
 
 namespace luban {
@@ -40,7 +41,7 @@ Asker asker_of(const Board& board, RunId run) {
     out.agent = out.by.who.kind == openas::Kind::agent || std::ranges::any_of(out.by.who.via, [](const auto& one) { return one.starts_with("agent:"); });
     const std::scoped_lock held{board.lock};
     if (const auto* r = board.table.find(run)) {
-        out.held  = r->environment.isolation != subos::Isolation::agreed;
+        out.held  = r->environment.finds == subos::Finds::given;
         out.in    = system_in(r->environment);
         out.stays = r->environment.changes == subos::Changes::keep;
     }
@@ -61,6 +62,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
         const Act act {.verb = verb("system.change"), .place = std::format("{}/{}", at::systems, is.in), .own = !is.agent, .known = true};
         if (const auto yes = authority.judge(act, is.by, std::format("xlings {} in the system {}", joined(words), is.in), from); !yes) return std::unexpected(yes.error());
         std::vector<std::string> program {"__packages", is.in};
+        if (with.value("tty", false)) program.emplace_back(kAtATerminal);
         program.append_range(words);
         return program;
     }

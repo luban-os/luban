@@ -5,7 +5,8 @@ import std;
 
 export namespace luban {
 
-// What can be done here, a line each, and for a program all of it with what is missing; false where a run has no names of its own.
+// What can be done here, a line each, and for a program all of it with what is missing; false where a run has no names of its own, or
+// nothing holds it to them.
 bool say_abilities();
 // The loader of this image prepares its system, where that asks an administrator for it, and says where nothing has to be done.
 int prepare_for_runs();
@@ -22,6 +23,7 @@ module :private;
 import luban.cli.output;
 import luban.cli.shared_linux;
 import luban.home;
+import luban.home.finding;
 import luban.home.programs;
 import luban.ipc.client;
 import luban.machine.kit;
@@ -122,7 +124,7 @@ bool say_abilities() {
     const bool confined = a.names && a.confines && a.holds_off_programs && a.own_network;
     const Can all[] = {
         {"names", "a branch is found at the project's own path", a.names, "a run works on it at another path", "the system lets no program of luban's show a directory at another name"},
-        {"confined", "a run has nothing but what it is given", confined, "a run that asks for it is refused; agents work on a branch", "the system lets no program of luban's hold another off from files, programs and the network"},
+        {"confined", "a run has nothing but what it is given", confined, a.roots ? "a system's programs find its files, and nothing holds them to that; a run that asks to be held is refused" : "a run that asks for it is refused; agents work on a branch", "the system lets no program of luban's hold another off from files, programs and the network"},
         {"images", "images are started like the system's own programs", a.images, "luban run starts them", "the system does not know an image as a program"},
         {"kept", "all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it", "the system gives luban no group that a program cannot leave"},
         {"pauses", "a run can be paused", a.pauses, {}, "the system gives luban no group that can be paused"},
@@ -139,7 +141,7 @@ bool say_abilities() {
             abilities.push_back(std::move(one));
         };
         // The first two are what an administrator lets luban do once, where that is a Linux.
-        const std::string_view once = !a.names && on_a_linux() ? "luban setup" : "";
+        const std::string_view once = !confined && on_a_linux() && !in_an_application() ? "luban setup" : "";
         for (const auto& c : all) add(c, &c < all + 2 ? once : "");
         const auto home = Home::of_this_person();
         const auto can  = !systems_are_elsewhere() ? Systems::can_be_made().transform_error([](const subos::Problem& p) { return Problems{p}; })
@@ -147,16 +149,17 @@ bool say_abilities() {
         const auto why  = can ? std::string{} : std::format("{} {}", can.error().front().where, can.error().front().what);
         const auto help = can ? std::string_view{} : std::string_view{can.error().front().help};
         add({"systems", "systems are made and worked in", can.has_value(), "luban new and luban run in a system are refused", why}, !systems_are_elsewhere() ? once : help.starts_with("luban ") || help.starts_with("xlings ") ? help : "");
-        return give({{"abilities", std::move(abilities)}}), a.names;
+        return give({{"abilities", std::move(abilities)}}), confined;
     }
     for (const auto& c : all) answered(c.yes, std::format("{}{}{}", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise));
-    return a.names;
+    return confined;
 }
 
 int say_them_anew() { return at_this_terminal(command_of(Part::luban, !a_program_reads() ? std::vector<std::string>{"setup", "--check"} : std::vector<std::string>{"setup", "--check", each_step_is_read() ? "--steps" : "--json"})); }
 
 int prepare_for_runs() {
-    if (subos::abilities().names) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
+    // Names alone may be there without an administrator, and a boundary not.
+    if (const auto a = subos::abilities(); in_an_application() || (a.names && a.confines && a.holds_off_programs)) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
     const int status = ask_the_loader("--prepare", "An administrator does this once: it installs the program that starts others with the names luban gives them, "
                                                    "and a rule that lets it. Nothing else of the system changes.", "nothing was prepared");
     if (status == 0 && !a_program_reads()) static_cast<void>(say_them_anew());
@@ -185,7 +188,7 @@ int undo(bool agreed) {
         if (!leaves(*home)) return tell_why("nothing was removed", {{"luban's services", "did not end", "luban services"}}), kFailed;
         if (const auto gone = forget_all(*home); !gone) return tell_why("not all of it was removed", {{at, gone.error(), {}}}), kFailed;
     }
-    const int status = ask_the_loader("--unprepare", "An administrator takes back what was installed once: the program that starts others, and its rule.", "what an administrator prepared is still there");
+    const int status = in_an_application() ? 0 : ask_the_loader("--unprepare", "An administrator takes back what was installed once: the program that starts others, and its rule.", "what an administrator prepared is still there");
     if (status == 0 && a_program_reads()) return give({{"removed", at}});
     if (status == 0) tell("What is left is luban itself: xlings remove luban, or the directory it was unpacked into");
     return status;

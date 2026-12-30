@@ -1,6 +1,7 @@
 // luban.systems: the systems of a person: which there are, making one, upgrading it, going back to what it was, removing it. Each of
-// these is one act that ends, and is there whole or not at all. xlings has the packages and lays a generation of them out; which one
-// is in effect, who somebody is there and where it comes from is luban's to say. It answers with data and with reasons.
+// these is one act that ends, and is there whole or not at all. xlings has the packages and lays a generation of them out, where luban
+// starts it (luban.systems.domain); which one is in effect, who somebody is there and where it comes from is luban's to say. It answers
+// with data and with reasons.
 export module luban.systems;
 
 import std;
@@ -68,7 +69,9 @@ using Tried = std::function<std::expected<void, Problems>(const std::string& nam
 class Systems {
 public:
     Systems(Home home, Sink tell = {}, std::stop_token over = {});
+    // The one of this person, which has the indexes; and as it works on the systems.
     const Xlings& xlings() const { return xlings_; }
+    std::expected<Xlings, Problems> at_work() const;
 
     // A name one can have: letters, digits, `.`, `_` and `-`, and no word that means something else where a system is named.
     static std::expected<void, subos::Problem> can_be_called(std::string_view name);
@@ -111,6 +114,8 @@ private:
     std::expected<Moves, Problems>  moves(const std::string& name, const std::string& to, bool only_said) const;
     std::expected<void, Problems>   complete(const Plan& plan, const std::optional<Account>& account, const Tried& tried, const std::function<std::expected<void, Problems>(const System&)>& then) const;
     std::expected<void, Problems>   begin_the_domain() const;
+    // Of what xlings knows of one by that name, in the directory of the systems and in its own.
+    std::expected<void, Problems>   take_away(const std::string& name, const Sink& tell = {}) const;
     std::expected<void, Problems>   take_effect(const System& system, int generation) const;
     std::string                     successor_of(const System& system) const;
     std::set<std::filesystem::path> left_over(const std::string& name) const;
@@ -124,9 +129,11 @@ private:
     bool                            gone(const std::string& name, const std::set<std::filesystem::path>& were) const;
     void                            clear(const std::string& name, const std::set<std::filesystem::path>& were) const;
 
-    Home   home_;
-    Sink   tell_;
-    Xlings xlings_;
+    Home                          home_;
+    Sink                          tell_;
+    std::stop_token               over_;
+    Xlings                        xlings_;
+    mutable std::optional<Xlings> at_work_;
 };
 
 }  // namespace luban
@@ -135,6 +142,7 @@ module :private;
 
 import luban.environment.packages;
 import luban.subos.core;
+import luban.systems.domain;
 import mcpplibs.os.fs;
 
 namespace luban {
@@ -144,8 +152,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string_view kDomain = "/xlings";    // where the packages of a system are for its programs
-constexpr std::string_view kOwner  = R"({"kind":"rootfs","owner":"luban"})";
+// Whose a system is; and that luban goes into it by itself, so xlings asks for nothing on this system that could.
+constexpr std::string_view kOwner = R"({"kind":"rootfs","owner":"luban"})", kEnters = R"({"kind":"rootfs","owner":"luban","enters":"owner"})";
 constexpr std::string_view kPointer = "root", kGenerations = "root.gen";
 // Of the manifest beside a system: what is its own, and not its edition's.
 constexpr std::string_view kItsOwn[] = {"workspace", "configured", "subos_info"};
@@ -310,7 +318,16 @@ Json to_json(const Moves& m) {
 // ── what there is ────────────────────────────────────────────────────
 
 Systems::Systems(Home home, Sink tell, std::stop_token over)
-    : home_(std::move(home)), tell_(std::move(tell)), xlings_(Installed::of(home_.person_home).directory(), std::move(over)) {}
+    : home_(std::move(home)), tell_(std::move(tell)), over_(std::move(over)), xlings_(Installed::of(home_.person_home).directory(), over_) {}
+
+std::expected<Xlings, Problems> Systems::at_work() const {
+    if (!at_work_) {
+        auto one = in_the_domain(home_, xlings_, over_, tell_);
+        if (!one) return one;
+        at_work_ = std::move(*one);
+    }
+    return *at_work_;
+}
 
 void Systems::tell(Progress::Kind kind, std::string text) const {
     if (tell_) tell_({.kind = kind, .text = std::move(text)});
@@ -327,7 +344,7 @@ std::expected<void, subos::Problem> Systems::can_be_called(std::string_view name
 }
 
 std::expected<void, subos::Problem> Systems::can_be_made() {
-    if (const auto can = subos::abilities(); can.names && can.confines) return {};
+    if (subos::abilities().names) return {};
     return std::unexpected(subos::Problem{"a system", "is made and worked in where Linux gives its programs a root of their own, which is not so here", "on Linux: luban setup; elsewhere: an environment with kernel = \"linux\""});
 }
 
@@ -495,16 +512,29 @@ std::set<fs::path> Systems::left_over(const std::string& name) const {
 
 void Systems::clear(const std::string& name, const std::set<fs::path>& were) const {
     std::error_code none;
-    // One that nobody waits for any more is cleared by a question of its own.
-    const Xlings xlings {xlings_.directory()};
-    if (System::there(xlings.directory(), name) || fs::exists(fs::path{xlings.directory()} / "subos" / name, none) || fs::exists(fs::path{xlings.directory()} / "config/subos" / name, none))
-        static_cast<void>(xlings.subos({"remove", name}, true));
+    static_cast<void>(take_away(name));
     // One that could not be made is known to the domain still, which is asked itself then: no other of that name would be made.
     for (const auto& home : homes() | std::views::drop(1))
         if (fs::exists(home / "config/subos" / name, none)) static_cast<void>(Xlings{home.string()}.subos({"remove", name}, true));
     for (const auto& one : left_over(name))
         if (!were.contains(one)) static_cast<void>(os::fs::remove_tree(one));
     for (const auto* kept : {".json", ".lock"}) fs::remove(home_.systems() / (name + kept), none);
+}
+
+std::expected<void, Problems> Systems::take_away(const std::string& name, const Sink& tell) const {
+    std::error_code none;
+    const auto known = [&](const fs::path& home) { return fs::exists(home / "subos" / name, none) || fs::exists(home / "config/subos" / name, none); };
+    // One that nobody waits for any more is cleared all the same.
+    if (std::ranges::any_of(homes() | std::views::drop(1), known)) {
+        const auto one = at_work_ ? std::expected<Xlings, Problems>{*at_work_} : in_the_domain(home_, xlings_.to_its_end(), {}, tell);
+        if (!one) return std::unexpected(one.error());
+        if (one->is_elsewhere())
+            if (const auto done = one->to_its_end().subos({"remove", name}, true, tell); !done) return std::unexpected(done.error());
+    }
+    // One an older luban made is in xlings' own directory by its name.
+    if (known(xlings_.directory()) || System::there(xlings_.directory(), name))
+        if (const auto done = xlings_.to_its_end().subos({"remove", name}, true, tell); !done) return std::unexpected(done.error());
+    return {};
 }
 
 bool Systems::gone(const std::string& name, const std::set<fs::path>& were) const {
@@ -576,15 +606,17 @@ std::expected<Standing, Problems> Systems::make(const Plan& plan, const std::opt
     const auto were = left_over(plan.name);
     if (const auto said = write_file(marker, "{}"); !said) return no(marker.string(), said.error());
     tell(Progress::Kind::step, std::format("making {} ({})", plan.name, plan.lineage.title()));
-    std::vector<std::string> words {"new", plan.name, "--from", plan.from, "--rootfs", "--owner", std::string{kOwner}, "--domain", std::string{kDomain}};
-    if (!carried.empty()) words.append_range(std::vector<std::string>{"--offline-from", carried});
-    auto                     done = carried.empty() ? std::expected<void, Problems>{} : begin_the_domain();
+    const auto one     = carried.empty() ? at_work() : in_the_domain(home_, xlings_, over_, tell_, carried);
+    const bool domains = one && one->is_elsewhere();
+    std::vector<std::string> words {"new", plan.name, "--from", plan.from, "--rootfs", "--owner", std::string{domains ? kEnters : kOwner}, "--domain", std::string{kDomain}};
+    if (!carried.empty()) words.append_range(std::vector<std::string>{"--offline-from", domains ? std::string{kCarried} : carried});
+    auto                     done = !one ? std::unexpected(one.error()) : carried.empty() || domains ? std::expected<void, Problems>{} : begin_the_domain();
     std::vector<std::string> brought;
     if (done && !carried.empty()) {
         brought = brought_by(carried);
         if (const auto said = write_file(marker, Json{{"brought", brought}}.dump()); !said) done = no(marker.string(), said.error());
     }
-    if (done) done = xlings_.subos(words, false, tell_).transform([](const Heard&) {});
+    if (done) done = one->subos(words, false, tell_).transform([](const Heard&) {});
     if (done) done = complete(plan, account, tried, then);
     if (!done) {
         clear(plan.name, were);
@@ -611,16 +643,18 @@ std::expected<void, Problems> Systems::begin_the_domain() const {
 
 // All that is done in it once its packages are there.
 std::expected<void, Problems> Systems::complete(const Plan& plan, const std::optional<Account>& account, const Tried& tried, const std::function<std::expected<void, Problems>(const System&)>& then) const {
+    const auto one = at_work();
+    if (!one) return std::unexpected(one.error());
     for (const auto& e : plan.extras) {
         tell(Progress::Kind::step, std::format("installing {}", e.ref));
-        if (auto done = xlings_.install({e.ref}, plan.name, tell_); !done) return done;
+        if (auto done = one->install({e.ref}, plan.name, tell_); !done) return done;
     }
     auto system = named(plan.name);
     if (!system) return std::unexpected(system.error());
     if (!plan.desktop.empty() && !std::ranges::contains(desktops_in(*system), plan.desktop)) {
         const auto ref = std::format("luban:{}", plan.desktop);
         tell(Progress::Kind::step, std::format("installing {}, its desktop", ref));
-        if (auto done = xlings_.install({ref}, plan.name, tell_); !done) return done;
+        if (auto done = one->install({ref}, plan.name, tell_); !done) return done;
         if (system = named(plan.name); !system) return std::unexpected(system.error());
         if (!std::ranges::contains(desktops_in(*system), plan.desktop)) return no(std::format("the desktop {}", plan.desktop), std::format("is not in {} once it is installed", ref));
     }
@@ -663,7 +697,9 @@ std::expected<Moves, Problems> Systems::moves(const std::string& name, const std
     std::vector<std::string> words {"upgrade", name};
     if (!to.empty()) words.append_range(std::vector<std::string>{"--to", to});
     if (only_said) words.push_back("--dry-run");
-    const auto said = xlings_.subos(words, true, tell_);
+    const auto one = at_work();
+    if (!one) return std::unexpected(one.error());
+    const auto said = one->subos(words, true, tell_);
     if (!said) return std::unexpected(said.error());
     const auto plan = said->last("subos_upgrade_plan").value_or(Json::object());
     Moves out {.any = !plan.value("up_to_date", false), .from = word(plan, "from"), .to = word(plan, "to")};
@@ -719,8 +755,13 @@ std::expected<void, Problems> Systems::take_effect(const System& system, int gen
     const auto before   = in_effect(instance);
     if (const auto done = point_to(instance, generation); !done) return no(std::format("generation {}", generation), done.error());
     const auto recorded = json_in(instance / "generations" / std::format("{}.content.json", generation)).value("content", 0);
+    const auto one = at_work();
+    if (!one) {
+        if (before) static_cast<void>(point_to(instance, *before));
+        return std::unexpected(one.error());
+    }
     // By whoever ends it: from here it is done to its end.
-    const Xlings xlings {xlings_.directory()};
+    const Xlings xlings = one->to_its_end();
     auto restored = xlings.ask("scope_restore", {{"name", system.name()}, {"source", recorded > 0 ? "content" : "record"}, {"generation", recorded > 0 ? recorded : generation}});
     if (!restored) {
         if (before) static_cast<void>(point_to(instance, *before));
@@ -801,7 +842,7 @@ std::expected<void, Problems> Systems::remove(const std::string& name) const {
         return {};
     }
     if (System::there(xlings_.directory(), name) || begun)
-        if (const auto done = xlings_.subos({"remove", name}, true, tell_); !done) return std::unexpected(done.error());
+        if (const auto done = take_away(name, tell_); !done) return done;
     clear(name, {});
     return {};
 }

@@ -199,8 +199,8 @@ int inside(std::vector<std::string> words) {
     os::process::spawn_options how {.program = words[1], .args = {}};
     if (std::ranges::contains(brought, kSystemWord)) {
         if (outside) {
-            const auto heard = hear_changes([](std::vector<std::string> asked, Handles streams) -> Changed {
-                const auto done = outside->ask("packages", {{"words", std::move(asked)}}, std::move(streams), nullptr, kLong);
+            const auto heard = hear_changes([](std::vector<std::string> asked, Handles streams, bool at_a_terminal) -> Changed {
+                const auto done = outside->ask("packages", {{"words", std::move(asked)}, {"tty", at_a_terminal}}, std::move(streams), nullptr, kLong);
                 // Its words for a question that waits for somebody, and for what is not to be.
                 constexpr int kWaits = 75, kMayNot = 13;
                 if (!done) return {question_in(done.error()) ? kWaits : kMayNot, std::format("{} {}", done.error().front().where, done.error().front().what), done.error().front().help};

@@ -759,7 +759,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     if (!layers->machine) return refused("kernel", "is this system's own");
     notes.append_range(notes_of(*layers));
 
-    auto shared = shares_of(record, places, layers->machine->outer.isolation != subos::Isolation::agreed);
+    auto shared = shares_of(record, places, layers->machine->outer.finds == subos::Finds::given);
     if (!shared) return std::unexpected(std::move(shared.error()));
     const auto owner = person();
     // What the loader keeps, here and as the run's programs are told of it: the loader there keeps it at the same place.
@@ -803,7 +803,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     std::vector<subos::Given> given;
     std::vector<Handle> lent;
     const auto program_directory = fs::path{of.mvm}.parent_path().string();
-    if (outer.isolation != subos::Isolation::agreed) {
+    if (outer.finds == subos::Finds::given) {
         const auto add = [&](const std::string& at, const std::string& from, bool write, Handle directory) {
             if (!directory.valid() || std::ranges::contains(outer.places, at, &subos::Place::at)) return;
             outer.places.push_back({.at = at, .from = "host:" + from, .write = write});

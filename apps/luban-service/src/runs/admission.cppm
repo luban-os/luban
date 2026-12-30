@@ -101,7 +101,7 @@ std::string written_by_whoever_asks(const Choice& choice) {
     if (!choice.brought) return {};
     const std::string out  = ", which whoever asks has written";
     const auto        more = beyond(*choice.brought);
-    if (choice.record.environment.isolation == subos::Isolation::agreed || more.empty()) return out;
+    if (choice.record.boundary == subos::Isolation::agreed || more.empty()) return out;
     std::string listed;
     for (std::size_t i = 0; i < more.size(); ++i)
         listed += std::format("{}{} {}", i == 0 ? "" : i + 1 == more.size() ? " and " : ", ", more[i].first,
@@ -139,7 +139,7 @@ std::string all_of(const Choice& choice, bool beside) {
     if (beside) out += ", beside what asks for it and not within that";
     if (r.linked) out += std::format(", on a network with the machines on the link {}", r.linked->link);
     const auto name = word_of(r.environment.name);
-    out += r.environment.isolation == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
+    out += r.boundary == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
                                                                : std::format(", in `{}`, held to what that gives it", name);
     return out + limits_of(choice) + written_by_whoever_asks(choice);
 }

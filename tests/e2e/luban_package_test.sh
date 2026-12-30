@@ -55,11 +55,11 @@ image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/
 for file in luban-init.oke luban-service.oke luban-agent.oke okplug.oke plugins/luban.xfs.merging.Merging/xfs-data.okso plugins/openanet.Criterion/oanet-files.okso; do
     [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
 done
-# What makes a machine: where the system is no Linux, the machine's own programs as well, and what a Linux with a disk of its own
-# begins with.
-parts=("bin/openhal-cpu$exe")
+# What makes a system, and what makes a machine: where the system is no Linux, the machine's own programs as well, and what a Linux with
+# a disk of its own begins with.
+parts=("bin/openhal-cpu$exe" "lib/$image/machine/busybox" "lib/$image/machine/ca-certificates.crt")
 if [[ "$name" != *-linux-* ]]; then
-    for file in okrun openhal-terminal linux.qcow2 busybox ca-certificates.crt xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/$image/machine/$file"); done
+    for file in okrun openhal-terminal linux.qcow2 xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/$image/machine/$file"); done
 fi
 # What gives a run its windows, a screen and sound.
 parts+=(bin/osal.oke "bin/openhal-display$exe" "bin/openhal-audio$exe")

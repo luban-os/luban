@@ -530,17 +530,30 @@ const child kOnward{"onward", [](std::vector<std::string> a) {
         acts   = false;
         number = std::stoi(read(*from / "number"));
     }
+    // The bus may end between what it was asked and its answer: `<log>.ends-<what>` says which program that is.
+    const auto loses_the_bus = [&](std::string_view what) {
+        const fs::path says {std::format("{}.ends-{}", log.string(), what)};
+        const auto number = read(says);
+        if (number.empty()) return;
+        fs::remove(says);
+        end_abruptly(number);
+        std::this_thread::sleep_for(200ms);
+    };
     const auto offered = xbus::offer_handover(**node, {.writes = "onward-1", .reads = {"onward-1"},
         .save = [&](const fs::path& into, xbus::Moment) -> std::expected<void, std::string> {
             const std::scoped_lock held{lock};
             if (fs::exists(log.string() + ".busy")) return std::unexpected("it is in the middle of something");
             acts = false;
             std::ofstream{into / "number"} << number;
+            loses_the_bus("save");
             if (fs::exists(log.string() + ".dies")) std::thread([] { std::this_thread::sleep_for(20ms); std::_Exit(5); }).detach();
             return {};
         },
         .resume = [&] { const std::scoped_lock held{lock}; acts = true; },
-        .begin  = [&](std::uint64_t is) { const std::scoped_lock held{lock}; acts = true, term = is; }});
+        .begin  = [&](std::uint64_t is) {
+            { const std::scoped_lock held{lock}; acts = true, term = is; }
+            loses_the_bus("begin");
+        }});
     if (!offered) return 8;
     for (int i = 0; i < 24000 && !os::interrupt::requested(); ++i) {
         {
@@ -708,8 +721,14 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             const auto in = os::channel::stream::standard(0), out = os::channel::stream::standard(1), err = os::channel::stream::standard(2);
             const os::channel::stream* const streams[] = {&in, &out, &err};
             std::fflush(nullptr);
-            if (!peer || !peer->send(Json{{"op", "run"}, {"argv", step | std::views::drop(1) | std::ranges::to<std::vector>()}, {"tty", false}}.dump(), {}, streams)) return number;
+            // As the system's xlings asks: at a terminal it says so, and holds it raw until it is answered.
+            const bool at_a_terminal = os::terminal::interactive(os::terminal::stream::in);
+            if (!peer || !peer->send(Json{{"op", "run"}, {"argv", step | std::views::drop(1) | std::ranges::to<std::vector>()}, {"tty", at_a_terminal}}.dump(), {}, streams)) return number;
+            std::optional<os::terminal::raw_mode> raw;
+            if (at_a_terminal)
+                if (auto entered = os::terminal::raw_mode::enter({.pass_output = true})) raw.emplace(std::move(*entered));
             const auto said = peer->receive();
+            raw.reset();
             const auto json = said ? luban::read_json(said->bytes) : Json{};
             std::println("ended with {} {}", json.value("exit", -1), json.value("error", std::string{}));
         } else if (what == "swaps") {
@@ -888,15 +907,36 @@ void have_machines() {
     else skip(without);
 }
 
-// A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where nothing
-// holds a program to that.
+// What luban can do here, as it says itself: the loader it is started by may be another than that of this program. It is asked once, in a home
+// that is no case's.
+struct Can {
+    bool names { false }, held { false }, images { false }, memory { false };    // `held`: to the names it has
+};
+const Can& can() {
+    static const Can known = [] {
+        const Luban me;
+        const auto  said = me({"setup", "--check", "--json"});
+        const auto  all  = Json::parse(said.out, nullptr, false);
+        expect(fatal(all.is_object() && all.contains("abilities"))) << said.out << said.err;
+        const auto there = [&](std::string_view name) { return std::ranges::any_of(all["abilities"], [&](const Json& a) { return a.value("name", std::string{}) == name && a.value("there", false); }); };
+        return Can{.names = there("names"), .held = there("confined"), .images = there("images"), .memory = there("memory")};
+    }();
+    return known;
+}
+
+// What a case is about: that a program finds what is given and nothing else, as in a system, or that it is held to that as well.
+enum class About { finding, holding };
+
+// A person with a home of their own, for the cases of runs that have nothing but what is named: skipped where that cannot be had.
 struct Person : Luban {
     fs::path itself  = scratch->at / "person";
     fs::path project = here / "app";
+    bool     held { false };    // whether a program is held to what it finds
 
-    Person() {
-        const auto can = luban::subos::abilities();
-        if (!can.names || !can.confines || !can.holds_off_programs || !can.own_network) skip("nothing here holds a program to what it is given");
+    explicit Person(About about = About::holding) {
+        held = can().held;
+        if (!held && about == About::holding) skip("nothing here holds a program to what it is given");
+        if (!can().names) skip("nothing here gives a program a root of its own");
         write(itself / "notes/one", "a note\n");
         write(itself / ".ssh/id", "a key\n");
         write(itself / ".gitconfig", "[user]\n\tname = me\n");

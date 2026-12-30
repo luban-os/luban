@@ -8,7 +8,7 @@ lines, which change; a program says `--json` and reads the same as one JSON answ
 ```bash
 luban --json ps                  # before the command it is never taken for a word of it
 luban help --json                # every command: its words, its options, its effect on the world
-luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.30.1"}
+luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.31.1"}
 ```
 
 ## One answer
@@ -37,9 +37,9 @@ A refusal is an object with `code`:
 | `failed` | it was tried or looked at, and is not so | 1 |
 
 `run` ends with 125 where nothing was started, and with 127 where there is no such program. An object without `code` is an answer,
-whatever the status: `setup --check` ends with 1 where `names` is not there, `work redo` where the work does not hold. `where`, `what` and
-`help` are for a person to read; what is done next by a program is decided by `code`, and by `next`, whose `request` can be given as it
-stands. The codes are those of [openas](https://github.com/openlifa/openas), 6.3.
+whatever the status: `setup --check` ends with 1 where `names` or `confined` is not there, `work redo` where the work does not hold.
+`where`, `what` and `help` are for a person to read; what is done next by a program is decided by `code`, and by `next`, whose `request`
+can be given as it stands. The codes are those of [openas](https://github.com/openlifa/openas), 6.3.
 
 ## Each step
 

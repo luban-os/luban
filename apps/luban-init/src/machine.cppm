@@ -361,7 +361,7 @@ int within(std::vector<std::string> words) {
     static Programs programs {*up, *here, dir, std::move(beside)};
     if (system) {
         programs.in_system(user_here());
-        static_cast<void>(hear_changes([](std::vector<std::string>, Handles) {
+        static_cast<void>(hear_changes([](std::vector<std::string>, Handles, bool) {
             return Changed{13, "the packages of a system are changed from outside of a machine", "exit, and xlings install in a run of it that has no `kernel`"};
         }));
     }

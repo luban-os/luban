@@ -62,7 +62,7 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 27> kInHome {"agents", "authority.json", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+inline constexpr std::array<std::string_view, 28> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
                                                           "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
@@ -91,6 +91,9 @@ std::int64_t now();    // milliseconds since 1970
 
 // As the system calls whoever runs this program; empty where it does not say.
 std::string persons_name();
+// By what its programs learn where hosts are, the text of `resolv.conf`: in /etc, or where this system has no such file in the directory
+// `KAL_ETC` names, as the loader of images reads it; nothing where there is none.
+std::optional<std::string> asks_names();
 
 }  // namespace luban
 
@@ -182,6 +185,12 @@ std::string persons_name() {
     for (const auto name : {"USER", "LOGNAME", "USERNAME"})
         if (auto value = os::env::get(name); value && !value->empty()) return std::move(*value);
     return {};
+}
+
+std::optional<std::string> asks_names() {
+    constexpr std::size_t kMost = 64 * 1024;
+    auto text = read_file(std::filesystem::path{os::env::get("KAL_ETC").value_or("/etc")} / "resolv.conf");
+    return text && *text && (*text)->size() <= kMost ? std::move(*text) : std::nullopt;
 }
 
 std::int64_t now() {

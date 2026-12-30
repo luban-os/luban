@@ -210,7 +210,9 @@ UTest Carrier__ItsFilesWaitForIt{"Carrier.ItsFilesWaitForIt", tag{"run"}, clause
     expect(fatal(eq(slept.status, 0))) << slept.err << luban.how_it_stands();
     expect(!fs::exists(log) && !luban({"take", "1", "--yes"}).err.empty()) << "what one that sleeps changed is nobody's to take yet";
     expect(fatal(eq(luban({"wake", "1"}).status, 0)));
-    std::this_thread::sleep_for(200ms);
+    // It goes on once it has written, which on a machine that is busy takes its time.
+    const auto wrote = [&] { return std::ranges::any_of(lines(luban({"diff", "1"}).out), [](const auto& line) { return line.starts_with('+') && line.ends_with(" 2"); }); };
+    expect(eventually(wrote, 60s)) << luban.how_it_stands();
     expect(eq(luban({"stop", "1"}).status, 0) && luban({"diff", "1"}).out.contains("log"));
     expect(eq(luban({"take", "1", "--yes"}).status, 0));
     const auto all = counted(log);
@@ -239,6 +241,21 @@ UTest Carrier__NothingThatEndsMeanwhileMakesTwo{"Carrier.NothingThatEndsMeanwhil
         const auto now = counted(luban.log);
         expect(fatal(eq(now.wrong, ""))) << "round " << round << ": " << now.wrong;
         expect(eq(static_cast<std::uint64_t>(now.term), luban.of(1).term)) << "round " << round << luban.how_it_stands();
+    }
+}};
+
+// The bus ends once the program has done what it was asked, and its answer with it: that is not taken for one that did not.
+UTest Carrier__AnAnswerThatIsLostIsNoRefusal{"Carrier.AnAnswerThatIsLostIsNoRefusal", tag{"run"}, clause{"RUN-RENEW"}, [] {
+    const Onward luban;
+    for (const std::string_view what : {"save", "begin"}) {
+        const auto term = luban.of(1).term;
+        std::ofstream{std::format("{}.ends-{}", luban.log.string(), what)} << luban.service("bus");
+        const auto said = luban({"renew", "1"});
+        expect(!fs::exists(std::format("{}.ends-{}", luban.log.string(), what))) << what << ": the bus ended in the middle of it";
+        const auto now = luban.of(1);
+        expect(fatal(now.state == State::running && now.term > term && now.next == 0 && now.saved.empty())) << what << ": " << said.err << luban.how_it_stands();
+        expect(fatal(goes_on(luban.log, static_cast<int>(now.term)))) << what << luban.how_it_stands();
+        expect(fatal(eq(counted(luban.log).wrong, ""))) << what << ": " << counted(luban.log).wrong;
     }
 }};
 

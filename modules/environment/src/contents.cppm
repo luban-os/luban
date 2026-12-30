@@ -336,7 +336,7 @@ std::string door_of(const subos::Environment& environment) {
 
 Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
     Completing now {environment, around, wrong};
-    const bool only_named = environment.isolation != subos::Isolation::agreed;
+    const bool only_named = environment.finds == subos::Finds::given;
     for (const auto& p : definition.wants.places) now.place(p, Completing::kOfTheDefinition);
     environment.tools.append_range(definition.wants.tools);
     const auto devices = [&](const std::vector<std::string>& named) {

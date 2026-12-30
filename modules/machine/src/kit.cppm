@@ -6,6 +6,7 @@
 export module luban.machine.kit;
 
 import std;
+export import luban.environment.beginning;
 export import luban.ipc.client;
 
 export namespace luban {
@@ -21,8 +22,7 @@ struct Kit {
 };
 // What a Linux with a disk of its own begins with: the disk, with an ext4 and nothing in it; a busybox, the certificates of the
 // web, and the release of xlings for a Linux, by which it is prepared.
-inline constexpr std::string_view kBeginsDisk = "linux.qcow2", kBeginsBusybox = "busybox", kBeginsCertificates = "ca-certificates.crt",
-                                  kBeginsXlings = "xlings";
+inline constexpr std::string_view kBeginsDisk = "linux.qcow2", kBeginsXlings = "xlings";
 // What is said of an environment's disk while another machine has it.
 inline constexpr std::string_view kDiskTaken = "is another machine's now";
 // What of these is not there.

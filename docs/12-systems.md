@@ -15,7 +15,7 @@ of. The commands are the same on every system; where that is no Linux, a machine
 runs one for all of them, and its kernel is a package: `xlings install linux-kernel-virt`.
 
 ```bash
-luban setup           # once: what this host has to let luban and xlings do
+luban setup           # once: what this host has to let luban do
 luban status          # which luban and xlings these are, and whether a system can be made
 ```
 
@@ -51,6 +51,10 @@ box  Luban core 2026.10.24.1, 25 packages, generation 26
   go into it: luban enter box
 ```
 
+It is made in an environment of its own. xlings works there with the packages, and finds beside them what luban brings: a small shell
+and the certificates of the web. Nothing of this computer is in view, so a system is the same wherever it is made, and making one
+needs no administrator.
+
 A system that cannot be made, or in which nothing runs, is not there: what was
 begun of it is gone, and what was fetched for it stays for the next time. `nano`
 has no shell, and nothing is tried in it. One whose making was killed is said not to be finished: nothing runs in it, and
@@ -80,7 +84,9 @@ A system shares no package files with what you have here, and what you are
 called here appears nowhere in it.
 
 Installing software is xlings, as everywhere: `xlings install <package>` in the
-system. It is done by the xlings outside, for that system and no other.
+system. It is done by the xlings outside, for that system and no other; asked at
+a terminal it runs on one of its own, and what it asks is answered there. A
+package is named: `xlings install` for a project is not done in a system yet.
 
 ### Who is there
 

@@ -1,6 +1,6 @@
 // luban.home.finding: the programs luban does not consist of and uses: a loader, a kernel, the providers of processors, terminals
 // and graphics cards. One is where a variable says, beside the loader of images as a package of luban has it, in a
-// package xlings installed, or on PATH.
+// package xlings installed, or on PATH. An application of Android holds its programs as `lib<name>.so`, the loader among them.
 export module luban.home.finding;
 
 import std;
@@ -8,6 +8,8 @@ import std;
 export namespace luban {
 
 bool there(const std::filesystem::path& file);
+// Whether luban runs in an application of Android, whose programs are its own files alone and where nobody is an administrator.
+bool in_an_application();
 std::vector<std::filesystem::path> entries(const std::filesystem::path& directory);
 
 class Finding {
@@ -57,6 +59,12 @@ std::vector<std::uint64_t> numbers(std::string_view version) {
 
 }  // namespace
 
+bool in_an_application() {
+    const auto loader = os::env::loader();
+    const auto itself = loader ? loader->filename().string() : std::string{};
+    return itself.starts_with("lib") && itself.ends_with(".so");
+}
+
 bool there(const fs::path& file) {
     std::error_code ignored;
     return fs::is_regular_file(file, ignored);
@@ -86,7 +94,12 @@ std::vector<fs::path> Finding::installed(std::string_view package) const {
 
 std::string Finding::program(std::string_view package, std::initializer_list<std::string_view> names) const {
     std::vector<fs::path> in;
-    if (const auto loader = os::env::loader()) in = {loader->parent_path(), loader->parent_path().parent_path() / "programs"};
+    if (const auto loader = os::env::loader()) {
+        in = {loader->parent_path(), loader->parent_path().parent_path() / "programs"};
+        if (in_an_application())
+            for (const auto name : names)
+                if (const auto file = in.front() / std::format("lib{}.so", name); there(file)) return plain(file.string());
+    }
     for (const auto& version : installed(package)) in.push_back(version / "bin"), in.push_back(version);
     for (const auto name : names)
         for (const auto& directory : in)

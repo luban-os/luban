@@ -116,7 +116,7 @@ bool Files::in_its_hands(RunId asks, RunId id) const {
         if (const auto* r = board_.table.find(id)) whose = *r;
     }
     if (!who || !whose || whose->branches.empty()) return false;
-    return who->environment.isolation == subos::Isolation::agreed || owner_of(*who, whose->branches.front().at).has_value();
+    return who->environment.finds == subos::Finds::all || owner_of(*who, whose->branches.front().at).has_value();
 }
 
 // Holds the programs of a run still while `what` goes on. Whatever comes of it, one that ran runs again; if this
@@ -172,7 +172,7 @@ Answer Files::given(RunId id, Handles& out) {
         Json theirs = Json::array();
         for (std::size_t i = 0; above && i < r.branches.size(); ++i) {
             const auto of = owner_of(*above, r.branches[i].at);
-            if (!of && above->environment.isolation != subos::Isolation::agreed)
+            if (!of && above->environment.finds == subos::Finds::given)
                 return refused(r.branches[i].at, std::format("is no directory run {} has a branch of, and it is held to what it was given", above->id));
             if (of) owner = of, theirs.push_back(ask["places"][i]);
         }
@@ -198,7 +198,7 @@ Answer Files::given(RunId id, Handles& out) {
         });
         told = std::move(*made);
     }
-    if (above && above->environment.isolation != subos::Isolation::agreed)
+    if (above && above->environment.finds == subos::Finds::given)
         if (auto wrong = from_what_is_held(*above, r, told, out); !wrong.empty()) return std::unexpected(std::move(wrong));
     return told;
 }
@@ -341,7 +341,7 @@ Answer Files::about(std::string_view verb, RunId id, const Json& with, From from
         }
         into = owner_of(asks, r->branches.front().at);
         if (into) ask["of"] = *into;
-        else if (asks.environment.isolation != subos::Isolation::agreed && verb != "changes" && verb != "texts")
+        else if (asks.environment.finds == subos::Finds::given && verb != "changes" && verb != "texts")
             return refused(std::format("run {}", *from), "has no branch any more to take into", std::format("luban take {}", id));
     }
     if (back) ask["half"] = r->half_taken();

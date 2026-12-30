@@ -18,8 +18,11 @@ using Words = std::vector<std::string>;
 
 // ── the xlings of these cases ─────────────────────────────────────────
 //
+// It is asked where the person has it, and for what is done to a system at `/xlings`, in the environment luban starts it in: it finds the
+// directory it laid out there itself, and nothing of this system. With a file `older` in its directory it is one from before that.
+//
 // Beside its answers it does what files in its directory say: `newest` is the version of luban's own edition, `fails` keeps it from making
-// anything, `breaks` has the next generation begin no program, `waits` keeps it from beginning for a while, `without-network` leaves it with
+// anything, `full` from laying out the directory of the systems, `breaks` has the next generation begin no program, `waits` keeps it from beginning for a while, `without-network` leaves it with
 // the packages it has or is given.
 
 std::string word(const Json& of, const char* name) { return of.is_object() ? of.value(name, std::string{}) : std::string{}; }
@@ -28,7 +31,9 @@ void data(std::string_view kind, const Json& payload) { say({{"kind", "data"}, {
 int  error(std::string_view what, std::string_view help = "") { return say({{"kind", "error"}, {"message", what}, {"hint", help}}), 1; }
 
 struct Answering {
-    fs::path    at {std::getenv("XLINGS_HOME")}, domain = at.filename() == "private" ? at : at / "domains/xlings/private";    // it may be asked there itself
+    static constexpr const char* kSaid[] = {"newest", "fails", "breaks", "without-network", "fetches-nothing"};
+
+    fs::path    at {std::getenv("XLINGS_HOME")}, domain = at.filename() == "private" || at == "/xlings" ? at : at / "domains/xlings/private";    // it may be asked there itself
     std::string newest = fs::exists(at / "newest") ? read(at / "newest") : "2";
 
     fs::path instance(const std::string& name) const { return domain / "subos" / name; }
@@ -74,6 +79,25 @@ struct Answering {
         write(instance(name) / "rootfs/etc/os-release", std::format("PRETTY_NAME=\"Tiny {}\"\n", of.back()["ref"].get<std::string>().substr(11)));
     }
 
+    // The directory of the systems, as it is started there: a program of this system's is none there, so it has this one beside it.
+    int prepare(std::string_view asked) const {
+        const auto bin = domain / "bin";
+        fs::create_directories(domain / "tmp");
+        for (const auto& home : {at, domain}) fs::create_directories(home / "data/runtimedir");
+        write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
+        fs::remove(bin / "tool");
+        fs::copy_file(agent("exit", {}).front(), bin / "tool");
+        write(bin / "xlings", "#!/xlings/bin/tool --mtest-child\n");
+        for (const auto* p : {"tool", "xlings"}) static_cast<void>(os::fs::set_executable(bin / p, true));
+        for (const auto* one : kSaid) {
+            fs::remove(domain / one);
+            if (fs::exists(at / one)) fs::copy_file(at / one, domain / one);
+        }
+        fs::remove(at / "breaks");
+        return data("domain", {{"at", asked}, {"home", luban::plain(domain.string())}, {"downloads", luban::plain((at / "data/runtimedir").string())},
+                               {"sets", {{"XLINGS_HOME", asked}, {"HOME", asked}, {"PATH", "/xlings/bin:/bin"}}}, {"passes", {"XLINGS_NON_INTERACTIVE", "https_proxy"}}}), 0;
+    }
+
     // What it was given stands where its own packages are. As xlings does, it has no place for that before there is a system, and holds a
     // package for broken whose programs were counted by another.
     std::string place(const fs::path& given) const {
@@ -117,7 +141,7 @@ struct Answering {
             if (fs::exists(at / "without-network")) return error("download failed");
             write(shell / "../.xpkg-install.json", R"({"registered": 2, "revision": 1})");
             fs::create_directories(shell);
-            fs::copy_file(agent("exit", {}).front(), shell / "tool");
+            fs::copy_file(at == "/xlings" ? fs::path{"/xlings/bin/tool"} : fs::path{agent("exit", {}).front()}, shell / "tool");
             write(shell / "sh", "#!/usr/bin/tool --mtest-child\n");
             write(shell / "broken", "#!/usr/bin/none\n");
             for (const auto* p : {"tool", "sh", "broken"}) static_cast<void>(os::fs::set_executable(shell / p, true));
@@ -154,6 +178,7 @@ struct Answering {
         return 0;
     }
     int answer(const std::string& asked, const Json& with) const {
+        if (asked == "domain_prepare" && !fs::exists(at / "older")) return fs::exists(at / "full") ? error("No space left on device") : prepare(word(with, "at"));
         if (asked == "subos_command") return subos(with["argv"].get<Words>());
         if (asked == "search_packages") {
             const bool desktops = word(with, "category") == "luban-desktop";
@@ -176,19 +201,22 @@ struct Answering {
             return 0;
         }
         if (asked == "scope_restore") return packages(word(with, "name"), json(instance(word(with, "name")) / "content" / std::format("{}.json", with["generation"].get<int>())).get<std::set<std::string>>()), 0;
-        return error("is no such capability");
+        return error("unknown capability: " + asked);
     }
 };
 
-const child kXlings{"xlings", [](std::vector<std::string> a) {
+int answers(std::vector<std::string> a) {
     const Answering xlings;
+    // As a person types it: `install --subos <system> <packages>`.
+    if (a.at(0) == "install") return xlings.answer("install_packages", {{"subos", a.at(2)}, {"targets", Words{a.begin() + 3, a.end()}}});
     if (a.at(1) == "--version") return std::println("{}", Json{{"version", "2026.1.1"}, {"protocol_version", "1.24"}}.dump()), 0;
     std::ofstream{xlings.at / "asked", std::ios::app} << a.at(1) << " " << a.at(3) << "\n";
     if (fs::remove(xlings.at / "waits")) std::this_thread::sleep_for(6s);
     const int status = xlings.answer(a.at(1), Json::parse(a.at(3)));
     say({{"kind", "result"}, {"exitCode", status}});
     return status;
-}};
+}
+const child kXlings{"xlings", answers}, kXlingsThere{"/xlings/bin/xlings", answers};
 
 // The shell of its systems, started by its first line: all that is asked of it works.
 const child kShell{"/bin/sh", [](std::vector<std::string> a) { return a.size() == 2 && a.at(0) == "-c" ? 0 : 9; }};
@@ -196,15 +224,21 @@ const child kShell{"/bin/sh", [](std::vector<std::string> a) { return a.size() =
 struct Owner : Person {
     fs::path xlings = itself / ".xlings", domain = xlings / "domains/xlings/private";
 
-    Owner() {
-        if (!luban::subos::abilities().images) skip("nothing here starts an image as a program");
+    Owner() : Person(About::finding) {
+        if (!can().images) skip("nothing here starts an image as a program");
         std::string starts;
         for (const auto& w : child_command("xlings", {})) starts += std::format("'{}' ", w);
         for (const auto& at : {xlings, domain}) {
             write(at / "bin/xlings", std::format("#!/bin/sh\nexec {}\"$@\"\n", starts));
             static_cast<void>(os::fs::set_executable(at / "bin/xlings", true));
         }
+        // What a system begins with, of which nothing here is asked but its names.
+        write(itself / "machine/busybox", "#!/bin/sh\necho sh\necho cat\n");
+        write(itself / "machine/ca-certificates.crt", "none\n");
+        more.emplace_back("LUBAN_MACHINE", luban::plain((itself / "machine").string()));
     }
+    // What luban did by an xlings from before it was started anywhere else.
+    void older(bool is) const { is ? write(xlings / "older", "") : static_cast<void>(fs::remove(xlings / "older")); }
     fs::path root(const std::string& name) const { return domain / "subos" / name / "rootfs"; }
     int      generation(const std::string& name) const { return std::stoi(fs::read_symlink(domain / "subos" / name / "root").filename().string()); }
     Json     told(Words words) const {
@@ -239,7 +273,9 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     // The value of an option before the name is not taken for the name: its shell is what ends so.
     for (const auto& words : {Words{"enter", "box"}, {"enter", "--time", "5m", "box"}, {"enter", "--time=5m", "--temp", "box"}, {"enter", "--temp", "--time", "5m", "box"}}) {
         const auto entered = me(words);
-        expect(eq(entered.status, 9)) << words[1] << entered.err;
+        // What it writes goes with it only where a directory can be kept apart.
+        if (!can().held && std::ranges::contains(words, "--temp")) expect(eq(entered.status, 125) && entered.err.contains("cannot be kept apart here")) << entered.err;
+        else expect(eq(entered.status, 9)) << words[1] << entered.err;
     }
     // It was tried without a trace.
     expect(!read(me.root("box") / "etc/passwd").contains("user") || me.runs(true).size() > 1);
@@ -258,6 +294,43 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     // Its name is taken.
     const auto again = me({"new", "box"});
     expect(eq(again.status, 1) && again.err.contains("is there already") && again.err.contains("luban rm box")) << again.err;
+}};
+
+UTest SystemCommands__XlingsFindsNothingOfThisSystemWhereItMakesOne{"SystemCommands.XlingsFindsNothingOfThisSystemWhereItMakesOne", tag{"system"}, clause{"SYSTEM-MAKE"}, [] {
+    const Owner me;
+    me.makes("box");
+    // It was asked in the directory of the systems, and knows of the system there alone; what a package's steps find is luban's.
+    const auto asked = read(me.domain / "asked");
+    expect(asked.contains("\"new\"") && asked.contains("/xlings") && !asked.contains(me.itself.string())) << asked;
+    expect(!read(me.xlings / "asked").contains("--rootfs") && !fs::exists(me.xlings / "config/subos/box")) << read(me.xlings / "asked");
+    const auto kept = me.home.root / "beginning";
+    std::vector<fs::path> all;
+    for (const auto& one : fs::directory_iterator{kept}) all.push_back(one.path());
+    expect(fatal(eq(all.size(), 1uz)));
+    expect(eq(fs::read_symlink(all[0] / "bin/sh"), fs::path{"busybox"}) && eq(read(all[0] / "etc/ssl/certs/ca-certificates.crt"), "none\n") && read(all[0] / "etc/passwd").starts_with("root:"));
+    // One is enough for all of them, and is known to be in use.
+    fs::last_write_time(all[0], fs::file_time_type::clock::now() - 24h * 8);
+    me.makes("other");
+    expect(eq(std::ranges::distance(fs::directory_iterator{kept}), 1) && fs::last_write_time(all[0]) > fs::file_time_type::clock::now() - 1h);
+    // Another comes with another luban; what lies there for longer than anything works in it goes then.
+    fs::create_directories(kept / "0123456789abcdef/bin");
+    fs::last_write_time(kept / "0123456789abcdef", fs::file_time_type::clock::now() - 24h * 8);
+    write(me.itself / "machine/ca-certificates.crt", "others\n");
+    me.makes("third");
+    expect(!fs::exists(kept / "0123456789abcdef") && fs::exists(all[0]) && eq(std::ranges::distance(fs::directory_iterator{kept}), 2));
+}};
+
+UTest SystemCommands__OneMadeByAnOlderXlingsIsGoneOnWith{"SystemCommands.OneMadeByAnOlderXlingsIsGoneOnWith", tag{"system"}, clause{"SYSTEM-UPGRADE"}, [] {
+    const Owner me;
+    me.older(true);
+    me.makes("box");
+    expect(fs::exists(me.xlings / "config/subos/box") && !fs::exists(me.home.root / "beginning"));
+    me.older(false);
+    write(me.xlings / "newest", "3");
+    expect(me.told({"upgrade", "box"})["goes_back"].get<bool>() && eq(me.told({"status", "box", "--check"})["edition"].get<std::string>(), "luban:tiny@3"));
+    expect(eq(me({"rollback", "box"}).status, 0) && eq(me.generation("box"), 1));
+    // What each of the two directories knows of it goes.
+    expect(eq(me({"rm", "box", "--yes"}).status, 0) && me.nothing_of("box"));
 }};
 
 UTest SystemCommands__WhatItWouldBeIsSaidAndNothingMade{"SystemCommands.WhatItWouldBeIsSaidAndNothingMade", tag{"system"}, clause{"SYSTEM-MAKE"}, clause{"SYSTEM-SEARCH"}, [] {
@@ -301,6 +374,9 @@ UTest SystemCommands__OneThatCannotBeMadeLeavesNothing{"SystemCommands.OneThatCa
     write(me.xlings / "fails", "");
     refused({}, "there is no room");
     fs::remove(me.xlings / "fails");
+    write(me.xlings / "full", "");
+    refused({}, "No space left on device");
+    fs::remove(me.xlings / "full");
     write(me.xlings / "fetches-nothing", "");
     refused({"--xpkg", "xim:one"}, "nothing answers");
     fs::remove(me.xlings / "fetches-nothing");
@@ -357,6 +433,11 @@ UTest SystemCommands__WhatBecameOfOneIsAnEvent{"SystemCommands.WhatBecameOfOneIs
     expect(eq(me({"upgrade", "box"}).status, 1) && eq(news(), Is{"system failed systems/box"}));
     expect(eq(me({"upgrade", "box"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
     expect(eq(me({"rollback", "box"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
+    // A program that is in it asks for a package. It is told that the run it is in goes on with what it began with.
+    const auto inside = me({"__packages", "box", "install", "xim:one"}), again_there = me({"__packages", "box", "install", "xim:one"});
+    expect(eq(inside.status, 0) && inside.err.contains("in the next run") && eq(news(), Is{"system changed systems/box"})) << inside.out << inside.err;
+    expect(eq(again_there.status, 0) && !again_there.err.contains("in the next run")) << again_there.err;
+    expect(eq(me({"rollback", "box", "--to", "1"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
     // In a Linux of the systems' own it is said by the status alone, to the luban outside which started this one and tells it.
     auto there = me.how({"rollback", "box", "--to", "3"});
     there.env.emplace_back("LUBAN_THERE", "linux");
@@ -419,7 +500,8 @@ UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWh
     fs::create_symlink(me.home.root / "many", me.root("box") / "srv");
     const auto asks = me({"rm", "box"});
     expect(eq(asks.status, 1) && asks.err.contains("--yes") && fs::exists(me.root("box"))) << asks.err;
-    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains("1 file"));
+    // Where nothing is kept apart, what its loader wrote for the program that tried it is there as well.
+    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains(can().held ? "1 file" : " file"));
     // Nobody loses the ground they stand on.
     RunId in = 0;
     auto  there = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, in, me.project);
@@ -452,7 +534,7 @@ UTest SystemCommands__HowRunsAreInOneIsAnEnvironment{"SystemCommands.HowRunsAreI
         auto words = how;
         words.append_range(steps);
         const auto said = me(words);
-        expect(eq(said.out, "x") && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
+        expect((can().held ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
     }
     // One of that name that is about something else is not meant.
     me.defines("box", "[has]\nbase = \"other\"\n");
@@ -474,11 +556,12 @@ UTest SystemCommands__WhatWasSettledBeforeIsTakenOver{"SystemCommands.WhatWasSet
     expect(text.contains("connect = []") && text.contains("changes = \"discard\"") && text.contains("at = \"/srv/notes\"")) << text;
     me.defines("box", "like = \"system\"\n[has]\nbase = \"box\"\nconnect = []\n[keeps]\nchanges = \"discard\"\n");
     const auto said = me(asks);
-    expect(eq(said.out, "x") && !fs::exists(me.root("box") / "etc/passes")) << said.err;
+    expect((can().held ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.err;
 }};
 
 // Whoever is in a run asks for it outside. What the owner started and holds to nothing does it as the owner; for others the owner is asked.
 UTest SystemCommands__WhoeverIsInARunAsksForThem{"SystemCommands.WhoeverIsInARunAsksForThem", tag{"system"}, clause{"SYSTEM-ASK"}, clause{"RUN-MAY"}, clause{"RUN-NEVER-MORE"}, [] {
+    if (!can().held) skip("nothing here holds a program to what it is given");
     const Owner me;
     const Words tiny {"new", "box", "--edition", "tiny"};
     const auto  asks = [&](Words options, Words words) {
@@ -565,7 +648,9 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     const Owner me;
     expect(fatal(eq(me({"new", "box", "--edition", "tiny", "--user", "ann", "--no-password", "--xpkg", "xim:one"}).status, 0)));
     lives_in(me.root("box"), "box");
-    const auto were = state(me.root("box"), "box");
+    // What a loader keeps for itself changes with each start in a system that nothing keeps apart.
+    const auto state_of = [](const Owner& of, const std::string& name = "box") { auto all = state(of.root(name), name); if (!can().held) std::erase_if(all, [](const auto& f) { return f.first.contains(".cache"); }); return all; };
+    const auto were = state_of(me);
     write(me.home.root / "precious", "precious");
     fs::create_symlink(me.home.root / "precious", me.domain / "data/xpkgs/xim-x-shell/1/.xpkg-install.json.new");
     const auto told = me.told({"export", "box", file.string()});
@@ -581,7 +666,7 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(asks.out.contains("1 of them is not here yet") && other({"import", file.string(), "--json"}).out.contains("1 package of it is not here yet")) << asks.out;
     const auto made = other({"import", file.string(), "--yes"});
     expect(fatal(eq(made.status, 0))) << made.out << made.err;
-    const auto are = state(other.root("box"), "box");
+    const auto are = state_of(other);
     for (const auto& [at, is] : were) expect(are.contains(at) && are.at(at) == is) << at << is << (are.contains(at) ? are.at(at) : " is not there");
     expect(eq(are.size(), were.size())) << (are | std::views::keys | std::views::join_with('\n') | std::ranges::to<std::string>());
     // The index that came with it was not here, and is none that later systems are made from; the packages stay.
@@ -606,7 +691,7 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(!me({"import", file.string(), "--name", "twin"}).out.contains("not here yet"));
     const auto twin = me({"import", file.string(), "--yes", "--name", "twin"});
     expect(eq(me({"import", file.string(), "--yes"}).status, 1) && eq(twin.status, 0)) << twin.err;
-    expect(state(me.root("twin"), "twin") == were && eq(fs::read_symlink(me.root("twin") / "etc/own").string(), "/xlings/subos/twin/root/usr/bin/tool"));
+    expect(state_of(me, "twin") == were && eq(fs::read_symlink(me.root("twin") / "etc/own").string(), "/xlings/subos/twin/root/usr/bin/tool"));
     expect(fs::exists(me.domain / "data/xim-pkgindex/pkgs/shell"));
 
     // One that somebody made to do harm leaves nothing.

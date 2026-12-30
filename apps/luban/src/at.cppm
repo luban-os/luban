@@ -43,32 +43,6 @@ constexpr auto kSoon = 10s;    // for the two buses to have met
 std::string there(std::string_view name) { return std::format("{}{}", kThere, name); }
 TerminalSize of_this(const auto& size) { return {.columns = static_cast<std::uint16_t>(size.columns), .rows = static_cast<std::uint16_t>(size.rows)}; }
 
-// What is typed goes there, and what is written there is shown, until that terminal ends; and it has the size of this one.
-bool at_its_terminal(xbus::Node& node, TerminalSize size) {
-    auto met = node.open(there("terminal"), {}, {}, kSoon);
-    if (!met) return false;
-    const auto terminal = std::make_shared<xbus::Stream>(std::move(*met));
-    std::thread([terminal] {    // waited for by nobody: a read of a terminal is not taken back everywhere
-        std::array<char, 4096> keys {};
-        for (;;) {
-            const auto n = kal_stream_read(kal_stdin(), keys.data(), keys.size());
-            if (n <= 0 || !terminal->write({keys.data(), static_cast<std::size_t>(n)})) return;
-        }
-    }).detach();
-    for (;;) {
-        if (const auto chunk = terminal->read(200ms)) {
-            if (!write_all(kal_stdout(), chunk->bytes)) break;
-            continue;
-        }
-        if (terminal->ended()) break;
-        if (const auto now = os::terminal::size(); now && (now->columns != size.columns || now->rows != size.rows)) {
-            size = of_this(*now);
-            static_cast<void>(node.call(there("terminal/control"), Json{{"op", "resize"}, {"cols", size.columns}, {"rows", size.rows}}.dump(), 2s));
-        }
-    }
-    return true;
-}
-
 // This side of a visit to a node: the program there is asked for by the bus of the two.
 class Visit {
 public:
@@ -177,7 +151,7 @@ int at(const Typed& t) {
     std::atomic<bool>        over { false };
     if (began->value("terminal", false)) {
         if (auto begun = Passing::begin()) passing.emplace(std::move(*begun));
-        static_cast<void>(at_its_terminal(node, of_this(*size)));
+        static_cast<void>(join_terminal(node, there("terminal"), of_this(*size), kSoon));
     } else {
         for (const auto& [which, own] : {std::pair{"0", kal_stdin()}, {"1", kal_stdout()}, {"2", kal_stderr()}}) {
             auto stream = node.open(there("stream"), which);

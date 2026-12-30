@@ -28,11 +28,38 @@ Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_
 
 每次改动都在 Linux（x86_64、aarch64）、macOS 和 Windows 上运行全部用例，并在每个系统上检查装好的安装包：一次运行、一个分支、一天的工作、升级、清除。
 在 x86_64 的 Linux 和 Windows 上还会建立一个系统并在里面工作，也会启动机器。用的是 GitHub 的 Ubuntu 24.04、Windows Server 2025 和 macOS 15；其中的 macOS 启动不了机器。
+用例也在不给命名空间的 Linux 上运行；在 Android 10、14、16 的模拟器（x86_64）上，应用里会过一遍一天的工作。还没有在真手机上试过。
 
 ## 宿主需要有什么
 
 它的内核；不需要从它的包管理器装任何东西。在 Linux 上，运行由 user namespace 限制；系统的软件包、机器的内核和 `openhal-gpu` 来自
 [xlings](https://github.com/openxlings/xlings) 或随 luban 一起安装。需要 git 的地方，用 PATH 上的那个 git。
+
+## Linux 不给命名空间时
+
+有的 Linux 不给程序命名空间：管理员还没有准备过的机器、容器、Android 上的应用。这时由 luban 的装载器自己给出名字：它启动运行里的程序，
+程序按名字向内核要东西时由它来答。不需要管理员，分支就在项目原来的路径上，系统也可以建立、可以进去工作（x86_64 与 aarch64）。
+
+名字不是边界。给了什么，程序就只找得到什么，但没有东西拦住它们。`confined` 和其他要求被拦住的运行在这里会被拒绝；`luban show <运行>`
+会写明这次运行只凭约定；能请管理员时，`luban setup` 带来边界。每启动一个程序比有命名空间时多 0.1 到 0.2 毫秒，构建最多慢 10 %。
+
+## 在 Android 应用里
+
+应用可以像携带别的程序一样携带 luban：Android 10 及以后，x86_64 和 aarch64，映像与其他系统上的相同，不需要 root。
+
+| 应用要提供的 | 放在哪里 |
+|---|---|
+| 装载器，改名为 `libokrun.so`；终端程序，改名为 `libopenhal-terminal.so`。两个都取自 Linux 安装包 | 应用的原生库目录，安装时解开：Android 只允许从那里启动文件 |
+| luban 的映像，连同 `machine` 目录 | 应用自己的一个目录 |
+| `HOME`，应用自己的一个目录 | `libokrun.so <映像目录>/luban.oke <参数>` 的环境变量 |
+| `KAL_ETC`，里面有 `resolv.conf` 的目录；内容由应用按 Android 告诉它的网络写 | 同上 |
+
+运行、分支、终端和系统都可以用。没有边界，没有自己的内核，也没有能留住全部程序的单元，`luban setup --check --json` 会逐项说明。
+不是映像的程序由装载器启动，项目自己的文件也一样。
+
+Android 12 及以后，整台设备上应用的子进程超过 32 个时，系统会结束其中一些，命令以 137 结束。luban 自己约占六个。构建时并行数要小；项目打开了
+mcpp 的 `bmi_schedule` 时，加上 `MCPP_BMI_SCHEDULE=off`。在 Android 14 模拟器的应用里，mcpp 用 `-j 3` 这样构建了它自己，最多 23 个子进程，用时
+23 分钟。Android 14 及以后，也可以在开发者选项里打开“停用子进程限制”。
 
 ## 一次性设置
 
@@ -43,7 +70,7 @@ luban setup --undo       # 收回那些准备，并清除 luban 为你保存的�
 ```
 
 Ubuntu 23.10 及以后，不许没有 AppArmor profile 的程序使用 user namespace。这项设置安装一个 profile，只允许 luban 的一个程序使用；对其他程序的限制不变。
-装有 xlings 时，也会准备系统所需要的。无人值守时用 `luban setup -y`。
+建立系统不需要再准备别的；只有 2026.12.29.2 之前的 xlings 还要准备它自己的那一份，`luban setup` 会一并做。无人值守时用 `luban setup -y`。
 
 ## 出问题时
 

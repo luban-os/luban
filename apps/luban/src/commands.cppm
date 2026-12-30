@@ -275,7 +275,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     if (!run || w.request.line.files || w.request.line.agent || w.request.line.as || w.detached) return std::nullopt;
     const auto shown  = manager.ask("show", {{"run", *run}});
     const auto record = shown ? read_record(*shown) : std::unexpected(std::string{});
-    if (!record || !record->active() || record->environment.isolation == subos::Isolation::agreed) return std::nullopt;
+    if (!record || !record->active() || record->environment.finds == subos::Finds::all) return std::nullopt;
     const auto direct = started_through(w.request.through, w.request.path, w.request.arguments);
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
     // In a system a program is that system's, which is found by its name there; and a directory it does not have is none to start in.
@@ -447,6 +447,9 @@ int show(const Typed& t) {
     const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"command", command_line(*r)}, {"state", state}, {"in", r->environment.name}, {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"program", r->path}};
+    // What it was given is all it finds, and that is all: one that looks for a way out has it.
+    const bool by_agreement = r->environment.finds == subos::Finds::given && r->boundary == subos::Isolation::agreed;
+    if (by_agreement) rows.push_back({"held by", "agreement alone: its programs find nothing else, and nothing here holds them to that"}), next.push_back({"what this system can hold", {"luban", "setup", "--check"}});
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
@@ -527,12 +530,14 @@ int act(const Typed& t) {
 
 // ── what is not of runs ──────────────────────────────────────────────
 
-// Systems are made by xlings, in an environment of its own, which it prepares itself. What it says goes where a person reads.
+// Systems are made by xlings where luban starts it, which asks nothing of this system. One that has to give them a root itself prepares
+// that, and what it says goes where a person reads.
 int prepare_systems(bool agreed) {
     const auto home   = Home::of_this_person();
     const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
     std::error_code none;
     if (systems_are_elsewhere() || !std::filesystem::is_regular_file(xlings, none)) return 0;
+    if (are_made_from_inside(*home)) return 0;
     heading("Systems (luban new)");
     hand_over();
     os::process::spawn_options how {.program = xlings, .args = {"self", "doctor", "--isolation", "--fix"}};

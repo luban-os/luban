@@ -171,6 +171,8 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         static constexpr std::string_view strengths[] = {"agreed", "kernel", "separate"};
         if (const auto i = bounds.one_of("isolation", strengths)) e.isolation = static_cast<Isolation>(*i);
         else if (e.kernel != Kernel::outer) e.isolation = Isolation::separate;
+        // A boundary is of what is given: whoever states one states that nothing else is found.
+        if (e.isolation != Isolation::agreed) e.finds = Finds::given;
         e.limits.memory_bytes = bounds.bytes("memory");
         if (const auto n = bounds.number("processors")) e.limits.processors = static_cast<std::uint32_t>(std::min<std::uint64_t>(*n, 1u << 20));
         e.limits.time = bounds.time("time");

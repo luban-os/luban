@@ -216,6 +216,7 @@ Problems more_than(const subos::Environment& outer, subos::Environment inner) {
 // Whether a program in `outer` could have these places, or reach this host, already.
 bool had(const subos::Environment& outer, subos::Environment inner) {
     inner.name      = "one";
+    inner.finds     = subos::Finds::given;
     inner.isolation = subos::Isolation::kernel;
     inner.life      = subos::Life::run;
     return subos::wider(outer, inner).empty();
@@ -242,10 +243,11 @@ public:
                                   "without --temp; or with --in confined, or --in <system>, which is an environment of its own"});
             in_anothers_            = true;
             out_.record.environment = owner->environment;
+            out_.record.boundary    = owner->boundary;
             // The way to luban is its own.
             std::erase_if(out_.record.environment.places, [](const auto& p) { return p.from.starts_with(kLubans); });
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
-            if (owner->environment.isolation != subos::Isolation::agreed) out_.record.environment.places.push_back(door_beside(owner->environment));
+            if (owner->environment.finds == subos::Finds::given) out_.record.environment.places.push_back(door_beside(owner->environment));
             // In a system, packages are asked for at a socket in `/run`, which the two have alike, and the one who hears
             // there asks with the other's rights: this one has a place of its own there, where its own first program hears.
             if (!system_in(owner->environment).empty()) out_.record.environment.places.push_back({.at = "/run/xlings", .from = std::string{kLubans} + "broker", .write = true});
@@ -282,8 +284,11 @@ public:
             if (one.starts_with('!')) wrong_.push_back({"hide_secrets_in", std::format("holds `{}`, and names what is hidden, not what is shown", one), {}});
         if (!from.hide_secrets_in.empty() && out_.record.branches.empty() && wrong_.empty())
             wrong_.push_back({"hide_secrets_in", "is for a branch, and this run works on the files themselves", "luban run --branch"});
+        // Beneath a run that is held, nothing is held less.
+        if (auto& e = out_.record.environment; held_within() && !in_anothers_ && e.finds == subos::Finds::given && e.kernel == subos::Kernel::outer)
+            e.isolation = std::max(e.isolation, std::min(before_.parent->boundary, subos::Isolation::kernel));
         // One that is in another's environment has that one, and nothing more to be judged.
-        if (held_within() && wrong_.empty() && !in_anothers_ && out_.record.environment.isolation == subos::Isolation::agreed)
+        if (held_within() && wrong_.empty() && !in_anothers_ && out_.record.environment.finds == subos::Finds::all)
             wrong_.push_back({"in", std::format("is `{}`, said by {}, which is weaker: run {} is held to what it is given", from.in.value, from.in.by, before_.parent->id), "--in confined, or no --in"});
         if (before_.parent && wrong_.empty() && !in_anothers_) {
             for (auto& p : more_than(before_.parent->environment, out_.record.environment)) {
@@ -303,6 +308,11 @@ public:
             if (r.proxy.empty()) r.proxy = before_.parent->proxy;
             if (r.proxy != before_.parent->proxy)
                 return std::unexpected(Problems{{"proxy", std::format("is another than that of the environment outside, {}", before_.parent->proxy.empty() ? "which names none" : before_.parent->proxy), "without `proxy`: hosts are reached as outside"}});
+        }
+        // Whoever is asked about it is told the boundary it will have, and its supervisor makes no weaker one.
+        if (!in_anothers_) {
+            const auto plan = subos::plan(r.environment, subos::abilities());
+            r.boundary = plan ? plan->boundary : r.environment.isolation;
         }
         r.id        = before_.id;
         r.parent    = before_.parent ? std::optional{before_.parent->id} : std::nullopt;
@@ -424,6 +434,7 @@ private:
         if (definition.system() && !system) return;
         if (!system && e.kernel == subos::Kernel::outer && programs_.size() != request_.through.size()) {
             e.kernel    = subos::Kernel::own_linux;
+            e.finds     = subos::Finds::given;
             e.isolation = subos::Isolation::separate;
             out_.record.notes.push_back({"kernel", std::format("is a Linux of the run's own: {} is a program for Linux, which this system does not start", typed()), {}});
         }
@@ -433,7 +444,7 @@ private:
         if (on_the_files_themselves() && (nobodys || (from.files.value.empty() && out_.defined == "a preset")))
             from.files = {"original", std::format("run {}", before_.parent->id)};
         if (from.files.value.empty()) from.files.value = e.changes == subos::Changes::keep ? "original" : "branch";
-        const bool branched = from.files.value == "branch", only_named = e.isolation != subos::Isolation::agreed;
+        const bool branched = from.files.value == "branch", only_named = e.finds == subos::Finds::given;
         if (!branched && from.files.value != "original") {
             wrong_.push_back({"files", std::format("`{}`, said by {}, is not a way to give a run its files", from.files.value, from.files.by), "original, branch"});
             return;
@@ -584,7 +595,7 @@ private:
         if (not_finished(home_.systems(), *name)) return wrong_.push_back(unfinished(*name)), std::nullopt;
         auto system = System::named(installed.directory(), *name);
         if (!system) return wrong_.push_back(system.error()), std::nullopt;
-        if (e.isolation == subos::Isolation::agreed)
+        if (e.finds == subos::Finds::all)
             return refuse("base", std::format("is the system {}, and `{}` leaves everything of the host in its place", *name, definition.like), "like = \"confined\", or none");
         // An environment that is written says how runs are in it, whatever was settled before there were such.
         if (const auto settled = system->settled(); !settled.empty() && out_.defined == kAsItWasMade)
@@ -769,7 +780,7 @@ private:
         return std::string{one.substr(one.rfind('/') + 1)} + (directory ? "/" : "");
     }
     // Whether it is asked for in a run that has nothing but what it was given.
-    bool held_within() const { return before_.parent && before_.parent->environment.isolation != subos::Isolation::agreed; }
+    bool held_within() const { return before_.parent && before_.parent->environment.finds == subos::Finds::given; }
 
     void identity() {
         const auto& as = out_.from.as;

@@ -127,6 +127,12 @@ and `base = "box"` in an environment of a person's lays that over it. Its packag
 has xlings make, change and remove one, and nothing of luban's is there between two commands. A run in it asks for packages through
 its door like for anything else, and xlings does it outside, for that system.
 
+xlings and luban share that work at one seam (`luban.systems.domain`). The xlings of the person lays out the directory all systems have
+their packages in (`domain_prepare`): its own program, its settings, its index. luban makes the environment, and starts xlings inside
+it (`luban-init within`): that directory at `/xlings`, as every system finds it, over a small Linux that luban keeps
+(`luban.environment.beginning`). What gives that environment its names is openkal, as for a run, so neither asks this system for a
+program that could.
+
 ### Who may
 
 Each run finds a directory with a name in it (`LUBAN_OUTSIDE`): whoever comes by that name is that run, whatever is said.

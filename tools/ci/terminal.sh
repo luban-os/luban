@@ -7,7 +7,7 @@ set -euo pipefail
 ohal=${1:?usage: terminal.sh <directory>}
 bash "$(dirname "$0")/ohal.sh" "$ohal"
 # Its packages are named by base alone, and mcpp fetches an index only for a package that names one itself.
-mcpp index update
+[ -n "${INDEX_IS_KEPT:-}" ] || mcpp index update
 # On a Linux it is of no C library of the system's.
 target=; [ "$(uname -s)" != Linux ] || target=$(uname -m)-linux-musl
 (cd "$ohal" && mcpp build -p terminal ${target:+--target "$target"} --profile dist)
