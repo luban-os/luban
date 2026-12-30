@@ -18,6 +18,7 @@ module :private;
 
 import luban.standby;
 import mcpplibs.os.env;
+import mcpplibs.os.fs;
 import openkal.stream;
 import openkal.types;
 
@@ -87,8 +88,8 @@ std::expected<Json, Problems> is_here(Outside& outside, const Home& home, const 
     for (const auto part : kBodys)
         if (fs::exists(was / part, none)) fs::remove_all(its / part, none), fs::rename(was / part, its / part, none);
     fs::remove(was, none);    // where all of it is there
-    fs::copy(one.at / "home", its / "home", fs::copy_options::recursive | fs::copy_options::overwrite_existing, none);
-    if (none && fs::exists(one.at / "home")) notes.push_back({"what its program wrote down", std::format("is not here: {}", none.message()), {}});
+    if (const auto done = os::fs::copy_tree(one.at / "home", its / "home"); !done && fs::exists(one.at / "home", none))
+        notes.push_back({"what its program wrote down", std::format("is not here: {}", done.error().message()), {}});
     // Both nodes are one person's, and so is what is said of it there: it holds here too, but for who could go on with it.
     if (const auto said = read_file(one.at / "self" / "agent.toml").value_or(std::nullopt))
         if (const auto wrote = write_file(its / "agent.toml", *said); !wrote) return refused(plain((its / "agent.toml").string()), wrote.error());

@@ -5,7 +5,7 @@ import std;
 
 export namespace luban {
 
-// What can be done here, a line each, and for a program all of it with what is missing; false where a run has no names of its own.
+// What can be done here, a line each, and for a program all of it with what is missing; false where a run has no names of its own, or nothing holds it to them.
 bool say_abilities();
 // The loader of this image prepares its system, where that asks an administrator for it, and says where nothing has to be done.
 int prepare_for_runs();
@@ -147,10 +147,10 @@ bool say_abilities() {
         const auto why  = can ? std::string{} : std::format("{} {}", can.error().front().where, can.error().front().what);
         const auto help = can ? std::string_view{} : std::string_view{can.error().front().help};
         add({"systems", "systems are made and worked in", can.has_value(), "luban new and luban run in a system are refused", why}, !systems_are_elsewhere() ? once : help.starts_with("luban ") || help.starts_with("xlings ") ? help : "");
-        return give({{"abilities", std::move(abilities)}}), a.names;
+        return give({{"abilities", std::move(abilities)}}), confined;
     }
     for (const auto& c : all) answered(c.yes, std::format("{}{}{}", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise));
-    return a.names;
+    return confined;
 }
 
 int say_them_anew() { return at_this_terminal(command_of(Part::luban, !a_program_reads() ? std::vector<std::string>{"setup", "--check"} : std::vector<std::string>{"setup", "--check", each_step_is_read() ? "--steps" : "--json"})); }

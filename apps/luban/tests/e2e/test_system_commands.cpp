@@ -22,7 +22,7 @@ using Words = std::vector<std::string>;
 // directory it laid out there itself, and nothing of this system. With a file `older` in its directory it is one from before that.
 //
 // Beside its answers it does what files in its directory say: `newest` is the version of luban's own edition, `fails` keeps it from making
-// anything, `breaks` has the next generation begin no program, `waits` keeps it from beginning for a while, `without-network` leaves it with
+// anything, `full` from laying out the directory of the systems, `breaks` has the next generation begin no program, `waits` keeps it from beginning for a while, `without-network` leaves it with
 // the packages it has or is given.
 
 std::string word(const Json& of, const char* name) { return of.is_object() ? of.value(name, std::string{}) : std::string{}; }
@@ -85,7 +85,8 @@ struct Answering {
         fs::create_directories(domain / "tmp");
         for (const auto& home : {at, domain}) fs::create_directories(home / "data/runtimedir");
         write(domain / ".xlings-domain.json", R"({"logical_home": "/xlings"})");
-        fs::copy_file(agent("exit", {}).front(), bin / "tool", fs::copy_options::overwrite_existing);
+        fs::remove(bin / "tool");
+        fs::copy_file(agent("exit", {}).front(), bin / "tool");
         write(bin / "xlings", "#!/xlings/bin/tool --mtest-child\n");
         for (const auto* p : {"tool", "xlings"}) static_cast<void>(os::fs::set_executable(bin / p, true));
         for (const auto* one : kSaid) {
@@ -177,7 +178,7 @@ struct Answering {
         return 0;
     }
     int answer(const std::string& asked, const Json& with) const {
-        if (asked == "domain_prepare" && !fs::exists(at / "older")) return prepare(word(with, "at"));
+        if (asked == "domain_prepare" && !fs::exists(at / "older")) return fs::exists(at / "full") ? error("No space left on device") : prepare(word(with, "at"));
         if (asked == "subos_command") return subos(with["argv"].get<Words>());
         if (asked == "search_packages") {
             const bool desktops = word(with, "category") == "luban-desktop";
@@ -200,7 +201,7 @@ struct Answering {
             return 0;
         }
         if (asked == "scope_restore") return packages(word(with, "name"), json(instance(word(with, "name")) / "content" / std::format("{}.json", with["generation"].get<int>())).get<std::set<std::string>>()), 0;
-        return error("is no such capability");
+        return error("unknown capability: " + asked);
     }
 };
 
@@ -308,6 +309,12 @@ UTest SystemCommands__XlingsFindsNothingOfThisSystemWhereItMakesOne{"SystemComma
     // One is enough for all of them.
     me.makes("other");
     expect(eq(std::ranges::distance(fs::directory_iterator{kept}), 1));
+    // Another comes with another luban; what lies there for longer than anything works in it goes then.
+    fs::create_directories(kept / "0123456789abcdef/bin");
+    fs::last_write_time(kept / "0123456789abcdef", fs::file_time_type::clock::now() - 24h * 8);
+    write(me.itself / "machine/ca-certificates.crt", "others\n");
+    me.makes("third");
+    expect(!fs::exists(kept / "0123456789abcdef") && fs::exists(all[0]) && eq(std::ranges::distance(fs::directory_iterator{kept}), 2));
 }};
 
 UTest SystemCommands__OneMadeByAnOlderXlingsIsGoneOnWith{"SystemCommands.OneMadeByAnOlderXlingsIsGoneOnWith", tag{"system"}, clause{"SYSTEM-UPGRADE"}, [] {
@@ -364,6 +371,9 @@ UTest SystemCommands__OneThatCannotBeMadeLeavesNothing{"SystemCommands.OneThatCa
     write(me.xlings / "fails", "");
     refused({}, "there is no room");
     fs::remove(me.xlings / "fails");
+    write(me.xlings / "full", "");
+    refused({}, "No space left on device");
+    fs::remove(me.xlings / "full");
     write(me.xlings / "fetches-nothing", "");
     refused({"--xpkg", "xim:one"}, "nothing answers");
     fs::remove(me.xlings / "fetches-nothing");

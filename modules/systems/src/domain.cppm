@@ -27,6 +27,11 @@ namespace luban {
 
 std::expected<Xlings, Problems> in_the_domain(const Home& home, const Xlings& here, std::stop_token over, const Sink& tell, const std::string& carried) {
     const auto said = here.ask("domain_prepare", {{"at", kDomain}}, tell);
+    // An older one does not know the word; and one whose own directory has that name, or lies beside one that has it, shares the packages of
+    // that with its systems as long as it is at work itself. Whatever else it says is why nothing is made.
+    std::error_code none;
+    if (const auto knows = [](const subos::Problem& p) { return !p.what.contains("unknown capability"); }; !said && !std::filesystem::exists(kDomain, none) && std::ranges::all_of(said.error(), knows))
+        return std::unexpected(said.error());
     const auto about = said ? said->last("domain").value_or(Json::object()) : Json::object();
     const auto text  = [&](const char* name) { return about.value(name, std::string{}); };
     if (text("home").empty()) return here;

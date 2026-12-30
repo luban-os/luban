@@ -39,6 +39,8 @@ namespace os = mcpplibs::os;
 constexpr std::string_view kDirectories[] = {"bin", "carried", "dev", "etc/ssl/certs", "proc", "root", "run", "sys", "tmp", "usr", "var", "xlings"};
 constexpr std::pair<std::string_view, std::string_view> kLinks[] = {{"sbin", "bin"}, {"usr/bin", "../bin"}, {"usr/sbin", "../bin"}, {"var/tmp", "../tmp"}, {"etc/ssl/cert.pem", "certs/ca-certificates.crt"}};
 
+constexpr auto kPast = std::chrono::days{7};
+
 // Whatever was begun of one goes with this.
 struct Room {
     fs::path at;
@@ -85,6 +87,11 @@ std::expected<std::string, Problems> beginning(const Home& home, const std::stri
     const Room room {kept / std::format("{}.{}", at.filename().string(), std::random_device{}())};
     if (const auto done = make(room.at, **busybox, **certificates); !done) return std::unexpected(done.error());
     if (const auto done = os::fs::rename(room.at, at); !done && !fs::is_directory(at, none)) return std::unexpected(Problems{{plain(at.string()), done.error().message(), {}}});
+    // Those of other contents are of a luban before this one, or were never finished. What works in one of them does not take so long.
+    std::vector<fs::path> past;
+    for (fs::directory_iterator it {kept, none}, end; !none && it != end; it.increment(none))
+        if (std::error_code untold; it->path() != at && fs::file_time_type::clock::now() - it->last_write_time(untold) > kPast && !untold) past.push_back(it->path());
+    for (const auto& one : past) static_cast<void>(os::fs::remove_tree(one));
     return plain(at.string());
 }
 
