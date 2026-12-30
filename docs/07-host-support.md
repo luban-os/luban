@@ -45,7 +45,7 @@ at the project's own path, and a system is made and worked in, without an admini
 
 Names are no boundary. What a run was given is all its programs find, and nothing holds them to that. `confined`, and whatever else asks
 to be held, is refused there; `luban show <run>` says that a run is held by agreement alone, and `luban setup` brings the boundary where
-an administrator can. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 8 %.
+an administrator can. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 10 %.
 
 ## In an application of Android
 
