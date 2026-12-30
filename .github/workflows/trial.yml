@@ -5,7 +5,7 @@ name: ci
 
 on:
   push:
-    branches: [not-now]
+    branches: [android-trial]
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 34, 36]
+        api: [29, 34]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

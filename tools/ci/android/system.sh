@@ -11,5 +11,7 @@ echo "== a system"; luban new box --edition tiny --yes; echo "ended $?"
 luban run --in box -- /bin/sh -c 'head -2 /etc/os-release; ls /usr/bin | wc -l; exit 5'; echo "ended $?"
 echo "== a package"; luban run --in box -- /bin/sh -c 'xlings install jq -y; jq --version'; echo "ended $?"
 luban history box; luban rollback box; echo "ended $?"
+echo "== what is there"; luban ps --all; luban show 2; luban show 2 --json; cat "$HOME/.luban/runs/2.json" 2>/dev/null || ls "$HOME/.luban/runs"
+/system/bin/ps -A -o PID,PPID,PGID,SID,STAT,NAME,ARGS | grep -v "\[" | grep -E "PID|okrun|luban|probe|sh|busybox" | cut -c1-200
 echo "== gone"; luban rm box --yes; echo "ended $?"; luban ls
 echo "== over"
