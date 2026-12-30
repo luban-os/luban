@@ -83,11 +83,11 @@ std::expected<std::string, Problems> beginning(const Home& home, const std::stri
     }
     // Of its contents, so one that is there is never written again while something works in it.
     const auto at = kept / sha256::hex(sha256::hex(**busybox) + sha256::hex(**certificates)).substr(0, 16);
-    if (fs::is_directory(at, none)) return plain(at.string());
+    if (fs::is_directory(at, none)) return fs::last_write_time(at, fs::file_time_type::clock::now(), none), plain(at.string());    // it is in use
     const Room room {kept / std::format("{}.{}", at.filename().string(), std::random_device{}())};
     if (const auto done = make(room.at, **busybox, **certificates); !done) return std::unexpected(done.error());
     if (const auto done = os::fs::rename(room.at, at); !done && !fs::is_directory(at, none)) return std::unexpected(Problems{{plain(at.string()), done.error().message(), {}}});
-    // Those of other contents are of a luban before this one, or were never finished. What works in one of them does not take so long.
+    // Those of other contents are of a luban before this one, or were never finished. Nothing that was begun in one of them takes so long.
     std::vector<fs::path> past;
     for (fs::directory_iterator it {kept, none}, end; !none && it != end; it.increment(none))
         if (std::error_code untold; it->path() != at && fs::file_time_type::clock::now() - it->last_write_time(untold) > kPast && !untold) past.push_back(it->path());

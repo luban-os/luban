@@ -306,9 +306,10 @@ UTest SystemCommands__XlingsFindsNothingOfThisSystemWhereItMakesOne{"SystemComma
     for (const auto& one : fs::directory_iterator{kept}) all.push_back(one.path());
     expect(fatal(eq(all.size(), 1uz)));
     expect(eq(fs::read_symlink(all[0] / "bin/sh"), fs::path{"busybox"}) && eq(read(all[0] / "etc/ssl/certs/ca-certificates.crt"), "none\n") && read(all[0] / "etc/passwd").starts_with("root:"));
-    // One is enough for all of them.
+    // One is enough for all of them, and is known to be in use.
+    fs::last_write_time(all[0], fs::file_time_type::clock::now() - 24h * 8);
     me.makes("other");
-    expect(eq(std::ranges::distance(fs::directory_iterator{kept}), 1));
+    expect(eq(std::ranges::distance(fs::directory_iterator{kept}), 1) && fs::last_write_time(all[0]) > fs::file_time_type::clock::now() - 1h);
     // Another comes with another luban; what lies there for longer than anything works in it goes then.
     fs::create_directories(kept / "0123456789abcdef/bin");
     fs::last_write_time(kept / "0123456789abcdef", fs::file_time_type::clock::now() - 24h * 8);

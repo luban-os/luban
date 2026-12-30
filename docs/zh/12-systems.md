@@ -70,7 +70,8 @@ luban: in the system box (Luban Core 2026.10.24.1): `exit` leaves it
 
 系统不与你这里共享任何包文件，你在这里叫什么，在里面也不会出现。
 
-装软件和别处一样用 xlings：在系统里 `xlings install <package>`。由外面的 xlings 来做，只为这一个系统。
+装软件和别处一样用 xlings：在系统里 `xlings install <package>`。由外面的 xlings 来做，只为这一个系统。要写出包名：在系统里还不能用
+`xlings install` 为一个项目安装它需要的包。
 
 ### 里面是谁
 

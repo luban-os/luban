@@ -526,7 +526,7 @@ std::expected<void, Problems> Systems::take_away(const std::string& name, const 
     const auto known = [&](const fs::path& home) { return fs::exists(home / "subos" / name, none) || fs::exists(home / "config/subos" / name, none); };
     // One that nobody waits for any more is cleared all the same.
     if (std::ranges::any_of(homes() | std::views::drop(1), known)) {
-        const auto one = at_work();
+        const auto one = at_work_ ? std::expected<Xlings, Problems>{*at_work_} : in_the_domain(home_, xlings_.to_its_end(), {}, tell);
         if (!one) return std::unexpected(one.error());
         if (one->is_elsewhere())
             if (const auto done = one->to_its_end().subos({"remove", name}, true, tell); !done) return std::unexpected(done.error());
