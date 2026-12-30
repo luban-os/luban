@@ -231,7 +231,7 @@ jobs:
         run: '[ -n "${INDEX_IS_KEPT:-}" ] || mcpp index update'
 
       - name: The package
-        run: bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$HOME/.xlings/data/xpkgs/xim-x-okrun"
+        run: bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$(dirname "$(command -v okrun)")"
 
       - uses: actions/upload-artifact@v4
         with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
