@@ -210,7 +210,9 @@ UTest Carrier__ItsFilesWaitForIt{"Carrier.ItsFilesWaitForIt", tag{"run"}, clause
     expect(fatal(eq(slept.status, 0))) << slept.err << luban.how_it_stands();
     expect(!fs::exists(log) && !luban({"take", "1", "--yes"}).err.empty()) << "what one that sleeps changed is nobody's to take yet";
     expect(fatal(eq(luban({"wake", "1"}).status, 0)));
-    std::this_thread::sleep_for(200ms);
+    // It goes on once it has written, which on a machine that is busy takes its time.
+    const auto wrote = [&] { return std::ranges::any_of(lines(luban({"diff", "1"}).out), [](const auto& line) { return line.starts_with('+') && line.ends_with(" 2"); }); };
+    expect(eventually(wrote, 60s)) << luban.how_it_stands();
     expect(eq(luban({"stop", "1"}).status, 0) && luban({"diff", "1"}).out.contains("log"));
     expect(eq(luban({"take", "1", "--yes"}).status, 0));
     const auto all = counted(log);
