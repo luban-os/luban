@@ -1,0 +1,19 @@
+name: draft
+# The last step of release.yml for a run in which one job got no machine: the packages of that run, by the script of its tag.
+on:
+  push:
+    branches: [android-trial]
+permissions: { contents: write, actions: read }
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    env: { TAG: v2026.12.30.1, RUN: '52645857333', GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: v2026.12.30.1 }
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'luban-package-*', path: release, merge-multiple: true, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}' }
+      - run: bash tools/ci/release.sh release "$TAG"
+      - run: |
+          cd release
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --prerelease --title "Luban OS ${TAG#v}" --notes-file notes.md luban-* SHA256SUMS
