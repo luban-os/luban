@@ -239,7 +239,7 @@ make, enter and upgrade a system.
 - Who a program is, is held only where the environment is (`confined`, a machine). In `direct` and `branch` it has all the
   person has.
 - What a run did outside of its branch is not seen: a file elsewhere, a message to a host.
-- On macOS and Windows nothing is confined yet, and a branch is found at another path
+- On Windows nothing is confined yet. There and on macOS a branch is found at another path
   ([this system](10-runs.md#this-system)).
 - A large project is looked through as a whole at the start of a run on a branch, and at its end where the system does not tell what
   was changed.

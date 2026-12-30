@@ -224,7 +224,7 @@ xlings is installed it has that prepare what it makes the systems of `luban new`
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | a branch at the project's own path | after `luban setup` on systems that restrict user namespaces | at another path | at another path |
-| `confined` | the same | refused where a person asks for it; agents run on a `branch`, the admin `direct` | the same as on macOS |
+| `confined` | the same; without it from Linux 6.2 on, with [limits](07-host-support.md#where-linux-gives-no-namespace) | yes, at the paths where things lie ([what differs](07-host-support.md#where-a-directory-has-one-name)) | refused where a person asks for it; agents run on a `branch`, the admin `direct` |
 | another kernel | with `/dev/kvm` | with Apple silicon and macOS 15; not tried on a real Mac yet | on x86_64, with the Windows Hypervisor Platform switched on |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 

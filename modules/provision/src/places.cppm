@@ -19,11 +19,14 @@ public:
         std::string at;
         Handle      directory;
         std::string lies;
+        bool        only_read { false };    // it was to be written, and what is written cannot be kept apart here
     };
     std::vector<Held> held;
     Problems          notes;
 
     std::vector<subos::Given> given() const;
+    // Whether what is written at a place of the environment is had: also where the environment says so, it may be only read here.
+    bool written(const subos::Place& place) const;
     // For another program: the name of each, and where it lies if elsewhere; and a handle of each beside them.
     Answer given_away(Handles& out) const;
     // Where the run's program finds what the run calls `name`.
@@ -193,7 +196,7 @@ std::expected<Places, Problems> given_by(const Answer& told, Handles& brought) {
     Places out;
     for (std::size_t i = 0; i < told->size() && i < brought.size(); ++i) {
         const auto& one = (*told)[i];
-        out.held.push_back({one.value("at", std::string{}), std::move(brought[i]), one.value("path", std::string{})});
+        out.held.push_back({one.value("at", std::string{}), std::move(brought[i]), one.value("path", std::string{}), one.value("only_read", false)});
         for (const auto& note : one.value("notes", Json::array()))
             out.notes.push_back({note.value("path", std::string{}), note.value("what", std::string{}), {}});
     }
@@ -330,13 +333,15 @@ subos::Problem stands_in_the_way(const std::string& at, const fs::path& director
 
 // A place within another is at a directory of that one: made where the other is the run's own, or one of the person's that
 // a directory of the run's own covers in part. Whoever was in there before may have left links: none leads out of it.
+// Where a program is told names and is shown nothing, one of the person's is left as it is.
 Problems make_room(const Home& home, const Record& record) {
-    Problems wrong;
+    const bool shown = subos::abilities().names;
+    Problems   wrong;
     for (const auto& p : record.environment.places) {
         const auto* above = around(record.environment.places, p);
         const auto  word  = above ? source(*above, kOwn) : std::nullopt;
         const auto  room  = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, covers_of(home, record), *above)
-                          : above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
+                          : shown && above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
         if (room.empty()) continue;
         const std::string in {*subos::below(p.at, above->at)};
         if (!beneath(word ? own_directory(home, record, *word) : open_directory(made(room)), in, true).valid()) wrong.push_back(stands_in_the_way(p.at, room / in));
@@ -358,9 +363,15 @@ Answer Places::given_away(Handles& out) const {
         out.emplace_back(static_cast<std::intptr_t>(again.h), kal::kind::dir);
         Json one {{"at", h.at}};
         if (!h.lies.empty()) one["path"] = h.lies;
+        if (h.only_read) one["only_read"] = true;
         names.push_back(std::move(one));
     }
     return names;
+}
+
+bool Places::written(const subos::Place& place) const {
+    const auto it = std::ranges::find(held, place.at, &Held::at);
+    return place.write && (it == held.end() || !it->only_read);
 }
 
 std::string Places::where(std::string_view name) const {
@@ -393,8 +404,10 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
     for (const auto& p : record.environment.places) {
         if (has(*places, p.at)) continue;
         auto directory = p.from.starts_with(kOfSystem) ? system ? of_a_system(home, record, *system, p) : Handle{} : open_here(home, record, covers_of(home, record), p, places->notes);
-        if (directory.valid()) places->held.push_back({p.at, std::move(directory), {}});
-        else if (const auto word = source(p, kOwn)) wrong.push_back(stands_in_the_way(p.at, own_place(home, record, *word)));
+        const auto word = source(p, kOwn);
+        const bool only_read = std::ranges::contains(places->notes, p.at, &subos::Problem::where) && source(p, kApart);
+        if (directory.valid()) places->held.push_back({p.at, std::move(directory), word ? plain(own_place(home, record, *word).string()) : std::string{}, only_read});
+        else if (word) wrong.push_back(stands_in_the_way(p.at, own_place(home, record, *word)));
         else if (system && p.from.starts_with(kOfSystem) && p.write && record.environment.changes != subos::Changes::keep)
             wrong.push_back({p.at, std::format("is the system {}'s, and what is written there cannot be kept apart here, to go with the run", system->name()), "work in the system itself: luban run " + system->name()});
         else wrong.push_back({p.at, "cannot be given to the run: its directory cannot be opened", {}});
@@ -587,13 +600,28 @@ Problems notes_of(const subos::Plan& plan) {
     return plan.notes | std::views::filter([](const auto& n) { return n.where != "hosts" && !n.where.starts_with("tools["); }) | std::ranges::to<Problems>();
 }
 
-std::expected<Opened, Problems> open_in(const subos::Environment& environment, const Places& places, Problems& notes) {
+std::expected<Opened, Problems> open_in(const subos::Environment& stated, const Places& places, Problems& notes) {
+    auto environment = stated;
+    for (auto& p : environment.places) p.write = places.written(p);
     auto plan = planned(environment);
     if (!plan) return std::unexpected(std::move(plan.error()));
-    // What cannot be shown at its name is worked on where it lies.
+    // What cannot be shown at its name is worked on where it lies. A program that is told that path, by a variable or by another one,
+    // finds it: one of this system does, and an image where it is given at that name as well.
+    auto given = places.given();
+    if (!plan->view && plan->confine) {
+        auto both = environment;
+        for (const auto& p : environment.places)
+            if (const auto lies = places.where(p.at); lies != p.at && !std::ranges::contains(both.places, lies, &subos::Place::at)) {
+                both.places.push_back(p);
+                both.places.back().at = lies;
+                given.push_back({lies, directory_of(std::ranges::find(places.held, p.at, &Places::Held::at)->directory)});
+            }
+        plan = planned(both);
+        if (!plan) return std::unexpected(std::move(plan.error()));
+    }
     plan->elsewhere_accepted = true;
     notes.append_range(notes_of(*plan));
-    auto running = subos::Running::open(std::move(*plan), places.given());
+    auto running = subos::Running::open(std::move(*plan), std::move(given));
     if (!running) return std::unexpected(std::move(running.error()));
     auto elsewhere = running->elsewhere();
     std::erase_if(elsewhere, [&](const std::string& at) { return places.where(at) == at; });

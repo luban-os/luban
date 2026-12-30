@@ -9,7 +9,7 @@ What there is on each system, what has to be there, and what to do when somethin
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | runs, `direct` and on a `branch` | yes | yes | yes |
-| `confined`: nothing but what is named | yes | not yet: refused where a person asks for it | not yet, as on macOS |
+| `confined`: nothing but what is named | yes | yes ([where names are its own](#where-a-directory-has-one-name)) | not yet: refused where a person asks for it |
 | a kernel of its own (`kernel = "linux"`) | with KVM | Apple silicon, macOS 15; never tried on a real Mac yet | x86_64, with the Windows Hypervisor Platform |
 | a graphics card for a run (`devices = ["gpu"]`) | x86_64 | yes | yes |
 | sound for a run | yes | yes | yes |
@@ -18,8 +18,8 @@ What there is on each system, what has to be there, and what to do when somethin
 | a run that sleeps, wakes and is renewed | yes | yes | yes |
 | agreements with others, here and on other computers | yes | yes | yes |
 | one of your computers used from another (`luban at`) | yes | yes | yes |
-| what reads what strangers wrote finds no other file of yours | yes | not yet: `luban node` says so | not yet, as on macOS |
-| plugins | any | those that came with luban | as on macOS |
+| what reads what strangers wrote finds no other file of yours | yes | yes | not yet: `luban node` says so |
+| plugins | any | any | those that came with luban |
 | systems (`luban new`) | yes | in a Linux of their own, where a kernel of its own can be had | the same as on macOS |
 
 Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Windows. The same programs run on each of them.
@@ -43,9 +43,27 @@ Some Linuxes give programs no namespace: one that no administrator has set up ye
 luban's runner gives a run its names itself: it starts the run's programs, and answers what they ask the kernel by a name. A branch is
 at the project's own path, and a system is made and worked in, without an administrator (x86_64 and aarch64).
 
-Names are no boundary. What a run was given is all its programs find, and nothing holds them to that. `confined`, and whatever else asks
-to be held, is refused there; `luban show <run>` says that a run is held by agreement alone, and `luban setup` brings the boundary where
-an administrator can. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 10 %.
+Names are no boundary. From Linux 6.2 on the kernel holds a run to its files, its programs and its network all the same (Landlock and
+seccomp), and `confined` is there. Before that nothing does: `confined` is refused, and `luban show <run>` says that a run is held by
+agreement alone. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 10 %.
+
+A directory is held there with all that is in it. An environment in which a part of a directory that is written is hidden, or only read, is
+refused with the name of that part. A program luban knows by itself runs on a `branch` then, and says why. What is written to a system, or
+to a directory beside the project (`apart`), cannot be kept beside it: a system is worked in as it is, and such a directory is only read.
+`luban setup` brings the rest where an administrator can.
+
+## Where a directory has one name
+
+macOS shows a directory at no other name than its own. A run that is confined there is held by the system's sandbox: to its files, its
+programs and its network, and off the clipboard, the keys, and the services that start programs. What differs is names:
+
+- a branch is at another path, and `HOME`, `TMPDIR` and the `XDG_` variables of the run name the directories where they lie;
+- most programs find `~`, `/tmp` and the project at their usual names as well: luban's library answers for them. The programs in `/bin`
+  and `/usr/bin` take no library, so a script writes to `$TMPDIR` and not to `/tmp`;
+- a directory given under two names is one directory, held to the narrower of the two, and what may be written under one name may be under both;
+- a directory that a person chooses while a program runs is of no use to it: files are.
+
+`git`, `clang`, `python3` and `make` of Xcode or of its command line tools work in such a run.
 
 ## In an application of Android
 
@@ -89,6 +107,7 @@ luban status box --check # a system: what it is made of, and whether something r
 
 | Seen | Meaning | What to do |
 |---|---|---|
+| "Operation not permitted" in a run on macOS | the program named a file the run was not given, or `/tmp` from a program of the system | `$TMPDIR`; or the directory in the environment, `luban run --in <file>` |
 | exit 125, and a list | the environment asks for what this system does not hold | each line names what, and what would let it |
 | exit 2, with a question's number | somebody has to say yes | `luban may`, `luban allow <number>` |
 | a branch is found at another path | the system shows a directory at no other name: macOS, Windows, and Linux before `luban setup` | `luban setup --check` says it |

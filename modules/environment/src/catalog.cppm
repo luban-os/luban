@@ -38,7 +38,7 @@ namespace {
 constexpr std::string_view kFacts = R"toml(
 # `base = "host"`: what programs of a system cannot do without. Only read.
 [system]
-files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store", "/snap"]
+files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store", "/snap", "/Library/Developer", "/Applications/Xcode.app"]
 # Directories a run has of its own where nothing else is given at the name: empty at its start, gone with it.
 own   = ["~", "/tmp", "/var/tmp"]
 

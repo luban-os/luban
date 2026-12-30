@@ -2,6 +2,7 @@
 // anybody's screen. The program is this test program, which has a window of opensal's.
 import std;
 import luban.test;
+import luban.subos.core;
 import mcpplibs.mtest;
 import openkal.fs;
 import openkal.stream;
@@ -199,7 +200,11 @@ UTest Windows__AFileIsChosenForAProgramThatAsks{"Windows.AFileIsChosenForAProgra
     };
     expect(eq(picks("file", {(letters / "one.txt").string()}), "1 chosen\none.txt: dear reader\n"));
     expect(eq(picks("file", {}), "0 chosen\n"));
-    expect(eq(picks("directory", {letters.string()}), "1 chosen\nletters: dear reader\n")) << "to be read, and no more";
+    if (!luban::subos::holds_by_place()) expect(eq(picks("directory", {letters.string()}), "1 chosen\nletters: dear reader\n")) << "to be read, and no more";
+    else {    // a program is held by where a file lies: a directory that comes later is none it was given
+        const auto none = me.runs_in("confined-windows", agent("picks", {"x", "directory"}));
+        expect(ne(none.status, 0) && none.out.contains("cannot be used by a program that is held")) << none.out;
+    }
     expect(eq(picks("save", {(letters / "new.txt").string()}), "1 chosen\n") && eq(read(letters / "new.txt"), "written by it"));
     // Where there are no windows nobody is asked.
     const auto none = me.runs_in("confined", agent("picks", {"x", "file"}));

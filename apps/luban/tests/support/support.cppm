@@ -623,7 +623,10 @@ const child kDoes{"does", [](std::vector<std::string> a) {
                 if (const std::string_view line{part}; !line.empty() && !line.contains(word(2))) left += std::format("{}\n", line);
             std::ofstream{word(1), std::ios::binary} << left;
         } else if (what == "remove") done = fs::remove_all(word(1)) > 0;
-        else if (what == "read") std::print("{}", fs::exists(word(1)) ? read(word(1)) : "nothing\n");
+        else if (what == "read") {    // what it is refused is as little to be had as what is not there
+            std::error_code why;
+            std::print("{}", fs::exists(word(1), why) && std::ifstream{word(1)} ? read(word(1)) : "nothing\n");
+        }
         else if (what == "list") {
             std::vector<std::string> names;
             std::error_code why;
@@ -910,7 +913,8 @@ void have_machines() {
 // What luban can do here, as it says itself: the loader it is started by may be another than that of this program. It is asked once, in a home
 // that is no case's.
 struct Can {
-    bool names { false }, held { false }, images { false }, memory { false };    // `held`: to the names it has
+    bool names { false }, held { false }, images { false }, memory { false };    // `held`: to what it is given
+    bool apart { false };                                                       // what is written to a directory can stay beside it
 };
 const Can& can() {
     static const Can known = [] {
@@ -919,7 +923,7 @@ const Can& can() {
         const auto  all  = Json::parse(said.out, nullptr, false);
         expect(fatal(all.is_object() && all.contains("abilities"))) << said.out << said.err;
         const auto there = [&](std::string_view name) { return std::ranges::any_of(all["abilities"], [&](const Json& a) { return a.value("name", std::string{}) == name && a.value("there", false); }); };
-        return Can{.names = there("names"), .held = there("confined"), .images = there("images"), .memory = there("memory")};
+        return Can{.names = there("names"), .held = there("confined"), .images = there("images"), .memory = there("memory"), .apart = (volume_says(me.home.root) & kal::fs::apart.bits) != 0};
     }();
     return known;
 }
@@ -931,12 +935,14 @@ enum class About { finding, holding };
 struct Person : Luban {
     fs::path itself  = scratch->at / "person";
     fs::path project = here / "app";
-    bool     held { false };    // whether a program is held to what it finds
+    bool     held { false };       // whether a program is held to what it finds
+    bool     by_name { false };    // whether it finds each directory at the name it was given under, and not only where that lies
 
     explicit Person(About about = About::holding) {
-        held = can().held;
+        held    = can().held;
+        by_name = can().names;
         if (!held && about == About::holding) skip("nothing here holds a program to what it is given");
-        if (!can().names) skip("nothing here gives a program a root of its own");
+        if (!held && !by_name) skip("nothing here gives a program a root of its own");
         write(itself / "notes/one", "a note\n");
         write(itself / ".ssh/id", "a key\n");
         write(itself / ".gitconfig", "[user]\n\tname = me\n");
@@ -957,6 +963,14 @@ struct Person : Luban {
         const auto done = os::process::run(o, os::process::bounds{.hard = 60s});
         expect(fatal(done.has_value()));
         return {done->status.shell_code(), done->out, done->err};
+    }
+    // An agent's own beside a login that is written, and what is only read in a project.
+    void needs_parts() const {
+        if (!luban::subos::holds_parts()) skip("a directory that is written is held here with all that is in it");
+    }
+    // The git of this computer may be one that only starts another, which lies outside of what a run is given.
+    void needs_git() const {
+        if (does({"--in", "confined"}, {"git", "--version"}).status != 0) skip("the git here does not run in a system's own directories");
     }
     RunId last() const { return runs(true).rbegin()->first; }
 };

@@ -274,7 +274,7 @@ UTest SystemCommands__OneIsMadeAndWorks{"SystemCommands.OneIsMadeAndWorks", tag{
     for (const auto& words : {Words{"enter", "box"}, {"enter", "--time", "5m", "box"}, {"enter", "--time=5m", "--temp", "box"}, {"enter", "--temp", "--time", "5m", "box"}}) {
         const auto entered = me(words);
         // What it writes goes with it only where a directory can be kept apart.
-        if (!can().held && std::ranges::contains(words, "--temp")) expect(eq(entered.status, 125) && entered.err.contains("cannot be kept apart here")) << entered.err;
+        if (!can().apart && std::ranges::contains(words, "--temp")) expect(eq(entered.status, 125) && entered.err.contains("cannot be kept apart here")) << entered.err;
         else expect(eq(entered.status, 9)) << words[1] << entered.err;
     }
     // It was tried without a trace.
@@ -501,7 +501,7 @@ UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWh
     const auto asks = me({"rm", "box"});
     expect(eq(asks.status, 1) && asks.err.contains("--yes") && fs::exists(me.root("box"))) << asks.err;
     // Where nothing is kept apart, what its loader wrote for the program that tried it is there as well.
-    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains(can().held ? "1 file" : " file"));
+    expect(me.told({"rm", "box"})["why"][0]["what"].get<std::string>().contains(can().apart ? "1 file" : " file"));
     // Nobody loses the ground they stand on.
     RunId in = 0;
     auto  there = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, in, me.project);
@@ -534,7 +534,7 @@ UTest SystemCommands__HowRunsAreInOneIsAnEnvironment{"SystemCommands.HowRunsAreI
         auto words = how;
         words.append_range(steps);
         const auto said = me(words);
-        expect((can().held ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
+        expect((can().apart ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.out << said.err;
     }
     // One of that name that is about something else is not meant.
     me.defines("box", "[has]\nbase = \"other\"\n");
@@ -556,7 +556,7 @@ UTest SystemCommands__WhatWasSettledBeforeIsTakenOver{"SystemCommands.WhatWasSet
     expect(text.contains("connect = []") && text.contains("changes = \"discard\"") && text.contains("at = \"/srv/notes\"")) << text;
     me.defines("box", "like = \"system\"\n[has]\nbase = \"box\"\nconnect = []\n[keeps]\nchanges = \"discard\"\n");
     const auto said = me(asks);
-    expect((can().held ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.err;
+    expect((can().apart ? eq(said.out, "x") : eq(said.status, 125)) && !fs::exists(me.root("box") / "etc/passes")) << said.err;
 }};
 
 // Whoever is in a run asks for it outside. What the owner started and holds to nothing does it as the owner; for others the owner is asked.
@@ -649,7 +649,7 @@ UTest SystemCommands__OneIsCarriedElsewhereAsItIs{"SystemCommands.OneIsCarriedEl
     expect(fatal(eq(me({"new", "box", "--edition", "tiny", "--user", "ann", "--no-password", "--xpkg", "xim:one"}).status, 0)));
     lives_in(me.root("box"), "box");
     // What a loader keeps for itself changes with each start in a system that nothing keeps apart.
-    const auto state_of = [](const Owner& of, const std::string& name = "box") { auto all = state(of.root(name), name); if (!can().held) std::erase_if(all, [](const auto& f) { return f.first.contains(".cache"); }); return all; };
+    const auto state_of = [](const Owner& of, const std::string& name = "box") { auto all = state(of.root(name), name); if (!can().apart) std::erase_if(all, [](const auto& f) { return f.first.contains(".cache"); }); return all; };
     const auto were = state_of(me);
     write(me.home.root / "precious", "precious");
     fs::create_symlink(me.home.root / "precious", me.domain / "data/xpkgs/xim-x-shell/1/.xpkg-install.json.new");

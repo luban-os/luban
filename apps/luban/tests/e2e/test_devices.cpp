@@ -49,8 +49,9 @@ const child kDraws{"draws", [](Words a) {
     const auto path = at.substr(6);
     const auto cut  = path.rfind('/');
     const auto base = kal::fs::locate(path.data(), cut + 1);
+    const auto rest = base.rest > cut ? std::string{"."} : path.substr(base.rest, cut - base.rest);    // that directory itself may be what it was given
     kal_dir    in {};
-    if (kal_fs_open_dir(base.base, path.data() + base.rest, cut - base.rest, &in) != kal_ok) return 2;
+    if (kal_fs_open_dir(base.base, rest.data(), rest.size(), &in) != kal_ok) return 2;
     const auto place = kal::conn::at(in, path.data() + cut + 1, path.size() - cut - 1);
     kal_conn   provider {};
     if (kal_conn_open(kal::conn::messages_with_handles.bits, &place, &provider) != kal_ok) return 3;
@@ -133,7 +134,8 @@ UTest Devices__WhatNobodyGivesIsSaidBeforeAnythingStarts{"Devices.WhatNobodyGive
     me.defines("far", "like = \"confined\"\n[has]\ndevices = [\"gpu\"]\nkernel = \"linux\"\n");
     for (const std::string in : {"draws", "far"}) {
         const auto none = me.runs_({"--in", in}, agent("exit", {"0"}));
-        expect(ne(none.status, 0) && none.err.contains("devices[gpu]") && none.err.contains("openhal-gpu")) << none.err;
+        const bool never = in == "far" && none.err.contains("whose pages of memory are larger");
+        expect(ne(none.status, 0) && none.err.contains("devices[gpu]") && (never || none.err.contains("openhal-gpu"))) << none.err;
     }
 }};
 

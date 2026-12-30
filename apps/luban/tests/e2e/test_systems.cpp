@@ -96,7 +96,7 @@ UTest Systems__WhereTheSystemHasItsOwnItIsNotTheHosts{"Systems.WhereTheSystemHas
 
 UTest Systems__WhatIsForAMomentGoesWithIt{"Systems.WhatIsForAMomentGoesWithIt", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-DROP"}, [] {
     const Owner me;
-    if (!me.held) {
+    if (!can().apart) {
         // Nothing keeps apart what is written to a system here: that is said, and nothing begins.
         const auto refused = me.there({"run", "box", "--temp"}, {"write", "/etc/kept", "x\n"});
         expect(eq(refused.status, 125) && refused.err.contains("cannot be kept apart here") && !fs::exists(me.root / "etc/kept")) << refused.err;
@@ -172,7 +172,7 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
         expect(!no.out.contains("ended with 4") && !no.out.contains(" for box")) << no.out;
     }
     // Nor for a run whose changes go with it: a package would stay.
-    if (me.held) {
+    if (can().apart) {
         const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
         expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
     }
@@ -244,6 +244,7 @@ UTest Systems__ARunBesideAsksForItsOwnPackages{"Systems.ARunBesideAsksForItsOwnP
 UTest Systems__OneProxyIsTheOnlyWayOut{"Systems.OneProxyIsTheOnlyWayOut", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-NETWORK"}, [] {
     const Owner me;
     if (!me.held) skip("nothing here gives a program a network of its own, so no host is named");
+    if (!can().apart) skip("what is written to a system cannot be kept apart here, and an environment like one keeps nothing");
     Upstream    upstream;
     me.defines("by-one", std::format("[has]\nbase = \"box\"\nproxy = \"{}\"\n", upstream.at()));
     const auto said = me.there({"run", "--in", "by-one"}, {"sends", "one.example", "hello", ";", "sends", "two.example", "there"});
@@ -305,8 +306,10 @@ UTest Systems__OneInAMachineIsItsRoot{"Systems.OneInAMachineIsItsRoot", tag{"sys
     for (const auto* own : {"run", "tmp"}) expect(fs::is_empty(me.root / own)) << own;
     expect(!had().contains(".first") && !had().contains(".okrun") && !had().contains(".system"));
     // For a while only, nothing of it stays.
-    const auto gone = me.there({"run", "--in", "a-while"}, {"write", "/etc/os-release", "NAME=other\n", ";", "read", "/etc/os-release"});
-    expect(eq(gone.status, 0) && eq(gone.out, "NAME=other\n") && eq(read(me.root / "etc/os-release"), "NAME=box\n")) << gone.out << gone.err;
+    if (can().apart) {
+        const auto gone = me.there({"run", "--in", "a-while"}, {"write", "/etc/os-release", "NAME=other\n", ";", "read", "/etc/os-release"});
+        expect(eq(gone.status, 0) && eq(gone.out, "NAME=other\n") && eq(read(me.root / "etc/os-release"), "NAME=box\n")) << gone.out << gone.err;
+    }
     // Who needs to be root is so there, and here whoever they are: what root writes is the person's.
     me.defines("rooted", std::format("{}[keeps]\nchanges = \"keep\"\n", "[has]\nbase = \"box\"\nkernel = \"linux\"\nuser = \"root\"\n"));
     const auto root = me.there({"run", "--in", "rooted"}, {"variable", "USER", ";", "variable", "HOME", ";", "write", "/etc/by-root", "x\n", ";", "write", "/usr/bin/by-root", "x", ";", "read", "/usr/bin/by-root"});

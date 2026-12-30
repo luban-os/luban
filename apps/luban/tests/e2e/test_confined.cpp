@@ -26,7 +26,7 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
     // The project is at its name; nothing else of the person's is, but the settings a home begins with. The loader of
     // images keeps something of its own there.
     auto found = lines(said.out);
-    std::erase(found, ".cache");
+    for (const auto* its : {".cache", "Library"}) std::erase(found, its);
     expect(eq(found, (Words{luban::plain(me.project.string()), "original", "nothing", "nothing", ".gitconfig", "nothing"})));
     expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.itself / "left") && !fs::exists(me.here / "beside"));
     const auto id = me.last();
@@ -117,6 +117,7 @@ UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDi
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
 UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     const Person me;
+    me.needs_parts();
     const auto   tool = me.itself / ".tool", sessions = tool / "sessions";
     write(tool / "login", "a login\n");
     write(sessions / "persons", "of the person\n");
@@ -143,6 +144,7 @@ UTest Confined__TheSessionsAreTheAgentsWhateverLinksLeadThere{"Confined.TheSessi
     enum class Linked { tool, sessions, above };
     for (const auto linked : {Linked::tool, Linked::sessions, Linked::above}) {
         const Person me;
+        me.needs_parts();
         const auto   person = linked == Linked::above ? me.scratch->at / "by-another-name" : me.itself;
         const auto   kept   = me.itself / (linked == Linked::tool ? "dotfiles/tool/sessions" : linked == Linked::sessions ? "dotfiles/kept" : ".tool/sessions");
         write(kept / "persons", "of the person\n");
@@ -190,6 +192,7 @@ UTest Confined__SessionsThatCannotBeKeptApartRefuseTheRun{"Confined.SessionsThat
 
 UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
+    me.needs_parts();
     write(me.itself / "cache/there", "kept\n");
     me.defines("mine", "[has]\nfiles = [{ at = \"~/notes\" }, { at = \"/made/up\", from = \"host:~/notes\", write = true }, { at = \"~/cache\", apart = true },\n"
                        "         { at = \"project\", read_only = [\"tests/\"], hide = [\"secrets/\"] }]\nvariables = [\"SOME_TOKEN\"]\n");
@@ -203,7 +206,9 @@ UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{
                                                    "variable", "SOME_TOKEN", ";", "variable", "OTHER_API_KEY", ";", "variable", "PLAIN"});
     expect(eq(said.status, 0)) << said.err;
     expect(eq(lines(said.out), (Words{"a note", "kept", "x" "a test", "a test", "nothing", "passed", "unset", "plain"}))) << said.out;
-    expect(!fs::exists(me.itself / "notes/two") && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    expect(fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    // A directory given under two names is one directory where names show nothing: what the one may write, the other writes.
+    expect(!me.by_name || !fs::exists(me.itself / "notes/two"));
     // What is kept back is said, then and afterwards.
     expect(said.err.contains("OTHER_API_KEY") && !said.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << said.err;
 }};
@@ -508,6 +513,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
     std::size_t started = 0, refused = 0;
     for (std::uint64_t round = 0; round < rounds; ++round) {
         const Person me;
+        me.needs_parts();
         const auto   home = luban::plain(me.itself.string()), app = luban::plain(me.project.string());
         for (const auto& top : {home + "/one", home + "/two", home + "/three", home + "/.kept", app})
             for (const auto* file : {"f", "a/f", "a/keys/f", "keys/f", "b/keys/deep/f", "x.pem", "b/x.pem", "docs/f"}) write(fs::path{top} / file, "w:" + top.substr(top.rfind('/')) + "/" + file + "\n");
@@ -533,6 +539,8 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
                 const auto at = one({"~/one", "~/two", "/x"});
                 if (!taken.insert(at).second) continue;
                 const auto from = at == "/x" ? one({"~/one", "~/two", "~/three"}) : at;
+                // One directory under two names is held to the narrower of the two where names show nothing.
+                if (!me.by_name && std::ranges::contains(given, from)) continue;
                 files += std::format(", {{ at = \"{}\", from = \"host:{}\", write = {} }}", at, from, below(2) == 0);
                 if (below(3) == 0) files += std::format(", {{ at = \"{}/{}\", from = \"own:nothing\" }}", at, one({"keys", "a", "b"}));
                 given.push_back(from);
@@ -620,6 +628,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
 // one says of it; nor does it have to say it.
 UTest Confined__WhatIsHiddenFromItIsHiddenFromWhatItAsksFor{"Confined.WhatIsHiddenFromItIsHiddenFromWhatItAsksFor", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
     const Person me;
+    me.needs_parts();
     for (const auto* file : {"keys/one", "deep/keys/two", "deep/three.pem", "four.pem", "data/five", "deep/data/seen", "docs/seen"}) write(me.project / file, "KEPT\n");
     write(me.itself / "mine/seen", "of another directory\n");
     me.defines("outer", "[has]\nfiles = [{ at = \"project\", hide = [\"keys/\", \"*.pem\"], read_only = [\"docs\", \"*.lock\"] },\n"
@@ -722,6 +731,7 @@ UTest Confined__WhatAnAgentLeftInItsHomeGivesItNothing{"Confined.WhatAnAgentLeft
 // Where the repository of a project lies is said by a file or a link in it, and a project may be anybody's.
 UTest Confined__AProjectIsGivenNoRepositoryThatDoesNotKnowIt{"Confined.AProjectIsGivenNoRepositoryThatDoesNotKnowIt", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-PROJECT"}, [] {
     const Person me;
+    me.needs_git();
     const auto   other = me.itself / "other";
     write(other / "one", "WHAT IS PRIVATE\n");
     git(other, {"init", "-q"});
@@ -902,6 +912,7 @@ UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsFo
 // A filter of the run's own repository is started by luban's git as well: what it finds there is what the run finds.
 UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheRunFinds", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     Person me;
+    me.needs_git();
     write(me.itself / ".xlings/private-dir/key", "KEY-ONE\n");
     write(me.itself / ".xlings/subos/default/private/key", "KEY-TWO\n");
     write(me.itself / "notes/private/key", "KEY-THREE\n");

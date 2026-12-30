@@ -56,7 +56,7 @@ std::string how(const Known& act) {
 std::expected<Handle, std::string> chosen(const std::filesystem::path& file, bool saves) {
     const auto name = file.string();
     const auto at   = kal::fs::locate(name.data(), name.size());
-    const auto rest = std::string_view{name}.substr(at.rest);
+    const auto rest = at.rest >= name.size() ? std::string_view{"."} : std::string_view{name}.substr(at.rest);
     if (at.base.h == 0) return std::unexpected("is not there");
     std::error_code none;
     if (std::filesystem::is_directory(file, none)) {

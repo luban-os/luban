@@ -103,7 +103,8 @@ UTest Programs__WhatLubanIsAndWhatItCanDoHere{"Programs.WhatLubanIsAndWhatItCanD
     const auto can  = Json::parse(said.out, nullptr, false).value("abilities", Json::array());
     expect(eq(can.size(), 7uz) && eq(can[0]["name"], "names") && eq(can[6]["name"], "systems")) << said.out;
     for (const auto& c : can) expect(!c["what"].get<std::string>().empty() && (c["there"].get<bool>() ? !c.contains("missing") : !c.value("missing", std::string{}).empty())) << c.dump();
-    expect(eq(can[1]["name"], "confined") && eq(said.status == 0, can[0]["there"].get<bool>() && can[1]["there"].get<bool>())) << said.status;
+    expect(eq(can[1]["name"], "confined") && eq(said.status == 0, can[1]["there"].get<bool>())) << said.status;
+    expect(eq(can[1]["holds"].size(), 3uz)) << can[1].dump();
 }};
 
 // A run that goes on by itself is one answer as well, whether it began or not.

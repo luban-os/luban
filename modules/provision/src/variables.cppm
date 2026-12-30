@@ -9,6 +9,9 @@ export namespace luban {
 
 // No key it was not said to need, no name of a place that is not there; what was kept back is noted.
 std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes);
+// Where no directory is shown at another name: what names the person's home and the place for temporary files says where those of
+// the run lie. `where`: of a name of the run's, the path there.
+std::vector<std::string> as_it_lies(std::vector<std::string> variables, const std::function<std::string(std::string_view)>& where);
 
 }  // namespace luban
 
@@ -81,6 +84,16 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
     if (!kept_back.empty())
         notes.push_back({kept_back | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(),
                          "not passed: a variable of such a name holds a key", "what needs it names it in `variables`"});
+    return variables;
+}
+
+std::vector<std::string> as_it_lies(std::vector<std::string> variables, const std::function<std::string(std::string_view)>& where) {
+    for (auto& v : variables) {
+        const auto name = std::string_view{v}.substr(0, v.find('='));
+        if (std::ranges::contains(std::initializer_list<std::string_view>{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}, name) && name.size() + 1 < v.size())
+            v = std::format("{}={}", name, where(std::string_view{v}.substr(name.size() + 1)));
+    }
+    if (const auto lies = where("/tmp"); lies != "/tmp") variables.push_back("TMPDIR=" + lies);
     return variables;
 }
 

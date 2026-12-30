@@ -121,11 +121,12 @@ std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, con
         if (p.from.starts_with("luban:")) continue;
         const auto held = std::ranges::find(places.held, p.at, &Places::Held::at);
         if (held == places.held.end() || !held->directory.valid()) return refused(p.at, "was given no directory");
-        auto whole = p.write ? beneath(held->directory, ".") : to_read(beneath(held->directory, "."));
+        const bool written = places.written(p);
+        auto whole = written ? beneath(held->directory, ".") : to_read(beneath(held->directory, "."));
         if (!whole.valid()) return refused(p.at, "cannot be shared with the machine: its directory cannot be opened");
         const auto at = in_a_machine(p.at);
-        out.push_back({at, {}, p.write, std::move(whole)});
-        if (!p.write) continue;
+        out.push_back({at, {}, written, std::move(whole)});
+        if (!written) continue;
         for (const auto& path : p.read_only) {
             auto part = to_read(beneath(held->directory, path));
             if (!part.valid()) return refused(p.at + "/" + path, "has no directory of its own there to hold");

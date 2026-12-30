@@ -5,6 +5,7 @@
 #                         started by this name, as has a system asked to start images as programs
 #   bin/luban             a link to it, relative (Windows: bin/luban.exe, a copy, for which the okrun beside it is the
 #                         loader of what it starts, as under a link)
+#   lib/libopenkal-names.dylib  on macOS, of okrun's package: a program loads it and finds a directory at the name it was given under
 #   bin/luban.okrun       the launch record of that name: the image is ../lib/<arch>/luban.oke
 #   lib/<arch>/luban.oke  the program `luban` (apps/luban), the same bytes on every system; beside it, and started by it,
 #                         luban-init.oke, the first program in an environment and in a machine and what sees to the
@@ -133,6 +134,7 @@ import gzip, io, pathlib, sys, tarfile, zipfile
 
 outdir, top, arch, exe, loader, image, licenses, license, *programs = sys.argv[1:]
 record = f"# luban: the loader beside this record starts the program's image.\nimage ../lib/{arch}/luban.oke\n"
+names  = pathlib.Path(loader).parent.parent / "lib/libopenkal-names.dylib"
 loader = pathlib.Path(loader).read_bytes()
 plugins = pathlib.Path(image).with_name("plugins")
 # A program for a Linux, which Windows does not say of a file.
@@ -145,6 +147,7 @@ files = [
     (f"bin/okrun{exe}", 0o755, loader),
     *([("bin/luban.exe", 0o755, loader)] if exe else []),
     ("bin/luban.okrun", 0o644, record.encode()),
+    *([("lib/libopenkal-names.dylib", 0o755, names.read_bytes())] if "-macosx-" in top else []),
     *((f"lib/{arch}/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("luban", "luban-init", "luban-service", "luban-agent", "okplug")),
     *((f"lib/{arch}/plugins/{file.relative_to(plugins).as_posix()}", 0o755, file.read_bytes()) for file in sorted(plugins.rglob("*.okso"))),
     *((f"bin/{name}.oke", 0o755, pathlib.Path(image).with_name(f"{name}.oke").read_bytes()) for name in ("mvm", "osal")),

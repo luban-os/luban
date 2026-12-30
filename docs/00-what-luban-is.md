@@ -68,5 +68,5 @@ sandbox here, becomes an image, or boots a machine ([Systems](12-systems.md)).
   system is to go to docker or WSL, `luban export` writes it.
 - Not a hiding place on a shared kernel: what a shared kernel cannot hide, its version and the processor among it, a
   program sees. A kernel of its own is `kernel = "linux"` in an environment ([Environments](03-environments.md#another-kernel)).
-- Not the same strength everywhere: on macOS and Windows no program is confined yet. There a person's `confined` is
-  refused and an agent works on a branch, and both are said ([Runs](10-runs.md#this-system)).
+- Not the same strength everywhere: on Windows no program is confined yet. There a person's `confined` is refused and an
+  agent works on a branch, and both are said ([Runs](10-runs.md#this-system)).

@@ -692,6 +692,8 @@ private:
             return refuse(std::format("cannot be kept apart: the directory they are in, {}, holds the person's home", real), "give them a directory of their own");
         const bool there = std::filesystem::is_directory(real, none);
         std::set<std::string> names {real};
+        // Where a program is told names and is shown nothing, a link leads to what lies there: its own is at the link's name as well.
+        if (!subos::abilities().names) names.insert(at);
         for (const auto& s : shows) {
             // What is given by another name than theirs is not theirs to cover.
             if (s.at != at && subos::below(s.of, real))
@@ -713,14 +715,28 @@ private:
         }
     }
 
+    // Whether there is something in the written directory where the part is: what is not there needs no holding off.
+    bool holds_something(const subos::Environment& e, const subos::Part& part) const {
+        const auto& whole = *std::ranges::find(e.places, part.of, &subos::Place::at);
+        const auto  host = source(whole, kHost), own = source(whole, kOwn);
+        if (!host && !(own && own->starts_with(kAgents))) return false;
+        const auto directory = (host ? std::filesystem::path{*host} : home_.root / *own) / *subos::below(part.at, part.of);
+        std::error_code none;
+        return std::ranges::any_of(std::filesystem::recursive_directory_iterator{directory, std::filesystem::directory_options::skip_permission_denied, none},
+                                   [&](const auto& one) { return !one.is_directory(none); });
+    }
+
     // What luban says of a program or of an agent is no person's word: where this system cannot hold it so, a program runs
     // on a branch, and an agent that has a name, whose directory is its own, as any program does; and that is said.
     void weaker_where_it_must(const subos::Environment& e) {
         const auto by = out_.from.in.by;
         if ((by != kKnown && by != kOfThisAgent) || !wrong_.empty() || e.isolation != subos::Isolation::kernel) return;
-        const auto plan = subos::plan(e, subos::abilities());
-        if (plan) return;
-        const auto why     = plan.error().front();
+        const auto plan  = subos::plan(e, subos::abilities());
+        auto       parts = subos::parts_of_written(e);
+        std::erase_if(parts, [&](const subos::Part& p) { return !holds_something(e, p); });
+        if (plan && (parts.empty() || subos::holds_parts())) return;
+        // A directory it writes in which it is held off a part: its login, and the sessions of others beside it.
+        const auto why     = plan ? std::format("{} is written, and nothing here holds a program off {} in it", parts.front().of, parts.front().at) : plan.error().front().what;
         const auto instead = by == kKnown ? "branch" : "direct";
         out_.from.in    = {instead, by};
         out_.from.files = {"", by};
@@ -728,7 +744,7 @@ private:
         out_.defined    = "a preset";
         out_.brought.reset();
         environment({.environment = *subos::preset(instead), .wants = {}});
-        out_.record.notes.push_back({"in", std::format("is `{}`, not `confined`: {}", instead, why.what), "luban setup"});
+        out_.record.notes.push_back({"in", std::format("is `{}`, not `confined`: {}", instead, why), "luban setup"});
     }
 
     // The files its home begins with are the person's, and whoever copies them is in no environment: a run that is asked

@@ -260,7 +260,8 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     if (opened->running.plan().boundary < record.boundary)
         return std::unexpected(Refusal{kFailed, {{"isolation", "is less here than the run was let to begin with", "ask for the run again"}}});
     for (const auto& at : opened->elsewhere) {
-        std::println(std::cerr, "luban: run {} works on {} at {}: this system shows a directory at no other name than its own", record.id, at, places.where(at));
+        if (std::ranges::contains(record.branches, at, &Branch::at))
+            std::println(std::cerr, "luban: run {} works on {} at {}: this system shows a directory at no other name than its own", record.id, at, places.where(at));
         notes.push_back({at, std::format("is at {} for the run", places.where(at)), {}});
         elsewhere.emplace(at, places.where(at));
     }
@@ -272,6 +273,7 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
         for (auto& file : program.arguments | std::views::take(command_of(Part::init).size())) file = name_in(record.environment, file);
         program.path      = program.arguments.front();
         program.variables = with_the_cache(tell(std::move(program.variables)));
+        if (!opened->running.plan().view) program.variables = as_it_lies(std::move(program.variables), [&](std::string_view at) { return places.where(at); });
     }
     auto unit = opened->running.start(program);
     if (unit) return std::move(*unit);

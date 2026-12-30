@@ -1418,6 +1418,9 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!std::ranges::contains(environment.devices, device))
             return refused("a file", std::format("is chosen in windows, which run {} has none of", *from), "windows = true, or \"virtual\", in the environment");
         if (const auto yes = judge("device.use", std::format("device/{}", device), true, std::string{device}, "have a person choose a file for it", from); !yes) return std::unexpected(yes.error());
+        if (with.value("what", std::string{}) == "directory" && environment.isolation == subos::Isolation::kernel && subos::holds_by_place())
+            return refused("a directory", "that is chosen later cannot be used by a program that is held here, where the system looks at the place of each file",
+                           "let files be chosen, or name the directory in the environment");
         auto question = with;
         question["run"] = *from, question["environment"] = environment.name, question["virtual"] = in_memory;
         return board_.ask_service("windows", "pick", question, {}, &out);
