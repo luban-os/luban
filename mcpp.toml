@@ -40,8 +40,8 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "e6893a6b511099fcd1836ebded2d504b38d547d2" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "08aa0a4cca3ee5cf31c387edefb25ddf9a9b0841" }
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "47a2fe0b1ec619822ccb484790a825fc114454f7" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "c965af227a71c43b96e4375c35d8b3f44dd7703e" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ab5a465c87c3755edebf753b5b8e69920dee5741" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b5452ed1ed9e295489833b051bf6325163df4ff0" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
@@ -62,7 +62,7 @@ luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17
 luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.2"
-luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "08aa0a4cca3ee5cf31c387edefb25ddf9a9b0841" }
+luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "c965af227a71c43b96e4375c35d8b3f44dd7703e" }
 openlifa.openanet-criterion = "0.1.0"
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.7.
