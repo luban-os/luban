@@ -159,8 +159,11 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
     const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
     const auto said = me.there({"run", "box"}, {"xlings", "install", "-y", "xim:make@4.3"});
     expect(eq(said.status, 0) && eq(lines(said.out), (Words{"xlings install --subos box -y xim:make@4.3 for box", "ended with 4 "}))) << said.out << said.err;
+    // What a project there needs is kept with the packages, and is no change of the system.
+    const auto kept = me.there({"run", "box"}, {"xlings", "__store-add", "xim:make@4.3"});
+    expect(eq(lines(kept.out), (Words{"xlings __store-add xim:make@4.3 for box", "ended with 4 "}))) << kept.out << kept.err;
     // Nothing else is done for whoever asks there: no other system, no other command, no recipe of their own.
-    for (const auto& words : {Words{"install", "--subos", "other", "make"}, {"install", "./mine.lua"}, {"install", "mine.lua"}, {"self", "update"}, {"install", "-g", "make"}, {}}) {
+    for (const auto& words : {Words{"install", "--subos", "other", "make"}, {"install", "./mine.lua"}, {"install", "mine.lua"}, {"self", "update"}, {"install", "-g", "make"}, {"install"}, {}}) {
         Words steps {"xlings"};
         steps.append_range(words);
         const auto no = me.there({"run", "box"}, steps);
@@ -171,15 +174,15 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
         const auto while_it_runs = me.there({"run", "box", "--temp"}, {"xlings", "install", "one"});
         expect(while_it_runs.out.contains("changed for good")) << while_it_runs.out << while_it_runs.err;
     }
-    expect(eq(asked().size(), 1uz));
+    expect(eq(asked().size(), 2uz));
     // An agent asks for the owner's word, for each system once.
     RunId id = 0;
     auto agents = me.start({"--agent", "--in", "box"}, {"tool", "--mtest-child", "does", "xlings", "install", "one", ";", "await", "go", ";", "xlings", "install", "one", ";", "await", "never"}, id, me.project);
     const auto waits = [&] { return me({"may"}).out.contains("xlings install one in the system box"); };
     expect(eventually(waits)) << me({"may"}).out;
-    expect(eq(me({"allow", "1"}).status, 0) && eq(asked().size(), 1uz));
+    expect(eq(me({"allow", "1"}).status, 0) && eq(asked().size(), 2uz));
     write(me.project / "go", "");
-    expect(eventually([&] { return asked().size() == 2; })) << me({"may"}).out;
+    expect(eventually([&] { return asked().size() == 3; })) << me({"may"}).out;
     // Outside of a system there is nobody to ask.
     expect(ne(me.does({"--in", "confined"}, {"xlings", "install", "one"}).status, 0));
 }};

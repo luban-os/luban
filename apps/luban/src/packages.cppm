@@ -1,5 +1,6 @@
 // luban.cli.packages: `luban __packages <system> <words>`, xlings for a system of the person's: started by the manager of runs for a
-// program in that system, with its streams. What is asked is of that system or it is not done.
+// program in that system, with its streams. What is asked is of that system, or of what every system has its packages from, or it is
+// not done.
 export module luban.cli.packages;
 
 import std;
@@ -29,8 +30,11 @@ namespace luban {
 
 namespace os = mcpplibs::os;
 
+// Packages are kept for whoever asks for them, a project in the system, and no system is changed.
+constexpr std::string_view kKept = "__store-add";
+
 std::string not_of_a_system(std::span<const std::string> words) {
-    static constexpr std::string_view changes[] = {"install", "remove", "use"};
+    static constexpr std::string_view changes[] = {"install", "remove", "use", kKept};
     // The others name another place than the system, or are about more than it.
     static constexpr std::string_view options[] = {"-y", "--yes", "-u", "--use", "-q", "--quiet", "-v", "--verbose", "--agent", "--no-declare", "--reconfig", "--force", "--all", "--strict", "--dry-run"};
     if (words.empty() || !std::ranges::contains(changes, words.front())) return "installs, removes and chooses packages there, and nothing else";
@@ -43,6 +47,8 @@ std::string not_of_a_system(std::span<const std::string> words) {
         if (w.starts_with('-') && !std::ranges::contains(options, w)) return std::format("is asked for that system alone, and `{}` is not of it", w);
         if (!w.starts_with('-') && !named(w)) return std::format("takes a package by its name, and `{}` is none", w);
     }
+    // Without one a project is meant, and nobody says which.
+    if (std::ranges::all_of(words | std::views::drop(1), [](const std::string& w) { return w.starts_with('-'); })) return "takes a package by its name, and none is named: a project is not set up in a system yet";
     return {};
 }
 
@@ -56,8 +62,8 @@ int change_packages(std::vector<std::string> words) {
     const Systems systems {*home};
     const auto    xlings = systems.at_work();
     if (!xlings) return tell_why("nothing was changed", xlings.error()), kNotStarted;
-    // `use` has no word for the system, and takes the one it is started in.
-    if (words.front() != "use") words.insert_range(words.begin() + 1, std::vector<std::string>{"--subos", system});
+    // `use` has no word for the system, and takes the one it is started in; what is only kept is of none.
+    if (words.front() != "use" && words.front() != kKept) words.insert_range(words.begin() + 1, std::vector<std::string>{"--subos", system});
     const auto command = xlings->command(words);
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
     how.env = {{"XLINGS_HOME", xlings->directory()}, {"XLINGS_ACTIVE_SUBOS", system}, {std::string{kOutside}, std::nullopt}};
