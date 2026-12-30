@@ -207,6 +207,14 @@ UTest Systems__AQuestionAboutPackagesIsAnsweredWhereItIsAsked{"Systems.AQuestion
     expect(screen.shows("answered <y>")) << screen.shown();
     expect(screen.shows("ended with 0")) << screen.shown();
     expect(eq(screen.ends(), 0)) << screen.shown();
+    // What luban itself says there returns as well as feeds a line: that terminal is raw while it is answered.
+    const auto refused = me.how({"run", "box", "--", "tool", "--mtest-child", "does", "xlings", "install", "./mine.lua"});
+    Words again {refused.program};
+    again.append_range(refused.args);
+    Screen other {*manager.node(), luban::Elsewhere{.bus = luban::stream_in(me.home.bus()).where, .work = me.project, .variables = refused.env}, 102, {90, 20}, again};
+    expect(fatal(other.shows("ended with", 60s))) << other.shown();
+    const auto& said = other.all();
+    for (std::size_t at = said.find('\n'); at != said.npos; at = said.find('\n', at + 1)) expect(fatal(at > 0 && said[at - 1] == '\r')) << said;
 }};
 
 // A run that is asked for in one at work has its directories and not its way to packages: what its programs ask for is asked by it.

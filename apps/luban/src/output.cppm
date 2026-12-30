@@ -60,6 +60,8 @@ bool each_step_is_read();
 // Before another program writes here, and at the end: whether all that was said reached whoever reads it.
 bool hand_over();
 bool a_person_looks_on();
+// What is said from here on is read at a terminal that whoever asked holds raw, where a line feed alone does not return.
+void lines_return();
 
 // As it is, with nothing before or behind it.
 void put_text(Stream to, std::string_view text);
@@ -294,12 +296,31 @@ void give_at_once(const Json& answer, std::string_view kind) {
 
 // ── what is said ─────────────────────────────────────────────────────
 
-void begin_to_speak(Reader reader) {
-    reads = reader;
+namespace {
+
+void set_up_screen(std::function<void(Stream, std::string_view)> write) {
     auto setup = ui::screen::detect({.program = a_program_reads()});
     // The last column stays free: a row that reaches it is, for a Windows console, one that goes on in the next (mcpplibs/cliui#4).
     setup.size = [of = std::move(setup.size)] { auto size = of(); return --size.first, size; };
+    setup.write = std::move(write);
     ui::screen::set_up(std::move(setup));
+}
+
+}  // namespace
+
+void begin_to_speak(Reader reader) {
+    reads = reader;
+    set_up_screen({});
+}
+void lines_return() {
+    set_up_screen([](Stream to, std::string_view text) {
+        auto& out = to == Stream::Out ? std::cout : std::cerr;
+        for (const char c : text) {
+            if (c == '\n') out.put('\r');
+            out.put(c);
+        }
+        out.flush();
+    });
 }
 bool a_program_reads() { return reads != Reader::person; }
 bool each_step_is_read() { return reads == Reader::each_step; }

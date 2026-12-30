@@ -82,7 +82,7 @@ int change_packages(std::vector<std::string> words) {
     const auto system = words.front();
     words.erase(words.begin());
     const bool at_a_terminal = words.front() == kAtATerminal;
-    if (at_a_terminal) words.erase(words.begin());
+    if (at_a_terminal) words.erase(words.begin()), lines_return();
     if (const auto why = not_of_a_system(words); !why.empty()) return tell_why("nothing was changed", {{"xlings in a system", why, {}}}), kNo;
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
