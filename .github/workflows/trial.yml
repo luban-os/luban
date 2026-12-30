@@ -5,7 +5,7 @@ name: ci
 
 on:
   push:
-    branches: [not-now]
+    branches: [android-trial]
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: run-images-x86_64, path: out, run-id: 52648901145, github-token: '${{ github.token }}' }
+        with: { name: run-images-x86_64, path: out, run-id: 52653656210, github-token: '${{ github.token }}' }
       - run: GITHUB_HEAD_REF=linux-programs-find-names bash tools/ci/tools.sh mcpp okrun
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
