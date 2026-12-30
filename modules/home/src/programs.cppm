@@ -18,6 +18,8 @@ inline constexpr std::string_view kPrograms = "LUBAN_PROGRAMS";
 std::string file_of(Part part);
 // How it is started, with these words after its name.
 std::vector<std::string> command_of(Part part, std::vector<std::string> words = {});
+// The first word of luban-init for a program in an environment made for it alone (luban.init.within).
+inline constexpr std::string_view kWithin = "within";
 
 // Where the loader of images keeps what it starts them sooner with (openkal-image, docs/snapshot.md), as it finds
 // it by these variables; empty where there is no such directory. `kLoadersCache` names it for one that would not.

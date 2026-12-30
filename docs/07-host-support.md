@@ -40,7 +40,7 @@ by the git on the path.
 
 Some Linuxes give programs no namespace: one that no administrator has set up yet, a container, Android in the place of an app. There
 luban's runner gives a run its names itself: it starts the run's programs, and answers what they ask the kernel by a name. A branch is
-at the project's own path, and a system is worked in, without an administrator (x86_64 and aarch64).
+at the project's own path, and a system is made and worked in, without an administrator (x86_64 and aarch64).
 
 Names are no boundary. What a run was given is all its programs find, and nothing holds them to that. `confined`, and whatever else asks
 to be held, is refused there; `luban show <run>` says that a run is held by agreement alone, and `luban setup` brings the boundary where
@@ -55,8 +55,8 @@ luban setup --undo       # that taken back, and what luban keeps of yours gone, 
 ```
 
 Ubuntu 23.10 and later keep programs without an AppArmor profile from user namespaces. The setup installs one profile that lets
-one program of luban's have them, and leaves the restriction as it is for all others. Where xlings is installed it prepares what
-systems need as well. Unattended, `luban setup -y`.
+one program of luban's have them, and leaves the restriction as it is for all others. Making a system needs nothing more, but by an xlings
+from before 2026.12.29.2, which `luban setup` has prepare its own part as well. Unattended, `luban setup -y`.
 
 ## When something fails
 

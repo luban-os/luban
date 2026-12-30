@@ -53,21 +53,21 @@ int change_packages(std::vector<std::string> words) {
     if (const auto why = not_of_a_system(words); !why.empty()) return tell_why("nothing was changed", {{"xlings in a system", why, {}}}), kNo;
     const auto home = Home::of_this_person();
     if (!home) return kFailed;
-    const auto installed = Installed::of(home->person_home);
-    auto       program   = std::filesystem::path{installed.directory()} / "bin/xlings";
-    os::process::spawn_options how {.program = program, .args = {}};
-    how.args.push_back(words.front());
-    // `use` has no word for it, and takes the one it is started in.
-    if (words.front() != "use") how.args.append_range(std::vector<std::string>{"--subos", system});
-    how.args.append_range(words | std::views::drop(1));
-    how.env = {{"XLINGS_HOME", installed.directory()}, {"XLINGS_ACTIVE_SUBOS", system}, {std::string{kOutside}, std::nullopt}};
-    how.cwd = installed.directory();    // no project is meant, and there is none
+    const Systems systems {*home};
+    const auto    xlings = systems.at_work();
+    if (!xlings) return tell_why("nothing was changed", xlings.error()), kNotStarted;
+    // `use` has no word for the system, and takes the one it is started in.
+    if (words.front() != "use") words.insert_range(words.begin() + 1, std::vector<std::string>{"--subos", system});
+    const auto command = xlings->command(words);
+    os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+    how.env = {{"XLINGS_HOME", xlings->directory()}, {"XLINGS_ACTIVE_SUBOS", system}, {std::string{kOutside}, std::nullopt}};
+    how.cwd = xlings->directory();    // no project is meant, and there is none
     how.in = how.out = how.err = os::process::stdio::inherit;
     static_cast<void>(os::interrupt::requested());
-    const auto generation = [&] { return Systems{*home}.standing(system).transform([](const Standing& is) { return is.generation; }).value_or(0); };
+    const auto generation = [&] { return systems.standing(system).transform([](const Standing& is) { return is.generation; }).value_or(0); };
     const int  before     = generation();
     auto started = os::process::process::spawn(how);
-    if (!started) return tell_why("nothing was changed", {{program.string(), started.error().message(), {}}}), kNotStarted;
+    if (!started) return tell_why("nothing was changed", {{command.front(), started.error().message(), {}}}), kNotStarted;
     const std::stop_callback ask {os::interrupt::token(), [&] { started->terminate(); }};
     const auto ended = started->wait();
     // What xlings did there is another generation of it.

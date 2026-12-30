@@ -6,11 +6,15 @@ export module luban.cli.systems;
 import std;
 export import luban.cli.command_tree;
 export import luban.home.terms;
+import luban.home;
 
 export namespace luban {
 
 // The runs that are at work in a system, by their numbers. What is done to its files as a whole waits for them.
 std::expected<std::vector<std::string>, Problems> runs_in(const std::string& system);
+
+// Whether they are made in an environment of luban's, for which nothing of this system has to be prepared.
+bool are_made_from_inside(const Home& home);
 
 // The status of the command; nothing where it is none of these.
 std::optional<int> of_the_systems(const Typed& t);
@@ -25,7 +29,6 @@ import luban.systems;
 import luban.environment.choice;
 import luban.environment.packages;
 import luban.provision.explained;
-import luban.home;
 import luban.home.programs;
 import luban.home.version;
 import luban.cli.became;
@@ -423,6 +426,11 @@ std::expected<std::vector<std::string>, Problems> runs_in(const std::string& sys
     for (const auto& one : *all)
         if (const auto r = read_record(one); r && system_in(r->environment) == system) out.push_back(std::to_string(r->id));
     return out;
+}
+
+bool are_made_from_inside(const Home& home) {
+    const auto xlings = Systems{home}.at_work();
+    return xlings && xlings->is_elsewhere();
 }
 
 std::optional<int> of_the_systems(const Typed& t) {

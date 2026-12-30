@@ -11,7 +11,7 @@
 Linux，它的内核是一个包：`xlings install linux-kernel-virt`。
 
 ```bash
-luban setup           # once: what this host has to let luban and xlings do
+luban setup           # once: what this host has to let luban do
 luban status          # which luban and xlings these are, and whether a system can be made
 ```
 
@@ -44,6 +44,9 @@ luban search                            # what there is: systems, and desktops
 box  Luban core 2026.10.24.1, 25 packages, generation 26
   go into it: luban enter box
 ```
+
+系统在专为它准备的环境里建立。xlings 在那里安装包，除了这些包，只找得到 luban 带来的一个小 shell 和一份网站证书，看不到这台电脑上的
+任何东西。所以在哪台电脑上建出来都一样，也不需要管理员。
 
 建不成的系统，或者里面什么也启动不了的系统，不会留下：已经开始的部分被清掉，下载过的包留给下一次。`nano` 没有 shell，不在里面试。创建中途被杀掉的系统会说明没有建完：里面什么也不运行，`luban rm` 删除它。
 

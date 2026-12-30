@@ -530,12 +530,14 @@ int act(const Typed& t) {
 
 // ── what is not of runs ──────────────────────────────────────────────
 
-// Systems are made by xlings, in an environment of its own, which it prepares itself. What it says goes where a person reads.
+// Systems are made by xlings where luban starts it, which asks nothing of this system. One that has to give them a root itself prepares
+// that, and what it says goes where a person reads.
 int prepare_systems(bool agreed) {
     const auto home   = Home::of_this_person();
     const auto xlings = home ? std::filesystem::path{Installed::of(home->person_home).directory()} / "bin/xlings" : std::filesystem::path{};
     std::error_code none;
     if (systems_are_elsewhere() || !std::filesystem::is_regular_file(xlings, none)) return 0;
+    if (are_made_from_inside(*home)) return 0;
     heading("Systems (luban new)");
     hand_over();
     os::process::spawn_options how {.program = xlings, .args = {"self", "doctor", "--isolation", "--fix"}};

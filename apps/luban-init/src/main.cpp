@@ -5,6 +5,7 @@ import luban.init.disk;
 import luban.init.environment;
 import luban.init.services;
 import luban.init.within;
+import luban.home.programs;
 import luban.ipc.protocol;
 import mcpplibs.os.env;
 

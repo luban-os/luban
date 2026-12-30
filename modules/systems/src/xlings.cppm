@@ -53,6 +53,11 @@ public:
         : directory_(std::move(directory)), over_(std::move(over)), elsewhere_(std::move(elsewhere)) {}
 
     const std::string& directory() const { return directory_; }
+    // Whether it is started so, and what another who starts it does it by: its program with these words.
+    bool                     is_elsewhere() const { return !elsewhere_.before.empty(); }
+    std::vector<std::string> command(std::vector<std::string> words) const;
+    // The same, which goes on to its end whoever waits for it.
+    Xlings                   to_its_end() const { return Xlings{directory_, {}, elsewhere_}; }
     std::string        program() const { return directory_ + "/bin/xlings"; }
     bool               there() const;
     std::string        version() const;    // empty where it says none
@@ -64,9 +69,8 @@ public:
     std::expected<void, Problems>  install(const std::vector<std::string>& packages, const std::string& system, const Sink& tell = {}) const;
 
 private:
-    // As it finds its own directory, and the words that start it with these.
-    const std::string&       own() const { return elsewhere_.directory.empty() ? directory_ : elsewhere_.directory; }
-    std::vector<std::string> command(std::vector<std::string> words) const;
+    // As it finds its own directory.
+    const std::string& own() const { return elsewhere_.directory.empty() ? directory_ : elsewhere_.directory; }
 
     std::string     directory_;
     std::stop_token over_;
@@ -96,6 +100,20 @@ std::string word(const Json& of, const char* name) {
 std::string first_line(std::string text) {
     if (const auto end = text.find('\n'); end != text.npos) text.resize(end);
     return text;
+}
+
+// What a program wrote to nobody in particular before it ended, as one line: its first few.
+std::string in_one_line(const std::string& text) {
+    std::string out;
+    int         lines = 0;
+    for (const auto part : text | std::views::split('\n')) {
+        std::string_view line {part};
+        line.remove_prefix(std::min(line.find_first_not_of(" \t\r"), line.size()));
+        if (line.empty()) continue;
+        out += std::format("{}{}", out.empty() ? "" : "; ", line);
+        if (++lines == 3) break;
+    }
+    return out;
 }
 
 // What it says is to be done, by the command that is luban's where there is one.
@@ -248,7 +266,7 @@ std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Js
     }
     const auto ended = started->wait();
     if (over_.stop_requested()) return refuse("this", "was ended before it was done");
-    if (!heard.status()) return refuse("xlings", std::format("ended without an answer{}{}", errors.empty() ? "" : ": ", first_line(errors)), ended ? "" : ended.error().message());
+    if (!heard.status()) return refuse("xlings", std::format("ended without an answer{}{}", errors.empty() ? "" : ": ", in_one_line(errors)), ended ? "" : ended.error().message());
     if (*heard.status() == 0) return heard;
     if (heard.wrong().empty()) return refuse("xlings", std::format("did not do it, and says no more than {}", *heard.status()));
     return std::unexpected(heard.wrong());

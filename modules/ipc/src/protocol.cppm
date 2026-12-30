@@ -49,8 +49,6 @@ inline constexpr std::string_view kWithinTerminal = "openhal-terminal";    // th
 // words of luban-init for its first program, which stays for as long as others are there, and for one it prepares the disk for.
 inline constexpr std::string_view kGivenWhileItRuns = "/given", kGivenToBegin = "/run/begin";
 inline constexpr std::string_view kStay = "stay", kPrepared = "prepared";
-// And the one with which it starts a program in an environment made for that alone (luban.init.within).
-inline constexpr std::string_view kWithin = "within";
 
 }  // namespace luban
 

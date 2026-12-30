@@ -115,6 +115,10 @@
 它的软件包归 xlings，放在它自己的存放处：`luban.systems` 请 xlings 建立、改动和删除系统，两条命令之间没有任何 luban 的程序留着。里面的运行像要求别的东西一样，
 从它的门要求软件包，由外面的 xlings 只为那个系统去做。
 
+这项工作在一处分给 xlings 和 luban（`luban.systems.domain`）。你的 xlings 备好存放所有系统软件包的目录（`domain_prepare`）：它自己的程序、设置和索引。
+环境由 luban 建立，再在里面启动 xlings（`luban-init within`）：这个目录位于 `/xlings`，与每个系统看到的一样；底下是 luban 保管的一个小 Linux
+（`luban.environment.beginning`）。环境里的名字由 openkal 给出，与普通运行相同，所以两边都不需要本机有某个程序来做这件事。
+
 ### 谁可以
 
 每次运行得到一个目录，里面有一个名字（`LUBAN_OUTSIDE`）：从这个名字来的就是这次运行，不论它自称是谁。每个问题都是一个动作

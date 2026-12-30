@@ -7,8 +7,9 @@ import std;
 
 export namespace luban {
 
-// The first word says what it finds, `{"places": [{"at", "here", "write"}], "work"}`; the others are the program and its arguments. It has
-// this one's streams and variables, and this one ends as it ended.
+// The first word says what it finds, `{"places": [{"at", "here", "write"}], "sets": {<variable>: <value>}, "passes": [<variable>], "work"}`,
+// where `passes` are those of this program's variables it has as well; the others are the program and its arguments. It has this one's
+// streams, and this one ends as it ended.
 int within(std::vector<std::string> words);
 
 }  // namespace luban
@@ -42,7 +43,12 @@ int within(std::vector<std::string> words) {
     if (!opened) return lost(opened.error());
     if (!opened->elsewhere.empty()) return lost({{opened->elsewhere.front(), "is found at this name by none of this system's programs", {}}});
     words.erase(words.begin());
-    auto unit = opened->running.start({.path = words.front(), .arguments = words, .variables = mcpplibs::os::env::variables(), .work = asked.value("work", std::string{"/"})});
+    std::vector<std::string> variables;
+    for (const auto& [name, value] : asked.value("sets", Json::object()).get<Json::object_t>())
+        if (value.is_string()) variables.push_back(std::format("{}={}", name, value.get<std::string>()));
+    for (const auto& name : asked.value("passes", std::vector<std::string>{}))
+        if (const auto value = mcpplibs::os::env::get(name); value && !value->empty()) variables.push_back(std::format("{}={}", name, *value));
+    auto unit = opened->running.start({.path = words.front(), .arguments = words, .variables = std::move(variables), .work = asked.value("work", std::string{"/"})});
     if (!unit) return lost({{words.front(), unit.error().what, {}}});
     const std::stop_callback ends {mcpplibs::os::interrupt::token(), [&] { static_cast<void>(unit->ask_stop()); }};
     const auto ended = unit->wait();

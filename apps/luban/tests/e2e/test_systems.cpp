@@ -154,7 +154,7 @@ UTest Systems__WhatCannotBeMeantIsSaid{"Systems.WhatCannotBeMeantIsSaid", tag{"s
 UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFromInside", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-MAY"}, [] {
     const Owner me;
     const auto  xlings = me.itself / ".xlings/bin/xlings";
-    write(xlings, "#!/bin/sh\necho \"xlings $* for $XLINGS_ACTIVE_SUBOS\"\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
+    write(xlings, "#!/bin/sh\n[ \"$1\" != interface ] || exit 1\necho \"xlings $* for $XLINGS_ACTIVE_SUBOS\"\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
     fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
     const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
     const auto said = me.there({"run", "box"}, {"xlings", "install", "-y", "xim:make@4.3"});
@@ -188,7 +188,7 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
 UTest Systems__ARunBesideAsksForItsOwnPackages{"Systems.ARunBesideAsksForItsOwnPackages", tag{"system"}, clause{"RUN-MAY"}, clause{"RUN-NEVER-MORE"}, [] {
     const Owner me;
     const auto  xlings = me.itself / ".xlings/bin/xlings";
-    write(xlings, "#!/bin/sh\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
+    write(xlings, "#!/bin/sh\n[ \"$1\" != interface ] || exit 1\necho \"$*\" >> \"$XLINGS_HOME/asked\"\nexit 4\n");
     fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
     const auto asked = [&] { return lines(read(me.itself / ".xlings/asked")); };
     RunId id = 0;

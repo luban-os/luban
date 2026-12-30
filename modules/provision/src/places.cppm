@@ -255,10 +255,10 @@ void begin_system(const Record& record, const System& system) {
     constexpr std::size_t      kMost = 64 * 1024;
     constexpr std::string_view kNames = "resolv.conf", kNew = "resolv.conf.new";
     if (record.environment.network != subos::Network::all) return;
-    const auto names = read_file("/etc/resolv.conf");
-    if (!names || !*names || (*names)->size() > kMost) return;
+    const auto names = asks_names();
+    if (!names) return;
     const auto there = end_of(system.here("/"), "etc/resolv.conf", kMost);
-    if (there && there->whole && there->text == **names) return;
+    if (there && there->whole && there->text == *names) return;
     const auto etc = beneath(open_directory(system.here("/")), "etc");
     kal_file   file {};
     if (!etc.valid()) return;
@@ -266,7 +266,7 @@ void begin_system(const Record& record, const System& system) {
     static_cast<void>(kal_fs_remove(at, kNew.data(), kNew.size()));
     if (xfs::names::open_file(at, kNew, kal::fs::open::write | kal::fs::open::create, &file) != kal_ok) return;
     const Handle held(static_cast<std::intptr_t>(file.h), kal::kind::file);
-    if (write_all(kal_stream_of(kal_handle{kal::kind::file, file.h}), **names)) static_cast<void>(kal_fs_rename(at, kNew.data(), kNew.size(), at, kNames.data(), kNames.size()));
+    if (write_all(kal_stream_of(kal_handle{kal::kind::file, file.h}), *names)) static_cast<void>(kal_fs_rename(at, kNew.data(), kNew.size(), at, kNames.data(), kNames.size()));
 }
 
 // One that was not brought.
