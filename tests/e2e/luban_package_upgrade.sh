@@ -20,6 +20,9 @@ tar -xzf "$newer" -C "$root/newer" --strip-components=1
 # As a package manager leaves it: one name on the person's path, which leads to another package from one moment to the next.
 use() { ln -sfn "$root/$1" "$root/current"; }
 luban() { (cd "$root/work" && env -i PATH="$root/current/bin:/usr/bin:/bin" HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" LANG=C.UTF-8 "$root/current/bin/luban" "$@" 2>&1); }
+# Whether what luban says holds this. It is read to its end first: a reader that leaves early makes the writer fail, and
+# with it the line, now and then.
+says() { local want=$1 said; shift; said=$(luban "$@") || return 1; grep -q -- "$want" <<<"$said"; }
 in_work() { (cd "$root/work" && env HOME="$root/home" git -c user.name=a -c user.email=a@example.org "$@"); }
 
 in_work init -q; printf 'one\n' > "$root/work/one"; in_work add -A; in_work commit -qm one
@@ -45,7 +48,7 @@ for ((i = 0; ; i++)); do
 done
 out=$(luban recall) || fail "luban recall: $out"
 grep -q "what the older one was told" <<<"$out" || fail "what was remembered is not known: $out"
-luban show agent/dev | grep -q "the upgrade" || fail "the agent is not known"
+says "the upgrade" show agent/dev || fail "the agent is not known"
 out=$(luban diff "$changed") || fail "luban diff: $out"
 grep -q two <<<"$out" || fail "what a run changed is not there: $out"
 out=$(luban take "$changed" --yes) || fail "luban take: $out"
@@ -56,13 +59,13 @@ luban remember --shared "what the newer one was told" > /dev/null || fail "luban
 
 use older
 log "back: $(luban --version)"
-luban ps | grep -q "sleep 600" || fail "the run that went on is not there any more"
-luban recall | grep -q "what the newer one was told" || fail "what the newer one remembered is not known"
+says "sleep 600" ps || fail "the run that went on is not there any more"
+says "what the newer one was told" recall || fail "what the newer one remembered is not known"
 out=$(luban take "$later" --yes) || fail "luban take: $out"
 [[ "$(cat "$root/work/three")" == three ]] || fail "what a run of the newer changed was not taken"
 out=$(luban stop "$goes_on") || fail "luban stop: $out"
 for ((i = 0; ; i++)); do
-    luban ps | grep -q "sleep 600" || break
+    says "sleep 600" ps || break
     ((i < 30)) || fail "luban stop $goes_on left it running"
     sleep 1
 done
@@ -72,7 +75,7 @@ use newer
 log "and forth, where nothing of the older runs"
 for ((i = 0; i < 60; i++)); do pgrep -f "$root/older" > /dev/null || break; sleep 1; done
 pgrep -f "$root/older" > /dev/null && fail "something of the older still runs: $(pgrep -af "$root/older")"
-luban ps --all | grep -q "sleep 600" || fail "the runs of before are not known"
-luban recall | grep -q "what the older one was told" || fail "what was remembered is not known by the newer one's own service"
+says "sleep 600" ps --all || fail "the runs of before are not known"
+says "what the older one was told" recall || fail "what was remembered is not known by the newer one's own service"
 out=$(luban run --branch -- /bin/sh -c 'echo four > four') || fail "a run on a branch: $out"
 log "PASS: $(basename "$older") and $(basename "$newer") in one home"
