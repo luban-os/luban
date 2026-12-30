@@ -242,6 +242,21 @@ UTest Carrier__NothingThatEndsMeanwhileMakesTwo{"Carrier.NothingThatEndsMeanwhil
     }
 }};
 
+// The bus ends once the program has done what it was asked, and its answer with it: that is not taken for one that did not.
+UTest Carrier__AnAnswerThatIsLostIsNoRefusal{"Carrier.AnAnswerThatIsLostIsNoRefusal", tag{"run"}, clause{"RUN-RENEW"}, [] {
+    const Onward luban;
+    for (const std::string_view what : {"save", "begin"}) {
+        const auto term = luban.of(1).term;
+        std::ofstream{std::format("{}.ends-{}", luban.log.string(), what)} << luban.service("bus");
+        const auto said = luban({"renew", "1"});
+        expect(!fs::exists(std::format("{}.ends-{}", luban.log.string(), what))) << what << ": the bus ended in the middle of it";
+        const auto now = luban.of(1);
+        expect(fatal(now.state == State::running && now.term > term && now.next == 0 && now.saved.empty())) << what << ": " << said.err << luban.how_it_stands();
+        expect(fatal(goes_on(luban.log, static_cast<int>(now.term)))) << what << luban.how_it_stands();
+        expect(fatal(eq(counted(luban.log).wrong, ""))) << what << ": " << counted(luban.log).wrong;
+    }
+}};
+
 // The manager ends in the moment in which it has a program go: whoever comes after it lets that one go, and what it saved is there.
 UTest Carrier__WhatWasSavedOutlastsTheManager{"Carrier.WhatWasSavedOutlastsTheManager", tag{"run"}, clause{"RUN-RENEW"}, clause{"RUN-SLEEP"}, [] {
     const Onward luban;

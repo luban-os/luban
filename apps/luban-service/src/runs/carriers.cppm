@@ -78,7 +78,9 @@ private:
     std::optional<xbus::Handover> one_that(RunId id, xbus::Handover::State state, const std::string& but = {}) const;
     std::expected<void, Problems> save(RunId id, const xbus::Handover& with, std::uint64_t for_term);
     std::expected<void, Problems> leaves(RunId id, std::uint64_t term, bool asked);
-    std::expected<void, Problems> tell(RunId id, std::uint64_t term, std::string_view what) const;
+    std::expected<void, Problems> tell(RunId id, std::uint64_t term, std::string_view what, bool* unheard = nullptr) const;
+    std::optional<xbus::Handover::State> state_of(const xbus::Handover& it, const std::function<bool()>& holds) const;
+    void                          goes_on(RunId id) const;
     void                          sleeps(RunId id);
     void                          takes_its_place(RunId id);
     void                          begins(RunId id, std::uint64_t term);
@@ -86,6 +88,7 @@ private:
     void                          call_off(RunId id, std::uint64_t next);
     void                          stays_after_all(RunId id, std::uint64_t term);
     void                          until_settled(RunId id) const;
+    bool                          is_moving(RunId id) const;
     std::optional<Record>         find(RunId id) const;
 
     Board&          board_;
@@ -107,6 +110,7 @@ import luban.run.usage;
 import luban.secrets.unsaid;
 import luban.subos.core;
 import luban.xbus.node;
+import openbus;
 import openkal.types;
 import mcpplibs.os.channel;
 import mcpplibs.os.env;
@@ -124,6 +128,7 @@ constexpr auto        kRests    = 90s;     // for how long one waits for the nex
 constexpr auto        kEnds     = 10s;     // between asking a program to end and ending it
 constexpr auto        kGone     = 5s;      // for the last of its programs to be gone
 constexpr auto        kReads    = 30s;     // what the next one is given until it has read that
+constexpr auto        kMeets    = 10s;     // what each is given until it has met a bus that took another's place
 constexpr auto        kStarting = 2s;      // a run has a place among those that are started for so long
 constexpr std::size_t kLast     = 4000;    // bytes of what it wrote on its terminal last
 
@@ -261,7 +266,17 @@ void Carriers::begins(RunId id, std::uint64_t term) {
         return !is_its() || (it = one_that(id, xbus::Handover::State::waits)).has_value() || (acts = one_that(id, xbus::Handover::State::acts).has_value());
     }));
     if (!is_its()) return;
-    const auto begun = acts ? std::expected<void, std::string>{} : it ? it->begin(term) : std::unexpected(std::string{"it did not say that it has read what was saved"});
+    std::expected<void, std::string> begun = std::unexpected(std::string{"it did not say that it has read what was saved"});
+    // One whose answer was lost acts, and what was saved is not to be gone on from a second time. Of one that nobody meets again it is not
+    // known: the look comes back to it.
+    for (const auto end = Clock::now() + kMeets; it && !acts;) {
+        if (begun = it->begin(term); begun) break;
+        const auto is = state_of(*it, is_its);
+        if (!is) return;
+        acts = *is == xbus::Handover::State::acts;
+        if (Clock::now() > end) break;
+    }
+    if (acts) begun = {};
     {
         const std::scoped_lock held{board_.lock};
         const auto* r = board_.table.find(id);
@@ -277,6 +292,28 @@ void Carriers::begins(RunId id, std::uint64_t term) {
 }
 
 // ── one that goes ────────────────────────────────────────────────────
+
+// WHAT IT WAS ASKED MAY BE DONE, AND THE ANSWER LOST WITH THE BUS. Which of the two it is it says itself, when it has met the next bus.
+// Nothing: it said nothing for as long as `holds` did.
+std::optional<xbus::Handover::State> Carriers::state_of(const xbus::Handover& it, const std::function<bool()>& holds) const {
+    std::optional<xbus::Handover::State> is;
+    static_cast<void>(until(kMeets, [&] {
+        if (const auto about = it.about()) is = about->state;
+        return is || !holds();
+    }));
+    return is;
+}
+
+// Its program, which rests, goes on. It may not have met the bus yet either, and rests for long where nobody tells it.
+void Carriers::goes_on(RunId id) const {
+    static_cast<void>(until(kMeets, [&] {
+        const auto r = find(id);
+        return !r || !r->carried() || std::ranges::any_of(xbus::Handover::among(board_.node, std::format("run/{}/**", id)), [](const xbus::Handover& it) {
+            const auto about = it.about();
+            return about && about->state != xbus::Handover::State::waits && it.resume();
+        });
+    }));
+}
 
 std::optional<xbus::Handover> Carriers::one_that(RunId id, xbus::Handover::State state, const std::string& but) const {
     for (auto& one : xbus::Handover::among(board_.node, std::format("run/{}/**", id)))
@@ -326,13 +363,16 @@ std::expected<void, Problems> Carriers::save(RunId id, const xbus::Handover& wit
     }
     const auto now   = std::chrono::system_clock::now();
     const auto saved = with.save(std::filesystem::path{seen} / name, now + kSaves, now + kRests);
-    if (saved) return {};
+    const auto there = [&] { const auto r = find(id); return r && r->carried(); };
+    if (saved || state_of(with, there) == xbus::Handover::State::rests) return {};    // it rests once it has saved
     std::filesystem::remove_all(into, ec);
     return refused(of(id), std::format("does not stop now: {}", saved.error()));
 }
 
-std::expected<void, Problems> Carriers::tell(RunId id, std::uint64_t term, std::string_view what) const {
+// `unheard`: there is no such supervisor, or it has not met this bus yet. Of any other failure nobody knows whether it heard it.
+std::expected<void, Problems> Carriers::tell(RunId id, std::uint64_t term, std::string_view what, bool* unheard) const {
     const auto said = board_.node->call(supervisor_of(id, term), Json{{"do", what}}.dump(), 10s);
+    if (unheard) *unheard = !said && said.error().code == openbus::ErrorCode::not_found;
     if (!said) return refused(of(id), "has no supervisor that answers");
     return answer_of(*said | std::views::join | std::ranges::to<std::string>()).transform([](const Json&) {});
 }
@@ -341,8 +381,13 @@ std::expected<void, Problems> Carriers::tell(RunId id, std::uint64_t term, std::
 void Carriers::until_settled(RunId id) const {
     static_cast<void>(until(kReads, [&] {
         const auto r = find(id);
-        return !r || !r->carried() || (r->next == 0 && !r->lies_down && r->saved.empty());
+        return !r || !r->carried() || (r->next == 0 && !r->lies_down && r->saved.empty() && !is_moving(id));
     }));
+}
+
+bool Carriers::is_moving(RunId id) const {
+    const std::scoped_lock held{board_.lock};
+    return moving_.contains(id);
 }
 
 // Its program ends, by itself where it is `asked`, and the run goes on. That it does is written down before it is told: whoever
@@ -352,8 +397,11 @@ std::expected<void, Problems> Carriers::leaves(RunId id, std::uint64_t term, boo
         const auto r = find(id);
         return !r || !r->carried() || r->term != term;
     };
-    // One that ended by itself meanwhile answers nobody.
-    if (auto told = tell(id, term, asked ? "leave" : "go"); !told) return until(kGone, gone) ? std::expected<void, Problems>{} : told;
+    // One that ended by itself meanwhile answers nobody. A program is asked to leave once: a second time may mean more to it.
+    std::expected<void, Problems> told;
+    bool                          unheard = false;
+    static_cast<void>(until(kGone, [&] { return (told = tell(id, term, asked ? "leave" : "go", &unheard)).has_value() || (asked && !unheard) || gone(); }));
+    if (!told && (unheard || !asked)) return gone() ? std::expected<void, Problems>{} : told;
     if (asked && !until(kEnds, gone)) static_cast<void>(tell(id, term, "go"));
     if (until(kGone + 2s, gone)) return {};
     return refused(of(id), "still has a program, or cannot be told to have none");
@@ -419,19 +467,21 @@ void Carriers::sleeps(RunId id) {
 
 // It was told to go and did not: it goes on with what it holds, and nobody comes in its place.
 void Carriers::stays_after_all(RunId id, std::uint64_t term) {
-    std::uint64_t next = 0;
+    std::uint64_t next  = 0;
+    bool          rests = false;
     {
         const std::scoped_lock held{board_.lock};
         const auto* is = board_.table.find(id);
         if (!is || !is->carried() || is->term != term) return;
-        next = is->next;
+        next  = is->next;
+        rests = !is->saved.empty();
         board_.change(id, [&](Record& r) {
             r.lies_down = false;
             if (next == 0) r.saved.clear();
         });
     }
     if (next != 0) call_off(id, next);
-    for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", id))) static_cast<void>(it.resume());
+    if (rests) goes_on(id);
 }
 
 void Carriers::left(RunId id, std::uint64_t term) {
@@ -524,7 +574,7 @@ std::expected<void, Problems> Carriers::in_its_place(RunId id, const std::vector
     }
     const auto back = [&](Problems why) -> std::expected<void, Problems> {
         call_off(id, next);
-        static_cast<void>(how->itself->resume());
+        goes_on(id);
         return std::unexpected(std::move(why));
     };
     if (auto started = start(id, next, size); !started) return back(started.error());
@@ -641,13 +691,16 @@ void Carriers::look(const std::set<std::string>& supervisors) {
         }
         // The first one is there: it goes on, by itself where nobody tells it. One whose supervisor is about to say that it ended does not.
         if (one.first) {
-            {
-                const std::scoped_lock held{board_.lock};
-                const auto* r = board_.table.find(one.id);
-                if (!r || r->term != one.term || r->next != one.next || is_empty(*r)) continue;
-            }
-            call_off(one.id, one.next);
-            for (const auto& it : xbus::Handover::among(board_.node, std::format("run/{}/**", one.id))) static_cast<void>(it.resume());
+            needs_.later([this, one] {
+                const Moves moves{*this, one.id};
+                {
+                    const std::scoped_lock held{board_.lock};
+                    const auto* r = board_.table.find(one.id);
+                    if (!r || r->term != one.term || r->next != one.next || is_empty(*r)) return;
+                }
+                call_off(one.id, one.next);
+                goes_on(one.id);
+            });
             continue;
         }
         if (!one.second) continue;    // neither: what is found of it is found by the look at the runs

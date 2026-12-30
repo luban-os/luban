@@ -530,17 +530,30 @@ const child kOnward{"onward", [](std::vector<std::string> a) {
         acts   = false;
         number = std::stoi(read(*from / "number"));
     }
+    // The bus may end between what it was asked and its answer: `<log>.ends-<what>` says which program that is.
+    const auto loses_the_bus = [&](std::string_view what) {
+        const fs::path says {std::format("{}.ends-{}", log.string(), what)};
+        const auto number = read(says);
+        if (number.empty()) return;
+        fs::remove(says);
+        end_abruptly(number);
+        std::this_thread::sleep_for(200ms);
+    };
     const auto offered = xbus::offer_handover(**node, {.writes = "onward-1", .reads = {"onward-1"},
         .save = [&](const fs::path& into, xbus::Moment) -> std::expected<void, std::string> {
             const std::scoped_lock held{lock};
             if (fs::exists(log.string() + ".busy")) return std::unexpected("it is in the middle of something");
             acts = false;
             std::ofstream{into / "number"} << number;
+            loses_the_bus("save");
             if (fs::exists(log.string() + ".dies")) std::thread([] { std::this_thread::sleep_for(20ms); std::_Exit(5); }).detach();
             return {};
         },
         .resume = [&] { const std::scoped_lock held{lock}; acts = true; },
-        .begin  = [&](std::uint64_t is) { const std::scoped_lock held{lock}; acts = true, term = is; }});
+        .begin  = [&](std::uint64_t is) {
+            { const std::scoped_lock held{lock}; acts = true, term = is; }
+            loses_the_bus("begin");
+        }});
     if (!offered) return 8;
     for (int i = 0; i < 24000 && !os::interrupt::requested(); ++i) {
         {
