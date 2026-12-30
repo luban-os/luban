@@ -53,7 +53,8 @@ for tool in "$@"; do
   fi
   # The program itself: its name in xlings may be another version's, and a confined run has the loader's own directory.
   if [ "$tool" = okrun ]; then on_the_path "$(dirname "$(find "$within" -type f \( -name okrun -o -name okrun.exe \) | sort | head -1)")"; fi
-  if [ "$tool" = mcpp ] && [ -n "$unreleased" ]; then python "$unreleased" "$GITHUB_HEAD_REF"; fi
+  # What it adds is in this machine's copy of the index, which is not fetched again after it: later steps ask INDEX_IS_KEPT.
+  if [ "$tool" = mcpp ] && [ -n "$unreleased" ]; then python "$unreleased" "$GITHUB_HEAD_REF"; echo "INDEX_IS_KEPT=1" >> "$GITHUB_ENV"; fi
   "$tool" --version
   if [ "$tool" = okrun ] && [ "$(uname -s)" = Linux ]; then sudo -E env "PATH=$PATH" okrun --prepare; fi
 done
