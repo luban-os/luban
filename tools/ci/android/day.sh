@@ -13,8 +13,4 @@ luban run --branch -- $sh -c 'echo two >> file; echo new > made; rm gone'; echo 
 luban diff 3 --names; luban take --yes 3; echo "ended $?"; cat file made; ls
 echo "== beside"; luban run --detach -- $sh -c 'echo said there; sleep 60'; sleep 1; luban ps --json; luban stop 4; echo "ended $?"; luban ps --all
 echo "== at a terminal"; luban run --detach -- $sh -c 'tty; stty size; echo typed; sleep 60'; sleep 2; luban show 5; luban stop 5; echo "ended $?"
-echo "== the probe"; chmod +x "$HOME/programs/p"; b=$HOME/.luban/bus/luban.sock
-luban run -- $sh -c "$HOME/programs/p $b; echo ended \$?"
-echo "-- the maker"; luban run -- $sh -c "$PROGRAMS/libopenhal-terminal.so --bus $b --as device/terminal/99/1 --size 80x24 -- $sh -c 'echo x'; echo ended \$?"
-echo "-- what the system says"; logcat -d 2>/dev/null | grep -iE "avc|seccomp|SIGSYS|luban|okrun|openhal" | tail -30
 echo "== over"
