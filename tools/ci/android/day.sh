@@ -13,4 +13,8 @@ luban run --branch -- $sh -c 'echo two >> file; echo new > made; rm gone'; echo 
 luban diff 3 --names; luban take --yes 3; echo "ended $?"; cat file made; ls
 echo "== beside"; luban run --detach -- $sh -c 'echo said there; sleep 60'; sleep 1; luban ps --json; luban stop 4; echo "ended $?"; luban ps --all
 echo "== at a terminal"; luban run --detach -- $sh -c 'tty; stty size; echo typed; sleep 60'; sleep 2; luban show 5; luban stop 5; echo "ended $?"
+echo "== the probe"; echo "HOME $HOME PROGRAMS $PROGRAMS"; ls -laZ "$HOME/.luban/bus"; chmod +x "$HOME/programs/p"; d=/data/data/org.openkal.probe/files/.luban/bus/luban.sock
+luban run -- $sh -c "$HOME/programs/p $HOME/.luban/bus/luban.sock $d; echo ended \$?"
+echo "-- directly by the loader"; "$PROGRAMS/libokrun.so" "$HOME/programs/p" "$HOME/.luban/bus/luban.sock"; echo "ended $?"
+echo "-- the maker"; luban run -- $sh -c "$PROGRAMS/libopenhal-terminal.so --bus local:$HOME/.luban/bus/luban.sock --as /probe/term --size 80x24 -- $sh -c 'echo x'; echo ended \$?"
 echo "== over"
