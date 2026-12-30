@@ -28,7 +28,8 @@ Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Window
 
 Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
 branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
-started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine.
+started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine. The cases run on a Linux
+without namespaces too, and a day of work in an application on the emulator of Android 10, 14 and 16 (x86_64). No phone was tried yet.
 
 ## What the host must have
 
@@ -45,6 +46,20 @@ at the project's own path, and a system is made and worked in, without an admini
 Names are no boundary. What a run was given is all its programs find, and nothing holds them to that. `confined`, and whatever else asks
 to be held, is refused there; `luban show <run>` says that a run is held by agreement alone, and `luban setup` brings the boundary where
 an administrator can. A start takes about 0.1 to 0.2 ms longer than with a namespace, and a build up to 8 %.
+
+## In an application of Android
+
+An application carries luban as it carries any program: Android 10 and later, x86_64 and aarch64, the same images as elsewhere, no root.
+
+| What the application gives | Where |
+|---|---|
+| the runner, named `libokrun.so`, and the maker of terminals, `libopenhal-terminal.so`, both of the package for Linux | its native libraries, unpacked at the installation: Android starts files from there alone |
+| luban's images, the directory `machine` with them | a directory of its own |
+| `HOME`, a directory that is its own | the environment of `libokrun.so <images>/luban.oke <words>` |
+| `KAL_ETC`, a directory with `resolv.conf`, written from what Android tells the application of its network | the same |
+
+Runs, branches, terminals and systems are there. No boundary, no kernel of its own and no unit that keeps all its programs is, and
+`luban setup --check --json` says so. A program that is no image is started by the runner, also one of the project's own files.
 
 ## The one-time setup
 
