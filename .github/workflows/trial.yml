@@ -5,7 +5,7 @@ name: ci
 
 on:
   push:
-    branches: [android-trial]
+    branches: [not-now]
 
 env:
   XLINGS_NON_INTERACTIVE: '1'
