@@ -93,7 +93,7 @@ std::expected<void, Problems> prepare(const std::string& home) {
     // xlings, by which systems are made, and what those that are not started yet need outside of them.
     // How a person goes on in their own shell, which the first of the two ends with, is not for this one.
     if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}, false); !done) return done;
-    if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates", "bwrap"}); !done) return done;
+    if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates"}); !done) return done;
     fs::create_directories(marked(home).parent_path(), why);
     if (const auto written = write_file(marked(home), text_of(begins("xlings/.xlings.json"))); !written) return refused(marked(home).string(), written.error());
     return {};

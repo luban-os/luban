@@ -192,7 +192,7 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
+          script: LIMIT=1200 bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
       - run: bash tools/ci/android/check.sh "$RUNNER_TEMP/said"
 
   # A case that is skipped where it cannot be is run somewhere else, or nothing is tested by it (tools/ci/waits.txt: those that wait).
@@ -361,7 +361,7 @@ jobs:
           bash tests/e2e/luban_package_card.sh package/luban-* out/x86_64/programs/draws.oke
 
       # And a system made by the package, whose `luban` must start in it. The xlings that makes it is the
-      # candidate (tools/ci/xlings_candidate.sh): the released one's launcher cannot make a system.
+      # candidate (tools/ci/xlings_candidate.sh), so what it has not released yet is tried as well.
       - name: The xlings candidate (Linux x86_64)
         if: matrix.host == 'linux-x86_64'
         env:
@@ -370,8 +370,6 @@ jobs:
       - name: A system made by the installed package (Linux x86_64)
         if: matrix.host == 'linux-x86_64'
         run: |
-          # With bwrap a system has a userland of its own; without it xlings makes one in the home's prefix.
-          bash tools/ci/xlings_tools.sh bwrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bash tests/e2e/luban_package_system.sh package/luban-*
 

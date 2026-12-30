@@ -9,7 +9,7 @@
 set -euo pipefail
 to=${1:?usage: linux.sh <directory> <processor>}
 arch=${2:?usage: linux.sh <directory> <processor>}
-xlings=2026.12.28.1 busybox=1.35.0
+xlings=2026.12.29.2 busybox=1.35.0
 
 export PATH="$PATH:/usr/sbin:/sbin"
 mkdir -p "$to"; to=$(cd "$to" && pwd)
@@ -35,7 +35,7 @@ install -m755 "$work/busybox" "$to/busybox"
 fetch certificates b6e66569cc3d438dd5abe514d0df50005d570bfc96c14dca8f768d020cb96171 https://curl.se/ca/cacert-2026-03-19.pem
 install -m644 "$work/certificates" "$to/ca-certificates.crt"
 
-fetch xlings.tar.gz 2d9d30b8598a9576b9dbe5ebb846f4a6b1306a5309f7235ef07ec5e86dddfa1f \
+fetch xlings.tar.gz bc3a8d9f7fda64d4cbe431da5c304514f3e33847a0584cfd2578792056ee6d8d \
   "https://github.com/openxlings/xlings/releases/download/v$xlings/xlings-$xlings-openkal-bundle.tar.gz"
 rm -rf "$to/xlings"; mkdir "$to/xlings"
 tar -xzf "$work/xlings.tar.gz" -C "$to/xlings" --strip-components=1

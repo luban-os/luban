@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check.sh <said>: whether what day.sh said on Android is right.
+# check.sh <said>: whether what day.sh and system.sh said on Android is right.
 set -euo pipefail
 said=$(tr -d '\r' < "$1")
 fail() { echo "::error::on Android: $1"; exit 1; }
@@ -21,4 +21,9 @@ lines "a run" 'from a file of the project' 1; lines "a run" 'ended 4' 1
 has "a branch" '3 files changed \(\+2 -1\)'; lines "a branch" 'ended 0' 2
 has beside '"state":"running"'; has beside '^4 +ended'; lines beside 'ended 0' 1
 has "at a terminal" 'state +running'; has "at a terminal" 'luban attach 5'; lines "at a terminal" 'ended 0' 1
+grep -qx '== the system is over' <<<"$said" || fail "the system did not come to its end"
+lines "xlings installs itself" 'ended 0' 1; lines "a system" 'ended 0' 1; lines "a system" 'works in luban' 1; lines "a system" 'ended 5' 1
+lines "a package" 'jq-[0-9.]+' 1; lines "a package" 'ended 0' 1
+lines back 'ended 0' 1; ! grep -qx 'without it 0' <<<"$(part back)" || fail "back: the package is still there"
+lines removed 'ended 0' 1; lines removed '0' 1
 echo "a day on Android is as it is to be"
