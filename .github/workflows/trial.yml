@@ -60,5 +60,5 @@ jobs:
           cores: 4
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: LIMIT=9000 bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
+          script: LIMIT=9000 bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"; adb logcat -d | grep -iE "phantom|lowmemorykiller|org.openkal.probe.*(died|kill)" | tail -40
       - run: 'grep -q "^built: mcpp 20" "$RUNNER_TEMP/said" && grep -q "^Built with import std" "$RUNNER_TEMP/said"'
