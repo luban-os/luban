@@ -105,6 +105,9 @@ std::vector<std::string> as_user(const User& user, const std::string& work, std:
     const std::pair<std::string_view, std::string_view> all[] {{"HOME", user.home}, {"USER", user.name}, {"LOGNAME", user.name}, {"SHELL", user.shell}, {"PWD", work}};
     std::erase_if(variables, [&](std::string_view v) { return std::ranges::contains(all | std::views::keys, v.substr(0, v.find('='))); });
     for (const auto& [name, value] : all) variables.push_back(std::format("{}={}", name, value));
+    // What xlings has for this user alone, a project's programs with it, comes before the system's.
+    for (auto& v : variables)
+        if (v.starts_with("PATH=")) v.insert(5, user.home + "/.xlings/subos/current/bin:");
     return variables;
 }
 

@@ -73,6 +73,7 @@ UTest Systems__WhoeverIsInOneIsSomebodyThere{"Systems.WhoeverIsInOneIsSomebodyTh
     me.more.emplace_back("DEPLOY_TOKEN", "a key");
     const Words asks {"variable", "USER", ";", "variable", "HOME", ";", "variable", "LUBAN_KIND", ";", "variable", "DEPLOY_TOKEN", ";", "write", "/home/user/mine", "x"};
     expect(eq(lines(me.there({"run", "box"}, asks).out), (Words{"user", "/home/user", "sandbox", "unset"})));
+    expect(me.there({"run", "box"}, {"variable", "PATH"}).out.starts_with("/home/user/.xlings/subos/current/bin:/usr/local/sbin:"));
     const auto users = read(me.root / "etc/passwd");
     expect(users.starts_with("root:x:0:0:") && users.contains("\nuser:x:") && users.ends_with(":/home/user:/usr/bin/tool\n") && !users.contains("ann")) << users;
     expect(fs::exists(me.root / "home/user/mine") && read(me.root / "etc/group").contains("\nuser:x:"));

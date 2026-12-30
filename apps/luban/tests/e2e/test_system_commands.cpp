@@ -207,6 +207,8 @@ struct Answering {
 
 int answers(std::vector<std::string> a) {
     const Answering xlings;
+    // As a person types it: `install --subos <system> <packages>`.
+    if (a.at(0) == "install") return xlings.answer("install_packages", {{"subos", a.at(2)}, {"targets", Words{a.begin() + 3, a.end()}}});
     if (a.at(1) == "--version") return std::println("{}", Json{{"version", "2026.1.1"}, {"protocol_version", "1.24"}}.dump()), 0;
     std::ofstream{xlings.at / "asked", std::ios::app} << a.at(1) << " " << a.at(3) << "\n";
     if (fs::remove(xlings.at / "waits")) std::this_thread::sleep_for(6s);
@@ -431,6 +433,11 @@ UTest SystemCommands__WhatBecameOfOneIsAnEvent{"SystemCommands.WhatBecameOfOneIs
     expect(eq(me({"upgrade", "box"}).status, 1) && eq(news(), Is{"system failed systems/box"}));
     expect(eq(me({"upgrade", "box"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
     expect(eq(me({"rollback", "box"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
+    // A program that is in it asks for a package. It is told that the run it is in goes on with what it began with.
+    const auto inside = me({"__packages", "box", "install", "xim:one"}), again_there = me({"__packages", "box", "install", "xim:one"});
+    expect(eq(inside.status, 0) && inside.err.contains("in the next run") && eq(news(), Is{"system changed systems/box"})) << inside.out << inside.err;
+    expect(eq(again_there.status, 0) && !again_there.err.contains("in the next run")) << again_there.err;
+    expect(eq(me({"rollback", "box", "--to", "1"}).status, 0) && eq(news(), Is{"system changed systems/box"}));
     // In a Linux of the systems' own it is said by the status alone, to the luban outside which started this one and tells it.
     auto there = me.how({"rollback", "box", "--to", "3"});
     there.env.emplace_back("LUBAN_THERE", "linux");

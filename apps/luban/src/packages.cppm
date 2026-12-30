@@ -77,7 +77,9 @@ int change_packages(std::vector<std::string> words) {
     const std::stop_callback ask {os::interrupt::token(), [&] { started->terminate(); }};
     const auto ended = started->wait();
     // What xlings did there is another generation of it.
-    return told(*home, {words.front(), system, generation() == before ? Became::nothing : Became::changed}, ended ? ended->shell_code() : kFailed);
+    const int now = generation();
+    if (now != before) tell(Stream::Err, "{} is on generation {} now. This run goes on with the one it began with: what is new is found in it, and another version of what it had in the next run", system, now);
+    return told(*home, {words.front(), system, now == before ? Became::nothing : Became::changed}, ended ? ended->shell_code() : kFailed);
 }
 
 }  // namespace luban
