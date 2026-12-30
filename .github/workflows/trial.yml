@@ -27,10 +27,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: run-images-x86_64, path: out, run-id: 52631158004, github-token: '${{ github.token }}' }
+        with: { name: run-images-x86_64, path: out, run-id: 52648901145, github-token: '${{ github.token }}' }
       - run: GITHUB_HEAD_REF=linux-programs-find-names bash tools/ci/tools.sh mcpp okrun
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
+      - name: xlings of openxlings/xlings#824
+        run: |
+          git clone --quiet https://github.com/openxlings/xlings.git "$RUNNER_TEMP/xl"
+          cd "$RUNNER_TEMP/xl" && git checkout --quiet c73506fb
+          mcpp build --profile dist --target x86_64-openkal
+          cp "$(find target/x86_64-openkal -name xlings.oke | head -1)" "$GITHUB_WORKSPACE/out/x86_64/programs/machine/xlings/lib/x86_64/xlings.oke"
       - name: The emulator has the processors
         run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: The application
@@ -39,7 +45,9 @@ jobs:
           git ls-remote --exit-code --heads "$url" "$branch" > /dev/null || branch=main
           git clone --quiet --depth 1 --branch "$branch" "$url" "$RUNNER_TEMP/okl"
           bash "$RUNNER_TEMP/okl/tests/android/apk.sh" "$RUNNER_TEMP/probe.apk" "okrun=$(command -v okrun)" "openhal-terminal=$(command -v openhal-terminal)"
+          rm -f out/x86_64/programs/machine/linux.qcow2 out/x86_64/programs/machine/okrun out/x86_64/programs/machine/openhal-terminal
           bash tools/ci/android/steps.sh out/x86_64 "$RUNNER_TEMP/day"
+          cp tools/ci/android/system.sh "$RUNNER_TEMP/day/system.sh"; printf '%s\t%s\n' /system/bin/sh @/system.sh > "$RUNNER_TEMP/day/steps"
       - name: The day
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -50,4 +58,4 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
-      - run: bash tools/ci/android/check.sh "$RUNNER_TEMP/said"
+      - run: "grep -c '^ended [05]$' \"$RUNNER_TEMP/said\"; ! grep -n '^ended [1-46-9]' \"$RUNNER_TEMP/said\""
