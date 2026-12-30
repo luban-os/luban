@@ -19,6 +19,8 @@ import luban.environment.packages;
 import luban.home;
 import luban.ipc.client;
 import luban.run.record;
+import luban.systems;
+import luban.cli.became;
 import luban.cli.output;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.process;
@@ -62,11 +64,14 @@ int change_packages(std::vector<std::string> words) {
     how.cwd = installed.directory();    // no project is meant, and there is none
     how.in = how.out = how.err = os::process::stdio::inherit;
     static_cast<void>(os::interrupt::requested());
+    const auto generation = [&] { return Systems{*home}.standing(system).transform([](const Standing& is) { return is.generation; }).value_or(0); };
+    const int  before     = generation();
     auto started = os::process::process::spawn(how);
     if (!started) return tell_why("nothing was changed", {{program.string(), started.error().message(), {}}}), kNotStarted;
     const std::stop_callback ask {os::interrupt::token(), [&] { started->terminate(); }};
     const auto ended = started->wait();
-    return ended ? ended->shell_code() : kFailed;
+    // What xlings did there is another generation of it.
+    return told(*home, {words.front(), system, generation() == before ? Became::nothing : Became::changed}, ended ? ended->shell_code() : kFailed);
 }
 
 }  // namespace luban

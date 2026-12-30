@@ -144,7 +144,11 @@ the English it stands for); a case asks for every text in both, and has luban re
 
 What is said is content, and [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui) draws it (`luban.cli.output`): at a person's terminal
 with signs, colour and rows broken to the window; in a pipe, in a file and for a coding agent as plain lines of the same words. A number, a
-key or a file's text is given as it is, and `--json` is for programs.
+key or a file's text is given as it is. A list has one row for each thing at every width: a column says how much it is looked for, and those
+looked for the least are left out where the window has no room; what is cut or left out is whole where the one thing is shown. What follows
+from an answer stands beneath it as commands. A case looks at the commands of every day in the terminal of `mcpplibs.cliui.testing`, at
+several widths and in both languages, and draws what it saw where `LUBAN_PICTURES` names a directory. With `--json` standard output has one answer and nothing else, and with
+`--steps` each step before it, from the same calls that tell a person ([94](94-for-programs.md)).
 
 ### What carries a run
 

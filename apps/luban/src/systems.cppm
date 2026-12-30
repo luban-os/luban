@@ -28,6 +28,7 @@ import luban.provision.explained;
 import luban.home;
 import luban.home.programs;
 import luban.home.version;
+import luban.cli.became;
 import luban.cli.output;
 import luban.cli.shared_linux;
 import luban.cli.telling;
@@ -75,6 +76,12 @@ public:
         : t_(t), home_(std::move(home)), for_(whom), systems_(home_, std::ref(telling_), os::interrupt::token()) {}
 
     int run() {
+        const int status = does();
+        return told(home_, {t_.command, t_.words.empty() ? std::string{} : name(), became_, why_}, status);
+    }
+
+private:
+    int does() {
         if (t_.command == "new") return make();
         if (t_.command == "ls") return list();
         if (t_.command == "search") return search();
@@ -86,10 +93,14 @@ public:
         return remove();
     }
 
-private:
     const std::string& name() const { return t_.words.front(); }
     int  no(std::string_view what, const Problems& why) const { return refuse(what, why, t_.json()); }
     int  no(std::string_view what, const subos::Problem& why) const { return no(what, Problems{why}); }
+    // It was begun, and did not come about: that is news for others as well.
+    int  failed(std::string_view what, const Problems& why) {
+        if (t_.command == "new" || System::there(systems_.xlings().directory(), name())) became_ = Became::failed, why_ = why;
+        return no(what, why);
+    }
     Tried trial() const {
         return [this](const std::string& system) { return tried(home_, system); };
     }
@@ -116,7 +127,7 @@ private:
             show(p);
             const auto yes = agreed_here(std::format("Not all of this is luban's own. Make {} of it?", p.name));
             if (!yes) return waits("is not luban's own, and there is nobody at this terminal to agree to it", "--yes");
-            if (!*yes) return kNo;
+            if (!*yes) return not_agreed();
         }
         if (const auto kept = systems_.agree(p); !kept) return no("nothing was made", kept.error());
         return std::nullopt;
@@ -124,7 +135,7 @@ private:
     std::string said() const {
         std::string out = name();
         for (const auto& [option, value] : t_.options)
-            if (option != "--yes" && option != "--json") out += std::format(" {}{}{}", option, value.empty() ? "" : " ", value);
+            if (option != "--yes" && !is_for_a_program(option)) out += std::format(" {}{}{}", option, value.empty() ? "" : " ", value);
         return out;
     }
 
@@ -171,7 +182,8 @@ private:
         auto agreed   = *plan;
         agreed.agreed = true;
         const auto made = systems_.make(agreed, *who, trial());
-        if (!made) return no("nothing was made", made.error());
+        if (!made) return failed("nothing was made", made.error());
+        became_ = Became::made;
         Steps next;
         if (!made->shell.empty()) next.push_back({"go into it", {"luban", "enter", name()}});
         const auto system = System::named(systems_.xlings().directory(), name());
@@ -192,10 +204,14 @@ private:
                 if (auto is = systems_.standing(one)) all.push_back(std::move(*is));
         if (t_.json()) return give(Json{{"systems", all | std::views::transform([](const Standing& s) { return to_json(s); }) | std::ranges::to<std::vector<Json>>()}});
         if (all.empty()) return tell("{}", t_.words.empty() ? "no systems: luban new <name> makes one" : "none of that name"), 0;
-        std::vector<std::vector<std::string>> rows {{"SYSTEM", "IS", "PACKAGES", "GENERATION", ""}};
+        std::vector<std::vector<Cell>> rows;
         for (const auto& s : all)
-            rows.push_back(s.wrong ? std::vector<std::string>{s.name, "-", "-", "-", s.wrong->what} : std::vector<std::string>{s.name, s.title.empty() ? s.edition : s.title, std::to_string(s.packages.size()), std::to_string(s.generation), ""});
-        table(rows);
+            rows.push_back(s.wrong ? std::vector<Cell>{s.name, "", "", {s.wrong->what, Tone::bad}} : std::vector<Cell>{s.name, std::to_string(s.packages.size()), std::to_string(s.generation), s.title.empty() ? s.edition : s.title});
+        luban::list({{"SYSTEM"}, {"PACKAGES", 1, Holds::number}, {"GENERATION", 2, Holds::number}, {"IS", 0, Holds::words}}, rows);
+        Steps next;
+        for (const auto& s : all)
+            if (s.wrong) next.push_back({"all that is known of it", {"luban", "status", s.name}});
+        go_on(next, 3);
         return 0;
     }
 
@@ -211,12 +227,14 @@ private:
             const auto list_of = [](const std::vector<Offer>& of) { return of | std::views::transform([](const Offer& o) { return to_json(o); }) | std::ranges::to<std::vector<Json>>(); };
             return give(Json{{"systems", list_of(systems)}, {"desktops", list_of(desktops)}});
         }
-        const auto shown = [](std::string_view head, const std::vector<Offer>& of) {
+        // All that is said of it, where it is the only one.
+        const auto says  = systems.size() + desktops.size() == 1 ? Holds::text : Holds::words;
+        const auto shown = [&](std::string_view head, const std::vector<Offer>& of) {
             if (of.empty()) return;
-            std::vector<std::vector<std::string>> rows {{std::string{head}, "VERSION", "FROM", ""}};
+            std::vector<std::vector<Cell>> rows;
             for (const auto& o : of)
-                rows.push_back({o.official ? o.name : o.ref, o.version.empty() ? "-" : o.version, o.official ? "luban" : o.index, !o.cannot.empty() ? o.cannot : std::format("{}{}", o.status == "dev" ? "not finished; " : "", in_short(o.summary.empty() ? o.about : o.summary, 90))});
-            table(rows);
+                rows.push_back({o.official ? o.name : o.ref, o.version, o.official ? "luban" : o.index, !o.cannot.empty() ? Cell{o.cannot, Tone::quiet} : Cell{(o.status == "dev" ? "not finished; " : "") + (o.summary.empty() ? o.about : o.summary)}});
+            luban::list({{std::string{head}}, {"VERSION", 1}, {"FROM", 2}, {"IS", 0, says}}, rows);
         };
         shown("SYSTEM", systems);
         shown("DESKTOP", desktops);
@@ -261,9 +279,9 @@ private:
         const auto all = systems_.history(name());
         if (!all) return no("nothing is known of it", all.error());
         if (t_.json()) return give(Json{{"system", name()}, {"generations", *all | std::views::transform([](const Generation& g) { return to_json(g); }) | std::ranges::to<std::vector<Json>>()}});
-        std::vector<std::vector<std::string>> rows {{"GENERATION", "MADE", "LINKS", ""}};
-        for (const auto& g : *all) rows.push_back({std::to_string(g.number), g.made, std::to_string(g.links), g.in_effect ? "in effect" : ""});
-        table(rows);
+        std::vector<std::vector<Cell>> rows;
+        for (const auto& g : *all) rows.push_back({std::to_string(g.number), g.made, std::to_string(g.links), {g.in_effect ? "in effect" : "", Tone::good}});
+        luban::list({{"GENERATION"}, {"MADE"}, {"LINKS", 1, Holds::number}, {"STANDS"}}, rows);
         return 0;
     }
 
@@ -312,7 +330,8 @@ private:
     int upgrade() {
         const auto to = t_.value("--to").value_or("");
         const auto moved = t_.has("--dry-run") ? systems_.would_move(name(), to) : systems_.upgrade(name(), to, trial());
-        if (!moved) return no(t_.has("--dry-run") ? "what would move is not known" : "nothing was upgraded", moved.error());
+        if (!moved) return t_.has("--dry-run") ? no("what would move is not known", moved.error()) : failed("nothing was upgraded", moved.error());
+        if (moved->any && !t_.has("--dry-run")) became_ = Became::changed;
         Steps next;
         if (moved->any && t_.has("--dry-run")) next.push_back({"move it", {"luban", "upgrade", name()}});
         if (moved->goes_back) next.push_back({"go back", {"luban", "rollback", name()}});
@@ -336,7 +355,8 @@ private:
             to = n;
         }
         const auto went = systems_.go_back(name(), to);
-        if (!went) return no("nothing has changed", went.error());
+        if (!went) return failed("nothing has changed", went.error());
+        became_ = Became::changed;
         if (t_.json()) return give(Json{{"system", name()}, {"from", went->first}, {"to", went->second}});
         did("{} is on generation {}, and was on {}; what runs there already goes on as it was", name(), went->second, went->first);
         return 0;
@@ -354,9 +374,10 @@ private:
             if (t_.json()) return no("nothing was removed", {{std::format("the system {}", name()), std::format("holds {} ({}) nobody can have again", count(files, "file"), bytes(size)), "--yes"}});
             const auto yes = agreed_here(std::format("{} and all in it is removed, with {} ({}) of whoever worked there. Remove it?", name(), count(files, "file"), bytes(size)));
             if (!yes) return no("nothing was removed", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}});
-            if (!*yes) return kNo;
+            if (!*yes) return not_agreed();
         }
-        if (const auto gone = systems_.remove(name()); !gone) return no("nothing was removed", gone.error());
+        if (const auto gone = systems_.remove(name()); !gone) return failed("nothing was removed", gone.error());
+        became_ = Became::removed;
         if (t_.json()) return give(Json{{"removed", name()}});
         did("{} is removed", name());
         std::error_code none;
@@ -367,8 +388,10 @@ private:
     const Typed&    t_;
     Home            home_;
     For             for_;
-    Telling         telling_ {t_.json()};
+    Telling         telling_;
     Systems         systems_;
+    Became          became_ { Became::nothing };
+    Problems        why_;
 };
 
 int done_here(const Typed& t, For whom) {
@@ -377,7 +400,7 @@ int done_here(const Typed& t, For whom) {
     if (systems_are_elsewhere() && (t.command != "status" || !t.words.empty())) {
         auto words = t.again();
         if (whom != For::person) words.insert_range(words.begin(), std::vector<std::string>{"__systems", std::string{t.verb()}, t.words.empty() ? std::string{} : t.words.front(), std::string{kFor[static_cast<std::size_t>(whom)]}});
-        if (const auto status = in_their_linux(*home, std::move(words), t.command == "new" ? Needs::nothing : Needs::systems, t.json())) return *status;
+        if (const auto status = in_their_linux(*home, std::move(words), t.command == "new" ? Needs::nothing : Needs::systems, t.json())) return told_from_there(*home, {t.command, t.words.empty() ? std::string{} : t.words.front()}, *status);
     }
     return Command{t, *home, whom}.run();
 }
@@ -420,11 +443,12 @@ int systems_asked_for(std::vector<std::string> words) {
     if (words.size() < 4) return 2;
     const auto whom = std::ranges::find(kFor, words[2]);
     const auto t    = read_line(std::span{words}.subspan(3));
+    if (const auto by = std::ranges::find_if(words, is_for_a_program); by != words.end()) begin_to_speak(*by == "--steps" ? Reader::each_step : Reader::program);
     if (!t || whom == std::end(kFor)) return misunderstood(t ? "for whom this is asked is not said" : t.error().what, t ? std::string{} : t.error().command);
     // What was judged is what is done.
     const bool named = words[1].empty() ? t->words.empty() || t->verb() == "system.list" || t->verb() == "system.search" : !t->words.empty() && t->words.front() == words[1];
     if (t->verb() != words[0] || !named) return refuse("nothing was done", {{words[0], "is what was asked for, and the words say another thing", {}}}, t->json());
-    return done_here(*t, static_cast<For>(whom - std::begin(kFor)));
+    return end_with(done_here(*t, static_cast<For>(whom - std::begin(kFor))));
 }
 
 }  // namespace luban

@@ -5,6 +5,10 @@ import std;
 
 export namespace luban {
 
+// What a program may count on (docs/94-for-programs.md): it rises when something a program reads is no more, or means another
+// thing, and not when something is added.
+inline constexpr int kInterface = 1;
+
 inline constexpr std::string_view kVersion = "2026.12.30.1";
 
 // Whether `one` is of before `other`: number by number, as a release has them. What says none is of before every one.

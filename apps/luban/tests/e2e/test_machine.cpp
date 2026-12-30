@@ -586,7 +586,7 @@ UTest Machine__ATerminalProgramWorksInIt{"Machine.ATerminalProgramWorksInIt", ta
     expect(fatal(ended(me, number)));
     expect(eq(me.of(number).ending->status, 7));
     // A sentence is broken to the width of the terminal, and what it says is asked for by its parts.
-    expect(left.shows("beside its program")) << left.shown();
+    expect(left.shows("started beside")) << left.shown();
     expect(eq(left.ends(), 137)) << left.shown();
 }};
 

@@ -110,10 +110,10 @@ int those_that_could(const Typed& t, const Home& home) {
     const auto all = held_here(home);
     if (t.json()) return give(all | std::views::transform([](const Held& one) { return Json{{"name", one.agent}, {"number", one.number}, {"from", one.from}, {"lease", one.lease.value_or(std::chrono::seconds{0}).count()}}; }) | std::ranges::to<std::vector>());
     if (all.empty()) return tell("no node of yours has this one as the standby of an agent"), 0;
-    std::vector<std::vector<std::string>> rows {{"AGENT", "AT NODE", "BY ITSELF", "FOR"}};
+    std::vector<std::vector<Cell>> rows;
     for (const auto& one : all)
         rows.push_back({one.agent, one.from.substr(0, 12), one.lease ? std::format("{} after it was last heard of", since(0, more_than(*one.lease).count() * 1000)) : "never", word(one.is, "purpose")});
-    table(rows);
+    list({{"AGENT"}, {"AT NODE", 1}, {"BY ITSELF", 2}, {"FOR", 0, Holds::words}}, rows);
     return 0;
 }
 

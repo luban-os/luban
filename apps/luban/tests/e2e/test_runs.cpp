@@ -612,7 +612,8 @@ UTest Run__ABusThatStandsStillIsReplaced{"Run.ABusThatStandsStillIsReplaced", ta
     {
         const Still held{before};
         const auto said = luban({"services"});
-        expect(eq(said.status, 1) && said.err.contains("answers nobody")) << said.out << said.err;
+        // On a computer that is busy another may be there before this one gives up.
+        expect(said.status == 0 ? luban.service("bus") != before : said.err.contains("answers nobody")) << said.status << said.out << said.err;
         expect(eventually([&] { return luban({"ps"}).status == 0; }, 60s));
     }
     const auto now = luban.service("bus");

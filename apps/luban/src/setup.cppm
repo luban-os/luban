@@ -5,10 +5,12 @@ import std;
 
 export namespace luban {
 
-// What can be done here, a line each; false where a run has no names of its own.
+// What can be done here, a line each, and for a program all of it with what is missing; false where a run has no names of its own.
 bool say_abilities();
 // The loader of this image prepares its system, where that asks an administrator for it, and says where nothing has to be done.
 int prepare_for_runs();
+// What can be done now, as a program finds it that starts now.
+int say_them_anew();
 // What luban keeps of this person's and what was prepared are gone; luban itself stays, a package or a directory. A person is
 // told what cannot be had again, and asked, unless `agreed`.
 int undo(bool agreed);
@@ -18,13 +20,16 @@ int undo(bool agreed);
 module :private;
 
 import luban.cli.output;
+import luban.cli.shared_linux;
 import luban.home;
 import luban.home.programs;
 import luban.ipc.client;
+import luban.machine.kit;
 import luban.provision.places;
 import luban.run.record;
 import luban.run.shown;
 import luban.subos.core;
+import luban.systems;
 import mcpplibs.os.env;
 import mcpplibs.os.fs;
 import mcpplibs.os.process;
@@ -36,9 +41,9 @@ using namespace mcpplibs;
 namespace {
 
 struct Can {
-    std::string_view what;
+    std::string_view name, what;
     bool             yes;
-    std::string_view otherwise;
+    std::string_view otherwise, missing;
 };
 
 int at_this_terminal(std::vector<std::string> words) {
@@ -60,9 +65,13 @@ int ask_the_loader(const std::string& word, std::string_view why, std::string_vi
     if (!tried) return tell_why(otherwise, {{by, tried.error().message(), {}}}), kFailed;
     const int status = tried->status.shell_code();
     if (status == kNotKnown) return tell_why(otherwise, {{by, std::format("does not know {}: a newer one does", word), "xlings install okrun"}}), kFailed;
-    if (status != kNotAdministrator) return put(Stream::Out, tried->out), put(Stream::Err, tried->err), status;
+    if (status != kNotAdministrator) {
+        put(a_program_reads() ? Stream::Err : Stream::Out, tried->out), put(Stream::Err, tried->err);
+        if (status != 0 && a_program_reads()) tell_why(otherwise, {{by, std::format("returned {} to {}", status, word), {}}});
+        return status;
+    }
     const auto sudo = os::env::find_executable("sudo");
-    if (!sudo) return tell_why("this is an administrator's to do", {{"run as one", std::format("{} {}", by, word), {}}}), kFailed;
+    if (!sudo || a_program_reads()) return tell_why("this is an administrator's to do", {{"run as one", std::format("{} {}", by, word), {}}}), kFailed;
     tell("{}", why);
     hand_over();
     return at_this_terminal({plain(sudo->string()), by, word});
@@ -112,22 +121,45 @@ bool say_abilities() {
     const auto a = subos::abilities();
     const bool confined = a.names && a.confines && a.holds_off_programs && a.own_network;
     const Can all[] = {
-        {"a branch is found at the project's own path", a.names, "a run works on it at another path"},
-        {"a run has nothing but what it is given", confined, "a run that asks for it is refused; agents work on a branch"},
-        {"images are started like the system's own programs", a.images, "luban run starts them"},
-        {"all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it"},
-        {"a run can be paused", a.pauses, {}},
-        {"a run is held to its memory", a.memory != subos::Held::no, {}}};
+        {"names", "a branch is found at the project's own path", a.names, "a run works on it at another path", "the system lets no program of luban's show a directory at another name"},
+        {"confined", "a run has nothing but what it is given", confined, "a run that asks for it is refused; agents work on a branch", "the system lets no program of luban's hold another off from files, programs and the network"},
+        {"images", "images are started like the system's own programs", a.images, "luban run starts them", "the system does not know an image as a program"},
+        {"kept", "all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it", "the system gives luban no group that a program cannot leave"},
+        {"pauses", "a run can be paused", a.pauses, {}, "the system gives luban no group that can be paused"},
+        {"memory", "a run is held to its memory", a.memory != subos::Held::no, {}, "the system gives luban no group with a limit"}};
+    if (a_program_reads()) {
+        Json abilities = Json::array();
+        const auto add = [&](const Can& c, std::string_view brings) {
+            Json one {{"name", c.name}, {"what", c.what}, {"there", c.yes}};
+            if (!c.yes) {
+                one["missing"] = c.missing;
+                if (!c.otherwise.empty()) one["otherwise"] = c.otherwise;
+                if (!brings.empty()) one["brings"] = brings | std::views::split(' ') | std::ranges::to<std::vector<std::string>>();
+            }
+            abilities.push_back(std::move(one));
+        };
+        // The first two are what an administrator lets luban do once, where that is a Linux.
+        const std::string_view once = !a.names && on_a_linux() ? "luban setup" : "";
+        for (const auto& c : all) add(c, &c < all + 2 ? once : "");
+        const auto home = Home::of_this_person();
+        const auto can  = !systems_are_elsewhere() ? Systems::can_be_made().transform_error([](const subos::Problem& p) { return Problems{p}; })
+                          : home                   ? can_have_them(*home) : std::unexpected(Problems{{"luban's directory", home.error(), {}}});
+        const auto why  = can ? std::string{} : std::format("{} {}", can.error().front().where, can.error().front().what);
+        const auto help = can ? std::string_view{} : std::string_view{can.error().front().help};
+        add({"systems", "systems are made and worked in", can.has_value(), "luban new and luban run in a system are refused", why}, !systems_are_elsewhere() ? once : help.starts_with("luban ") || help.starts_with("xlings ") ? help : "");
+        return give({{"abilities", std::move(abilities)}}), a.names;
+    }
     for (const auto& c : all) answered(c.yes, std::format("{}{}{}", c.what, c.yes || c.otherwise.empty() ? "" : ": ", c.yes ? "" : c.otherwise));
     return a.names;
 }
 
+int say_them_anew() { return at_this_terminal(command_of(Part::luban, !a_program_reads() ? std::vector<std::string>{"setup", "--check"} : std::vector<std::string>{"setup", "--check", each_step_is_read() ? "--steps" : "--json"})); }
+
 int prepare_for_runs() {
-    if (subos::abilities().names) return static_cast<void>(say_abilities()), 0;
+    if (subos::abilities().names) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
     const int status = ask_the_loader("--prepare", "An administrator does this once: it installs the program that starts others with the names luban gives them, "
                                                    "and a rule that lets it. Nothing else of the system changes.", "nothing was prepared");
-    // What can be done is found by a program that starts now.
-    if (status == 0) static_cast<void>(at_this_terminal(command_of(Part::luban, {"setup", "--check"})));
+    if (status == 0 && !a_program_reads()) static_cast<void>(say_them_anew());
     return status;
 }
 
@@ -144,13 +176,17 @@ int undo(bool agreed) {
         for (const auto& one : *lost) tell("{}", one);
         if (!agreed) {
             const auto word = agreed_here("Nothing of it can be had again. Remove it?");
-            if (!word) return tell_why("nothing was done", {{"this", "is for a person to agree to, and there is none at this terminal", "--yes"}}), kFailed;
-            if (!*word) return kNo;
+            Problems why;
+            if (a_program_reads()) why = *lost | std::views::transform([&](const auto& one) { return subos::Problem{at, "is removed with " + one, {}}; }) | std::ranges::to<std::vector>();
+            why.push_back({"this", "is for a person to agree to, and there is none at this terminal", "--yes"});
+            if (!word) return tell_why("nothing was done", why), kFailed;
+            if (!*word) return not_agreed();
         }
         if (!leaves(*home)) return tell_why("nothing was removed", {{"luban's services", "did not end", "luban services"}}), kFailed;
         if (const auto gone = forget_all(*home); !gone) return tell_why("not all of it was removed", {{at, gone.error(), {}}}), kFailed;
     }
     const int status = ask_the_loader("--unprepare", "An administrator takes back what was installed once: the program that starts others, and its rule.", "what an administrator prepared is still there");
+    if (status == 0 && a_program_reads()) return give({{"removed", at}});
     if (status == 0) tell("What is left is luban itself: xlings remove luban, or the directory it was unpacked into");
     return status;
 }

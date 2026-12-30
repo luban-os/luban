@@ -34,8 +34,17 @@ private:
 };
 
 // Starts the program of `record` and waits for it to end; the status for whoever waits for this program.
-// `variables`: all the program has, but for the name of its run's directory, which is added.
-int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables);
+// `variables`: all the program has, but for the name of its run's directory, which is added. `voice`: how whoever started it is told
+// something; where it does not say so, in a line on standard error.
+struct Follows {    // from what was said: a command, and what for
+    std::string              why;
+    std::vector<std::string> words;
+};
+struct Voice {
+    std::function<void(std::string_view what, const Problems& why)>             why;       // nothing was started
+    std::function<void(std::string_view what, const std::vector<Follows>& next)> of_it;    // what became of the run
+};
+int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Voice& voice = {});
 
 }  // namespace luban
 
@@ -396,7 +405,14 @@ Ending ending_of(const subos::Exit& exit) {
 
 }  // namespace
 
-int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables) {
+int supervise(const Home& home, Post& post, const Record& record, std::vector<std::string> variables, const Voice& voice) {
+    const auto not_begun = [&](std::string_view what, const Problems& why) { voice.why ? voice.why(what, why) : say(std::string{what}, why); };
+    const auto of_it     = [&](std::string_view what, const std::vector<Follows>& next) {
+        if (voice.of_it) return voice.of_it(what, next);
+        std::println(std::cerr, "luban: {}: {}", what,
+                     next | std::views::transform([](const Follows& f) { return f.words | std::views::join_with(' ') | std::ranges::to<std::string>(); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+    };
+    const auto number = std::to_string(record.id);
     auto& manager = post.manager();
     post.while_there(home.record(record.id));
     const Json which {{"run", record.id}, {"term", record.term}};
@@ -414,7 +430,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     const auto by_the_bus = std::make_shared<Asked>();
     static_cast<void>(manager.node()->offer(supervisor_of(record.id, record.term), {}, [by_the_bus](xbus::Call call) { by_the_bus->take(std::move(call)); }));
     const auto refuse = [&](int status, const Problems& why) {
-        say("nothing was started", why);
+        not_begun("nothing was started", why);
         by_the_bus->never();
         return over({{How::refused, status, why}, now(), false, record.term});
     };
@@ -591,7 +607,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         static_cast<void>(unit->stop());
         left = false;
     }
-    if (left) std::println(std::cerr, "luban: run {} goes on with what it started: luban ps, luban stop {}", record.id, record.id);
+    if (left) of_it(std::format("run {} goes on with what it started", record.id), {{"what that is", {"luban", "show", number}}, {"end it", {"luban", "stop", number}}});
     else if (!record.branches.empty()) {
         const auto changes = Look::at(look, manager, which);
         if (!changes) std::println(std::cerr, "luban: what run {0} changed was not waited for: luban diff {0}; where that does not answer either, luban services restart versions", record.id);
@@ -603,7 +619,7 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
             if ((told.files != 0 || told.commits) && record.environment.changes == subos::Changes::discard)
                 std::println(std::cerr, "luban: run {} changed {} on its branch, which is gone with it", record.id, told.text);
             else if (told.files != 0 || told.commits)
-                std::println(std::cerr, "luban: run {0} changed {1} on its branch: luban diff {0}, luban take {0}, luban drop {0}", record.id, told.text);
+                of_it(std::format("run {} changed {} on its branch", record.id, told.text), {{"see what it changed", {"luban", "diff", number}}, {"take that into the project", {"luban", "take", number}}});
             else if (!told.kept.empty())
                 std::println(std::cerr, "luban: run {} changed {}, and nothing else: that is a person's, is never taken, and is here as it was", record.id,
                              told.kept | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
@@ -611,12 +627,13 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     }
     post.on_another({});
     auto end = machine ? machine->ending(exit) : exit ? ending_of(*exit) : Ending{How::not_known, 0, {{"the program", exit.error().what, {}}}};
-    if (machine && (end.how == How::refused || end.how == How::not_known)) say(end.how == How::refused ? "the program was not started" : "how the program ended is not known", end.why);
+    if (machine && end.how == How::refused) not_begun("the program was not started", end.why);
+    else if (machine && end.how == How::not_known) say("how the program ended is not known", end.why);
     // One the luban in the environment could not start was not started.
     if (!machine && only_named(record) && end.how == How::returned && (end.status == kNotStarted || end.status == kNotFound))
         if (const auto why = manager.ask("refused", which); why && !why->empty()) {
             end = {How::refused, end.status, end.status == kNotFound ? read_problems(*why) : Problems{what_it_is(started_through(record.through, record.path, record.arguments).path, home)}};
-            say("the program was not started", end.why);
+            not_begun("the program was not started", end.why);
         }
     const int status = over({end, now(), left, record.term});
     manager.node()->withdraw(supervisor_of(record.id, record.term));

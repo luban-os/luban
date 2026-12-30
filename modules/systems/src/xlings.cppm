@@ -15,7 +15,9 @@ struct Progress {
         note       // something whoever asked should know afterwards
     } kind { Kind::detail };
     std::string text;
-    double      part { -1 };    // of that step, 0 to 1; below 0 where it is not known
+    double      part { -1 };          // of that step, 0 to 1; below 0 where it is not known
+    bool        counted { false };    // the text says how far that is, in what is counted
+    bool        held_up { false };    // nothing goes on, and why: for whoever sees no share as well
 };
 using Sink = std::function<void(const Progress&)>;
 
@@ -98,6 +100,23 @@ double number(const Json& of, const char* name) {
     return it != of.end() && it->is_number() ? it->get<double>() : 0;
 }
 
+// `xim:fish@4.8.1` is `fish` for whoever looks on.
+std::string called(std::string name) {
+    if (const auto colon = name.rfind(':'); colon != name.npos) name.erase(0, colon + 1);
+    if (const auto at = name.find('@'); at != name.npos) name.resize(at);
+    return name;
+}
+
+// What it is at, `xim:fish@4.8.1 extracting 40%` or `configured xim:fish@4.8.1`, without a second share: that of all of it is told.
+std::string at_work(std::string text) {
+    if (const auto more = text.find(": ["); more != text.npos) text.resize(more);
+    if (text.ends_with('%'))
+        if (const auto space = text.rfind(' '); space != text.npos) text.resize(space);
+    if (const auto space = text.find(' '); space != text.npos && text.find('@') < space) text = std::format("{} {}", text.substr(space + 1), called(text.substr(0, space)));
+    else if (const auto last = text.rfind(' '); last != text.npos && text.find('@', last) != text.npos) text = std::format("{} {}", text.substr(0, last), called(text.substr(last + 1)));
+    return text;
+}
+
 // Several files that are fetched at once, as one amount.
 std::optional<Progress> fetched(const Json& payload) {
     const auto files = payload.is_object() ? payload.find("files") : payload.end();
@@ -107,10 +126,10 @@ std::optional<Progress> fetched(const Json& payload) {
     for (const auto& f : *files) {
         if (!f.is_object()) continue;
         had += number(f, "downloadedBytes"), all += number(f, "totalBytes");
-        if (f.value("started", false) && !f.value("finished", false)) names += (names.empty() ? "" : ", ") + word(f, "name");
+        if (f.value("started", false) && !f.value("finished", false)) names += (names.empty() ? "" : ", ") + called(word(f, "name"));
     }
     if (names.empty()) return std::nullopt;
-    return Progress{.text = std::format("fetching {}, {:.0f} MB{}", names, had / 1e6, all > had ? std::format(" of {:.0f}", all / 1e6) : ""), .part = all > 0 ? had / all : -1};
+    return Progress{.text = std::format("{:.0f}{} MB  fetching {}", had / 1e6, all > had ? std::format(" of {:.0f}", all / 1e6) : "", names), .part = all > 0 ? had / all : -1, .counted = true};
 }
 
 }  // namespace
@@ -122,8 +141,8 @@ std::optional<Progress> Heard::line(std::string_view text) {
     if (kind == "result") {
         status_ = static_cast<int>(number(said, "exitCode"));
     } else if (kind == "progress") {
-        const auto part = said.contains("percent") ? number(said, "percent") : -1.0;
-        return Progress{.text = first_line(word(said, "message")), .part = part > 1 ? part / 100 : part};
+        const auto percent = said.contains("percent") ? number(said, "percent") : -1.0, part = percent > 1 ? percent / 100 : percent;
+        return Progress{.text = at_work(first_line(word(said, "message"))), .part = part};
     } else if (kind == "log") {
         const auto level = word(said, "level");
         if (level == "warn" || level == "error") return Progress{.kind = Progress::Kind::note, .text = first_line(word(said, "message"))};
@@ -189,7 +208,7 @@ std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Js
         std::jthread waits {[&](std::stop_token over) {
             std::unique_lock held{telling};
             if (!said.wait_for(held, over, kQuiet, [&] { return spoke; }) && !over.stop_requested() && tell)
-                tell({.kind = Progress::Kind::note, .text = "xlings has not begun yet: it does one thing at a time here, and waits where another command of it is at work"});
+                tell({.text = "waiting for xlings, which does one thing at a time: another command of it may be at work here", .held_up = true});
         }};
         std::string pending;
         const auto  take = [&](std::string_view line) {
@@ -206,7 +225,7 @@ std::expected<Heard, Problems> Xlings::ask(std::string_view capability, const Js
         take(pending);
     }
     const auto ended = started->wait();
-    if (over_.stop_requested()) return refuse(std::string{capability}, "was ended before it was done");
+    if (over_.stop_requested()) return refuse("this", "was ended before it was done");
     if (!heard.status()) return refuse("xlings", std::format("ended without an answer{}{}", errors.empty() ? "" : ": ", first_line(errors)), ended ? "" : ended.error().message());
     if (*heard.status() == 0) return heard;
     if (heard.wrong().empty()) return refuse("xlings", std::format("did not do it, and says no more than {}", *heard.status()));

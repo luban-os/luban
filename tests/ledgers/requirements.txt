@@ -172,7 +172,9 @@ RUN-ANSWERS
 RUN-MAY-STOP
 
 # what no rule lets waits for the owner under a number, once, and nobody else waits; the owner's answer lets that one do
-# that, once, for a time or always, is there after any service ended, and is given by nobody for themselves
+# that, once, for a time or always, is there after any service ended, and is given by nobody for themselves; what lasts,
+# whoever let it, is in one list with its last use, and is taken back by the word it has there; that a question is over is
+# told once
 RUN-QUESTIONS
 
 # the owner is the person or an agent; an agent that is one stays beneath the cap and is not held to `[admin]`; everybody
@@ -184,6 +186,14 @@ RUN-ME
 
 # every command is described once: its words, its effect, its help; what does not read is said with what would
 RUN-HELP
+
+# what a person reads at a terminal keeps to the window, whatever that is wide, in either language: no row is broken by the
+# terminal, a list has one row for each thing at every width, and the cursor is there again afterwards
+RUN-LAYOUT
+
+# a program that says `--json` reads one JSON answer on standard output, or why there is none, whatever the command and however
+# it ends; with `--steps` it has each step before that, a line each; what luban is, and what it can do here, is told it as well
+RUN-PROGRAMS
 
 # a run asked for beside the one that asks is a thing of its own to let, `run.beside`: that program with those words, and
 # no other; so is saying, from within a run, which program an agent is, where it runs or that it is always there
@@ -275,6 +285,10 @@ SYSTEM-UPGRADE
 
 # a system is removed when a person says so, who was told what is in it, and not while something runs there
 SYSTEM-REMOVE
+
+# that a system was made, is on another generation, is there no more, or was to be one of these and is not, is an event at that
+# system, once, whoever asked for it
+SYSTEM-EVENTS
 
 # how runs are in a system is an environment a person writes, called as the system is; without one they are as it was made, what was
 # settled before there were such is said in its words, and nothing begins in a system whose bounds would be left out

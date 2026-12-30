@@ -4,11 +4,18 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## 2026.12.30.1
 
-- **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them whole, and `luban run --help`
-  examples first and the options by what they are for. What a command does to the world, and whether that can be taken back, is said there.
+- **The help is ordered.** `luban help` has the commands in seven categories, `luban help changes` one of them, a row for each command, and
+  `luban run --help` examples first and the options by what they are for. What a command does to the world, and whether that can be taken
+  back, is said there, and with `--all` in the lists as well.
 - **In Chinese as well.** The help is in the language of the system; `luban setup --language zh`, or `en`, says otherwise.
 - **Drawn at a terminal**: signs for what was done and what was not, colour, and rows that keep to the window. In a pipe, and for a coding
   agent, the same words are plain lines. `NO_COLOR` is heeded. **What a script reads is `--json`**: the lines for a person changed.
+- **A list has one row for each thing, however wide the window is.** Where it is narrow, `luban ps`, `agent`, `may`, `search` and the others
+  leave out the columns that are looked for the least. All of one thing is where that is shown: `luban show 12`, `luban may g123456`.
+- **What can be done next stands beneath the answer, as commands.** `luban ps` ends with the runs whose changes wait for you, `luban diff`
+  with `take` and `drop`, and a run on a branch, at a terminal, with what looks at its changes and what takes them.
+- **`luban new` says from the start what it is at**, on one line with one share that only rises. A system another command is making is said to
+  be made now, by `luban ls` and `luban status`.
 - **A command that is none names the one that was meant**: `luban list` says `luban ls`, `luban undo` says `luban take --undo`.
 - **Two computers become yours with one command.** `luban node pair` at both: they find each other, show the same six digits, and once you
   said yes at both, each is used from the other. It took four commands and two files before, which still do.
@@ -21,6 +28,19 @@ What a person who has luban finds changed, the newest first. A release has the s
   this computer's service of the network by it. Known of 2026.12.28.1 and 2026.12.29.1.
 - **Other settings of the node hold at once**: `luban node set` took between five and six seconds, and takes less than one.
 - **`luban node rm` ends what is open to that computer**: a command that runs there, or a port. It went on until it ended by itself.
+- **What lasts is in one list.** `luban may` shows every grant that holds for longer than one answer, whoever let it: whose it is, for how
+  long, when it was used last, and by what word it is taken back. `luban deny` takes back one of `may.toml` as well, and changes nothing
+  else of that file. For a program it is `lasting` in `luban may --json`.
+- **A question that is over is an event**, `question over`: the run that asked has ended, or the time it was let for has passed.
+- **What becomes of a system is an event**: `system made`, `system changed` (another generation), `system removed`, `system failed`, also where
+  the systems are in a Linux of their own.
+- **What a program may count on is written down** ([docs/94-for-programs.md](docs/94-for-programs.md)). With `--json` standard output has one
+  answer, whatever the command and however it ends: words that do not read, a refusal and a command that has nothing to say to a person are
+  JSON as well. `luban --version --json` has `interface`, a number that rises only when something a program reads goes away or changes its
+  meaning; `luban setup --check --json` says of each ability whether it is there, what is missing and what brings it.
+- **`--steps` is for a program that shows how far something is**: a line of JSON for each step as it begins and ends, with how much of it is
+  done where that is known, and the answer in the last. `luban new`, `upgrade`, `rollback`, `rm`, `import`, `export` and `write` have such steps.
+- **`luban --json agent new dev`** reads as it is meant: `--json` before a command of two words was taken for the end of the first.
 
 ## 2026.12.29.1
 

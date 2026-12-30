@@ -104,6 +104,18 @@ agent 占用时，用 `--as <名字>`。带入的东西不会自己动起来：�
 运行结束后仍然留着，只留最近 20 个：答复准许以后，再启动这个程序就能做了。没有自己名字的 agent 问的问题随它的运行撤销，因为下一次就是
 另一个 agent；有名字的 agent 下次运行时会再问。owner 的 `luban deny 4` 是拒绝，也是收回。
 
+**长期有效的准许都在一张表里**，不论是谁给的。`luban may` 在等答复的问题下面列出它们：给了谁、有效多久、上次什么时候用过、用哪个
+代号收回：
+
+| `by` | 谁给的 | 怎样收回 |
+|---|---|---|
+| `answer` | 带 `--for` 或 `--always` 的答复 | `luban deny 4`，即问题的编号 |
+| `may.toml` | 人写进这个文件的 | `luban deny g3fa9c1`，文件里的那一行随之删去 |
+| `whoever started it` | `luban run --may`，那次运行期间有效 | 那次运行结束 |
+| `luban` | admin 身份自带的 | `may.toml` 的 `[admin]`，由它规定范围 |
+
+只有 owner 能收回。上次使用的时间在一分钟内写入磁盘。
+
 `luban run --beside` 要一次不在自己环境里的运行，按 `run.beside` 判定。它得到的是系统的环境变量，不是提问那次运行的。
 
 **owner 允许的人可以代为答复**，admin 不需要另外的话。这样的答复只准许这一次，不改动已经答复过的，并记在答复者的名下。
@@ -128,7 +140,7 @@ agent 占用时，用 `--as <名字>`。带入的东西不会自己动起来：�
 
 ### may.toml
 
-`~/.luban/may.toml` 是人的文件，luban 只读不写：
+`~/.luban/may.toml` 是人的文件。luban 读它，只在 owner 收回一条准许时改它：删去那一条，其余保持原样：
 
 ```toml
 owner  = "person"                                     # 或者一个 agent："agent:admin"，这时人是观察者
@@ -176,7 +188,24 @@ never  = []                                           # 这些不许
 要不要让 owner 知道，由 agent 自己判断。`luban notify <内容>` 告诉 owner；它留在 `luban me` 和 `luban notices` 里直到被看到，
 不需要答复。
 
-`luban events` 列出自己看得见的；`luban events --wait` 等下一件。
+`luban events` 列出自己看得见的；`luban events --wait` 等下一件。每件事有种类和地点：
+
+| 种类 | 地点 | 何时发生 |
+|---|---|---|
+| `question` | `questions/<编号>` | 有人提问，在等答复 |
+| `answer` | `questions/<编号>` | 已准许或拒绝 |
+| `question over` | `questions/<编号>` | 不用再看了：提问的运行已经结束，或准许的时间已过 |
+| `run ended`、`run failed`、`run lost` | `runs/<编号>` | 程序已经不在，或无法得知它的情况 |
+| `changes wait` | `runs/<编号>` | 它的改动在等决定 |
+| `wake failed` | `runs/<编号>` | 它在休眠，该继续时没能继续 |
+| `standby` | `agents/<名字>` | 你的另一个节点接替了一个 agent，或者没能把它送过去 |
+| `system made` | `systems/<名字>` | `luban new` 或 `luban import` 已完成 |
+| `system changed` | `systems/<名字>` | 换到了另一代：升级、回退，或装了、删了软件包 |
+| `system removed` | `systems/<名字>` | 已经删除 |
+| `system failed` | `systems/<名字>` | 以上某一件开始了，没有做成 |
+| `little room` | `services/versions` | 磁盘快满了 |
+
+同一地点的同一种事，在有人得知之前只算一件。
 
 ## 学到的
 

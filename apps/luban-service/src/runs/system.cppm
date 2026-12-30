@@ -56,7 +56,8 @@ bool Desk::sees(From from, std::string_view place) {
     if (const auto text = rest(at::questions)) {
         std::uint32_t id = 0;
         std::from_chars(text->data(), text->data() + text->size(), id);
-        return id != 0 && authority_.one(id, by).has_value();
+        // One that is over may be gone: that it is, is for whoever saw it as one who sees all of them.
+        return id != 0 && (authority_.one(id, by) || authority_.sees(place, by));
     }
     return authority_.sees(place, by);
 }

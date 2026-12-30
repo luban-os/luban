@@ -43,7 +43,8 @@ jobs:
       - name: The plugins luban comes with, beside its services
         run: bash tools/ci/plugins.sh "$(dirname "$(find target/x86_64-openkal -path '*/bin/service/luban-service.oke' | head -1)")" x86_64
       - name: Test
-        env: { LUBAN_E2E_PLUGINS: '1' }
+        # What a person sees of the daily commands is drawn, and goes with the report of the cases.
+        env: { LUBAN_E2E_PLUGINS: '1', LUBAN_PICTURES: '${{ github.workspace }}/cases/pictures' }
         # A confined run loads luban by a loader that is one file, as it is released; mcpp's own build of it is not.
         run: RUN_TEST_LOADER="$(command -v okrun)" mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
       - name: Gate (failures and requirements)

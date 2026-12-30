@@ -138,34 +138,35 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json) {
     }
     for (const auto& u : found->unknown) put("{}", legible(u));
     const auto& files = found->files;
-    put("{} changed in {}", count(files.size(), "file"), found->at);
-    std::size_t width = 0;
-    for (const auto& c : files) width = std::max(width, std::min(c.named().size(), 60uz));
-    for (const auto& c : files) {
-        std::string lines;
-        if (c.text && c.text->added.value_or(0) != 0) lines += "  " + color("32", std::format("+{}", *c.text->added));
-        if (c.text && c.text->removed.value_or(0) != 0) lines += "  " + color("31", std::format("-{}", *c.text->removed));
-        put("  {} {:<{}}{}", mark_of(c.what), legible(c.named()), lines.empty() ? 0 : width, lines);
-    }
+    std::size_t added = 0, removed = 0;
+    for (const auto& c : files)
+        if (c.text) added += c.text->added.value_or(0), removed += c.text->removed.value_or(0);
+    tell("{} changed{} in {}", count(files.size(), "file"), added + removed == 0 ? "" : std::format(" (+{} -{})", added, removed), found->at);
+    std::vector<std::vector<Cell>> rows;
+    const auto lines = [](char sign, std::size_t n) { return n == 0 ? std::string{} : std::format("{}{}", sign, n); };
+    for (const auto& c : files)
+        rows.push_back({std::string{mark_of(c.what)}, {lines('+', c.text ? c.text->added.value_or(0) : 0), Tone::good}, {lines('-', c.text ? c.text->removed.value_or(0) : 0), Tone::bad}, c.named()});
+    list({{""}, {"", 0, Holds::number}, {"", 0, Holds::number}, {"", 0, Holds::text}}, rows);
     for (const auto& line : found->notes) put("{}", legible(line));
     for (const auto& line : lines_of_left(found->left)) put("{}", legible(line));
     if (found->ignored != 0) put("not shown: {} git ignores, which taking leaves (luban take --ignored {})", count(found->ignored, "file"), run);
-    if (names) return 0;
-    for (const auto& c : files) {
-        if (!c.text) continue;
-        put("");
+    for (bool first = true; const auto& c : files) {
+        if (names || !c.text) continue;
+        if (!std::exchange(first, false)) put("");
         put("{}", color("1", std::format("--- {}", c.what == "added" ? "/dev/null" : "a/" + legible(c.path))));
         put("{}", color("1", std::format("+++ {}", c.what == "removed" ? "/dev/null" : "b/" + legible(c.path))));
         if (c.text->body) print_text(*c.text->body, color);
         else put("{}", c.what == "attributes" ? "the same contents: its time or its right to be executed differs" : "no text, or too large to be shown");
     }
+    // What is written to a file is the changes alone.
+    if (const auto id = std::to_string(run); a_person_looks_on()) go_on({{"take that into the project", {"luban", "take", id}}, {"forget it", {"luban", "drop", id}}});
     return 0;
 }
 
 int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
     const auto [yes, json] = told;
     if (outside.in_a_run()) {
-        const Json ask {{"run", run}, {"json", json}, {"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
+        const Json ask {{"run", run}, {"json", json}, {"steps", each_step_is_read()}, {"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
         if (const auto status = by_luban(outside, ask, "nothing was taken")) return *status;
     }
     const auto agree = [run](const Offer& offer) {
@@ -176,7 +177,7 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
     };
     const auto taken = take(outside, run, how, yes ? Agree<Offer>{} : agree);
     if (!taken) return refuse(taken.error().what, taken.error().why, json);
-    if (!*taken) return kNo;
+    if (!*taken) return not_agreed();
     const auto& [offer, before, undone] = **taken;
     if (json)
         return give({{"run", run}, {"files", offer.files}, {"commits", offer.commits}, {"before", before}, {"undone", undone && offer.anything}, {"notes", offer.notes}, {"ignored", offer.behind.size()}, {"left", offer.left}});
@@ -188,7 +189,7 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
 
 int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     if (outside.in_a_run())
-        if (const auto status = by_luban(outside, {{"run", run}, {"json", told.json}, {"undo", true}, {"files", how.files}, {"mine", how.mine}, {"theirs", how.theirs}}, "nothing was taken back")) return *status;
+        if (const auto status = by_luban(outside, {{"run", run}, {"json", told.json}, {"steps", each_step_is_read()}, {"undo", true}, {"files", how.files}, {"mine", how.mine}, {"theirs", how.theirs}}, "nothing was taken back")) return *status;
     const auto tell_it = [](Stream to, const Undoing& u) {
         for (const auto& n : u.names)
             if (n.from != n.to && n.name != "index") tell(to, "{}", legible(std::format("{} {}", n.name == "refs/stash" ? "a stash" : n.name.substr(n.name.starts_with("refs/") ? n.name.find('/', 5) + 1 : 0), n.from.empty() ? "goes" : std::format("is at {} again", n.from.starts_with("refs/heads/") ? n.from.substr(11) : n.from.substr(0, 12)))));
@@ -202,7 +203,7 @@ int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     };
     const auto done = undo(outside, run, how, told.yes ? Agree<Undoing>{} : agree);
     if (!done) return refuse(done.error().what, done.error().why, told.json);
-    if (!*done) return kNo;
+    if (!*done) return not_agreed();
     if (told.json) return give({{"run", run}, {"files", (*done)->files}, {"notes", (*done)->notes}});
     did("taken back: {}; what run {} changed waits for a word again", count((*done)->files, "file"), run);
     tell_it(Stream::Out, **done);
@@ -213,7 +214,7 @@ int do_drop(Outside& outside, RunId run, const Told& told) {
     const auto agree = [run](const std::string& changed) { return agreed(std::format("drop what run {} changed: {}? Nothing of it can be had again.", run, changed)); };
     const auto done = drop(outside, run, told.yes ? Agree<std::string>{} : agree);
     if (!done) return refuse(done.error().what, done.error().why, told.json);
-    if (!*done) return kNo;
+    if (!*done) return not_agreed();
     return told.json ? give(**done) : 0;
 }
 

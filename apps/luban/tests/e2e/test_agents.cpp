@@ -167,7 +167,7 @@ UTest Agent__ItSleepsUntilSomethingIsForIt{"Agent.ItSleepsUntilSomethingIsForIt"
 UTest Agent__NothingIsTypedWhereAPersonIs{"Agent.NothingIsTypedWhereAPersonIs", tag{"agents"}, clause{"RUN-EVENTS"}, [] {
     const LookedAfter luban;
     const auto manager = luban::Outside::manager(luban.home).value();
-    const Words comes {luban.home.root.string(), luban.here.string(), "attach", std::to_string(luban.admin())};
+    const Words comes {luban.home.root.string(), luban.here.string(), "en", "attach", std::to_string(luban.admin())};
     Screen     at {*manager.node(), luban.home, 100, {}, child_command("person", comes)};
     at.types("a word of a person\r");
     expect(eventually([&] { return read(luban.told).contains("a word of a person"); }));

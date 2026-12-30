@@ -138,7 +138,7 @@ int port(const Typed& t) {
     if (!listener && t.words.size() < 2) listener = listens(0);    // it is taken here, and nobody said that it is to be this one
     if (!listener) return refuse(kNot, {{std::format("port {}", *here), "is taken here", std::format("luban port {} <another>", where)}}, t.json());
     const auto at = os::net::local(*listener).transform([](const os::net::endpoint& is) { return is.to_string(); }).value_or("");
-    if (t.json()) static_cast<void>(give({{"at", at}, {"node", name}, {"port", *is}}));
+    if (t.json()) give_at_once({{"at", at}, {"node", name}, {"port", *is}}, "port");
     else tell("{} is {} of {}, until this ends (Ctrl-C)", at, *is, name);
 
     while (!os::interrupt::token().stop_requested()) {

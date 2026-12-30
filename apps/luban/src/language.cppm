@@ -7,8 +7,8 @@ import luban.home;
 
 export namespace luban {
 
-// The help is in the person's language from then on.
-void speak_their_language();
+// The help is in the person's language from then on; a program is told the same words everywhere.
+void speak_their_language(bool to_a_program);
 // What is written down of it: a language there is help in, or `auto`.
 std::expected<void, std::string> choose_language(const Home& home, std::string_view word);
 
@@ -58,8 +58,9 @@ std::string language_in(std::string_view answer) {
     return from == answer.npos ? std::string{} : std::string{answer.substr(from, answer.find_first_of(" \t\r\n", from) - from)};
 }
 
-void speak_their_language() {
+void speak_their_language(bool to_a_program) {
     speak_chinese();
+    if (to_a_program) return i18n::set_language("en");
     i18n::set_override_env("LUBAN_LANG");
     i18n::set_system_language_source(systems_language);
     if (const auto home = Home::of_this_person())

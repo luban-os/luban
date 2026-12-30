@@ -244,11 +244,11 @@ const std::vector<std::pair<std::string, std::string>>& of_nobody() {
     return all;
 }
 
-// A person reads what luban says here, in English, whoever started the cases: a coding agent is given plain text at a terminal too, and
+// A person reads what luban says here, in English where nothing else is said, whoever started the cases: a coding agent is given plain text at a terminal too, and
 // says by these that it is one.
 constexpr std::string_view kSaysAgent[] = {"AI_AGENT", "CLAUDE_CODE_CHILD_SESSION", "CODEX_SANDBOX_NETWORK_DISABLED", "CURSOR_AGENT", "GEMINI_CLI"};
-void read_by_a_person(std::vector<std::pair<std::string, std::optional<std::string>>>& env) {
-    env.emplace_back("LUBAN_LANG", "en");
+void read_by_a_person(std::vector<std::pair<std::string, std::optional<std::string>>>& env, const std::string& language = "en") {
+    env.emplace_back("LUBAN_LANG", language);
     for (const auto name : kSaysAgent) env.emplace_back(name, std::nullopt);
 }
 
@@ -467,13 +467,13 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     fs::current_path(a.at(1), why);
     auto command = luban_command();
     spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.args.append_range(a | std::views::drop(2));
+    how.args.append_range(a | std::views::drop(3));
     static_cast<void>(os::interrupt::requested());    // what is typed to interrupt is not for this one
     // Their terminal obeys sequences where it is asked to, on a system that has to ask.
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
     how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
-    read_by_a_person(how.env);
+    read_by_a_person(how.env, a.at(2));
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
     if (why || !started) return 99;
@@ -760,8 +760,9 @@ public:
         for (const auto& [name, value] : more) o.env.emplace_back(name, value);
         return o;
     }
+    // The first that needs a Linux of luban's own, on a system that is none, fetches it: that takes as long as the network does.
     Said operator()(std::vector<std::string> words, std::string_view input = {}) const {
-        auto done = os::process::run(how(std::move(words)), os::process::bounds{.hard = 60s}, input);
+        auto done = os::process::run(how(std::move(words)), os::process::bounds{.hard = 240s}, input);
         expect(fatal(done.has_value())) << (done ? "" : done.error().message());
         expect(fatal(!done->timed_out)) << "it did not end: " << done->out << done->err << how_it_stands();
         return {done->status.shell_code(), done->out, done->err};

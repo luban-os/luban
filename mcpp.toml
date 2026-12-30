@@ -54,12 +54,12 @@ luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "0334d9
 luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
 luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
 luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "058c630630af76f7f42945a8d421bd2a5408c813" }
+mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = "0.4.0"
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "9d9dbde4cfd58833f75ee5a00946cd18401e7dde" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.2"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "7d4a98335c52a450a63b76b21708d582b5ee02f6" }

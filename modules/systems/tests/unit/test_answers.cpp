@@ -10,11 +10,15 @@ UTest Answers__ALineIsToldKeptOrLeftOut{"Answers.ALineIsToldKeptOrLeftOut", tag{
     Heard heard;
     const auto step = heard.line(R"({"kind":"progress","message":"installed xim:glibc@2.44.3","percent":0.8,"phase":"configure"})");
     expect(fatal(step.has_value())) << "a step is told";
-    expect(eq(step->text, "installed xim:glibc@2.44.3") && step->part > 0.79 && step->part < 0.81);
+    expect(eq(step->text, "installed glibc") && step->part > 0.79 && step->part < 0.81 && !step->counted);
     expect(heard.line(R"({"kind":"progress","message":"x","percent":42})")->part < 0.43);
     const auto fetches = heard.line(R"({"kind":"data","dataKind":"download_progress","payload":{"files":[{"name":"xim:a@1","downloadedBytes":5000000.0,"totalBytes":10000000.0,"started":true,"finished":false},{"name":"b","finished":true,"started":true}]}})");
     expect(fatal(fetches.has_value()));
-    expect(eq(fetches->text, "fetching xim:a@1, 5 MB of 10") && eq(fetches->part, 0.5));
+    expect(eq(fetches->text, "5 of 10 MB  fetching a") && eq(fetches->part, 0.5) && fetches->counted);
+    // One share is told at a time, that of all of it.
+    const auto unpacks = heard.line(R"({"kind":"progress","message":"xim:c@3 extracting 41%","percent":0.5,"phase":"extract"})");
+    expect(unpacks && eq(unpacks->text, "extracting c") && eq(unpacks->part, 0.5) && !unpacks->counted);
+    expect(eq(heard.line(R"({"kind":"progress","message":"preparing box's own home: [xlings] init ok","percent":0.0})")->text, "preparing box's own home"));
     const auto warns = heard.line(R"({"kind":"log","level":"warn","message":"one line\nand more"})");
     expect(warns && warns->kind == Progress::Kind::note && warns->text == "one line");
     // What is no line of the interface is nothing, and ends nothing.

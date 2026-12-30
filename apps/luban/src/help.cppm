@@ -11,8 +11,8 @@ export namespace luban {
 using Page = mcpplibs::cliui::help::Page;
 
 Page overview(bool whole);
-// By its name, or its heading in the person's language.
-std::optional<Page> page_of_category(std::string_view name);
+// By its name, or its heading in the person's language. `whole`: with what each command does to the world.
+std::optional<Page> page_of_category(std::string_view name, bool whole = false);
 Page                page_of_command(std::string_view words, bool whole);
 // What `luban` alone says: what there is now and waits for somebody, and what it is for, both in the words that deal with it.
 struct Now {
@@ -50,8 +50,20 @@ std::string shape(const spec::CommandSpec& c, std::string_view words) {
 
 std::string tag(const spec::CommandSpec& c) { return in_theirs(std::format("luban.effect.{}", c.effect)); }
 
-// What it takes is shown where few are listed; in a long list its effect is, and the description has the room.
-Entry entry(const spec::CommandSpec& c, std::string_view words, bool tagged) { return {tagged ? std::string{words} : shape(c, words), in_theirs(c.description), tagged ? tag(c) : std::string{}}; }
+// What a command is for, without what goes with that: a list has the first, and what is said of the command alone has both.
+std::string in_brief(std::string text) {
+    for (const std::string_view then : {"; ", "；"})    // that of English, and of Chinese
+        if (const auto at = text.find(then); at != text.npos) text.resize(at);
+    return text;
+}
+
+// Of a list. `whole`: with all that is said of it, and what it does to the world.
+Entry entry(const spec::CommandSpec& c, std::string syntax, bool whole) {
+    auto says = in_theirs(c.description);
+    return {std::move(syntax), whole ? std::move(says) : in_brief(std::move(says)), whole ? tag(c) : std::string{}};
+}
+
+constexpr std::size_t kExamples = 4;    // of a category
 
 std::string names_of_categories() { return tree().groups | std::views::transform(&spec::GroupSpec::name) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(); }
 
@@ -65,7 +77,7 @@ Page overview(bool whole) {
     Page page {.title = "Luban OS", .version = std::string{kVersion}, .about = in_theirs(tree().description), .beside = !whole};
     for (const auto& g : tree().groups) {
         Group group {in_theirs(g.heading), {}};
-        for (const auto* c : spec::commands_of(tree(), g.name, whole ? Level::Expert : Level::Common)) group.entries.push_back(entry(*c, c->name, whole));
+        for (const auto* c : spec::commands_of(tree(), g.name, whole ? Level::Expert : Level::Common)) group.entries.push_back(entry(*c, whole ? c->name : shape(*c, c->name), whole));
         page.groups.push_back(std::move(group));
     }
     page.next = {{"luban <command> --help", in_theirs("one command, with examples")}, {"luban help <category>", names_of_categories()}};
@@ -74,27 +86,33 @@ Page overview(bool whole) {
     return page;
 }
 
-std::optional<Page> page_of_category(std::string_view name) {
+std::optional<Page> page_of_category(std::string_view name, bool whole) {
     const auto of = std::ranges::find_if(tree().groups, [&](const auto& g) { return g.name == name || tr(g.heading) == name; });
     if (of == tree().groups.end()) return std::nullopt;
-    Page  page {.title = in_theirs(of->heading), .about = in_theirs(of->description), .examples_heading = in_theirs("Examples")};
-    Group all;
+    Page  page {.title = in_theirs(of->heading), .about = in_theirs(of->description)};
+    Group all, tried {in_theirs("Examples"), {}};
     std::set<std::string_view> effects;
     const auto add = [&](const spec::CommandSpec& c, std::string_view words) {
-        all.entries.push_back(entry(c, words, true));
+        all.entries.push_back(entry(c, std::string{words}, whole));
         effects.insert(c.effect);
     };
     for (const auto* c : spec::commands_of(tree(), of->name, Level::Expert)) {
         add(*c, c->name);
         for (const auto& child : c->children) add(child, std::format("{} {}", c->name, child.name));
-        if (c->level == Level::Common) page.examples.append_range(examples(std::span{c->examples}.first(std::min<std::size_t>(c->examples.size(), 2))));
+        // One of each that is used daily: the others are with the command.
+        if (c->level == Level::Common && !c->examples.empty() && tried.entries.size() < kExamples) tried.entries.push_back({c->examples.front().command, in_theirs(c->examples.front().purpose), {}});
     }
     page.groups.push_back(std::move(all));
+    page.next = {{"luban <command> --help", in_theirs("one command, with examples")}};
+    if (!whole) {
+        page.groups.push_back(std::move(tried));
+        page.next.push_back({std::format("luban help {} --all", of->name), in_theirs("the same, and what each does to the world")});
+        return page;
+    }
     Group meaning {in_theirs("What a command does to the world"), {}};
     for (const auto effect : {"read", "reversible", "irreversible", "external"})
         if (effects.contains(effect)) meaning.entries.push_back({in_theirs(std::format("luban.effect.{}", effect)), in_theirs(std::format("luban.effect.{}.is", effect)), {}});
     page.groups.push_back(std::move(meaning));
-    page.next = {{"luban <command> --help", in_theirs("one command, with examples")}};
     return page;
 }
 
@@ -109,7 +127,7 @@ Page page_of_command(std::string_view words, bool whole) {
     }
     if (!c.children.empty()) {
         Group children {in_theirs("Commands of its own"), {}};
-        for (const auto& child : c.children) children.entries.push_back(entry(child, std::format("{} {}", words, child.name), true));
+        for (const auto& child : c.children) children.entries.push_back(entry(child, std::format("{} {}", words, child.name), whole));
         page.groups.push_back(std::move(children));
     }
     // In the order they are declared, those of one heading together; those without one are first.
@@ -137,8 +155,8 @@ Page beginning(const Now& now) {
         for (const auto& [command, purpose] : those) out.entries.push_back({std::string{command}, in_theirs(purpose), {}});
         return out;
     };
-    page.groups = {commands("In a project", {{"luban run --branch -- make test", "on a branch: the project stays as it is"}, {"luban run --in confined -- ./script.sh", "with nothing of yours but the project"}, {"luban ps --all", "what runs, and what has ended and waits to be taken"}}),
-                   commands("With an agent", {{"luban run omp", "an agent, on a branch"}, {"luban may", "what waits for your answer"}, {"luban admin", "the agent that looks after this system"}}),
+    page.groups = {commands("In a project", {{"luban run --branch -- make test", "the project stays as it is"}, {"luban run --in confined -- ./script.sh", "it finds nothing but the project"}, {"luban ps --all", "what runs, and what has ended"}}),
+                   commands("With an agent", {{"luban run omp", "an agent, on a branch"}, {"luban may", "what waits for your answer"}, {"luban admin", "who looks after this system"}}),
                    commands("A system of your own", {{"luban new box", "a Linux with its own packages"}, {"luban enter box", "its shell"}})};
     Group waits {in_theirs("Now"), {}};
     if (now.questions != 0) waits.entries.push_back({"luban may", trf("questions that wait for your answer: {}", now.questions), {}});

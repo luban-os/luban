@@ -121,6 +121,18 @@ the last 20 of such questions: once it is let, the program is started again and 
 own asked goes with its run, for the next one is another agent; one with a name asks again in its next run. The owner's
 `luban deny 4` says no, or takes back what was let.
 
+**What lasts is in one list**, whoever let it. `luban may` shows it beneath what waits: whose it is, for how long, when it
+was used last, and by what word it is taken back:
+
+| `by` | It was let by | Taken back with |
+|---|---|---|
+| `answer` | an answer with `--for` or `--always` | `luban deny 4`, the question's number |
+| `may.toml` | what a person wrote into that file | `luban deny g3fa9c1`; the line goes out of the file |
+| `whoever started it` | `luban run --may`, for as long as that runs | the end of that run |
+| `luban` | what goes with being the admin | `[admin]` in `may.toml`, which says how far that goes |
+
+Only the owner takes back. When one was used last is written down within a minute.
+
 `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
 of the system and not those of the run that asks.
 
@@ -147,7 +159,8 @@ A run beside its environment can be given all a person has, `may.toml` included,
 
 ### may.toml
 
-`~/.luban/may.toml` is the person's file; luban reads it and never writes it:
+`~/.luban/may.toml` is the person's file. Luban reads it, and writes it only where the owner takes a grant back: that one
+goes, and the rest stays as it was written:
 
 ```toml
 owner  = "person"                                     # or an agent: "agent:admin"; the person then looks on
@@ -198,7 +211,24 @@ except what is told at once.
 Whether the owner should know is the agent's to judge. `luban notify <words>` tells them; it waits in `luban me` and
 `luban notices` until it was seen, and needs no answer.
 
-`luban events` lists what one may see; `luban events --wait` waits for the next.
+`luban events` lists what one may see; `luban events --wait` waits for the next. Each has a kind and a place:
+
+| Kind | Place | When |
+|---|---|---|
+| `question` | `questions/<id>` | somebody asked, and it waits for an answer |
+| `answer` | `questions/<id>` | it was let or denied |
+| `question over` | `questions/<id>` | nobody has to look at it any more: the run that asked has ended, or the time it was let for has passed |
+| `run ended`, `run failed`, `run lost` | `runs/<id>` | its program is no more, or cannot be told of |
+| `changes wait` | `runs/<id>` | what it changed waits for a decision |
+| `wake failed` | `runs/<id>` | it sleeps, and could not go on when it was to |
+| `standby` | `agents/<name>` | another node of yours goes on with an agent, or cannot be sent it |
+| `system made` | `systems/<name>` | `luban new` or `luban import` is done |
+| `system changed` | `systems/<name>` | it is on another generation: an upgrade, a rollback, a package |
+| `system removed` | `systems/<name>` | it is there no more |
+| `system failed` | `systems/<name>` | one of these was begun and did not come about |
+| `little room` | `services/versions` | the disk is nearly full |
+
+The same about the same place is one event until somebody was told of it.
 
 ## What is learnt
 

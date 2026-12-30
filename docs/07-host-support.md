@@ -62,6 +62,6 @@ luban status box --check # a system: what it is made of, and whether something r
 | exit 125, and a list | the environment asks for what this system does not hold | each line names what, and what would let it |
 | exit 2, with a question's number | somebody has to say yes | `luban may`, `luban allow <number>` |
 | a branch is found at another path | the system shows a directory at no other name: macOS, Windows, and Linux before `luban setup` | `luban setup --check` says it |
-| "a program that made itself a background service may have left the run" | the system gives luban no control group | nothing: it is said, so that `luban stop` is not trusted further than it goes |
+| "one that made itself a background service may have left the run", in `luban show` | the system gives luban no control group | nothing: it is said, so that `luban stop` is not trusted further than it goes |
 | `/etc/...` in a system is looked for in `C:/Program Files/Git` | Git Bash on Windows makes such words paths of its own | `MSYS_NO_PATHCONV=1` before the command, or PowerShell |
 | "nobody answers", with the name of a file | luban's services did not start | the end of that file; `luban services` |

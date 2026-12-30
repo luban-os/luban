@@ -21,5 +21,6 @@ mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 mcpplibs.tinyhttps.workspace = true
 luban.xbus.workspace       = true
+mcpplibs.cliui             = { workspace = true, features = ["testing"] }
 luban.subos-core.workspace = true
 mcpplibs.mtest.workspace   = true
