@@ -61,6 +61,11 @@ An application carries luban as it carries any program: Android 10 and later, x8
 Runs, branches, terminals and systems are there. No boundary, no kernel of its own and no unit that keeps all its programs is, and
 `luban setup --check --json` says so. A program that is no image is started by the runner, also one of the project's own files.
 
+Android 12 and later end programs when applications have more than 32 child processes on the whole device: a command ends with 137 then.
+luban itself has about six. A build stays below that with few jobs, and with `MCPP_BMI_SCHEDULE=off` where mcpp's project turns that
+schedule on: mcpp was built so by itself in an application on the emulator of Android 14, with 23 at most (`-j 3`), in 23 minutes. A
+person can lift the limit in the developer options of Android 14 and later ("Disable child process restrictions").
+
 ## The one-time setup
 
 ```bash

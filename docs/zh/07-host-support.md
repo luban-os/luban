@@ -57,6 +57,10 @@ Luban 支持 Linux 的 x86_64 和 aarch64、macOS 的 aarch64、Windows 的 x86_
 运行、分支、终端和系统都可以用。没有边界，没有自己的内核，也没有能留住全部程序的单元，`luban setup --check --json` 会逐项说明。
 不是映像的程序由装载器启动，项目自己的文件也一样。
 
+Android 12 及以后，整台设备上应用的子进程超过 32 个时，系统会结束其中一些，命令以 137 结束。luban 自己约占六个。构建时并行数要小；项目打开了
+mcpp 的 `bmi_schedule` 时，加上 `MCPP_BMI_SCHEDULE=off`。在 Android 14 模拟器的应用里，mcpp 用 `-j 3` 这样构建了它自己，最多 23 个子进程，用时
+23 分钟。Android 14 及以后，也可以在开发者选项里打开“停用子进程限制”。
+
 ## 一次性设置
 
 ```bash
