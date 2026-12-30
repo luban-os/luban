@@ -84,7 +84,8 @@ A system shares no package files with what you have here, and what you are
 called here appears nowhere in it.
 
 Installing software is xlings, as everywhere: `xlings install <package>` in the
-system. It is done by the xlings outside, for that system and no other. A
+system. It is done by the xlings outside, for that system and no other; asked at
+a terminal it runs on one of its own, and what it asks is answered there. A
 package is named: `xlings install` for a project is not done in a system yet.
 
 ### Who is there

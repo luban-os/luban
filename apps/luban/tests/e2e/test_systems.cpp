@@ -2,6 +2,7 @@
 // test program; one of `luban new` is worked in by tests/e2e/luban_package_system.sh.
 import std;
 import luban.test;
+import luban.test.terminal;
 import luban.subos.core;
 import mcpplibs.mtest;
 
@@ -186,6 +187,26 @@ UTest Systems__ItsPackagesAreChangedFromInside{"Systems.ItsPackagesAreChangedFro
     expect(eventually([&] { return asked().size() == 3; })) << me({"may"}).out;
     // Outside of a system there is nobody to ask.
     expect(ne(me.does({"--in", "confined"}, {"xlings", "install", "one"}).status, 0));
+}};
+
+// Who asks at a terminal holds it raw: what is run for them outside has a terminal of its own, where a line is a line.
+UTest Systems__AQuestionAboutPackagesIsAnsweredWhereItIsAsked{"Systems.AQuestionAboutPackagesIsAnsweredWhereItIsAsked", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-TERMINAL"}, [] {
+    const Owner me;
+    if (const auto none = luban::no_terminals(); !none.empty()) skip(none);
+    const auto xlings = me.itself / ".xlings/bin/xlings";
+    write(xlings, "#!/bin/sh\n[ \"$1\" != interface ] || { echo '{\"kind\":\"error\",\"message\":\"unknown capability: domain_prepare\"}'; echo '{\"kind\":\"result\",\"exitCode\":1}'; exit 1; }\n[ ! -t 0 ] || [ ! -t 1 ] || echo at a terminal\nprintf 'Proceed? [Y/n] '\nread answer\necho \"answered <$answer>\"\n");
+    fs::permissions(xlings, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    luban::Outside manager {(static_cast<void>(me.runs(true)), luban::Outside::manager(me.home).value())};
+    const auto asks = me.how({"run", "box", "--", "tool", "--mtest-child", "does", "xlings", "install", "one"});
+    Words command {asks.program};
+    command.append_range(asks.args);
+    Screen screen {*manager.node(), luban::Elsewhere{.bus = luban::stream_in(me.home.bus()).where, .work = me.project, .variables = asks.env}, 101, {90, 20}, command};
+    expect(fatal(screen.shows("Proceed? [Y/n]", 60s))) << screen.shown();
+    expect(screen.shown().contains("at a terminal")) << screen.shown();
+    screen.types("y\r");
+    expect(screen.shows("answered <y>")) << screen.shown();
+    expect(screen.shows("ended with 0")) << screen.shown();
+    expect(eq(screen.ends(), 0)) << screen.shown();
 }};
 
 // A run that is asked for in one at work has its directories and not its way to packages: what its programs ask for is asked by it.

@@ -20,6 +20,14 @@ public:
         program_ = std::move(*started);
         expect(fatal(eventually([&] { return there(); })));
     }
+    // The same with these variables and in this directory: of a person whose home is not this program's.
+    Screen(xbus::Node& bus, const luban::Elsewhere& elsewhere, RunId number, luban::TerminalSize size, const std::vector<std::string>& command)
+        : bus_(bus), at_(luban::terminal_of(number)) {
+        auto started = luban::start_on_a_terminal(elsewhere, luban::terminal_of(number), size, command);
+        if (!started) skip(started.error());
+        program_ = std::move(*started);
+        expect(fatal(eventually([&] { return there(); })));
+    }
     // Whether this is shown, after what was waited for before; also with the end of the program there.
     bool shows(std::string_view text, std::chrono::milliseconds most = 15s) {
         return eventually([&] {

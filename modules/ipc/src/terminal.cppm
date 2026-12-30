@@ -44,6 +44,11 @@ private:
     mcpplibs::os::terminal::raw_mode  raw_;
 };
 
+// This program's input and output joined to the terminal offered at that name, until that ends: what is typed goes there
+// as it is, and that terminal begins with this size and follows this program's. The mode of this program's own terminal
+// is left to whoever set it. False where the terminal is not come to.
+bool join_terminal(xbus::Node& node, const std::string& at, TerminalSize size, std::chrono::milliseconds patience);
+
 // What was written on it last, as text and at most so many bytes, from the start of a line. It is there for a moment after
 // the run has ended; empty where nothing was written, or nobody offers it.
 std::string written_last(xbus::Node& node, const std::string& at, std::size_t most);
@@ -55,6 +60,9 @@ std::string as_text(std::string_view written);
 module :private;
 
 import luban.home.finding;
+import luban.ipc.wire;
+import openkal.stream;
+import openkal.types;
 
 namespace luban {
 
@@ -115,6 +123,31 @@ std::expected<Passing, std::string> Passing::begin() {
     if (!raw) return std::unexpected(raw.error().message());
     out.raw_ = std::move(*raw);
     return out;
+}
+
+bool join_terminal(xbus::Node& node, const std::string& at, TerminalSize size, std::chrono::milliseconds patience) {
+    auto met = node.open(at, {}, {}, patience);
+    if (!met) return false;
+    const auto terminal = std::make_shared<xbus::Stream>(std::move(*met));
+    std::thread([terminal] {    // waited for by nobody: a read of a terminal is not taken back everywhere
+        std::array<char, 4096> keys {};
+        for (;;) {
+            const auto n = kal_stream_read(kal_stdin(), keys.data(), keys.size());
+            if (n <= 0 || !terminal->write({keys.data(), static_cast<std::size_t>(n)})) return;
+        }
+    }).detach();
+    for (;;) {
+        if (const auto chunk = terminal->read(200ms)) {
+            if (!write_all(kal_stdout(), chunk->bytes)) break;
+            continue;
+        }
+        if (terminal->ended()) break;
+        if (const auto now = os::terminal::size(); now && (now->columns != size.columns || now->rows != size.rows)) {
+            size = {static_cast<std::uint16_t>(now->columns), static_cast<std::uint16_t>(now->rows)};
+            static_cast<void>(node.call(at + "/control", Json{{"op", "resize"}, {"cols", size.columns}, {"rows", size.rows}}.dump(), 2s));
+        }
+    }
+    return true;
 }
 
 std::string written_last(xbus::Node& node, const std::string& at, std::size_t most) {

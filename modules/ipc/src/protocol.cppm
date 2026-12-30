@@ -17,6 +17,8 @@ inline constexpr std::string_view kInMachine = "machine";
 inline constexpr std::string_view kHostsWord = "hosts";
 // Among them: that it is a system of the person's the program is in, which says who they are there.
 inline constexpr std::string_view kSystemWord = "system";
+// Before the words of a change asked from inside a system: who asks is at a terminal, and holds it raw for what is run.
+inline constexpr std::string_view kAtATerminal = "--at-a-terminal";
 // Or that the machine has a disk with all its files: a Linux of its own, whose user has a home there and a luban of its own.
 inline constexpr std::string_view kDiskWord = "disk";
 std::string brought_word(const Record& record);

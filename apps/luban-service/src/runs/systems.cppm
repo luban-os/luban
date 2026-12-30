@@ -19,6 +19,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
 module :private;
 
 import luban.sha.sha256;
+import luban.ipc.protocol;
 import openas;
 
 namespace luban {
@@ -61,6 +62,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
         const Act act {.verb = verb("system.change"), .place = std::format("{}/{}", at::systems, is.in), .own = !is.agent, .known = true};
         if (const auto yes = authority.judge(act, is.by, std::format("xlings {} in the system {}", joined(words), is.in), from); !yes) return std::unexpected(yes.error());
         std::vector<std::string> program {"__packages", is.in};
+        if (with.value("tty", false)) program.emplace_back(kAtATerminal);
         program.append_range(words);
         return program;
     }

@@ -721,8 +721,14 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             const auto in = os::channel::stream::standard(0), out = os::channel::stream::standard(1), err = os::channel::stream::standard(2);
             const os::channel::stream* const streams[] = {&in, &out, &err};
             std::fflush(nullptr);
-            if (!peer || !peer->send(Json{{"op", "run"}, {"argv", step | std::views::drop(1) | std::ranges::to<std::vector>()}, {"tty", false}}.dump(), {}, streams)) return number;
+            // As the system's xlings asks: at a terminal it says so, and holds it raw until it is answered.
+            const bool at_a_terminal = os::terminal::interactive(os::terminal::stream::in);
+            if (!peer || !peer->send(Json{{"op", "run"}, {"argv", step | std::views::drop(1) | std::ranges::to<std::vector>()}, {"tty", at_a_terminal}}.dump(), {}, streams)) return number;
+            std::optional<os::terminal::raw_mode> raw;
+            if (at_a_terminal)
+                if (auto entered = os::terminal::raw_mode::enter({.pass_output = true})) raw.emplace(std::move(*entered));
             const auto said = peer->receive();
+            raw.reset();
             const auto json = said ? luban::read_json(said->bytes) : Json{};
             std::println("ended with {} {}", json.value("exit", -1), json.value("error", std::string{}));
         } else if (what == "swaps") {
