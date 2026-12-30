@@ -11,6 +11,8 @@ version=$(sed -n 's/.*kVersion = "\(.*\)".*/\1/p' "$(dirname "${BASH_SOURCE[0]}"
 has "what is there" "^luban $version\$"
 # A branch is found at the project's own path; nothing holds a program to what it is given, and that is said.
 has "what is there" '"name":"names","there":true'; has "what is there" '"name":"confined",.*"there":false'
+# Nobody is an administrator there, so no command is said to bring it.
+! grep -q '"brings":' <<<"$(part "what is there")" || fail "what is there: a command is said to bring what nobody can bring there"
 lines "a run" 'of the run' 1; lines "a run" 'ended 3' 1
 # The system starts no file of an application's, and its shell none either.
 lines "a run" 'from a file of the project' 1; lines "a run" 'ended 4' 1
