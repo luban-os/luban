@@ -19,15 +19,15 @@ jobs:
   android:
     name: in an application (Android, API ${{ matrix.api }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 34, 36]
+        api: [34]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: run-images-x86_64, path: out, run-id: 52664540422, github-token: '${{ github.token }}' }
+        with: { name: run-images-x86_64, path: out, run-id: 52681977093, github-token: '${{ github.token }}' }
       - run: GITHUB_HEAD_REF=linux-programs-find-names bash tools/ci/tools.sh mcpp okrun
       - name: The maker of terminals
         run: bash tools/ci/terminal.sh "$RUNNER_TEMP/ohal"
@@ -47,7 +47,7 @@ jobs:
           bash "$RUNNER_TEMP/okl/tests/android/apk.sh" "$RUNNER_TEMP/probe.apk" "okrun=$(command -v okrun)" "openhal-terminal=$(command -v openhal-terminal)"
           rm -f out/x86_64/programs/machine/linux.qcow2 out/x86_64/programs/machine/okrun out/x86_64/programs/machine/openhal-terminal
           bash tools/ci/android/steps.sh out/x86_64 "$RUNNER_TEMP/day"
-          cp tools/ci/android/system.sh "$RUNNER_TEMP/day/system.sh"; printf '%s\t%s\n' /system/bin/sh @/system.sh > "$RUNNER_TEMP/day/steps"
+          cp tools/ci/android/mcpp.sh "$RUNNER_TEMP/day/mcpp.sh"; printf '%s\t%s\n' /system/bin/sh @/mcpp.sh > "$RUNNER_TEMP/day/steps"
       - name: The day
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -55,8 +55,10 @@ jobs:
           target: google_apis
           arch: x86_64
           force-avd-creation: false
-          ram-size: 4096M
+          ram-size: 8192M
+          disk-size: 14G
+          cores: 4
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
-      - run: "grep -c '^ended [05]$' \"$RUNNER_TEMP/said\"; ! grep -n '^ended [1-46-9]' \"$RUNNER_TEMP/said\""
+          script: LIMIT=9000 bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/day" | tee "$RUNNER_TEMP/said"
+      - run: 'grep -q "^built: mcpp 20" "$RUNNER_TEMP/said" && grep -q "^Built with import std" "$RUNNER_TEMP/said"'
