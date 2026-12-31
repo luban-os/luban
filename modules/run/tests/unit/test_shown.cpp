@@ -31,7 +31,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [at, from, write, hidden, read_only] = r.environment.places.front();
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
-                                  environment, boundary, notes, branches, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
+                                  environment, boundary, notes, branches, generation, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
                                   asked, started, over, ending, term, next, given, again, saved, lies_down, before_this, since] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
@@ -68,13 +68,14 @@ UTest Shown__ASystemIsOneThing{"Shown.ASystemIsOneThing", tag{"run"}, clause{"RU
                             {.at = "/packages/subos", .from = "empty:/packages/subos"}, {.at = "/tmp", .from = "own:tmp", .write = true}, {.at = "/run/luban/door", .from = "luban:door"}};
     r.environment.changes = subos::Changes::keep;
     r.boundary            = subos::Isolation::kernel;
+    r.generation          = 7;
     const auto finds = [&] {
         std::string out;
         for (const auto& row : shown_rows(r, Json::object())) out += row.back() + "\n";
         return out;
     };
     const auto kept = finds();
-    expect(kept.contains("the system box, read and written\n/work  read and written\n/tmp  read and written: the run's own\nnothing else\n")) << kept;
+    expect(kept.contains("the system box, generation 7 of its packages, read and written\n/work  read and written\n/tmp  read and written: the run's own\nnothing else\n")) << kept;
     r.environment.changes = subos::Changes::discard;
-    expect(finds().contains("the system box, what is written goes with the run\n"));
+    expect(finds().contains("the system box, generation 7 of its packages, what is written goes with the run\n"));
 }};

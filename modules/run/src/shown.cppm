@@ -44,10 +44,10 @@ void add(Rows& rows, std::string_view head, std::span<const std::string> each) {
 }
 
 // A system is one thing for a person, whatever it is made of; with it is where it holds what it is written to.
-std::vector<std::string> places_of(const subos::Environment& e) {
+std::vector<std::string> places_of(const subos::Environment& e, int generation) {
     std::vector<std::string> out;
     const auto system = system_in(e);
-    if (!system.empty()) out.push_back(std::format("the system {}, {}", system, e.changes == subos::Changes::keep ? "read and written" : "what is written goes with the run"));
+    if (!system.empty()) out.push_back(std::format("the system {}{}, {}", system, generation ? std::format(", generation {} of its packages", generation) : "", e.changes == subos::Changes::keep ? "read and written" : "what is written goes with the run"));
     for (const auto& p : e.places) {
         if (!system.empty() && (p.from.starts_with(kOfSystem) || p.from.starts_with("empty:") || p.from.starts_with("luban:") || p.at.starts_with("/run/luban"))) continue;
         const auto from = from_where(p);
@@ -73,7 +73,7 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
     if (e.limits.memory_bytes) rows.push_back({"memory", std::format("{}  ({})", bytes(*e.limits.memory_bytes), by("memory"))});
     if (e.limits.processors) rows.push_back({"processors", std::to_string(*e.limits.processors)});
     if (e.limits.time) rows.push_back({"time", std::format("{} s  ({})", e.limits.time->count(), by("time"))});
-    const auto places = places_of(e);
+    const auto places = places_of(e, record.generation);
     add(rows, "finds", places);
     rows.push_back({places.empty() ? "finds" : "", e.finds == subos::Finds::all ? places.empty() ? "all its owner finds: nothing holds it" : "and all else its owner finds: nothing holds it"
                          : std::string{places.empty() ? "nothing" : "nothing else"} + (record.boundary == subos::Isolation::agreed ? ", by agreement: nothing holds it to that" : "")});
