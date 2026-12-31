@@ -30,7 +30,7 @@ inline constexpr Verb kVerbs[] = {
     {"run.sleep",       openas::Effect::reversible,   "Keep a run without its program; woken, it goes on where it was"},
     {"run.wake",        openas::Effect::external,     "Let a run that sleeps go on where it was"},
     {"run.renew",       openas::Effect::external,     "Go on with the newest version of a run's program; nothing it has in hand is lost"},
-    {"run.move",        openas::Effect::external,     "Go on with a run at another device of yours (experiment)"},
+    {"run.move",        openas::Effect::external,     "Go on with a run at another device (experiment)"},
     {"run.stop",        openas::Effect::irreversible, "End a run, with all it started", false, true},
     {"run.attach",      openas::Effect::external,     "Go to the terminal of a run; Ctrl-\\ leaves it, and it goes on"},
     {"run.windows",     openas::Effect::external,     "See and use the windows a run has in memory"},

@@ -94,7 +94,7 @@ constexpr i18n::Entry kChinese[] = {
     {"Go on here with an agent whose computer is lost; what it signs there counts no more",
      "agent 所在的计算机丢了，在这里接上它；它在那边再签的不作数"},
     {"Go on with the newest version of a run's program; nothing it has in hand is lost", "换成程序的最新版本继续；手上的事不丢"},
-    {"Go on with a run at another device of yours (experiment)", "把一次运行搬到你的另一台设备上继续（实验）"},
+    {"Go on with a run at another device (experiment)", "把一次运行搬到你的另一台设备上继续（实验）"},
     {"Its number, as `luban ps` lists it; of one at another device that is to come here, as in study:12", "运行的编号，见 `luban ps`；要从另一台设备搬过来的，写作 study:12"},
     {"Where it goes on; without it, here", "搬到哪台；不写就是这台"},
     {"An experiment that is tried here: move, runs go on at another node; or `none` (default)", "在这里试用的实验：move，运行可以搬到别的节点；或 `none`（默认）"},
