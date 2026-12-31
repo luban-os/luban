@@ -36,7 +36,7 @@ mcpplibs.openkal    = ">=0.27.4, <0.28.0"
 mcpplibs.os         = "0.4.27"
 nlohmann.json       = "3.12.0"
 # 3.4.0 ends the program at a text like `[}`, and another program may have written what is read.
-marzer.tomlplusplus = "3.4.0"
+marzer.tomlplusplus = { version = "3.5.3", override = true }
 mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
 mcpplibs.mtest      = "0.11.6"
@@ -49,12 +49,12 @@ osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "5e07cf
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2c6e3ab84809bb02da9badfcae08751c8433d9ea" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
-luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
-luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
+luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "d598e24c21e9b95146a7ce0478fa5307ce93d672", features = ["aflow"], override = true }
