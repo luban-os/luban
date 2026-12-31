@@ -54,9 +54,10 @@ step desktop as bash tests/e2e/luban_package_desktop.sh "$new" aarch64/programs/
 step images as bash tools/ci/run.sh aarch64 log/images.txt
 left=$(ps -axo command= | grep -c "[l]uban-real/")
 [ "$left" = 0 ] || { echo "left running: $left"; ps -axo command= | grep "[l]uban-real/" | head -5; }
-# Nobody's files but those here are written; what the system writes for itself names nothing of luban's.
+# Nobody's files but those here are written; what the system writes for itself names nothing of luban's. Which ports are given to whom is in
+# 512 small files of the person's at most, by which all starts there agree (openkal-macos), and stays.
 find "$HOME" /private/tmp "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)" -newer t/began \( -type f -o -type s -o -type l \) 2> /dev/null \
-  | grep -v "^$top/" | grep -iE 'luban|okrun|openhal|xlings|openkal' > log/elsewhere.txt
+  | grep -v -e "^$top/" -e '^/private/tmp/openkal-[0-9]*/\(ports\|whose\)-[0-9]*$' | grep -iE 'luban|okrun|openhal|xlings|openkal' > log/elsewhere.txt
 [ -s log/elsewhere.txt ] && { echo "written elsewhere:"; head -12 log/elsewhere.txt; bad=1; }
 grep -ahE '^[0-9]+ passed' log/cases.log log/images.txt | awk '{p+=$1; f+=$3; s+=$5} END {print p " passed, " f " failed, " s " skipped"}'
 cd "$HOME"; [ "$keep" = 1 ] || rm -rf "$HOME/luban-real"

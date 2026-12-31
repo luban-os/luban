@@ -49,6 +49,8 @@ link   = "study"
 hosts = ["api.example.org"]
 )"};
 
+bool reads(const std::string& text) { return Written{text}.problems().empty() || !Written{text}.names().empty(); }
+
 }  // namespace
 
 UTest Hostile__AnEnvironmentIsReadOrRefused{"Hostile.AnEnvironmentIsReadOrRefused", tag{"run"}, clause{"RUN-HOSTILE"}, [] {
@@ -73,11 +75,11 @@ hosts = ["api.example.org"]
 
 UTest Hostile__ALineOfAFileIsChangedAloneOrNot{"Hostile.ALineOfAFileIsChangedAloneOrNot", tag{"run"}, clause{"RUN-HOSTILE"}, [] {
     // What a person wrote is theirs: it has the word afterwards, or it is not touched.
-    feed({"language = \"en\"\n# mine\n[runs]\nin = \"branch\"\n", "a = [\"b\", \"c\"]\n"}, [](const std::string& text) {
+    feed({"language = \"en\"\n# mine\n[runs]\nin = \"branch\"\n", "a = [\"b\", \"c\"]\n", "language.of = \"en\"\n", "[language]\nof = \"en\"\n[[a]]\nb = 1\n"}, [](const std::string& text) {
         const auto made = with_word(text, "language", as_toml(std::string_view{"zh"}));
         if (made) expect(Written{*made}.word("language") == std::optional<std::string>{"zh"}) << text;
-        static_cast<void>(without_word(text, "language"));
-        static_cast<void>(without_those(text, "a", [](std::string_view one) { return one == "b"; }));
+        if (const auto less = without_word(text, "language")) expect(reads(*less) && !Written{*less}.has("language")) << text;
+        if (const auto less = without_those(text, "a", [](std::string_view one) { return one == "b"; })) expect(reads(*less)) << text;
     });
 }};
 

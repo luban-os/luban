@@ -56,9 +56,9 @@ private:
 };
 
 // The same text with one word of its own said so, `value` as TOML writes it; all else of it stays as a person wrote it.
-// Nothing where the text does not read.
+// Nothing where the text does not read, or has a table of that name.
 std::optional<std::string> with_word(std::string_view toml, std::string_view name, std::string_view value);
-// The same text without a word of its own, each line of it.
+// The same text without a word of its own, each line of it; nothing as well.
 std::optional<std::string> without_word(std::string_view toml, std::string_view name);
 // The same text without those words of a list for which `goes` holds: one that has a line to itself goes with that line.
 std::optional<std::string> without_those(std::string_view toml, std::string_view list, const std::function<bool(std::string_view)>& goes);
@@ -303,6 +303,13 @@ struct Places {
 };
 std::size_t place_in(std::string_view text, const toml::source_position& at) { return Places{text}(at); }
 
+// Whether it lies beside its name. A table by its heading, or by names with a dot, lies in as many places as were written.
+bool beside_its_name(const toml::node& one) {
+    if (const auto* table = one.as_table()) return table->is_inline();
+    const auto* list = one.as_array();
+    return !list || !list->is_array_of_tables();
+}
+
 }  // namespace
 
 std::optional<std::string> without_word(std::string_view toml, std::string_view name) {
@@ -311,6 +318,7 @@ std::optional<std::string> without_word(std::string_view toml, std::string_view 
         const auto table = toml::parse(toml);
         for (const auto& [key, one] : table) {
             if (key.str() != name) continue;
+            if (!beside_its_name(one)) return std::nullopt;
             const auto from = place_in(text, key.source().begin), to = text.find('\n', place_in(text, one.source().end));
             return text.erase(from, to == text.npos ? to : to + 1 - from);
         }
@@ -323,6 +331,11 @@ std::optional<std::string> without_word(std::string_view toml, std::string_view 
 std::optional<std::string> without_those(std::string_view toml, std::string_view list, const std::function<bool(std::string_view)>& goes) {
     std::string text {toml};
     const auto  past_blanks = [&](std::size_t at) { return std::min(text.find_first_not_of(" \t\r", at), text.size()); };
+    // The comma after one, which may stand lines further on, behind what is said of it.
+    const auto  comma_after = [&](std::size_t at) {
+        while ((at = text.find_first_not_of(" \t\r\n", at)) != text.npos && text[at] == '#') at = std::min(text.find('\n', at), text.size());
+        return at != text.npos && text[at] == ',' ? at : text.npos;
+    };
     try {
         const auto  table = toml::parse(toml);
         const auto* all   = table[list].as_array();
@@ -337,13 +350,14 @@ std::optional<std::string> without_those(std::string_view toml, std::string_view
             }
         // From the last on, so that the places of those before it stay what they are.
         for (auto [from, line, to] : those | std::views::reverse) {
+            const auto comma = comma_after(to);
             to = past_blanks(to);
-            const bool followed = to < text.size() && text[to] == ',';
-            if (followed) to = past_blanks(to + 1);
+            if (comma == to) to = past_blanks(to + 1);
+            else if (comma != text.npos) text.erase(comma, 1);    // and what lies between stays
             if (past_blanks(line) == from && (to == text.size() || text[to] == '\n' || text[to] == '#')) {
                 from = line;
                 to   = std::min(text.find('\n', to), text.size() - 1) + 1;
-            } else if (const auto before = text.find_last_not_of(" \t", from - 1); !followed && text[before] == ',') {
+            } else if (const auto before = text.find_last_not_of(" \t", from - 1); comma == text.npos && text[before] == ',') {
                 from = before;
             }
             text.erase(from, to - from);
@@ -360,6 +374,7 @@ std::optional<std::string> with_word(std::string_view toml, std::string_view nam
     try {
         const auto table = toml::parse(toml);
         if (const auto* node = table.get(name)) {
+            if (!beside_its_name(*node)) return std::nullopt;
             const auto from = place(node->source().begin), to = place(node->source().end);
             return text.replace(from, to - from, value);
         }
