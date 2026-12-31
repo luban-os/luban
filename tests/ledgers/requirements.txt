@@ -320,3 +320,7 @@ SYSTEM-MEDIUM
 
 # a drive is written over where it is a whole one nothing uses and its name or its number was said; never for a run
 SYSTEM-WRITE
+
+# whatever is in a text or an archive that somebody else wrote, it is read or refused soon, and nothing is written where it does not
+# belong
+RUN-HOSTILE

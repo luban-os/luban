@@ -274,9 +274,14 @@ std::expected<Portable, Problems> read_portable(const fs::path& file, std::stop_
         const auto text = reader->text(kMostManifest);
         const auto json = text ? read_json(*text) : Json{};
         if (!text || !json.is_object() || word(json, "format") != kFormat) return no(where, "is no system that was exported");
-        if (const auto version = json.value("version", 0); version > kNow) return no(where, "was written by a newer luban", "xlings update luban");
         if (out) return no(where, "says twice what it is");
-        out = read_manifest(json);
+        // Whoever wrote it may have written a word where a number belongs.
+        try {
+            if (json.value("version", 0) > kNow) return no(where, "was written by a newer luban", "xlings update luban");
+            out = read_manifest(json);
+        } catch (const Json::exception& e) {
+            return no(where, std::format("does not say what it is: {}", e.what()));
+        }
     }
     if (!out) return no(where, "does not say what it is, and is no system that was exported");
     if (out->lineage.layers.empty() || !out->lineage.base()) return no(where, "is made from none of luban's editions");
