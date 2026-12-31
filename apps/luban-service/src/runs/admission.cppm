@@ -42,6 +42,9 @@ struct Admitted {
 // an agent that is always there, and nobody's word is needed.
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban = false);
 
+// Whether a run, with its places said by their own names, is the one that code asked for (openas 10.5). `asks`: the run the code is asked for in.
+bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks);
+
 // A run that is there, in a line.
 std::string line_of(const Record& record);
 
@@ -260,18 +263,18 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
     return choice;
 }
 
-// Whether a run, with its places said by their own names, is the one that code asked for (openas 10.5). `asks`: the run the code is asked for in.
-bool as_the_code_said(const Request& request, const Json& said, const Home& home, const Record& asks) {
+bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks) {
     if (request.file || request.environment || request.definition || !request.otherwise.empty() || !request.again.empty() || request.arguments.empty()) return false;
-    if (request.beside) {
-        // What it is given is its owner's: which file its program is, what starts that and where are not whoever asks' to say. By a name
-        // alone it is the one that is found here.
-        const auto& name  = request.arguments.front();
-        const auto  found = name.contains('/') ? std::optional{at_its_name(asks, beneath(plain(name), request.work))}
-                                               : mcpplibs::os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); });
-        const auto  by    = found ? through_here(*found, home) : std::expected<std::vector<Through>, Problems>{std::unexpected(Problems{})};
-        if (!by || request.path != *found || request.through != *by || request.work != said.value("work", std::string{})) return false;
-    }
+    if (request.work != said.value("work", std::string{})) return false;
+    // Which file its program is, and what starts that. By a name alone it is the one that is found here where it is given what is its
+    // owner's; and beneath whoever asks, the one of that name they find: those are their own programs, in their own environment.
+    const auto& name  = request.arguments.front();
+    const auto  found = name.contains('/')  ? std::optional{at_its_name(asks, beneath(plain(name), request.work))}
+                      : request.beside      ? mcpplibs::os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); })
+                      : called(request.path) == called(name) ? std::optional{request.path} : std::nullopt;
+    if (!found || request.path != *found) return false;
+    if (request.beside || !request.through.empty())
+        if (const auto by = through_here(*found, home); !by || request.through != *by) return false;
     const auto texts = [](const Json& of) {
         std::vector<std::string> out;
         for (const auto& one : of.is_array() ? of : Json::array({of})) out.push_back(one.is_string() ? one.get<std::string>() : one.dump());
@@ -332,7 +335,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     const bool beside_it = from && request.beside;
     const Act  act {.verb = verb(beside_it ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !beside_it, .known = true};
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return as_the_code_said(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return is_said_of_a_start(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;

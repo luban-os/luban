@@ -54,6 +54,11 @@ struct In_flow {
 // Whether something is what the code said, by the `args` and `options` it gave.
 using Is_it = std::function<bool(const Json& said)>;
 
+// Whether something asked of the run `id` is what the code said: the question by its name, and what goes with it.
+bool is_said_of_a_run(const Json& said, std::string_view asked, RunId id, const Json& with);
+// The same of a system, by the words of the command that does it.
+bool is_said_of_a_system(const Json& said, std::span<const std::string> command);
+
 class Flows {
 public:
     void begin(RunId id, From from, Wanted_flow flow, bool answered);
@@ -77,7 +82,8 @@ public:
     bool began(std::string_view word, From from, RunId run);
 
     // By the word of `in_a_flow`; nothing where that is none of `from`'s. Whoever does what the code asks for may say another thing in
-    // its name, or the same again: what is judged is held against what the code said, and is let once.
+    // its name, or the same again: what is judged is held against what the code said, and is let once. What cannot be held against it is
+    // none of the flow's (openas 10.5).
     std::optional<In_flow> of(std::string_view word, From from, const Act& act, const Is_it& is_it);
 
 private:
@@ -116,6 +122,7 @@ private:
 module :private;
 
 import luban.authority.verbs;
+import luban.authority.words;
 import luban.sha.sha256;
 
 namespace luban {
@@ -160,23 +167,6 @@ std::optional<std::string> place_of(std::string_view verb, const Json& args) {
     return std::nullopt;
 }
 
-// Whether something at `place` is of what the code named: what it is called there is the code's word for it, and how it is taken is
-// among what the code chose.
-bool names(std::string_view place, const Json& said) {
-    const auto slash = place.find('/');
-    if (slash == place.npos) return true;
-    const auto rest = place.substr(slash + 1);
-    const auto holds = [](std::string_view all, std::string_view one) { return all.starts_with(one) && (all.size() == one.size() || all[one.size()] == '/'); };
-    const auto args  = texts_in(said.value("args", Json::array()));
-    // The start of a long name that nobody writes out.
-    if (std::ranges::none_of(args, [&](const std::string& a) { return !a.empty() && (holds(rest, a) || holds(place, a) || (a.size() >= 8 && rest.starts_with(a))); })) return false;
-    if (!place.starts_with("runs/") || !rest.contains('/')) return true;
-    const auto options = said.value("options", Json::object());
-    const auto ways    = rest.substr(rest.find('/') + 1);
-    return ways == kAsItIs ? std::ranges::none_of(kHow, [&](std::string_view w) { return options.value(w, false); })
-                           : ways == kByHand || std::ranges::all_of(ways | std::views::split('+'), [&](auto&& w) { return options.value(std::string_view{w}, false); });
-}
-
 // A person's own commands about systems are done where they are, and judged by nobody: that a flow goes no further than it said is seen
 // here, for every request, before any program of luban's is started for it.
 bool within(const openas::aflow::Flow& flow, const Verb& does, const Json& args) {
@@ -188,6 +178,27 @@ bool within(const openas::aflow::Flow& flow, const Verb& does, const Json& args)
 }
 
 }  // namespace
+
+bool is_said_of_a_run(const Json& said, std::string_view asked, RunId id, const Json& with) {
+    const auto words = in_words(said.value("args", Json::array()), said.value("options", Json::object()));
+    if (!words || words->words != std::vector{std::to_string(id)}) return false;
+    std::set<std::string> options;
+    for (const auto& [option, value] : words->options) {
+        if (value) return false;
+        // That nobody at a terminal is to be asked is no part of what is done.
+        if (option != "--yes") options.insert(option);
+    }
+    const auto are = [&](std::set<std::string> those) { return options == those; };
+    if (asked == "stop") return are(with.contains("grace") ? std::set<std::string>{"--now"} : std::set<std::string>{}) && with.value("grace", std::int64_t{0}) == 0;
+    if (asked == "bring") return are(kHow | std::views::filter([&](std::string_view w) { return with.value(w, false); }) | std::views::transform([](std::string_view w) { return std::format("--{}", w); }) | std::ranges::to<std::set<std::string>>());
+    if (asked == "wake") return are({}) && !with.contains("arguments");
+    return (asked == "pause" || asked == "resume" || asked == "sleep" || asked == "renew" || asked == "decide") && are({});
+}
+
+bool is_said_of_a_system(const Json& said, std::span<const std::string> command) {
+    const auto words = in_words(said.value("args", Json::array()), said.value("options", Json::object()));
+    return words && !command.empty() && are_those(command.subspan(1), *words);
+}
 
 subos::Problem beyond(std::string_view verb, openas::Effect effect, std::string_view place) {
     return {std::string{verb}, std::format("is beyond what this action flow says it does at most{}", place.empty() || place.starts_with("runs/new/") ? "" : std::format(": it is at {}", place)),
@@ -398,7 +409,7 @@ std::optional<In_flow> Flows::of(std::string_view word, From from, const Act& ac
     const auto one  = std::ranges::find(live.requests, n, &Request::n);
     auto       said = one != live.requests.end() ? one->what : Json{};
     said["work"]    = live.is.work;
-    const bool is   = one != live.requests.end() && one->given && one->verb == act.verb.name && !one->at && !live.ended && (is_it ? is_it(said) : names(act.place, said));
+    const bool is   = one != live.requests.end() && one->given && one->verb == act.verb.name && !one->at && !live.ended && is_it && is_it(said);
     if (!is) return In_flow{.flow = live.is.flow, .made = live.made, .answered = false, .asked = false};
     one->at = act.place;
     return In_flow{.flow = live.is.flow, .made = n - 1, .answered = live.answered, .asked = true};

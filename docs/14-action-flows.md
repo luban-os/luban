@@ -70,6 +70,8 @@ Each request is judged as if it were made alone. Where one within the bounds wou
 flow begins, once, about all of it: `luban may 4` shows the bounds, the limits, the arguments, the directory and the code whole. The answer
 is for all of that together, this once: with a byte of it changed it is asked again, also where an agent was let to ask for flows
 (`aflow.run`). Each request of the code is let once, as the code made it; what the agent asks for beside it is asked about as ever.
+This is so for programs that are started, and for what is done with runs and with systems, which luban holds against the code word by word. What
+else would be asked about, as a letter to somebody or a skill that is shared, is asked about by itself.
 `--ask` has it asked about in any case, and `--say "tidy up"` tells whoever is asked what it is for.
 
 ## What is left of it

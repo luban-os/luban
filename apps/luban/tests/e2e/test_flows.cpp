@@ -221,6 +221,16 @@ UTest Flows__AYesIsForThatAndNothingElse{"Flows.AYesIsForThatAndNothingElse", ta
     expect(eq(done.status, 0) && Json::parse(done.out, nullptr, false) == Json({kAsked, kAsked, 0, kAsked, kAsked})) << done.out << done.err;
     expect(fs::exists(top / "said") && !fs::exists(top / "another"));
 
+    // A system is the one the code named, with what it said of it.
+    const auto tried = [&](std::string_view text, std::string_view bound, const Json& tries) {
+        write(luban.here / "asked.json", Json{{"text", text}, {"may", Json::array({bound})}, {"person", ""}, {"work", luban::plain(luban.here.string())}}.dump());
+        write(luban.here / "tries.json", tries.dump());
+        lets(luban(cheats));
+        return luban(cheats).out;
+    };
+    const auto of_systems = tried("await system.remove('build-box', { yes: true })", "irreversible@system.remove", Json::array({Words{"rm", "--yes", "build-box-prod"}, Words{"rm", "build-box"}, Words{"rm", "--yes", "build-box"}}));
+    expect(eq(of_systems, std::format("[{0},{0},1,{0}]\n", kAsked))) << "the last but one is let, and finds no such system";
+
     // That an agent may ask for flows says nothing of what is in one.
     write(luban.home.root / "may.toml", "cap = \"external\"\ngrants = [\"agent:dev=external@aflow.run\"]\n");
     expect(eq(flow_of(luban, "dev", code + " ", may).status, kAsked));

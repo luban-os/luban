@@ -19,6 +19,7 @@ std::expected<std::vector<std::string>, std::string> words_of(std::string_view v
 module :private;
 
 import luban.authority.verbs;
+import luban.authority.words;
 import luban.cli.asking;
 import luban.cli.output;
 import luban.home;
@@ -36,22 +37,6 @@ using namespace std::chrono_literals;
 
 constexpr std::size_t kOfAProgram = 4 << 20;    // bytes of what one it starts writes; the end is left out, which is said
 constexpr int         kNothingRan[] = {kAsked, 125, 126, 127};    // where `luban run` started none
-
-std::optional<std::string> as_text(const Json& value) {
-    if (value.is_string()) return value.get<std::string>();
-    if (value.is_number()) return value.dump();
-    return std::nullopt;
-}
-
-// `hideSecretsIn` is `--hide-secrets-in`.
-std::optional<std::string> option_of(std::string_view word) {
-    std::string out {"--"};
-    for (const char c : word)
-        if (c >= 'A' && c <= 'Z') out += '-', out += static_cast<char>(c - 'A' + 'a');
-        else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') out += c;
-        else return std::nullopt;
-    return out.size() > 2 ? std::optional{out} : std::nullopt;
-}
 
 Json refusal(std::string_view where, std::string what) { return {{"code", "invalid-argument"}, {"why", to_json(Problems{{std::string{where}, std::move(what), {}}})}}; }
 
@@ -112,29 +97,12 @@ std::expected<std::vector<std::string>, std::string> words_of(std::string_view n
     const auto command = is_verb(name) && for_a_flow(verb(name)) ? command_of(name) : std::string{};
     if (command.empty()) return std::unexpected("is nothing a flow asks for");
     auto out = command | std::views::split(' ') | std::ranges::to<std::vector<std::string>>();
-    for (const auto& given : options.items()) {
-        const auto& word  = given.key();
-        const auto& value = given.value();
-        const auto option = option_of(word);
-        if (!option) return std::unexpected(std::format("has no option `{}`", word));
-        if (value.is_null() || value == false) continue;
-        if (value == true) {
-            out.push_back(*option);
-            continue;
-        }
-        for (const auto& one : value.is_array() ? value : Json::array({value})) {
-            const auto text = as_text(one);
-            if (!text) return std::unexpected(std::format("takes a text, a number, or a list of them for `{}`", word));
-            out.push_back(std::format("{}={}", *option, *text));
-        }
-    }
-    if (arguments.empty()) return out;
+    const auto said = in_words(arguments, options);
+    if (!said) return std::unexpected(said.error());
+    for (const auto& [option, value] : said->options) out.push_back(value ? std::format("{}={}", option, *value) : option);
+    if (said->words.empty()) return out;
     out.push_back("--");    // whatever a word of it begins with, it is none of luban's options
-    for (const auto& one : arguments) {
-        auto text = as_text(one);
-        if (!text) return std::unexpected("takes texts and numbers");
-        out.push_back(std::move(*text));
-    }
+    out.append_range(said->words);
     return out;
 }
 

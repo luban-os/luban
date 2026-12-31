@@ -122,7 +122,7 @@ private:
     void        over_is(const Json& question, std::string_view why);
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
     // `within`: it is within what is allowed to whoever it is with, which somebody said or which was earned.
-    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from, bool within = false);
+    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from, bool within = false, const Is_it& is_it = {});
     Answer of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later);
     // What another service answers, with who asks.
     Answer explain(const Json& with, From from);
@@ -140,7 +140,7 @@ private:
     // What a supervisor asks for the program it is about to start, and whether it may; `term`: which one of the run's it is.
     Answer take(RunId id, std::uint64_t term);
     Answer try_to(RunId id, std::uint64_t term);
-    Answer carry(std::string_view asked, RunId id, const Json& with);    // `sleep`, `wake`, `renew`
+    Answer carry(std::string_view asked, RunId id, const Json& with, bool own);    // `sleep`, `wake`, `renew`
     Answer list(const Json& with, From from);
     std::vector<Json> uses(std::span<const Record> records, bool soon);
     Answer since(const std::string& mark, RunId after, From from);
@@ -826,9 +826,11 @@ Answer Manager::try_to(RunId id, std::uint64_t term) {
     return nothing();
 }
 
-Answer Manager::carry(std::string_view asked, RunId id, const Json& with) {
-    const auto variables = with.value("variables", std::vector<std::string>{});
-    const auto done = asked == "sleep" ? carriers_.sleep(id) : asked == "wake" ? carriers_.wake(id, with.value("arguments", std::vector<std::string>{}), variables, size_in(with)) : carriers_.renew(id, variables, size_in(with));
+Answer Manager::carry(std::string_view asked, RunId id, const Json& with, bool own) {
+    // One that is not theirs goes on with what its owner would give it: a variable can be a program, and the words of one are its own.
+    const auto variables = own ? with.value("variables", std::vector<std::string>{}) : os::env::variables();
+    const auto arguments = own ? with.value("arguments", std::vector<std::string>{}) : std::vector<std::string>{};
+    const auto done = asked == "sleep" ? carriers_.sleep(id) : asked == "wake" ? carriers_.wake(id, arguments, variables, size_in(with)) : carriers_.renew(id, variables, size_in(with));
     if (!done) return std::unexpected(done.error());
     const std::scoped_lock held{board_.lock};
     return to_json(*board_.table.find(id));
@@ -1187,9 +1189,9 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     return board_.ask_service("network", "connect", asked, {}, &out);
 }
 
-std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from, bool within) {
+std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from, bool within, const Is_it& is_it) {
     const auto by  = whoever(board_, from);
-    auto       may = authority_.judge({.verb = verb(name), .place = place, .own = own, .within = within}, by, std::move(what), from);
+    auto       may = authority_.judge({.verb = verb(name), .place = place, .own = own, .within = within}, by, std::move(what), from, {}, is_it);
     if (!may) {
         if (may.error().front().what == kNotThere) may.error().front().where = std::move(named);
         return may;
@@ -1597,7 +1599,8 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
     if (!goes_on) {
-        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from); !yes)
+        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from, false,
+                                   [&](const Json& said) { return !part && is_said_of_a_run(said, asked, id, with); }); !yes)
             return std::unexpected(yes.error());
         if (from && part) {
             const std::scoped_lock held{board_.lock};
@@ -1627,7 +1630,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
             return refused(called, "has no windows in memory", "windows = \"virtual\" in its environment");
         return board_.ask_service("windows", "use", with, call.take_handles());
     }
-    if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with);
+    if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, of->own);
     if (asked == "pause") return pause(id, true);
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);

@@ -74,7 +74,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
              .own = (!is.agent && !is.held) || (within && (looks || !is.agent)), .known = !looks || within};
     // What comes from outside is let as it is said, and not another thing for the same system.
     if (does.effect == openas::Effect::external) act.place += "/" + sha256::hex(joined(words)).substr(0, 16);
-    if (const auto yes = authority.judge(act, is.by, std::format("luban {}", joined(words)), from); !yes) return std::unexpected(yes.error());
+    if (const auto yes = authority.judge(act, is.by, std::format("luban {}", joined(words)), from, {}, [&](const Json& said) { return is_said_of_a_system(said, words); }); !yes) return std::unexpected(yes.error());
     std::vector<std::string> program {"__systems", std::string{does.name}, name, act.own ? "program" : "let"};
     program.append_range(words);
     return program;

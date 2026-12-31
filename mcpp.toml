@@ -57,7 +57,7 @@ luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "6d3d85
 luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "6d3d85909a4102f51eec19678c0c997ec600247f" }
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
-openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "3c466ddd9b687bb9341cbc99a5ba64055cd65e02", features = ["aflow"], override = true }
+openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "267b5a1a37fc1663eb33a22d8f73d2eb7270a0ae", features = ["aflow"], override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
 luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
