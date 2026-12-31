@@ -33,6 +33,9 @@ What a person who has luban finds changed, the newest first. A release has the s
   Takes xlings 2026.12.31.1: `xlings self update`.
 - **The Tab key completes luban's commands** in bash, zsh, fish and PowerShell, with the numbers of runs and questions and the names of
   agents and environments: `luban setup --completion <shell>`.
+- **What luban answers is in Chinese as well**, where the help is: what a command did, how a run stands, why something was refused, and
+  what can be done next. Names, commands and what others wrote stay as they are, some of the rarer reasons are still in English, and a program
+  (`--json`) is told the same as before.
 - **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
   before; whoever is asked is asked once, about all of it, and `--try` says what it would do
   ([14](docs/14-action-flows.md)).

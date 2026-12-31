@@ -141,8 +141,6 @@ UTest Hostile__AnArchiveWritesNowhereElse{"Hostile.AnArchiveWritesNowhereElse", 
     const auto are = [&] {
         std::set<std::string> out;
         for (const auto& e : fs::recursive_directory_iterator{top}) {
-            // A header may say of a directory that nobody opens it: it is opened to be looked at, and to be removed.
-            if (e.is_directory() && !e.is_symlink()) fs::permissions(e.path(), fs::perms::owner_all, fs::perm_options::add);
             if (const auto name = e.path().lexically_relative(top).generic_string(); !name.starts_with("in/it")) out.insert(name);
         }
         return out;

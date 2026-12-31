@@ -15,7 +15,7 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 ## One answer
 
 Standard output has one JSON value: the answer, or why there is none. What a person would be told beside it goes to standard error, is not
-to be parsed, and is left out by whoever does not show it. The words are English, whatever language the person's help is in.
+to be parsed, and is left out by whoever does not show it. The words are English, whatever language a person is answered in.
 
 `run`, `enter`, `attach` and `at` give their output to the program or the terminal they start. Of these only the refusal is luban's, and
 `run --detach`, which answers with the run. What luban is to do at another node has its own word: `luban at study --json ps`. `port` answers

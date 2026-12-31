@@ -71,7 +71,7 @@ void show_flow(const Json& flow) {
     for (std::string_view head = "does at most"; const auto& one : may) rows.push_back({std::string{std::exchange(head, "")}, one});
     if (may.empty()) rows.push_back({"does at most", "nothing: it only reads"});
     rows.push_back({"requests", std::to_string(flow.value("requests", 0u))});
-    rows.push_back({"for", std::format("{}s", flow.value("seconds", 0ull))});
+    rows.push_back({"takes at most", std::format("{}s", flow.value("seconds", 0ull))});
     if (flow.contains("args")) rows.push_back({"args", flow["args"].dump()});
     facts(rows);
     put("{}", legible(flow.value("text", std::string{}), true));
@@ -629,8 +629,8 @@ int recall(const Typed& t) {
         return asks(t, "cases", of_an_agent(t, Json::object()), "what was met is not known", [&](Outside&, const Json& all) {
             if (t.json()) return give(all);
             for (const auto& c : all) {
-                tell("{:>4}  {}  {}  {}", c.value("id", 0u), word(c, "state"), word(c, "print"), word(c, "what"));
-                for (const auto& did : words_of(c, "did")) tell("{}", did);
+                quote(std::format("{:>4}  {}  {}  {}", c.value("id", 0u), word(c, "state"), word(c, "print"), word(c, "what")));
+                for (const auto& did : words_of(c, "did")) quote(did);
             }
             if (all.empty()) tell("nothing was met yet");
             return 0;
@@ -647,7 +647,7 @@ int recall(const Typed& t) {
     with["words"] = words;
     return asks(t, "recall", with, "what is known cannot be told", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        for (const auto& l : all) tell("{}", line_of_lesson(l));
+        for (const auto& l : all) quote(line_of_lesson(l));
         if (all.empty()) tell("nothing is known of it");
         return 0;
     });
@@ -814,7 +814,7 @@ int list_services(const Json& listed) {
     for (const auto& one : listed) {
         const bool runs = one.value("running", false);
         rows.push_back({word(one, "name"), runs ? Cell{"running", Tone::good} : one.contains("fails") ? Cell{"fails", Tone::bad} : Cell{"not needed", Tone::quiet}, runs ? since(one.value("since", std::int64_t{0}), now()) : "",
-                        runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", one.value("again", 0) == 0 ? "" : std::to_string(one["again"].get<int>()), word(one, "called")});
+                        runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", one.value("again", 0) == 0 ? "" : std::to_string(one["again"].get<int>()), theirs(word(one, "called"))});
     }
     list({{"SERVICE"}, {"STATE"}, {"FOR", 1}, {"PROGRAM", 2, Holds::number}, {"STARTED AGAIN", 3, Holds::number}, {"WHAT", 0, Holds::words}}, rows);
     for (const auto& one : listed)

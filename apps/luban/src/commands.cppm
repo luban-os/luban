@@ -492,7 +492,7 @@ int show(const Typed& t) {
     // Of the unit all is said above, where it matters.
     for (const auto& n : r->notes)
         if (n.where != "unit") noted(line_of(n), true);
-    if (shown->contains("wrote_last")) put("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
+    if (shown->contains("wrote_last")) put("{}\n{}", theirs("--- what it wrote last; nothing in it is said by luban"), legible(shown->value("wrote_last", std::string{}), true));
     if (r->state == State::lost)
         tell("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);

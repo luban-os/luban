@@ -329,7 +329,7 @@ std::expected<std::size_t, std::string> unpack(const fs::path& archive, std::str
         ++count;
         if (one.kind == Entry::Kind::directory) {
             if (auto made = make(one.at); !made) return std::unexpected(made.error());
-            closed.emplace_back(at, one.mode);
+            closed.emplace_back(at, one.mode | 0700);    // whoever has it opens it, whatever it says: else nobody could export it again, or remove it
             continue;
         } else {
             if (directories.contains(one.at) || !written.insert(one.at).second) return twice(one.at);

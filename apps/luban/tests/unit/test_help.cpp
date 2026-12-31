@@ -3,6 +3,7 @@
 import std;
 import luban.i18n;
 import luban.cli.chinese;
+import luban.cli.chinese_answers;
 import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.language;
@@ -113,11 +114,33 @@ UTest Help__NoTranslationIsLeftBehind{"Help.NoTranslationIsLeftBehind", tag{"run
 UTest Help__TheChineseIsPlain{"Help.TheChineseIsPlain", tag{"run"}, clause{"RUN-HELP"}, [] {
     constexpr std::string_view marks[] = {"——", "！", "不仅", "而且", "进行", "实现", "提供", "旨在", "致力", "赋能", "高效", "轻松", "强大", "无缝", "一站式", "便捷", "确保", "相关", "对于", "基于", "您", "从而", "以便", "能够", "进一步", "值得注意", "总之", "帮助您", "全面", "灵活", "丰富"};
     const In chinese {"zh"};
-    for (const auto& [key, text] : i18n::catalogue("luban", "zh"))
+    std::vector<i18n::Entry> all {std::from_range, i18n::catalogue("luban", "zh")};
+    all.append_range(answers_in_chinese());
+    for (const auto& [key, text] : all)
         for (const auto mark : marks) expect(!text.contains(mark)) << text << "has" << mark;
     // Between Chinese and what is typed stands a space, and the marks of a sentence are Chinese ones.
-    for (const auto& [key, text] : i18n::catalogue("luban", "zh"))
+    for (const auto& [key, text] : all)
         for (const std::string_view wrong : {"，,", " ，", " 。", "， ", "。 ", "； ", " ；", " 、", "、 ", "： ", " ："}) expect(!text.contains(wrong)) << text;
+}};
+
+// What is said is known by its form, whoever made it up; what somebody chose, a name or a command, is as they wrote it.
+UTest Help__AnAnswerIsInChineseByItsForm{"Help.AnAnswerIsInChineseByItsForm", tag{"run"}, clause{"RUN-HELP"}, [] {
+    expect(eq(in_chinese("run 12 is taken back: 3 files in /work"), "撤回运行 12 的改动：3 个文件，在 /work"));
+    expect(eq(in_chinese("returned 0, after 5m"), "返回 0，用时 5 分钟") && eq(in_chinese("running, for 1h"), "运行中，已 1 小时"));
+    expect(eq(in_chinese("2 runs, changes of 1 run undecided, 19G of 1T left on the disk"), "2 次运行，1 次运行的改动等你决定，磁盘共 1T，剩余 19G"));
+    expect(eq(in_chinese("run 7", "is asleep"), "运行 7 在休眠") && eq(in_chinese("the system box", "is none of yours"), "系统 box 不是你的"));
+    // A command or a name that reads like a word of luban's.
+    expect(eq(in_chinese("question 3 of agent this: start none; the network, for 5m"), "问题 3，来自 agent this：start none; the network, for 5m"));
+    expect(eq(name_in_chinese("STATE"), "状态") && eq(in_chinese("STATE"), "STATE") && eq(in_chinese("yes"), "yes"));
+    // What has no form here is what it was, whole.
+    for (const std::string_view as_it_is : {"", "a sentence nobody knows", "files, of nobody", "{}", "one: two; three", "programs"}) expect(eq(in_chinese(as_it_is), std::string{as_it_is}));
+    // As many places as the English has, and none that it has not.
+    for (const auto& [key, text] : answers_in_chinese()) {
+        const auto places = std::ranges::count(key, '{');
+        expect(eq(std::ranges::count(text, '{'), places)) << key;
+        for (auto at = text.find('{'); at != text.npos; at = text.find('{', at + 1))
+            if (text[at + 1] != '}' && text[at + 1] != '"') expect(text[at + 1] >= '0' && text[at + 1] < '0' + places) << text;
+    }
 }};
 
 UTest Help__EveryExampleCanBeGiven{"Help.EveryExampleCanBeGiven", tag{"run"}, clause{"RUN-HELP"}, [] {

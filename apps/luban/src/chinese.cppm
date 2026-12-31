@@ -255,7 +255,7 @@ constexpr i18n::Entry kChinese[] = {
     {"The files alone, without the commits", "只取文件，不取提交"},
     {"The generations of a system; one for each change of its packages", "一个系统的各个世代；每次改动包都有一个"},
     {"The kernel a computer starts it with, where the system has none", "系统没有内核时，计算机启动它用的内核"},
-    {"The language of the help: en, zh, or auto: the system's", "帮助用的语言：en、zh；auto 是随系统"},
+    {"The language of the help and the answers: en, zh, or auto: the system's", "帮助和回答用的语言：en、zh；auto 是随系统"},
     {"The longest it may take, as in 30m", "最多运行多久，如 30m"},
     {"The longest it may take, as in 5m; else a minute", "最多用多久，如 5m；不写是一分钟"},
     {"The matter in which it was asked for", "它是为哪一件事做的"},

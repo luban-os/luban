@@ -1,5 +1,5 @@
-// luban.cli.language: the language of the help: what $LUBAN_LANG says, else what the person chose (`luban setup --language`), else the
-// system's. What a program reads, and what luban answers, is in English.
+// luban.cli.language: the language of the help and of what luban answers a person: what $LUBAN_LANG says, else what the person chose
+// (`luban setup --language`), else the system's. What a program reads is in English.
 export module luban.cli.language;
 
 import std;
