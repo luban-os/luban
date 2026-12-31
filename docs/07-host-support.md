@@ -81,6 +81,8 @@ cannot look at the directories theirs lie in there, and do not work for a person
 - What a run is given has an entry for it in its access list, taken back afterwards. Ten thousand files take about a second;
 - a file moved into a directory while the run is on is not read; a file or a directory a person chooses meanwhile is of use;
 - a run reaches no server on this computer at `127.0.0.1` but its own;
+- luban gives a run no windows, sound or cards that its environment does not name; a program made for Windows can still show a window
+  of its own on your desktop, which the container does not refuse;
 - nothing is confined while a volume without access lists (FAT, exFAT) has a letter: a run is refused, with the reason;
 - no part of a directory that is written can be hidden, as on [Linux without a namespace](#where-linux-gives-no-namespace).
 

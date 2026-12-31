@@ -94,9 +94,7 @@ else
 fi
 grep -q 'all was seen' <<<"$said" || { echo "$said"; fail "by okrun alone what a program drew was not shown"; }
 # An environment that names no windows gives none, whatever is on this desktop.
-if [[ "$(uname -s)" == Linux ]]; then
-    said=$(as_person run --in confined -- ./letter.oke --check) && fail "an environment that names no windows has some: $said"
-fi
+said=$(as_person run --in confined -- ./letter.oke --check) && fail "an environment that names no windows has some: $said"
 if [[ "$(uname -s)" == Linux && -n "${LUBAN_KERNEL:-}" ]]; then
     printf 'like = "confined"\n[has]\nkernel = "linux"\ndevices = ["display", "input"]\n' > "$root/home/.luban/environments/there.toml"
     said=$(as_person run --in there -- /bin/sh -c 'cat /sys/class/drm/card*-*/status; for one in /dev/dri/card0 /dev/input/event0 /dev/input/event1 /dev/input/event2; do [ -O "$one" ] && echo ours; done; grep -c "^N: Name=\"openhal" /proc/bus/input/devices') \

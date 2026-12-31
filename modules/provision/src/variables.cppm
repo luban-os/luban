@@ -13,6 +13,9 @@ std::vector<std::string> told(const Home& home, const Record& record, std::vecto
 // Where no directory is shown at another name: what names the person's home and the place for temporary files says where those of
 // the run lie. `where`: of a name of the run's, the path there.
 std::vector<std::string> as_it_lies(std::vector<std::string> variables, const std::function<std::string(std::string_view)>& where);
+// There, too, a program finds beside its loader what gives each device, as anybody does: it is led to nobody for one that is not among
+// those the run `has`.
+std::vector<std::string> without_others(std::vector<std::string> variables, std::span<const std::string> has);
 
 }  // namespace luban
 
@@ -98,6 +101,14 @@ std::vector<std::string> as_it_lies(std::vector<std::string> variables, const st
     // A shell's word of where it was before is of a place that may not be there.
     std::erase_if(variables, [](const std::string& v) { return v.starts_with("OLDPWD="); });
     if (const auto lies = where("/tmp"); lies != "/tmp") variables.push_back("TMPDIR=" + lies);
+    return variables;
+}
+
+std::vector<std::string> without_others(std::vector<std::string> variables, std::span<const std::string> has) {
+    std::set<std::string_view> said;
+    for (const auto& d : kDevices)
+        if (std::ranges::none_of(kDevices, [&](const Device& other) { return other.variable == d.variable && std::ranges::contains(has, other.name); }) && said.insert(d.variable).second)
+            variables.push_back(std::format("{}=local:/not-given/{}", d.variable, d.name));
     return variables;
 }
 

@@ -275,7 +275,8 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
             if (std::ranges::contains(files, word)) word = name_in(record.environment, word);
         program.path      = program.arguments.front();
         program.variables = with_the_cache(tell(std::move(program.variables)));
-        if (!opened->running.plan().view) program.variables = as_it_lies(std::move(program.variables), [&](std::string_view at) { return places.where(at); });
+        if (!opened->running.plan().view)
+            program.variables = without_others(as_it_lies(std::move(program.variables), [&](std::string_view at) { return places.where(at); }), record.environment.devices);
     }
     auto unit = opened->running.start(program);
     if (unit) return std::move(*unit);
