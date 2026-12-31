@@ -110,6 +110,52 @@ that proxy, by the run's own loopback as with `connect`, and there is no other n
 without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other; asked for in a
 run without one whose hosts are named, it can name none, for a proxy is an address as well.
 
+### The computer outside
+
+A run that is held may still use some of the computer it was started on, its **host**, where you let it. What it may is said outside, when
+it is started; nothing within changes it.
+
+```bash
+luban host                         # what is let here, and by which file
+luban host -- git push             # a command there, with the terminal, the input and the status that are here
+luban host open https://example.org    # a link, or a file to look at, by the program there
+luban host port 5432               # what listens at port 5432 there is at 127.0.0.1:5432 of this run, until Ctrl-C
+luban host copy "some text"        # and `luban host paste`: what is copied there
+```
+
+```toml
+[has]
+host = "common"                    # none, ask, common or all; without it, ask
+
+[has.host_may]                     # where one of the five is to be otherwise
+run   = ["git", "code"]            # those commands, and no other; "yes" or "*" is any
+ports = ["5432"]
+```
+
+| | What it is | `none` | `ask` | `common` | `all` |
+|---|---|---|---|---|---|
+| `notify` | tell you something | no | yes | yes | yes |
+| `open` | open a link or a file with a program there | no | ask | yes | yes |
+| `clipboard` | read what is copied there, and replace it | no | ask | ask | yes |
+| `ports` | reach what listens there at its loopback | no | ask | ask | yes |
+| `run` | run commands there | no | ask | ask | yes |
+
+- **ask** is a [question](11-agents.md#what-one-may-do) the first time, and its yes holds for that kind until the run is over; with
+  `luban allow 4 --always`, for every run of whoever asked. **yes** is asked about by nobody, an agent's requests included. What is not
+  among those that are named is refused, and not asked about.
+- For one run: `luban run --in confined --host=none -- make`, `luban enter box --host=common`. A file that lies in a project says nothing of
+  it: a program in the run could write that file. A run within another has no more than that one.
+- A command runs as you, where the run is as the host has that directory: on the project itself, where the run has a branch of it. It is a
+  run of its own beside the one that asked, `luban ps` lists it, and it ends with that one.
+- To open is not to run. Links of `http`, `https` and `mailto` are opened, directories, and files that are looked at, by what their name ends
+  with; for all else `luban host -- <program> <file>` says which program.
+- With `none` the ports of the host are out of reach as well: a system, which has the host's network otherwise, has one of its own then, on
+  which programs reach hosts through the proxy that luban sets.
+
+**Whoever may run any command there is held by nothing.** One command can change what is let here, and what luban keeps; `git`, `docker` and
+an editor run others for whoever asks. So `yes` for `run`, and a list with one of those in it, is for a program you would run without luban
+as well. The environment of an agent has neither until you write it.
+
 ### Windows
 
 `windows = true` lets the programs of the run have windows on this desktop, and nothing else of it. A program that is held to what it is

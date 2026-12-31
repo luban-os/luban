@@ -66,6 +66,20 @@ std::string clock_of(std::int64_t ahead) {
 }
 
 // What the environment gives.
+// `none`; or which kinds are let, which are asked for, and which are refused.
+std::string of_the_host(const Host_may& may) {
+    std::vector<std::string> let, asked, not_let;
+    for (std::size_t i = 0; i < kOfHost.size(); ++i) {
+        const auto& one = may.kinds[i];
+        if (!one.only.empty()) let.push_back(std::format("{}: {}", kOfHost[i], in_words(one)));
+        else (one.lets == Lets::yes ? let : one.lets == Lets::ask ? asked : not_let).emplace_back(kOfHost[i]);
+    }
+    std::string out;
+    for (const auto& [what, all] : {std::pair{"let ", &let}, {"asked for ", &asked}, {"refused ", &not_let}})
+        if (!all->empty()) out += std::format("{}{}{}", out.empty() ? "" : "; ", what, listed(*all));
+    return std::format("{}  ({})", let.empty() && asked.empty() ? "nothing" : out, may.by.empty() ? "the default" : may.by);
+}
+
 void of_environment(Rows& rows, const Record& record, const std::function<std::string(const char*)>& by) {
     const auto& e = record.environment;
     if (e.kernel != subos::Kernel::outer) rows.push_back({"kernel", std::format("a Linux of its own{}{}", record.root ? ", whose root it is" : "", record.disk ? ", with all its files on a disk that others who work there share" : "")});
@@ -82,6 +96,7 @@ void of_environment(Rows& rows, const Record& record, const std::function<std::s
                                : asks_for_hosts(e) ? "every host, and nothing that listens on this computer" : "all of it"});
     if (record.linked) rows.push_back({"link", record.linked->link.empty() ? std::string{"none now, as a computer whose cable is out"}
                                                                             : std::format("{}: the others there find it as {}{}", record.linked->link, record.linked->as, record.linked->address.empty() ? "" : " and " + record.linked->address)});
+    if (e.finds == subos::Finds::given) rows.push_back({"of the host", of_the_host(record.host)});
     if (!e.devices.empty()) rows.push_back({"devices", listed(e.devices)});
     if (!e.tools.empty()) rows.push_back({"tools", listed(e.tools) + (record.tools.empty() ? "" : std::format("  (in {})", record.tools))});
     rows.push_back({"changes", e.changes == subos::Changes::keep ? "take effect at once"
@@ -116,7 +131,7 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     if (!record.work.empty()) rows.push_back({"starts in", record.work});
     rows.push_back({"in", std::format("{}  ({}){}", record.environment.name, by("in"), defined.empty() ? "" : ", defined by " + defined)});
     if (record.shares) rows.push_back({"", std::format("the environment of run {}", *record.shares)});
-    if (record.beside) rows.push_back({"beside", std::format("run {}, and not within what that may", *record.beside)});
+    if (record.beside) rows.push_back({"beside", std::format("run {}, {}", *record.beside, record.on_the_host ? "for which it is done on the host and with which it ends" : "and not within what that may")});
     if (!record.visits.empty()) rows.push_back({"asked from", std::format("{}, another node of its owner", record.visits)});
     rows.push_back({"files", std::format("{}  ({})", record.files, by("files"))});
     add(rows, "marks for secrets in", record.hide_secrets_in);

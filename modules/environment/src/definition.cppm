@@ -40,6 +40,8 @@ struct Definition {
     // The Linux it has keeps its files on a disk of its own: one machine at a time has that, and whoever works in it shares it.
     bool               disk { false };
     std::string        link;                  // the network with other machines it is on (luban.environment.links); empty: none
+    // What a run may have of the computer that started it; nothing: it is not said. A file that whoever asks brought says nothing of it.
+    std::optional<Host_may> host;
     // What its programs read is of others from the beginning: whoever may have written it may lead them (luban.authority.may).
     bool               outside { false };
 
@@ -125,6 +127,24 @@ Wants read_wants(Written& table) {
     return out;
 }
 
+// `host`, one of the levels, and `host_may`, what is otherwise in this one.
+std::optional<Host_may> read_host(Written& has) {
+    const auto level = has.one_of("host", kHostLevels);
+    auto       may   = has.table("host_may");
+    auto       out   = *host_at(level ? kHostLevels[*level] : "ask");
+    bool       said  = level.has_value();
+    for (std::size_t i = 0; i < kOfHost.size(); ++i) {
+        const auto words = may.words_or_word(kOfHost[i]);
+        if (!words) continue;
+        said = true;
+        const auto kind = static_cast<Of_host>(i);
+        if (const auto one = read_of_it(kind, *words)) out[kind] = *one;
+        else may.say(kOfHost[i], std::format("is `{}`, which is nothing to let", in_short(*words | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(), 64)),
+                     kind == Of_host::run ? "yes, no, ask, or commands by their names: [\"git\", \"code\"]" : kind == Of_host::ports ? "yes, no, ask, or ports: [\"5432\"]" : "yes, no, ask");
+    }
+    return said ? std::optional{std::move(out)} : std::nullopt;
+}
+
 constexpr std::chrono::seconds kFarthest = std::chrono::days{14'600};    // as mvm has it: within it every clock a machine has can say the date
 
 std::expected<Definition, Problems> read_definition(std::string_view toml, std::string_view name) {
@@ -161,6 +181,7 @@ std::expected<Definition, Problems> read_definition(std::string_view toml, std::
         if (out.disk)
             for (const auto name : {"base", "files", "tools", "copies"})
                 if (has.has(name)) has.say(name, "is stated together with `disk`, on which the machine has all its own files", {});
+        out.host = read_host(has);
         if (auto base = has.word("base")) {
             if (!may_be_a_name(*base)) has.say("base", std::format("is `{}`, which is no name", *base), "host, none, or the name of a system: luban ls");
             else out.base = std::move(*base);
@@ -215,6 +236,7 @@ std::vector<std::pair<std::string_view, std::vector<std::string>>> beyond(const 
     say("has the devices", w.devices);
     if (d.root) say("is", {"root in its machine"});
     if (d.disk) say("is in", {"the Linux on its disk, with whoever else works there"});
+    if (d.host && runs_there(*d.host)) say("runs on this computer", {(*d.host)[Of_host::run].only.empty() ? "any command" : in_words((*d.host)[Of_host::run])});
     if (!d.link.empty()) say("is on a network with", {std::format("the machines on the link {}", d.link)});
     return out;
 }

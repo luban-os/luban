@@ -62,7 +62,7 @@ std::expected<std::string, Problems> without_grant(std::string_view toml, const 
 
 // The places there are that are not a host: what is in one is at `<place>/<its name>`.
 namespace at {
-inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills", systems = "systems", nodes = "nodes";
+inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills", systems = "systems", nodes = "nodes", host = "host";
 }
 
 // A grant that holds, and where it comes from.

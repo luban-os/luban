@@ -713,6 +713,15 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             auto one = os::net::connect_loopback(port);
             std::println("{}", one ? one->read().value_or("") : "nobody");
         }
+        else if (what == "begins") {    // luban, which goes on beside the next steps once it has said something
+            const auto command = luban_command();
+            spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+            how.args.append_range(step | std::views::drop(1));
+            how.out = stdio::pipe;
+            auto one = process::spawn(how);
+            done = one.has_value() && one->read_output_for(30s).has_value();
+            if (one) static_cast<void>(new process(std::move(*one)));    // it ends with the run
+        }
         else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
         else if (what == "home") home = word(1);
         else if (what == "link") {

@@ -127,7 +127,7 @@ luban node set --primary study       # 需要选一个节点时首选它：luban
 |---|---|---|
 | 你 | 那个节点说过 `--lets domain` | 你 |
 | 你选定的那个节点的 admin | 除非那个节点说过 `--own yes` | 那里的 admin：能做到哪一步由那个节点 `may.toml` 的 `[admin]` 规定，该先问你的也在那里问 |
-| 其他 agent，先要有[授权](11-agents.md#可以做什么)，如 `agent:dev=external@node.use#nodes/laptop` | 与你相同 | 客人 `dev@study`：什么也不告诉它，它请求的事在那个节点等你答复 |
+| 其他 agent，先要有[授权](11-agents.md#能做什么)，如 `agent:dev=external@node.use#nodes/laptop` | 与你相同 | 客人 `dev@study`：什么也不告诉它，它请求的事在那个节点等你答复 |
 
 它做的事是那个节点上的一次运行，在那里用 `luban ps` 看得到。在一边请求的事，不能由自己在另一边答复。你改了主意，已经进来的在一秒内退出。
 记忆不搬动：admin 对一台计算机的了解，记在那台计算机上。

@@ -119,6 +119,10 @@ RUN-KNOWN
 # way out; its programs, its tools and its changes work as they do outside, and what it had of its own goes with it
 RUN-CONFINED
 
+# what a run that is held may have of the computer it was started on is said outside and by nobody within: five kinds, each let, refused, or
+# asked for once in a run; a run within another has no more; to open something there starts no program
+RUN-HOST
+
 # the time of day is that of whoever is at this computer also where a run finds no zone of this system's: in a system that says none
 # itself, and in a machine; also where this system keeps its zone as no other does
 RUN-ZONE

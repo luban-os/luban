@@ -83,7 +83,7 @@ const std::vector<Category>& categories() {
         {{"permissions", "Permissions", "What waits for your answer, and what was allowed"}, {"may", "allow", "deny"}, {}},
         {{"agents", "Agents", "Agents that have a name, what they know and what they can do"}, {"admin", "agent"}, {"skill", "recall", "remember", "forget", "sessions"}},
         {{"devices", "Devices", "Your other computers, and other people and their agents"}, {"node", "at", "port"}, {"matter", "task", "work", "relation"}},
-        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "link", "setup"}},
+        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "host", "link", "setup"}},
     };
     return all;
 }
@@ -166,6 +166,7 @@ All made() {
                                          {"--in <ENVIRONMENT>", "In direct, branch or confined, a system, an environment you have written, or beside a run by its number"},
                                          {"--temp", "What it writes is dropped when it ends"},
                                          more("--link <LINK>", "Its machine is on that network with others; `home:build` names it build there"),
+                                         more("--host <LEVEL>", "What it may have of this computer: none, ask (default), common or all; in the environment's file: `host`"),
                                          more("--beside", "Asked in a run: beside that run and not within it; its owner is asked")}),
                  under("As whom", {{"--agent", "The program is an agent: a new one, named after it, on a branch"},
                                    {"--as <NAME>", "As the agent of that name; without a program, with the one it has"}}),
@@ -205,7 +206,7 @@ All made() {
                  under("Its user", {{"--user <NAME>", "With a user of that name; runs work without one"},
                                     more("--password-stdin", "The user's password is the first line of the input"), more("--no-password", "The user logs in without a password, and `sudo` asks for none")}),
                  {{"--dry-run", "Say what it would be made of, and make nothing"}, {"-y, --yes", "Trust what is not luban's own, without being asked"}}})}},
-        {"enter", {"system.enter", {system}, {{"--temp", "What is written there is dropped when you leave"}, memory, time}}},
+        {"enter", {"system.enter", {system}, {{"--temp", "What is written there is dropped when you leave"}, {"--host <LEVEL>", "What it may have of this computer: none, ask (default), common or all"}, memory, time}}},
         {"ls", {"system.list", {{"part", "Those with this in their name"}}}},
         {"status", {"system.show", {{"system", "Its name; without one, luban and xlings here"}}, {{"--check", "Try as well whether something runs in it"}}}},
         {"upgrade", {"system.upgrade", {system}, {{"--dry-run", "Say what would change, and change nothing"}, more("--to <VERSION>", "To this version, or to the package it is made from afterwards")}}},
@@ -306,6 +307,11 @@ All made() {
         {"notices", {"notices", {}, {{"--all", "Those that were seen as well"}}}},
         {"events", {"events", {}, {{"--wait", "Until there is one that was not told yet"}, {"--since <NUMBER>", "Those after this one"}}}},
         {"services", {"service.list", {}, {}, {{"restart", {"service.restart", {name}}}, {"start", {"service.start"}}}}},
+        {"host", {"host.show", {{"command", "What is to be run there, as in `git push`; without one, what is let", false, true, true}}, {},
+                  {{"open", {"host.open", {{"what", "A link, or a file to look at", true}}}},
+                   {"copy", {"host.copy", {{"text", "What is to be copied there; else what is typed or piped", false, true}}}},
+                   {"paste", {"host.paste"}},
+                   {"port", {"host.ports", {{"port", "One that something there listens at", true}, {"here", "The port here; else the same"}}}}}}},
         {"link", {"link.list", {}, {}, {{"move", {"link.move", {run, {"link", "Another one; or `none`, as if its cable were out", true}}}}}}},
         {"setup", {"setup", {}, {{"--check", "Say what this system can do, and change nothing"}, {"--language <WORD>", "The language of the help and the answers: en, zh, or auto: the system's"},
                                  {"--completion <SHELL>", "Print what that shell reads to complete the words of luban: bash, zsh, fish or powershell"},

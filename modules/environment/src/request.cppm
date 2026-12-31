@@ -19,6 +19,7 @@ struct Asked {
     std::optional<std::string>          as;         // an agent that has a name
     std::optional<bool>                 detached;
     std::optional<std::string>          link;       // the network with other machines it is on, and `:<name>` for what it is called there
+    std::optional<std::string>          host;       // of the computer outside: none, ask, common, all; said where the run is asked for, and in no file
     std::optional<bool>                 temp;       // what it writes goes with it: its branch, and what it changed of a system
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most

@@ -347,8 +347,16 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     // other: its print is in the place.
     const bool beside_it = from && request.beside;
     const Act  act {.verb = verb(beside_it ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !beside_it, .known = true};
+    // What runs beside one that is held runs on the host: the word that one was started with is stronger than any other. One that is a
+    // command of the host's was judged by it already (Manager::of_the_host).
+    const auto* held_by = beside_it && asking.environment.finds == subos::Finds::given ? &asking.host : nullptr;
+    const auto  lets_it = held_by ? lets(*held_by, Of_host::run) : Lets::ask;
+    if (lets_it == Lets::no && !request.on_the_host)
+        return refused("--beside", std::format("starts something on the host, which is not let here: `{}`, said by {}", in_words((*held_by)[Of_host::run]), held_by->by.empty() ? kDefault : std::string_view{held_by->by}),
+                       "luban host   what is let, and by which file");
+    const bool is_let = by_luban || request.on_the_host || lets_it == Lets::yes;
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return is_said_of_a_start(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = is_let ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return is_said_of_a_start(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;
@@ -371,6 +379,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     choice->record.asked  = now();
     choice->record.once   = request.once;
     choice->record.beside = request.beside ? from : std::nullopt;
+    choice->record.on_the_host = request.on_the_host;
     choice->record.visits = request.visits.substr(request.visits.find(':') + 1);
     // What it is started with may be what was read.
     choice->record.outside = choice->record.outside || (asks && asks->outside);

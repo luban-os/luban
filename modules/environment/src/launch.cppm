@@ -12,6 +12,8 @@ export namespace luban {
 // For whoever asks for a run: the file is read, and the runners' programs are looked for, where they are; a kernel of its own
 // is said where nothing else starts it. Nothing where the system starts the file itself, and where nothing that is here
 // does; what a person has written wrong is said.
+// The programs of this computer, as `linux-x86_64`; empty where that is not known.
+const std::string& format_here();
 std::expected<std::vector<Through>, Problems> through_here(const std::string& file, const std::optional<Home>& home);
 
 // What would start such a file, for a person who is told that nothing does.
@@ -29,8 +31,6 @@ import mcpplibs.os.env;
 
 namespace luban {
 
-namespace {
-
 namespace os = mcpplibs::os;
 
 // What the kernel here starts: the loader of images is one of its programs. Empty where this program has none.
@@ -42,6 +42,8 @@ const std::string& format_here() {
     }();
     return format;
 }
+
+namespace {
 
 // A person's come first.
 std::vector<Runner> runners(const std::optional<Home>& home, Problems& wrong) {

@@ -602,6 +602,23 @@ constexpr i18n::Entry kChinese[] = {
     {"your other nodes may do here what you may", "你的其他节点可以在这里做你能做的"},
     {"{} needs a value", "{} 后面要带一个值"},
     {"{} takes no value", "{} 后面不带值"},
+    {"What a run may have of the computer outside; and who says so", "可以使用 host 的哪些东西；由谁决定。host 是启动这次运行的计算机"},
+    {"Open a link or a file of the run outside", "在 host 上打开链接或文件"},
+    {"Read what is copied on the computer outside", "读 host 的剪贴板"},
+    {"Copy something there", "把文字放进 host 的剪贴板"},
+    {"a command there, with this terminal", "在 host 上执行，用这里的终端"},
+    {"at 127.0.0.1:5432 of this run, until Ctrl-C", "在这次运行的 127.0.0.1:5432，Ctrl-C 结束"},
+    {"in the browser there", "用 host 的浏览器打开"},
+    {"what this run may have of it", "这次运行可以用哪些"},
+    {"Have a port of the computer outside here; until Ctrl-C", "把 host 的端口接到这里，Ctrl-C 结束"},
+    {"What is to be run there, as in `git push`; without one, what is let", "要在 host 上执行的命令，如 `git push`；不写就列出允许哪些"},
+    {"A link, or a file to look at", "链接，或要查看的文件"},
+    {"What is to be copied there; else what is typed or piped", "要放进 host 剪贴板的文字；不写就读输入"},
+    {"One that something there listens at", "host 上有程序监听的端口"},
+    {"The port here; else the same", "这里的端口；不写用同一个"},
+    {"What it may have of this computer: none, ask (default), common or all; in the environment's file: `host`",
+     "它可以使用这台计算机的哪些东西：none、ask（默认）、common、all；环境文件里写 `host`"},
+    {"What it may have of this computer: none, ask (default), common or all", "它可以使用这台计算机的哪些东西：none、ask（默认）、common、all"},
 };
 
 }  // namespace

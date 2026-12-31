@@ -49,6 +49,7 @@ import luban.environment.launch;
 import luban.cli.command_tree;
 import luban.cli.completion;
 import luban.cli.help;
+import luban.cli.host;
 import luban.cli.language;
 import luban.i18n;
 import luban.subos.core;
@@ -129,6 +130,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     r.line.as = t.value("--as");
     if (t.has("--detach")) r.line.detached = true;
     if (t.has("--temp")) r.line.temp = true;
+    r.line.host = t.value("--host");
     r.line.link = t.value("--link");
     r.beside = t.has("--beside");
     for (const auto& [name, value] : t.options)
@@ -289,6 +291,20 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
 }
 
 int run(const Typed& t);
+
+// `luban host -- git push`: a command on the computer this run was started on, with the streams and the terminal that are here.
+int run_on_the_host(const Typed& t) {
+    auto outside = Outside::of_this_run();
+    if (!outside) return refuse("nothing was started", {{"the host", "is this computer: nothing is outside of it", "without `luban host --`"}}, t.json()), kFailed;
+    if (!*outside) return refuse("nothing was started", outside->error(), t.json()), kFailed;
+    std::random_device any;
+    Request r {.path = {}, .arguments = t.words, .work = here(), .finds = {}, .person = persons_name(), .line = {}, .file = {}, .environment = {},
+               .once = std::format("{:08x}{:08x}{:08x}{:08x}", any(), any(), any(), any())};
+    for (std::size_t i = 0; i < r.arguments.size(); ++i)
+        if (!is_text(r.arguments[i])) return unread(std::format("word {} of the command is no text (UTF-8), and would not reach it as it is", i + 1));
+    r.beside = r.on_the_host = true;
+    return run_elsewhere(**outside, {std::move(r), false}, t.json());
+}
 
 // The program of a skill, as any program is run: by whoever asks, with what they have.
 int run_skill(const Typed& t) {
@@ -811,6 +827,8 @@ int does(std::vector<std::string> words) {
     if (const auto status = of_the_images(*t)) return *status;
     if (const auto status = of_the_systems(*t)) return *status;
     if (t->command == "run") return run(*t);
+    if (t->command == "host" && !t->words.empty()) return run_on_the_host(*t);
+    if (name == "host") return host(*t);
     if (name == "aflow") return aflow(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);

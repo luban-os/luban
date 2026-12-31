@@ -556,6 +556,9 @@ std::optional<Json> Authority::one(std::uint32_t id, const Whoever& by) {
     return q == book_.all.end() || !may ? std::nullopt : told(*q, *may, given, by);
 }
 
+// `host/run/12`, which is asked once, whatever else of the kind follows.
+bool of_the_host(const Act& act) { return act.place.starts_with(std::format("{}/", at::host)); }
+
 Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) {
     const auto& by = whoever.who;
     const std::scoped_lock held{lock_};
@@ -594,6 +597,8 @@ Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) 
     auto grant = grant_of(act, q->who);
     if (admins && longer) grant.until = clock() + (how.always ? may->admin.most : std::min(*how.lasts, may->admin.most));
     else if (how.lasts) grant.until = clock() + *how.lasts;
+    // Of the host a kind is let as a whole: for the run that asked, whose number its place ends with; or for every run of whoever asks.
+    else if (of_the_host(act)) grant.places = {how.always ? act.place.substr(0, act.place.rfind('/')) : act.place};
     else if (!how.always) grant.runs = 1;
     q->by_admin = admins && longer;
     q->unused   = q->by_admin ? may->admin.unused : std::nullopt;

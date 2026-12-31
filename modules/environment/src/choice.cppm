@@ -32,6 +32,7 @@ struct Request {
     std::optional<Text>      definition;   // what the definition of the agent it is says of its run, where that has a name
     std::string              otherwise;    // what holds where that says nothing: no person's word
     bool                     beside { false };     // not beneath the run it is asked for in, but as its owner would start it
+    bool                     on_the_host { false };    // beside, a command of the computer outside: `luban host -- git push`
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     std::vector<std::string> again {};     // the arguments it goes on with where it was, where whoever asks knows them
     std::string              visits {};    // of somebody who came from another node (luban.service.nodes.visits): `<name>:<node>`
@@ -67,6 +68,10 @@ std::expected<Choice, Problems> choose(const Home& home, const Request& request,
 std::string actor_of(const Choice& choice, const Request& request, const Record* asker);
 // What the name of an actor cannot hold (openas 2.4), and that of a person or a program may, is a `-` there.
 std::string as_actors_name(std::string name);
+
+// What a name leads to outside of a run, where its programs find something there by it: a directory of the host's, or the project a run
+// has a branch of. Nothing: it is there for the run alone.
+std::optional<std::string> outside_of(const Record& run, const std::string& path);
 
 // The number of a run, where a name is one.
 std::optional<RunId> number_of(std::string_view name);
@@ -118,6 +123,7 @@ std::size_t names_of(const std::vector<subos::Place>& places) {
 
 // Who says how runs are in a system of which no environment is written.
 constexpr std::string_view kAsItWasMade = "luban new";
+constexpr std::string_view kThisComputer = "127.0.0.1";
 
 Json to_json(const Asked& a) {
     Json out = Json::object();
@@ -128,6 +134,7 @@ Json to_json(const Asked& a) {
     if (a.as) out["as"] = *a.as;
     if (a.detached) out["detached"] = *a.detached;
     if (a.link) out["link"] = *a.link;
+    if (a.host) out["host"] = *a.host;
     if (a.temp) out["temp"] = *a.temp;
     if (a.memory) out["memory"] = *a.memory;
     if (a.time) out["time"] = a.time->count();
@@ -148,6 +155,7 @@ Asked read_line(const Json& json) {
     take(json, "as", a.as);
     take(json, "detached", a.detached);
     take(json, "link", a.link);
+    take(json, "host", a.host);
     take(json, "temp", a.temp);
     take(json, "memory", a.memory);
     std::optional<std::int64_t> seconds;
@@ -265,6 +273,8 @@ public:
             if (owner->environment.finds == subos::Finds::given && std::ranges::none_of(places, [&](const auto& p) { return subos::below(work_, p.at).has_value(); })) work_ = owner->work;
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
+            out_.record.host   = owner->host;
+            if (request_.line.host) wrong_.push_back({"--host", std::format("was said for run {}, in whose environment this is", owner->id), "--in an environment of its own"});
             if (from.link) wrong_.push_back({"link", std::format("is said by {}, and the run is in the environment of run {}", from.link->by, owner->id), "--in an environment of its own"});
             out_.record.root   = owner->root;
             out_.record.generation = owner->generation;
@@ -451,9 +461,40 @@ private:
         return true;
     }
 
+    // What the run may have of the computer outside: by the command line, or else by the person's own file; and no more than
+    // whoever asks for it has, who else would give themselves what they were not given.
+    void of_the_host(const Definition& definition) {
+        auto&       may  = out_.record.host;
+        const auto& line = request_.line.host;
+        const bool  held = definition.environment.finds == subos::Finds::given;
+        if (definition.host && out_.defined == "whoever asks")
+            wrong_.push_back({"has.host", "is said in a file that was brought, and whoever is within could write that", "--host=<level> where the run is asked for, or the file in " + plain(home_.environments().string())});
+        if (line && !host_at(*line)) return wrong_.push_back({"--host", std::format("is `{}`", in_short(*line, 32)), "none, ask, common, all"});
+        if (!held && (line || definition.host))
+            return wrong_.push_back({line ? "--host" : "has.host", std::format("is for a run that is held to what it is given, and nothing holds one in `{}`: it is on the host", definition.environment.name), "--in confined, or a system"});
+        if (line) may = *host_at(*line), may.by = "the command line";
+        else if (definition.host) may = *definition.host, may.by = out_.defined;
+        if (const auto* outer = before_.parent ? before_.parent : before_.asker; outer && outer->environment.finds == subos::Finds::given) may = within(std::move(may), outer->host);
+    }
+    // And what of that is its network: a port that is let is a host that is named; and where nothing of the host is let the run has a
+    // network of its own, on which every host is reached by luban's word and this computer is none of them.
+    void its_ports() {
+        auto&       e     = out_.record.environment;
+        const auto& ports = out_.record.host[Of_host::ports];
+        if (e.finds != subos::Finds::given || ports.lets == Lets::ask || e.kernel != subos::Kernel::outer) return;
+        if (ports.lets == Lets::yes) {
+            if (e.network != subos::Network::all && !std::ranges::contains(e.hosts, kThisComputer)) e.hosts.emplace_back(kThisComputer), e.network = subos::Network::named;
+        } else if (e.network == subos::Network::all) {
+            e.network = subos::Network::named, e.hosts = {"*"};
+        } else if (ports.only.empty() && std::ranges::any_of(e.hosts, is_this_computer)) {
+            wrong_.push_back({"connect", std::format("names this computer, whose ports are not let: `{}`, said by {}", out_.record.host.level, out_.record.host.by), "host_may = { ports = \"yes\" }"});
+        }
+    }
+
     void environment(Definition definition) {
         auto& from = out_.from;
         auto& e    = out_.record.environment = definition.environment;
+        of_the_host(definition);
         if (from.temp.value) e.changes = subos::Changes::discard;
         on_a_link(definition);
         if (definition.disk) return on_its_disk(definition);
@@ -555,6 +596,7 @@ private:
         if (const auto most = most_places(), many = names_of(e.places); many > most)
             wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", many, most),
                               "name one that holds several of them"});
+        its_ports();
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;
         out_.record.root  = definition.root;
@@ -876,6 +918,7 @@ Json to_json(const Request& r) {
     if (r.definition) out["definition"] = {{"name", r.definition->name}, {"text", r.definition->text}};
     if (!r.otherwise.empty()) out["otherwise"] = r.otherwise;
     if (r.beside) out["beside"] = true;
+    if (r.on_the_host) out["on_the_host"] = true;
     if (!r.visits.empty()) out["visits"] = r.visits;
     if (!r.may.empty()) out["may"] = r.may;
     if (!r.again.empty()) out["again"] = r.again;
@@ -890,12 +933,25 @@ std::expected<Request, std::string> read_request(const Json& json) {
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .finds = json.value("finds", std::vector<std::string>{}), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
-                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{}), .visits = json.value("visits", std::string{})};
+                       .beside = json.value("beside", false), .on_the_host = json.value("on_the_host", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{}), .visits = json.value("visits", std::string{})};
         if (auto more = too_much(out)) return std::unexpected(std::move(*more));
         return out;
     } catch (const Json::exception& e) {
         return std::unexpected(std::format("what was asked does not read: {}", e.what()));
     }
+}
+
+std::optional<std::string> outside_of(const Record& run, const std::string& path) {
+    const auto named = at_its_name(run, path);
+    if (run.environment.finds == subos::Finds::all) return named;
+    const subos::Place* of = nullptr;    // the deepest of those it is beneath is the one it is found in
+    for (const auto& p : run.environment.places)
+        if (subos::below(named, p.at) && (!of || p.at.size() > of->at.size())) of = &p;
+    if (!of) return std::nullopt;
+    const auto rest = *subos::below(named, of->at);
+    const auto from = source(*of, kHost).or_else([&] { return source(*of, kBranched); });
+    if (!from) return std::nullopt;
+    return rest.empty() ? *from : std::format("{}{}{}", *from, from->ends_with('/') ? "" : "/", rest);
 }
 
 std::optional<RunId> number_of(std::string_view name) {

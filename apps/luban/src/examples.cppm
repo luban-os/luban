@@ -71,6 +71,8 @@ const std::vector<Of>& all() {
         {"node set", {{"luban node set --called study", "what it is called"}, {"luban node set --listen 0.0.0.0:7411 --at home.example.org:7411", "others can come in"}, {"luban node set --lets domain", "your other nodes may do here what you may"}}},
         {"node card", {{"luban node card dev", "for whoever is to write to the agent dev"}, {"luban node card --owner", "for a node that is to be yours"}}},
         {"at", {{"luban at study ps", "what runs there"}, {"luban at study attach 12", "a terminal there, seen from here"}, {"luban at study:work/app run --detach -- make test", "in a directory there"}}},
+        {"host", {{"luban host", "what this run may have of it"}, {"luban host -- git push", "a command there, with this terminal"}, {"luban host open https://example.org", "in the browser there"}}},
+        {"host port", {{"luban host port 5432", "at 127.0.0.1:5432 of this run, until Ctrl-C"}}},
         {"port", {{"luban port study:3000", "at 127.0.0.1:3000 here, until Ctrl-C"}, {"luban port study:3000 8080", "at another port here"}}},
         {"matter", {{"luban matter", "all of them"}, {"luban matter propose --to review --about code.review \"look at this patch\"", "ask an agent here"}, {"luban matter close 3f6aca32", "it is what was asked for"}}},
         {"matter propose", {{"luban matter propose --to review --about code.review \"look at this patch\"", "ask somebody"}, {"luban matter propose --about code.fix --days 7 \"the port is taken\"", "an open task"}}},

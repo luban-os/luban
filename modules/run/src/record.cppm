@@ -4,6 +4,7 @@ export module luban.run.record;
 
 import std;
 export import luban.home.terms;
+export import luban.run.host;
 export import luban.subos.core.environment;
 
 export namespace luban {
@@ -109,6 +110,7 @@ struct Record {
     std::string              actor;        // who does it and for whom, as openas writes it
     std::string              once;         // the word of whoever asked, by which the same question is known again
     std::optional<RunId>     beside;       // the run that asked for it, where it is not beneath that one but beside it
+    bool                     on_the_host { false };    // a command of the host's, for the run it is beside, with which it ends (luban.run.host)
     std::string              visits;       // the node it was asked for from, where that is another of the owner's (luban.service.nodes.visits)
     std::vector<std::string> may;          // what whoever started it passed on of what they may, without the actor
     bool                     stopped { false };    // somebody asked it to end
@@ -139,6 +141,7 @@ struct Record {
     std::map<std::string, std::string> elsewhere;
     bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
     bool                     outside { false };  // it has what came from outside of this system, which may lead it: more is asked for (may.toml)
+    Host_may                 host;                // what it may have of the computer that started it; of one that nothing holds it says nothing
     std::optional<Flow_of_a_run> flow;
     Outcome                  outcome { Outcome::undecided };
     std::optional<Undo>      undo;                  // of what was taken into a person's directory
@@ -188,6 +191,8 @@ inline constexpr std::chrono::milliseconds kOntoADisk = std::chrono::minutes{2};
 // Whether luban makes each connection to a host for its programs: where hosts are named, and in a machine, which has no
 // network of this system's.
 bool asks_for_hosts(const subos::Environment& environment);
+// Whether a host's name is one by which a program means the computer it is on.
+bool is_this_computer(std::string_view host);
 // Whether they ask by a proxy at their own loopback, and in no other way. In a machine they need not: it has a network card,
 // and any program's connection comes to luban by the name of its host.
 bool by_a_proxy(const subos::Environment& environment);
@@ -342,6 +347,11 @@ std::string system_in(const subos::Environment& environment) {
 
 bool asks_for_hosts(const subos::Environment& e) {
     return e.network == Network::named || (e.network == Network::all && e.kernel != Kernel::outer);
+}
+bool is_this_computer(std::string_view host) {
+    if (host.starts_with('[') && host.ends_with(']')) host = host.substr(1, host.size() - 2);
+    while (host.ends_with('.')) host.remove_suffix(1);
+    return host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "::" || host == "0.0.0.0" || host.starts_with("127.") || host.starts_with("::ffff:127.");
 }
 bool by_a_proxy(const subos::Environment& e) { return asks_for_hosts(e) && e.kernel == Kernel::outer; }
 
@@ -555,6 +565,7 @@ Json to_json(const Record& r) {
     if (r.tried) out["tried"] = true;
     if (!r.once.empty()) out["once"] = r.once;
     if (r.beside) out["beside"] = *r.beside;
+    if (r.on_the_host) out["on_the_host"] = true;
     if (!r.visits.empty()) out["visits"] = r.visits;
     if (!r.may.empty()) out["may"] = r.may;
     if (r.stopped) out["stopped"] = true;
@@ -578,6 +589,7 @@ Json to_json(const Record& r) {
     if (!r.elsewhere.empty()) out["elsewhere"] = r.elsewhere;
     if (r.still) out["still"] = true;
     if (r.outside) out["outside"] = true;
+    if (r.host != Host_may{}) out["host"] = to_json(r.host);
     if (r.term > 1) out["term"] = r.term;
     if (r.next) out["next"] = r.next;
     if (r.given) out["given"] = r.given;
@@ -646,6 +658,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("may", out.may);
     r.take("stopped", out.stopped);
     r.take("beside", out.beside);
+    r.take("on_the_host", out.on_the_host);
     r.take("visits", out.visits);
     r.take("reference", out.reference);
     r.take("belonging", out.belonging);
@@ -680,6 +693,10 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("elsewhere", out.elsewhere);
     r.take("still", out.still);
     r.take("outside", out.outside);
+    if (const auto* host = r.at("host")) {
+        if (auto may = read_host_may(*host)) out.host = std::move(*may);
+        else r.wrong("host");
+    }
     r.take("term", out.term);
     r.take("next", out.next);
     r.take("given", out.given);
