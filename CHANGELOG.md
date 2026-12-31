@@ -36,6 +36,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **What luban answers is in Chinese as well**, where the help is: what a command did, how a run stands, why something was refused, and
   what can be done next. Names, commands and what others wrote stay as they are, some of the rarer reasons are still in English, and a program
   (`--json`) is told the same as before.
+- **The windows of a run on your desktop for a while, also from another of your devices**: `luban windows 12 attach`, `luban windows study:12 attach`.
+  The program goes on where it runs and is not started again. A connection that breaks is taken up again, and until then the windows stay.
 - **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
   before; whoever is asked is asked once, about all of it, and `--try` says what it would do
   ([14](docs/14-action-flows.md)).

@@ -17,7 +17,6 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
 
 module :private;
 
-import luban.home.programs;
 import luban.environment.devices;
 import luban.home.devices;
 import luban.journal;
@@ -64,17 +63,10 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
         --*users;
         return given;
     }
-    const auto program = provider_of(name, board.home.person_home);
-    if (!program) return done(program.error().what);
-    os::process::spawn_options how {.program = *program};
-    if (*program == in_one_file()) how.argv0 = one->provider;
-    if (const auto parts = parts_of(*one, environment.devices); !parts.empty()) how.args.push_back("--parts=" + parts);
-    // Windows are told whose they are, and have their screen from its provider.
-    if (one->name == kWindows) {
-        if (boundary != subos::Isolation::agreed) how.args.push_back("--confined=" + environment.name);
-        if (const auto screen = provider_of("display", board.home.person_home)) how.env.emplace_back("OPENHAL_DISPLAY", *screen);
-        else return done(screen.error().what);
-    }
+    const auto by = providing(name, environment.devices, boundary == subos::Isolation::agreed ? std::string{} : environment.name, board.home.person_home);
+    if (!by) return done(by.error().what);
+    os::process::spawn_options how {.program = by->program, .args = by->arguments, .env = by->variables};
+    if (!by->named.empty()) how.argv0 = by->named;
     for (const auto& v : desktop)
         if (const auto equals = v.find('=', 1); equals != v.npos && std::ranges::contains(kDesktop, v.substr(0, equals))) how.env.emplace_back(v.substr(0, equals), v.substr(equals + 1));
     const auto given = os::channel::endpoint::adopt(static_cast<std::uintptr_t>(connection.front().release()));

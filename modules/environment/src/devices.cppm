@@ -9,6 +9,14 @@ export namespace luban {
 
 // The program that gives a device, or why none does. `person`: their home directory.
 std::expected<std::string, subos::Problem> provider_of(std::string_view device, const std::string& person);
+// How that program is started for one that uses the device, whose connection to it is its input.
+struct Providing {
+    std::string              program, named;    // `named`: as what, where one file is several programs
+    std::vector<std::string> arguments;
+    std::vector<std::pair<std::string, std::optional<std::string>>> variables;
+};
+// `has`: every device of the run; `whose`: the environment that holds the program, which a window's title says, or empty.
+std::expected<Providing, subos::Problem> providing(std::string_view device, std::span<const std::string> has, const std::string& whose, const std::string& person);
 // Why no device is given to a run of such a kernel here, where none is.
 std::optional<subos::Problem> none_for(std::string_view device, subos::Kernel kernel);
 
@@ -46,6 +54,22 @@ std::expected<std::string, subos::Problem> provider_of(std::string_view name, co
     if (there(at)) return at;
     return std::unexpected(subos::Problem{where, std::format("needs a provider of it, {}, which is not here", one->provider),
                                           std::format("put it on PATH or beside the loader, or name it in {} where luban's services start", one->variable)});
+}
+
+std::expected<Providing, subos::Problem> providing(std::string_view name, std::span<const std::string> has, const std::string& whose, const std::string& person) {
+    const auto program = provider_of(name, person);
+    if (!program) return std::unexpected(program.error());
+    const auto& one = *device(name);
+    Providing   out {.program = *program, .named = {}, .arguments = {}, .variables = {}};
+    if (out.program == in_one_file()) out.named = one.provider;
+    if (const auto parts = parts_of(one, has); !parts.empty()) out.arguments.push_back("--parts=" + parts);
+    if (name != kWindows) return out;
+    // Windows are told whose they are, and have their screen from its provider.
+    if (!whose.empty()) out.arguments.push_back("--confined=" + whose);
+    const auto screen = provider_of("display", person);
+    if (!screen) return std::unexpected(screen.error());
+    out.variables.emplace_back("OPENHAL_DISPLAY", *screen);
+    return out;
 }
 
 std::optional<subos::Problem> none_for(std::string_view name, subos::Kernel kernel) {

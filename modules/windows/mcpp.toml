@@ -1,0 +1,27 @@
+[package]
+namespace   = "luban"
+name        = "windows"
+version     = "0.1.0"
+description = "A run's windows upon a person's desktop, on this device or another"
+license     = "Apache-2.0"
+
+[targets.windows]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.environment          = { path = "../environment" }
+luban.ipc                  = { path = "../ipc" }
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+osal.far.workspace         = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

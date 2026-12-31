@@ -105,6 +105,7 @@ luban at study ps                                     # luban 的任何命令，
 luban at study attach 12                              # 在火车上看家里正在工作的 agent
 luban at study:work/app run --detach -- make test     # 在那边的一个目录里；你离开后它继续，没有 --detach 就随你结束
 luban port study:3000                                 # 那边 3000 端口上的东西，在这里的 127.0.0.1:3000，Ctrl-C 结束
+luban windows study:12 attach                         # 那边第 12 次运行在内存里的窗口，显示在这个桌面上，Ctrl-C 结束
 luban may                                             # 等你答复的问题，这里的和那边的
 luban allow study:4                                   # 在这里答复 study 的第 4 个问题
 ```

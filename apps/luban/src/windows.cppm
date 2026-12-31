@@ -82,7 +82,9 @@ int list_windows(const Typed& t, RunId run, const Json& said) {
     if (!all.empty()) next.push_back({"see the last one", {"luban", "windows", of, "see", "window.png"}}), next.push_back({"press there", {"luban", "windows", of, "click", "<x>", "<y>"}});
     if (!asks.empty()) next.push_back({"give it a file", {"luban", "windows", of, "choose", "<file>"}});
     if (t.json()) return give(said, next);
-    if (all.empty() && asks.empty()) tell("run {} has no window now", run);
+    const auto attached = said.value("attached", std::vector<std::string>{});
+    if (all.empty() && asks.empty() && attached.empty()) tell("run {} has no window now", run);
+    for (const auto& where : attached) tell("a person has them on a desktop{}", where.empty() ? "" : std::format(" at {}", where));
     std::vector<std::vector<Cell>> rows;
     for (const auto& w : all) rows.push_back({std::to_string(w.value("window", 0)), std::format("{}x{}", w.value("width", 0), w.value("height", 0)), std::to_string(w.value("frames", std::uint64_t{0})), legible(w.value("title", std::string{}))});
     if (!rows.empty()) list({{"WINDOW"}, {"SIZE", 1}, {"PICTURES", 2, Holds::number}, {"TITLE", 0, Holds::text}}, rows);
@@ -125,7 +127,7 @@ int windows(const Typed& t, RunId run) {
     } else if (does != "list") {
         const auto act = std::ranges::find(kDoings, does, &Known::name);
         if (act == std::end(kDoings))
-            return misunderstood(std::format("`{}` is nothing that is done with a window: {}, choose", does, kDoings | std::views::transform(&Known::name) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), t.command);
+            return misunderstood(std::format("`{}` is nothing that is done with a window: {}, choose, attach", does, kDoings | std::views::transform(&Known::name) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), t.command);
         std::size_t at = 1;
         if (act->numbers >= 0)
             for (const auto name : kNumbers[act->numbers]) {

@@ -42,6 +42,7 @@ import luban.cli.setup;
 import luban.cli.images;
 import luban.cli.systems;
 import luban.cli.windows;
+import luban.cli.attaching;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
@@ -795,8 +796,16 @@ int does(std::vector<std::string> words) {
     if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
-        const auto run = number(t->words.front());
-        return run ? windows(*t, *run) : (misunderstood("`luban windows <run>`: its number, as `luban ps` lists it", "windows"), kNo);
+        // `12`, or `study:12`: of another node.
+        const auto& of     = t->words.front();
+        const auto  colon  = of.find(':');
+        const auto  node   = colon == of.npos ? std::string{} : of.substr(0, colon);
+        const auto  run    = number(colon == of.npos ? of : of.substr(colon + 1));
+        const bool  attach = t->words.size() == 2 && t->words[1] == "attach";
+        if (!run || (colon == 0)) return misunderstood("`luban windows <run>`: its number, as `luban ps` lists it, or that of one at another device, as in study:12", "windows"), kNo;
+        if (attach) return attach_windows(*t, node, *run);
+        if (!node.empty()) return misunderstood(std::format("`{}` is a run of another device: `luban windows {} attach` shows its windows here, and `luban at {} windows {}` does the rest there", of, of, node, *run), "windows"), kNo;
+        return windows(*t, *run);
     }
     return act(*t);
 }

@@ -19,6 +19,7 @@ Answer told_there(Outside& outside, const std::string& node, std::vector<std::st
 
 module :private;
 
+import luban.cli.visit;
 import luban.ipc.terminal;
 import luban.ipc.wire;
 import mcpplibs.os.env;
@@ -36,40 +37,10 @@ namespace {
 namespace os = mcpplibs::os;
 using namespace std::chrono_literals;
 
-constexpr std::string_view kThere = "host/visit/at/";
 constexpr std::string_view kTold[] = {"TERM", "COLORTERM", "LANG", "LC_ALL"};
-constexpr auto kSoon = 10s;    // for the two buses to have met
+constexpr auto kSoon = 10s;    // for a terminal to be joined
 
-std::string there(std::string_view name) { return std::format("{}{}", kThere, name); }
 TerminalSize of_this(const auto& size) { return {.columns = static_cast<std::uint16_t>(size.columns), .rows = static_cast<std::uint16_t>(size.rows)}; }
-
-// This side of a visit to a node: the program there is asked for by the bus of the two.
-class Visit {
-public:
-    static std::expected<Visit, Problems> to(Outside& outside, const std::string& name) {
-        const auto way = outside.ask("node-reach", {{"node", name}});
-        if (!way) return std::unexpected(way.error());
-        auto made = xbus::Node::connect({.name = "luban", .router = name_in(way->value("at", std::string{})), .telemetry = false});
-        if (!made) return std::unexpected(Problems{{"the way there", made.error(), {}}});
-        return Visit{name, std::move(*made)};
-    }
-    xbus::Node& node() { return *node_; }
-    // The two buses meet a moment after the way is there.
-    Answer ask(std::string_view what, const Json& body, std::chrono::milliseconds most) {
-        for (;; std::this_thread::sleep_for(5ms)) {
-            auto said = node_->call_with(there(what), body.dump(-1, ' ', false, Json::error_handler_t::replace), {}, most);
-            if (said) return joined(*said, nullptr);
-            if (said.error().code != openbus::ErrorCode::not_found || Clock::now() > until_) return refused(std::format("the way to {}", name_), std::format("ended: {}", said.error().message));
-        }
-    }
-
-private:
-    using Clock = std::chrono::steady_clock;
-    Visit(std::string name, std::shared_ptr<xbus::Node> node) : name_(std::move(name)), node_(std::move(node)) {}
-    std::string                 name_;
-    std::shared_ptr<xbus::Node> node_;
-    Clock::time_point           until_ { Clock::now() + kSoon };
-};
 
 }  // namespace
 

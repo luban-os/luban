@@ -21,6 +21,7 @@ import luban.home.devices;
 import luban.home.finding;
 import luban.home.programs;
 import luban.ipc.client;
+import luban.ipc.ends;
 import luban.ipc.protocol;
 import luban.provision.devices;
 import luban.provision.hosts;
@@ -32,7 +33,6 @@ import mcpplibs.os.env;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.ipc;
 import mcpplibs.os.process;
-import openkal.conn;
 import openkal.stream;
 import openkal.types;
 
@@ -54,10 +54,9 @@ std::expected<Side, std::pair<int, std::string>> asked_outside(Outside& outside,
         const bool may_not = !said && said.error().front().help == kNotNamed;
         return std::unexpected(std::pair{may_not ? 403 : 502, why});
     }
-    kal_conn link {};
-    if (kal_conn_adopt(kal_stream{static_cast<std::uintptr_t>(brought.front().release())}, 0, &link) != kal_ok)
-        return std::unexpected(std::pair{502, std::string{"the connection did not come whole"}});
-    return side_of(std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(link.h)));
+    auto came = given_end(std::move(brought));
+    if (!came) return std::unexpected(std::pair{502, std::string{"the connection did not come whole"}});
+    return side_of(std::move(came));
 }
 
 // ── the devices ──────────────────────────────────────────────────────

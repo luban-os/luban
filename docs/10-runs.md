@@ -201,6 +201,20 @@ method, in any script; keys are those of a common keyboard. The clipboard is the
 drawn for a moment, so `see` after `click` shows what that changed. The windows are held outside of the run's own memory: 16 programs of
 a run have some at a time, of up to 64 MiB for each.
 
+A person has them on their desktop for as long as this command goes on:
+
+```bash
+luban windows 12 attach                     # until Ctrl-C, or until the run has ended
+luban windows study:12 attach               # of a run on another of your devices
+```
+
+The program is not started again and is not told where it is seen. It goes on when the command ends, and its windows are in memory as
+before. Whoever attaches last has them; `see`, `click` and the rest are refused meanwhile, and `luban windows` says at which device they
+are. Their titles say which run or device they are of, and what is copied in them is on your clipboard as from any confined program
+([environments](03-environments.md)). Where the way to the other device breaks, the windows stay as they were for five minutes, grey, and are
+the program's again as soon as it is reached; what was typed meanwhile is not sent. The other device has to let yours do things there, as for
+`luban at` ([others](13-others.md)).
+
 ## Agents
 
 `--agent` says that the program acts for itself: a new agent, named after the program. `--as <name>` says that it is

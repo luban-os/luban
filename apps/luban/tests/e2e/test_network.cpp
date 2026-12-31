@@ -3,6 +3,8 @@
 import std;
 import luban.standby;
 import luban.test;
+import luban.test.desktop;
+import luban.ipc.relay;
 import luban.test.terminal;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
@@ -327,9 +329,11 @@ struct OfOneOwner {
     const Luban       study;
     const AtATerminal lap;
 
-    OfOneOwner() {
-        const auto at = std::format("127.0.0.1:{}", Port{}.is);
-        expect(fatal(eq(study({"node", "set", "--called", "study", "--listen", at, "--at", at, "--link", "no"}).status, 0)));
+    // `by`: where the study listens is reached by another address, which this gives.
+    explicit OfOneOwner(const std::function<std::string(std::uint16_t)>& by = {}) {
+        const auto is = Port{}.is;
+        const auto listens = std::format("127.0.0.1:{}", is), at = by ? by(is) : listens;
+        expect(fatal(eq(study({"node", "set", "--called", "study", "--listen", listens, "--at", at, "--link", "no"}).status, 0)));
         expect(fatal(eq(lap({"node", "set", "--called", "lap", "--link", "no"}).status, 0)));
         write(study.here / "lap.card", lap({"node", "card"}).out);
         expect(fatal(eq(study({"node", "add", "lap.card"}).status, 0)));
@@ -354,6 +358,48 @@ Words run(std::string_view name, Words words, Words options = {}) {
 }
 
 }  // namespace
+
+// What joins two computers, and can be cut: whoever is joined is told at once, and nobody comes by it until it is mended.
+class Cable {
+public:
+    std::string to(std::uint16_t port) {
+        auto listener = os::net::listen({os::net::address::loopback_v4(), 0});
+        expect(fatal(listener.has_value()));
+        const auto at = std::format("127.0.0.1:{}", os::net::local(*listener)->port);
+        carries_ = std::jthread{[this, port, one = std::move(*listener)](std::stop_token enough) mutable {
+            while (!enough.stop_requested()) {
+                auto came = one.accept_for(50ms);
+                if (!came) return;
+                if (!*came) continue;
+                const auto a = std::make_shared<os::ipc::connection>(std::move(**came));
+                if (cut_) continue;    // it ends here
+                auto to = os::net::connect({os::net::address::loopback_v4(), port});
+                if (!to) continue;
+                const auto b = std::make_shared<os::ipc::connection>(std::move(*to));
+                {
+                    const std::scoped_lock held{lock_};
+                    all_.append_range(std::array{std::weak_ptr{a}, std::weak_ptr{b}});
+                }
+                std::thread([a, b] { luban::relay(luban::side_of(a), luban::side_of(b)); }).detach();
+            }
+        }};
+        return at;
+    }
+    void cut() {
+        cut_ = true;
+        const std::scoped_lock held{lock_};
+        for (const auto& one : all_)
+            if (const auto it = one.lock()) it->shutdown();
+        all_.clear();
+    }
+    void mend() { cut_ = false; }
+
+private:
+    std::atomic<bool>                               cut_ { false };
+    std::mutex                                      lock_;
+    std::vector<std::weak_ptr<os::ipc::connection>> all_;
+    std::jthread                                    carries_;
+};
 
 // A person's other computer is used from this one as if they were there, once they said so there.
 UTest Network__OneNodeIsUsedFromAnother{"Network.OneNodeIsUsedFromAnother", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
@@ -735,6 +781,49 @@ UTest Network__OneIsRemovedWhileItIsSent{"Network.OneIsRemovedWhileItIsSent", ta
         const auto gone = mine.lap({"agent", "rm", name, "--yes"});
         expect(eq(gone.status, 0) && !std::filesystem::exists(its)) << gone.err;
     }
+}};
+
+// The windows of a run there are on the desktop here, and are used as if the program was here. Where the way there breaks they stay as they
+// were, and are the program's again once there is one; the program goes on all the time, and is what is left where nobody looks any more.
+UTest Network__WindowsOfOneAreAtTheOther{"Network.WindowsOfOneAreAtTheOther", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-WINDOWS"}, [] {
+    Cable            cable;
+    const OfOneOwner mine{[&](std::uint16_t port) { return cable.to(port); }};
+    write(mine.study.home.environments() / "direct-windows.toml", "like = \"direct\"\n[has]\nwindows = \"virtual\"\n");
+    RunId      id      = 0;
+    auto       program = mine.study.start({"--in", "direct-windows"}, agent("window", {}), id, mine.study.here);
+    const auto of      = std::format("study:{}", id);
+    expect(mine.lap({"windows", of, "attach"}).err.contains("lets nobody do anything there"));
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    expect(fatal(eventually([&] { return mine.there({"ps"}).status == 0; }, 60s)));
+    expect(mine.lap({"windows", of}).err.contains(std::format("luban at study windows {}", id)));
+    expect(mine.lap({"windows", "study:99", "attach"}).err.contains("99"));
+
+    const Desktop desk{mine.lap.scratch->at / "desk"};
+    auto          viewer = shows(mine.lap, desk, {"windows", of, "attach"});
+    const auto    before = desk.window();
+    const auto    first  = before.sees();
+    expect(eq(before.is.title, std::string{"one colour"}) && before.is.width == 200u);
+    const auto listed = mine.study({"windows", std::to_string(id)});
+    expect((listed.out + listed.err).contains("a person has them on a desktop at lap")) << listed.out << listed.err;
+    expect(before.at->clicks(before.is.surface, 100, 50));
+    expect(eventually([&] { return desk.window().sees() != first; })) << "pressing it changed nothing" << mine.study.how_it_stands();
+
+    const auto pressed = desk.window().sees();
+    cable.cut();
+    std::this_thread::sleep_for(3s);
+    expect(eq(desk.windows().size(), 1uz)) << "the window stays where it was";
+    cable.mend();
+    expect(eventually([&] { return desk.windows().size() == 1 && desk.window().sees() == pressed; }, 60s)) << "as the program has it" << mine.lap.how_it_stands();
+    expect(eventually([&] { return told(mine.study, {"windows", std::to_string(id)}).contains("attached"); }, 30s)) << mine.study.how_it_stands();
+    expect(eq(desk.window().at.get(), before.at.get())) << "it is the same window";
+
+    // It is closed here, and has asked there whether it goes: it does.
+    expect(before.at->closes(before.is.surface));
+    const auto ended = program.wait();
+    expect(ended && eq(ended->shell_code(), 5));
+    const auto over = viewer.wait();
+    expect(over && eq(over->shell_code(), 0));
+    expect(desk.empty());
 }};
 
 UTest Network__OneNodeIsUsedAtItsTerminal{"Network.OneNodeIsUsedAtItsTerminal", tag{"terminal"}, clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, clause{"RUN-TERMINAL"}, [] {

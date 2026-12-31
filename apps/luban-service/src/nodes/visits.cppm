@@ -34,7 +34,7 @@ bool pass_on(const Home& home, std::string_view name, oferry::Stream& way);
 module :private;
 
 import luban.home.programs;
-import luban.ipc.client;
+import luban.ipc.ends;
 import luban.ipc.signing;
 import luban.ipc.terminal;
 import luban.ipc.wire;
@@ -340,6 +340,24 @@ struct Visits::Impl {
                 relay(side_of(std::make_shared<os::ipc::connection>(std::move(*to))), side_of(s));
             }).detach();
         }));
+        // The windows of a run here, for a person who is there: which programs have some, and those of one over a stream.
+        offer("windows", [this](const Json& with) { return ask("runs", "windows", {{"run", with.value("run", RunId{0})}, {"do", "programs"}}); });
+        static_cast<void>((*here)->offer_stream("at/window", {}, [this, peer](xbus::Stream s) {
+            std::thread([this, peer, s = std::move(s)]() mutable {
+                auto with = read_json(s.body());
+                auto two  = ends();
+                if (!with.is_object() || !two) return s.close();
+                note("another node of the owner's has the windows of a run", peer, std::to_string(with.value("run", RunId{0})));
+                with["do"] = "attach", with["where"] = called(peer).value_or(peer.substr(0, 12));
+                // They are shown once whoever is there has said what they can show, which passes here.
+                std::jthread asks {[&, theirs = std::move(two->theirs)]() mutable {
+                    Handles beside;
+                    beside.push_back(std::move(theirs));
+                    if (!ask_service(*node, home, "runs", "windows", with, std::move(beside))) two->mine->shutdown();
+                }};
+                relay(side_of(two->mine), side_of(s));
+            }).detach();
+        }));
         offer("wait", [one](const Json&) { return one->wait(); });
         offer("stop", [one](const Json&) { return one->ask_to_end(), nothing(); });
         offer("start", [one, this, peer](const Json& with) {
@@ -352,18 +370,22 @@ struct Visits::Impl {
         (*here)->close();
     }
 
+    // What a node calls itself is in its card: whoever keeps the card cannot give one node the word of another. Nothing: it is not known.
+    std::optional<std::string> called(const std::string& one) const {
+        const auto known = ask("nodes", "known", {{"subject", one}});
+        const auto text  = known ? text_of_theirs(*known, "card") : std::string{};
+        const auto until = oself::read(text).transform([](const oself::Statement& s) { return s.until.value_or(0); }).value_or(0);
+        const auto card  = oself::read_card(text, std::min(luban::now(), until));
+        return card && card->name() == one && !card->called.empty() ? std::optional{card->called} : std::nullopt;
+    }
+
     // ── one goes ──
     std::expected<std::string, Problems> meant(const std::string& word) const {
         const auto is = who();
         std::vector<std::string> found;
         for (const auto& one : is.nodes) {
             if (one == word) return one;
-            // What it calls itself is in its card: whoever keeps the card cannot give one node the word of another.
-            const auto known = ask("nodes", "known", {{"subject", one}});
-            const auto text  = known ? text_of_theirs(*known, "card") : std::string{};
-            const auto until = oself::read(text).transform([](const oself::Statement& s) { return s.until.value_or(0); }).value_or(0);
-            const auto card  = oself::read_card(text, std::min(luban::now(), until));
-            if (one.starts_with(word) || (card && card->name() == one && card->called == word)) found.push_back(one);
+            if (one.starts_with(word) || called(one) == word) found.push_back(one);
         }
         if (word.empty() || found.empty()) return refused(std::format("`{}`", word), "is none of the owner's other nodes", "luban node");
         if (found.size() > 1) return refused(std::format("`{}`", word), "may be more than one of the owner's nodes", "say more of its name");

@@ -53,6 +53,10 @@ depend mlibs.ts
 in modules/provision
 import luban.xfs*
 depend luban.xfs
+# The windows of a run upon a desktop, here or on another device.
+in modules/windows
+import osal.far*
+depend osal.far
 in apps/luban-service
 import luban.xfs*
 depend luban.xfs
@@ -81,6 +85,8 @@ depend luban.oferry
 depend luban.xfs
 # The cases read what the agents' service answers, and one of them is a program with windows.
 in apps/luban/tests
+depend osal.*
+import openhal.link
 import luban.agentsys*
 import osal.*
 import opensal*

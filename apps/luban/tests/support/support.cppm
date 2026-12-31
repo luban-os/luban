@@ -84,7 +84,7 @@ std::vector<fs::path> directories() {
     const auto here = fs::path{luban_command().back()}.parent_path();
     std::error_code none;
     if (in_one_file() || fs::exists(here / "luban-init.oke", none)) return {here};
-    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init", here.parent_path() / "aflow"};
+    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "aflow", here.parent_path() / "init"};
 }
 std::string programs() { return os::env::join_list(directories()); }
 
@@ -464,19 +464,22 @@ private:
 };
 
 // A luban as the person who has this home starts it there, with the streams of whoever starts this:
-// `person <home> <directory> <words>`.
+// `person <home> <directory> <language> [<NAME>=<value>...] <words>`.
 const child kPerson{"person", [](std::vector<std::string> a) {
     std::error_code why;
     fs::current_path(a.at(1), why);
     auto command = luban_command();
     spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.args.append_range(a | std::views::drop(3));
+    const auto variable = [](const std::string& word) { return word.find('=') != 0 && word.find('=') == word.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_"); };
+    const auto words    = std::find_if_not(a.begin() + 3, a.end(), variable);
+    how.args.append_range(std::ranges::subrange(words, a.end()));
     static_cast<void>(os::interrupt::requested());    // what is typed to interrupt is not for this one
     // Their terminal obeys sequences where it is asked to, on a system that has to ask.
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
     how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
     read_by_a_person(how.env, a.at(2));
+    for (auto it = a.begin() + 3; it != words; ++it) how.env.emplace_back(it->substr(0, it->find('=')), it->substr(it->find('=') + 1));
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
     if (why || !started) return 99;

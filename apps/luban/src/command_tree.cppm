@@ -183,7 +183,7 @@ All made() {
         {"sleep", {"run.sleep", {run}}},
         {"wake", {"run.wake", {run}}},
         {"renew", {"run.renew", {run}}},
-        {"windows", {"run.windows", {run, {"act", "see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; without one they are listed", false, true, true}},
+        {"windows", {"run.windows", {{"run", "Its number, as `luban ps` lists it; with `attach` also one at another device, as in study:12", true}, {"act", "attach, see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; without one they are listed. `attach` shows them on this desktop until it ends", false, true, true}},
                      {{"--window <NUMBER>", "Which of them; else the newest"}, {"--button <NAME>", "left (default), right or middle"}, {"--times <NUMBER>", "2 for a double click"}}}},
         {"aflow", {"aflow.run", {{"file", "The code, TypeScript; `-` to type or pipe it", true}}, together({
                    under("How far it goes", {{"--may <BOUND>", "What it does at most beside reading: <effect>[@<verb>,...][#<place>,...]; more than once"},

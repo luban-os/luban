@@ -17,6 +17,9 @@ sources = ["*.cppm"]
 luban.home                 = { path = "../../../../modules/home" }
 luban.run                  = { path = "../../../../modules/run" }
 luban.ipc                  = { path = "../../../../modules/ipc" }
+luban.provision            = { path = "../../../../modules/provision" }
+osal.headless.workspace    = true
+osal.server.workspace      = true
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 mcpplibs.tinyhttps.workspace = true

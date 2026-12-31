@@ -1633,7 +1633,12 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "windows") {
         if (const std::scoped_lock held{board_.lock}; !std::ranges::contains(board_.table.find(id)->environment.devices, kVirtualWindows))
             return refused(called, "has no windows in memory", "windows = \"virtual\" in its environment");
-        return board_.ask_service("windows", "use", with, call.take_handles());
+        auto said = board_.ask_service("windows", "use", with, call.take_handles());
+        if (said && with.value("do", std::string{}) == "programs") {
+            const std::scoped_lock held{board_.lock};
+            (*said)["active"] = board_.table.find(id)->active();
+        }
+        return said;
     }
     if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, is_beneath(board_, id, from));
     if (asked == "pause") return pause(id, true);

@@ -35,7 +35,7 @@ for somebody, and there is one place that knows all runs and decides who may wha
                                                     nodes, plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision              do something
-              secrets  ipc  standby
+              secrets  ipc  standby  windows
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
  joined       subos    xfs    mvm with ohal's devices    agentsys    osal    oself, oanet, oferry
@@ -53,6 +53,7 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | `authority` | what can be asked of luban (a verb on a place), and who may ask it |
 | `environment` | what environment a run is to have: from what is asked, defined and known |
 | `ipc` | how the programs speak: questions, the handles beside them, streams, terminals |
+| `windows` | the windows of a run upon a person's desktop, here or on another device |
 | `secrets` | keys and passwords taken out of text, and put back |
 | `standby` | an agent that another node of its owner's can go on with |
 | `provision` | that environment as a run is given it: its directories, its network, its variables |
