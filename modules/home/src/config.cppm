@@ -284,15 +284,24 @@ std::string as_toml(std::span<const std::string> words) {
 
 namespace {
 
-// Where in a text a place in its source is.
-std::size_t place_in(std::string_view text, const toml::source_position& at) {
-    std::size_t from = 0;
-    for (std::uint32_t line = 1; line < at.line; ++line) from = text.find('\n', from) + 1;
-    // A column counts characters, and one may be several bytes.
-    for (std::uint32_t column = 1; column < at.column && from < text.size(); ++column)
-        do ++from; while (from < text.size() && (static_cast<unsigned char>(text[from]) & 0xc0) == 0x80);
-    return from;
-}
+// Where in a text the places in its source are: each looked for from the one before it, where that comes earlier.
+struct Places {
+    std::string_view text;
+    std::size_t      line_from { 0 };    // where the line of the last one begins
+
+    std::size_t operator()(const toml::source_position& to) {
+        if (to.line < line_ || (to.line == line_ && to.column < column_)) *this = {text};
+        for (; line_ < to.line; ++line_, column_ = 1) at_ = line_from = text.find('\n', at_) + 1;
+        // A column counts characters, and one may be several bytes.
+        for (; column_ < to.column && at_ < text.size(); ++column_)
+            do ++at_; while (at_ < text.size() && (static_cast<unsigned char>(text[at_]) & 0xc0) == 0x80);
+        return at_;
+    }
+
+    std::uint32_t line_ { 1 }, column_ { 1 };
+    std::size_t   at_ { 0 };
+};
+std::size_t place_in(std::string_view text, const toml::source_position& at) { return Places{text}(at); }
 
 }  // namespace
 
@@ -318,14 +327,19 @@ std::optional<std::string> without_those(std::string_view toml, std::string_view
         const auto  table = toml::parse(toml);
         const auto* all   = table[list].as_array();
         if (!all) return text;
+        struct One { std::size_t from, line, to; };    // its line, and where it ends
+        std::vector<One> those;
+        Places           place {toml};
+        for (const auto& each : *all)
+            if (const auto* word = each.as_string(); word && goes(word->get())) {
+                const auto from = place(word->source().begin), line = place.line_from;
+                those.push_back({from, line, place(word->source().end)});
+            }
         // From the last on, so that the places of those before it stay what they are.
-        for (std::size_t i = all->size(); i-- > 0;) {
-            const auto* word = all->get(i)->as_string();
-            if (!word || !goes(word->get())) continue;
-            auto from = place_in(text, word->source().begin), to = past_blanks(place_in(text, word->source().end));
+        for (auto [from, line, to] : those | std::views::reverse) {
+            to = past_blanks(to);
             const bool followed = to < text.size() && text[to] == ',';
             if (followed) to = past_blanks(to + 1);
-            const auto line = text.rfind('\n', from) + 1;    // 0 where there is none before it
             if (past_blanks(line) == from && (to == text.size() || text[to] == '\n' || text[to] == '#')) {
                 from = line;
                 to   = std::min(text.find('\n', to), text.size() - 1) + 1;
