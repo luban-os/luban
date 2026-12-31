@@ -148,7 +148,7 @@ All made() {
         under("What wakes it", {{"--tick <TIME>", "It looks around after so long without an event, as in 30m; or `never`"},
                                 more("--wake <EVENT>", "What wakes or starts it: `message`, `run failed`, `every 30m`; more than once"),
                                 more("--limit <N/day>", "How often that may be, as in 40/day (default)"), more("--idle <TIME>", "It sleeps after so long with nothing to do, as in 10m")}),
-        under("When its computer is lost", {more("--standby <NODE>", "Another node of yours that can go on with it: it is sent there after each step; or `none`"),
+        under("When its computer is lost", {more("--standby <NODE>", "Another node of yours that can go on with it: it is sent there after each step; `primary`, or `none`"),
                                             more("--lease <TIME>", "It goes on there by itself once the two have not reached each other for so long, as in 10m; or `none`")})});
     // Of what is agreed on with others: in which matter, what is said, and for whom.
     const spec::ArgSpec matter {"matter", "How its name begins, as `luban matter` lists it", true}, words {"words", "What is said with it", false, true};
@@ -262,8 +262,11 @@ All made() {
                                                       {"--inbox <NODE>", "A node that keeps letters for those here while this one is away; more than once"},
                                                       more("--link <yes|no>", "Whether it finds your nodes on the same network"), more("--introduce <yes|no>", "Whether it is told to whoever asks for it by name")}),
                             under("What others may do here", {{"--lets <WHOM>", "Who may do here what you may, from their node: none (default), or domain: your own other nodes"},
+                                                              {"--admin <NODE>", "Of all your nodes, the one whose admin looks after the others as well; or `none` (default)"},
+                                                              {"--own <yes|no>", "Whether the admin of this node alone looks after it, whatever is said for all (no)"},
                                                               more("--takes <WHOSE>", "Whose letters it keeps for them: none, domain, related, known (default)"),
                                                               more("--relays <WHOM>", "Whom it joins to one another: none, domain (default), related")}),
+                            under("Of all your nodes", {{"--primary <NODE>", "The one that is taken where one is to be chosen: `--standby primary`; or `none` (default)"}}),
                             under("What it remembers", {more("--knows <N>", "So many others at most (1000); those that were silent longest are forgotten"), more("--forgets <DAYS>", "Whoever said nothing for so many days on which it ran (90)")}),
                             under("Taking it back", {{"--unset <WORD>", "This is not said any more; more than once"}, {"--off", "It has to do with no other node"}})})}},
                    {"card", {"node.card", {{"agent", "Of this agent; else of this node"}}, {{"--owner", "Of the owner of this node"}}}},

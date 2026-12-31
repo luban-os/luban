@@ -34,6 +34,7 @@ struct Request {
     bool                     beside { false };     // not beneath the run it is asked for in, but as its owner would start it
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     std::vector<std::string> again {};     // the arguments it goes on with where it was, where whoever asks knows them
+    std::string              visits {};    // of somebody who came from another node (luban.service.nodes.visits): `<name>:<node>`
     bool operator==(const Request&) const = default;
 };
 std::vector<std::string>            finds_in(const std::vector<std::string>& variables);
@@ -168,7 +169,7 @@ std::optional<std::string> too_much(const Request& r) {
     for (const auto& one : r.through) lists.emplace_back("through.command", one.command.size());
     for (const auto& [name, entries] : lists)
         if (entries > kMostListed) return std::format("`{}` lists {} entries: at most {} are taken", name, entries, kMostListed);
-    std::vector<std::pair<std::string_view, std::size_t>> texts {{"otherwise", r.otherwise.size()}};
+    std::vector<std::pair<std::string_view, std::size_t>> texts {{"otherwise", r.otherwise.size()}, {"visits", r.visits.size()}};
     for (const auto* one : {&r.file, &r.environment, &r.definition})
         if (*one) texts.emplace_back((*one)->name, (*one)->text.size());
     for (const auto& [name, size] : texts)
@@ -875,6 +876,7 @@ Json to_json(const Request& r) {
     if (r.definition) out["definition"] = {{"name", r.definition->name}, {"text", r.definition->text}};
     if (!r.otherwise.empty()) out["otherwise"] = r.otherwise;
     if (r.beside) out["beside"] = true;
+    if (!r.visits.empty()) out["visits"] = r.visits;
     if (!r.may.empty()) out["may"] = r.may;
     if (!r.again.empty()) out["again"] = r.again;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
@@ -888,7 +890,7 @@ std::expected<Request, std::string> read_request(const Json& json) {
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .finds = json.value("finds", std::vector<std::string>{}), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
-                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{})};
+                       .beside = json.value("beside", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{}), .visits = json.value("visits", std::string{})};
         if (auto more = too_much(out)) return std::unexpected(std::move(*more));
         return out;
     } catch (const Json::exception& e) {
@@ -932,7 +934,11 @@ std::string actor_of(const Choice& choice, const Request& request, const Record*
     const auto above = asker ? openas::parse(asker->actor) : std::nullopt;
     const auto whose = above.value_or(openas::Actor{openas::Kind::person, as_actors_name(request.person), {}});
     const auto name  = as_actors_name(called(request.path.empty() ? choice.record.path : request.path));
+    // A guest is called as its node calls it, and by that node: nobody here has the like of its name.
+    auto guest = request.visits;
+    if (const auto at = guest.find(':'); at != guest.npos) guest[at] = '@';
     const auto does  = choice.agent          ? openas::delegate(whose, openas::Kind::agent, as_actors_name(*choice.agent))
+                       : !guest.empty()      ? openas::delegate(whose, openas::Kind::agent, as_actors_name(guest))
                        : choice.record.agent ? openas::delegate(whose, openas::Kind::agent, std::format("{}-{}", name, choice.record.id))
                                              : openas::delegate(whose, openas::Kind::program, name);
     return openas::format(does);

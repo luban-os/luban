@@ -61,7 +61,7 @@ mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e1
 openlifa.openas   = { version = "0.5.0", features = ["aflow"], override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
+luban.oferry      = { path = "../oferry" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.8"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }

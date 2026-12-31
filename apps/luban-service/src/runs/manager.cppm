@@ -1321,6 +1321,8 @@ Answer Manager::hand_on(const Ask& ask, Json with, From from, Handles brought, H
     const auto who   = asker(board_, from);
     const auto may   = read_may(board_.home);
     if (!may) return std::unexpected(may.error());    // whose system this is, is not known: that is said, and not that nothing is there
+    // Which others the owner has is for whoever sees them.
+    if (from && ask.asked == "node" && !desk_.sees(from, at::nodes)) return refused("the owner's nodes", std::string{kNotThere});
     with["asks"] = {{"who", openas::format(who)}, {"owner", openas::format(may->owner)}, {"owns", is_owner(*may, who)}};
     if (from) with["asks"]["run"] = *from;
     auto said = board_.ask_service(ask.service, ask.asked, with, std::move(brought), &out);
@@ -1451,7 +1453,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         auto said = subjects_.answer(asked, with);
         // Whose node this is, and which others there are, the service of the nodes is to know at once, where it is there; and by the
         // cards that were given where they are.
-        if (said && (asked == "node-add" || asked == "node-rm" || asked == "node-join"))
+        if (said && (asked == "node-add" || asked == "node-rm" || asked == "node-join" || asked == "node-set"))
             this->later([this, cards = with.value("cards", std::string{})] {
                 if (!cards.empty()) static_cast<void>(board_.ask_service("nodes", "node-meet", Json{{"cards", cards}}));
                 if (is_there(*board_.node, "nodes")) static_cast<void>(board_.ask_service("nodes", "changed", Json::object()));

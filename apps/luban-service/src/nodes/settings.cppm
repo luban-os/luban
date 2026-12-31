@@ -9,6 +9,7 @@
 //   takes  = "known"                  whose letters it keeps until they are fetched: none, domain, related, known
 //   relays = "domain"                 whom it joins to one another: none, domain, related
 //   lets   = "none"                   whose people may do here what its owner may, from another node (`luban at`): none, domain
+//   own    = false                    its admin alone looks after it, and not that of the node its owner chose for all of theirs
 //   link   = true                     it finds the nodes of its owner on the same network
 //   introduce = false                 it is told of, and those here, to whoever asks for them by name
 //   knows  = 1000                     so many others at most; those that were silent longest are forgotten
@@ -28,7 +29,7 @@ struct Node_settings {
     std::string              called, listen;
     std::vector<std::string> at, inbox;
     openferry::TakesFor      takes { openferry::TakesFor::known }, relays { openferry::TakesFor::domain };
-    bool                     lets { false };
+    bool                     lets { false }, own { false };
     bool                     link { true }, introduce { false };
     std::size_t              knows { openferry::contacts };
     std::chrono::days        forgets { std::chrono::duration_cast<std::chrono::days>(openferry::silent) };
@@ -97,13 +98,14 @@ std::expected<Node_settings, Problems> read_node_settings(std::string_view text)
             who(key, word, out.relays);
             if (out.relays == openferry::TakesFor::known) say(key, "costs what it carries, and is not for everybody who is known", "none, domain, related");
         } else if (name == "lets" && (word == "none" || word == "domain")) out.lets = word == "domain";
+        else if (name == "own" && node.is_boolean()) out.own = *node.value<bool>();
         else if (name == "link" && node.is_boolean()) out.link = *node.value<bool>();
         else if (name == "introduce" && node.is_boolean()) out.introduce = *node.value<bool>();
         else if (name == "knows" && number >= kFewest && number <= kMost) out.knows = static_cast<std::size_t>(number);
         else if (name == "forgets" && number >= 1 && number <= kLongest) out.forgets = std::chrono::days{number};
         else if (name == "knows") say(key, "is no number of others that a node knows", std::format("{} to {}", kFewest, kMost));
         else if (name == "forgets") say(key, "is no number of days", std::format("1 to {}", kLongest));
-        else say(key, "is not known, or of another kind", "called, listen, at, inbox, takes, relays, lets, link, introduce, knows, forgets");
+        else say(key, "is not known, or of another kind", "called, listen, at, inbox, takes, relays, lets, own, link, introduce, knows, forgets");
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
     out.print = sha256::hex(text).substr(0, 16);
@@ -118,7 +120,7 @@ std::expected<Node_settings, Problems> node_settings(const Home& home) {
 
 std::optional<std::string> with_setting(std::string_view toml, std::string_view word, const std::vector<std::string>& values) {
     if (values.empty()) return without_word(toml, word);
-    if (word == "link" || word == "introduce") return with_word(toml, word, values.front() == "yes" ? "true" : "false");
+    if (word == "link" || word == "introduce" || word == "own") return with_word(toml, word, values.front() == "yes" ? "true" : "false");
     // A number as it was typed: what is none is said where it is read, by its name.
     if ((word == "knows" || word == "forgets") && !values.front().empty() && values.front().find_first_not_of("0123456789") == std::string::npos) return with_word(toml, word, values.front());
     return with_word(toml, word, word == "at" || word == "inbox" ? as_toml(std::span{values}) : as_toml(std::string_view{values.front()}));

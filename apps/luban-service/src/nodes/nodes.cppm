@@ -122,6 +122,7 @@ private:
         std::string                                             kept;        // where the keys are
         std::uint64_t                                           n { 0 };
         std::vector<std::string>                                nodes;       // of the same owner
+        std::string                                             admin, primary;    // two of them, or empty
         std::optional<oself::Bytes32>                           secret;
         std::string                                             said;        // the owner's statement of them
     };
@@ -287,10 +288,10 @@ Nodes::Who Nodes::who() {
     const auto said = ask("node-who", Json::object());
     const std::scoped_lock held{lock_};
     if (!said) return who_ ? who_->first : Who{};    // as it was, where it cannot be told
-    Who out {.node = word(*said, "node"), .owner = word(*said, "owner"), .subjects = {}, .kept = word(*said, "kept"), .n = 0, .nodes = {}, .secret = {}, .said = {}};
+    Who out {.node = word(*said, "node"), .owner = word(*said, "owner"), .subjects = {}, .kept = word(*said, "kept"), .n = 0, .nodes = {}, .admin = {}, .primary = {}, .secret = {}, .said = {}};
     for (const auto& one : said->value("subjects", Json::array())) out.subjects.emplace(word(one, "name"), word(one, "called"));
     if (const auto d = said->find("domain"); d != said->end())
-        out.n = d->value("n", std::uint64_t{0}), out.nodes = d->value("nodes", std::vector<std::string>{}), out.secret = oself::bytes32(word(*d, "secret")), out.said = word(*d, "text");
+        out.n = d->value("n", std::uint64_t{0}), out.nodes = d->value("nodes", std::vector<std::string>{}), out.secret = oself::bytes32(word(*d, "secret")), out.said = word(*d, "text"), out.admin = word(*d, "admin"), out.primary = word(*d, "primary");
     // One that is new is told of where letters are kept for those here.
     const bool grew = who_ && std::ranges::any_of(out.subjects | std::views::keys, [&](const std::string& one) { return !who_->first.subjects.contains(one); });
     who_ = {out, Clock::now() + kKnown};
@@ -690,7 +691,10 @@ void Nodes::keep_unjoined(const std::string& cards, const Statement& said) {
 
 // What comes by it is not read here: it is passed on to the program beside this one, where whoever opened it proves the name again.
 std::function<void(oferry::Way)> Nodes::bus(std::string_view peer) {
-    if (!settings_.lets || !std::ranges::contains(who().nodes, peer)) return {};
+    // Whom it comes for is said to the program that is trusted, beyond this one: here it is seen whether anybody from there may.
+    const auto is = who();
+    const openferry::Host here {.self = is.node, .nodes = is.nodes, .admin = is.admin, .lets = settings_.lets, .keeps = settings_.own};
+    if (seat(here, peer, {}) == openferry::Seat::none && seat(here, peer, openferry::as_admin) == openferry::Seat::none) return {};
     return [this](oferry::Way way) { static_cast<void>(pass_on(home_, kCame, *way)); };
 }
 
@@ -744,7 +748,7 @@ void Nodes::look() {
 Answer Nodes::shown() {
     const auto is = who();
     if (is.node.empty()) return no("this node", "cannot be told: the manager of runs does not say it");
-    Json out {{"settings", settings_.print}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", held_}, {"nodes", is.nodes}, {"on", settings_.on},
+    Json out {{"settings", settings_.print}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", held_}, {"nodes", is.nodes}, {"on", settings_.on}, {"admin", is.admin}, {"primary", is.primary}, {"own", settings_.own},
               {"contacts", contacts().size()}, {"takes", openferry::name_of(settings_.takes)}, {"relays", openferry::name_of(settings_.relays)}, {"inbox", inbox()}, {"at", settings_.at}};
     std::size_t waits = 0;
     {

@@ -92,7 +92,7 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     if (!way) return std::unexpected(way.error());
     node = std::move(*way);
     // Another node is had to do with where a person said so, and not else.
-    const auto visits = settings->on ? std::make_unique<Visits>(home, node, settings->lets) : nullptr;
+    const auto visits = settings->on ? std::make_unique<Visits>(home, node, settings->lets, settings->own) : nullptr;
     const auto open = [&]() -> std::expected<void, std::string> {
         const auto said = node->call("doors/open", Json{{"nodes", true}}.dump(), 5s);
         const auto is   = said ? answer_of(*said | std::views::join | std::ranges::to<std::string>()) : refused("the bus", said.error().message);

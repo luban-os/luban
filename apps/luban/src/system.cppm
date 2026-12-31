@@ -26,6 +26,7 @@ import luban.home.services;
 import luban.cli.asking;
 import luban.cli.at;
 import luban.cli.standby;
+import luban.cli.visit;
 import luban.authority.verbs;
 import luban.xbus.node;
 import openas;
@@ -523,6 +524,13 @@ int agent(const Typed& t) {
     }
     for (const auto option : {"purpose", "in", "when", "tick", "limit", "idle", "standby", "lease"})
         if (const auto said = t.value(std::format("--{}", option))) with[option] = *said;
+    if (with.value("standby", std::string{}) == "primary") {
+        auto       outside = Outside::here();
+        const auto node    = outside ? outside->ask("node") : Answer{std::unexpected(outside.error())};
+        const auto one     = node ? node_meant(*node, "primary") : std::unexpected(node.error());
+        if (!one) return refuse("the agent is as it was", one.error(), t.json());
+        with["standby"] = *one;
+    }
     if (t.has("--wake")) with["wake"] = t.values("--wake");
     if (t.words.size() > 1) {
         std::vector<std::string> body {t.words.begin() + 1, t.words.end()};

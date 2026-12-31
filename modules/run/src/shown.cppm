@@ -117,6 +117,7 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     rows.push_back({"in", std::format("{}  ({}){}", record.environment.name, by("in"), defined.empty() ? "" : ", defined by " + defined)});
     if (record.shares) rows.push_back({"", std::format("the environment of run {}", *record.shares)});
     if (record.beside) rows.push_back({"beside", std::format("run {}, and not within what that may", *record.beside)});
+    if (!record.visits.empty()) rows.push_back({"asked from", std::format("{}, another node of its owner", record.visits)});
     rows.push_back({"files", std::format("{}  ({})", record.files, by("files"))});
     add(rows, "marks for secrets in", record.hide_secrets_in);
     if (told.contains("by") && told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});

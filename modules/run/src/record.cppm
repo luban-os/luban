@@ -109,6 +109,7 @@ struct Record {
     std::string              actor;        // who does it and for whom, as openas writes it
     std::string              once;         // the word of whoever asked, by which the same question is known again
     std::optional<RunId>     beside;       // the run that asked for it, where it is not beneath that one but beside it
+    std::string              visits;       // the node it was asked for from, where that is another of the owner's (luban.service.nodes.visits)
     std::vector<std::string> may;          // what whoever started it passed on of what they may, without the actor
     bool                     stopped { false };    // somebody asked it to end
     bool                     agent { false };
@@ -554,6 +555,7 @@ Json to_json(const Record& r) {
     if (r.tried) out["tried"] = true;
     if (!r.once.empty()) out["once"] = r.once;
     if (r.beside) out["beside"] = *r.beside;
+    if (!r.visits.empty()) out["visits"] = r.visits;
     if (!r.may.empty()) out["may"] = r.may;
     if (r.stopped) out["stopped"] = true;
     if (!r.hide_secrets_in.empty()) out["hide_secrets_in"] = r.hide_secrets_in;
@@ -644,6 +646,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("may", out.may);
     r.take("stopped", out.stopped);
     r.take("beside", out.beside);
+    r.take("visits", out.visits);
     r.take("reference", out.reference);
     r.take("belonging", out.belonging);
     r.take("asked", out.asked);

@@ -108,7 +108,7 @@ int at(const Typed& t) {
     auto visit = Visit::to(*outside, name);
     if (!visit) return refuse(kNot, visit.error(), t.json());
     auto& node = visit->node();
-    Json with {{"words", std::vector<std::string>(t.words.begin() + 1, t.words.end())}, {"variables", Json::object()}};
+    Json with {{"words", std::vector<std::string>(t.words.begin() + 1, t.words.end())}, {"variables", Json::object()}, {"called", name}};
     for (const auto one : kTold)
         if (const auto value = os::env::get(one)) with["variables"][std::string{one}] = *value;
     if (colon != where.npos) with["directory"] = where.substr(colon + 1);

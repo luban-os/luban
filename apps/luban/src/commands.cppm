@@ -327,6 +327,37 @@ void tell_it_is_held(const Home& home, const std::string& program) {
 // Whether a run is asked for in an environment and nothing else is said of it.
 bool only_in(const Typed& t) { return std::ranges::all_of(t.options, [](const auto& o) { return o.first == "--in" || is_for_a_program(o.first); }); }
 
+// What is started and seen to by this program.
+int run_here(const Wanted& w, bool json) {
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, json), kFailed;
+    auto post = Post::open(*home);
+    if (!post) return refuse("nothing was started", post.error(), json), kFailed;
+    if (const auto status = join(post->manager(), w, json)) return *status;
+    if (w.detached) return run_elsewhere(post->manager(), w, json);
+    const auto begun = post->manager().ask("begin", to_json(w.request));
+    if (!begun) return not_started(begun.error(), w, json);
+    const auto record = read_record(*begun);
+    if (!record) return misunderstood(record.error()), kFailed;
+    const bool seen = os::terminal::interactive(os::terminal::stream::err);
+    if (w.request.arguments.empty() && seen) greet(*home, *record);
+    if (begun->value("held_unasked", false) && seen && !json) tell_it_is_held(*home, called(record->path));
+    return supervise(*home, *post, *record, variables(), voice());
+}
+
+// A command of luban's for somebody who came from another node, `dev:lap`: a run of this system's as any other, whose program is luban.
+// The admin of the node the owner chose is the admin here, and is where that one is; a guest is in a directory of its own, and may what
+// nobody was let, whatever it is called.
+int visit_here(bool admin, const std::string& who, std::vector<std::string> words) {
+    Typed t {.command = "run", .options = {}, .words = command_of(Part::luban, std::move(words))};
+    if (admin) t.options.emplace_back("--as", std::string{kAdmin});
+    else t.options.append_range(std::array<std::pair<std::string, std::string>, 2>{{{"--agent", ""}, {"--in", "confined"}}});
+    auto w = wanted(t);
+    if (!w) return w.error();
+    w->request.visits = who;
+    return run_here(*w, false);
+}
+
 int run(const Typed& t) {
     if (const auto in = t.value("--in"); in && only_in(t) && !t.words.empty() && !Outside::of_this_run())
         if (const auto home = Home::of_this_person())
@@ -337,21 +368,7 @@ int run(const Typed& t) {
         if (!*outside) return refuse("nothing was started", outside->error(), t.json()), kFailed;
         return t.has("--explain") ? explain(*w, &**outside, t.json()) : run_elsewhere(**outside, *w, t.json());
     }
-    if (t.has("--explain")) return explain(*w, nullptr, t.json());
-    const auto home = Home::of_this_person();
-    if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, t.json()), kFailed;
-    auto post = Post::open(*home);
-    if (!post) return refuse("nothing was started", post.error(), t.json()), kFailed;
-    if (const auto status = join(post->manager(), *w, t.json())) return *status;
-    if (w->detached) return run_elsewhere(post->manager(), *w, t.json());
-    const auto begun = post->manager().ask("begin", to_json(w->request));
-    if (!begun) return not_started(begun.error(), *w, t.json());
-    const auto record = read_record(*begun);
-    if (!record) return misunderstood(record.error()), kFailed;
-    const bool seen = os::terminal::interactive(os::terminal::stream::err);
-    if (w->request.arguments.empty() && seen) greet(*home, *record);
-    if (begun->value("held_unasked", false) && seen && !t.json()) tell_it_is_held(*home, called(record->path));
-    return supervise(*home, *post, *record, variables(), voice());
+    return t.has("--explain") ? explain(*w, nullptr, t.json()) : run_here(*w, t.json());
 }
 
 // The supervisor of a run asked for elsewhere.
@@ -726,6 +743,11 @@ int does(std::vector<std::string> words) {
         works_for_a_flow(std::move(words[1]));
         words.erase(words.begin(), words.begin() + 2);
     }
+    if (words.size() > 2 && words.front() == kAt) {
+        asked_from_elsewhere(std::move(words[1]));
+        words.erase(words.begin(), words.begin() + 2);
+    }
+    if (words.size() > 3 && words.front() == kVisit) return visit_here(words[1] == "admin", words[2], {words.begin() + 3, words.end()});
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
     if (!words.empty() && words.front() == "__complete") return complete({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});

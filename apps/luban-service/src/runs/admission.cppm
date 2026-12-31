@@ -337,6 +337,8 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     auto choice = chosen(board, request, from, number);
     if (!choice) return std::unexpected(std::move(choice.error()));
 
+    if (from && !request.visits.empty()) return refused("a visit", "comes from another node, and not from a run");
+
     // Nobody begins as an agent they do not know of: what is kept under its name would be theirs.
     if (from && choice->agent && !authority.sees(std::format("{}/{}", at::agents, *choice->agent), by))
         return refused(std::format("agent {}", *choice->agent), std::string{kNotThere});
@@ -350,11 +352,11 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;
-    if (choice->agent) {
-        // One that has a name does one thing at a time.
+    if (choice->agent && request.visits.empty()) {
+        // One that has a name does one thing at a time; what the admin of another node does here in its place is none of its own.
         for (const auto& r : board.table.all() | std::views::values) {
             const auto one = openas::parse(r.actor);
-            if (!r.active() || !one || one->kind != openas::Kind::agent || one->name != *choice->agent) continue;
+            if (!r.active() || !r.visits.empty() || !one || one->kind != openas::Kind::agent || one->name != *choice->agent) continue;
             const auto called = std::format("agent {}", *choice->agent);
             return r.state == State::asleep ? refused(called, std::format("sleeps, in run {}", r.id), std::format("luban wake {}", r.id)) : refused(called, std::format("is at work already, in run {}", r.id));
         }
@@ -369,6 +371,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     choice->record.asked  = now();
     choice->record.once   = request.once;
     choice->record.beside = request.beside ? from : std::nullopt;
+    choice->record.visits = request.visits.substr(request.visits.find(':') + 1);
     // What it is started with may be what was read.
     choice->record.outside = choice->record.outside || (asks && asks->outside);
     if (auto put = put_on_its_link(board, choice->record); !put) return std::unexpected(std::move(put.error()));

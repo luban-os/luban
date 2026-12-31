@@ -90,7 +90,7 @@ luban node meet ada.card                              # know them from then on
 | who is behind a router | needs no port: its letters wait at a node it knows and others can come to, two of them where there are, or those `--inbox` names |
 | what others see | who a letter is to, how large it is and when it ends. It is sealed for its receiver, and reads nowhere else |
 | what this node does for others | keeps letters for those it knows until they are fetched (`--takes`); joins two nodes of its owner to one another (`--relays`) |
-| what others may do here | nothing. Your own other nodes what you may, where you said so here (`--lets domain`) |
+| what others may do here | nothing. At your own other nodes you may do here what you may do there, where you said so here (`--lets domain`); an admin of yours, where you chose one for all your nodes ([below](#one-admin-for-all-your-nodes)) |
 
 **Two computers of one owner.** The same command at both, within five minutes of each other:
 
@@ -124,6 +124,31 @@ luban windows study:12 attach                         # the windows run 12 has i
 luban may                                             # what waits for your word, here and there
 luban allow study:4                                   # question 4 of study, answered from here
 ```
+
+### One admin for all your nodes
+
+Each node has its own [admin](11-agents.md#the-admin), which looks after that one alone. You may have one of them look after the others as well:
+
+```bash
+luban node set --admin study         # where your key is: the node that others joined
+luban node set --own yes             # at a node that is to keep to its own admin, whatever is said for all
+luban node set --admin none          # nobody looks after the others any more
+luban node set --primary study       # the node that is taken where one is to be chosen: luban agent set dev --standby primary
+```
+
+Then the admin at `study` uses the others as you do, `luban at laptop ps`, and is the admin there:
+
+| Who comes from another node of yours | Is let in | As |
+|---|---|---|
+| you | where that node says `--lets domain` | you |
+| the admin of the node you chose | unless that node says `--own yes` | the admin there: `[admin]` in the `may.toml` of that node says how far it goes, and what it asks of you first is asked there |
+| any other agent, once a [grant](11-agents.md#what-one-may-do) such as `agent:dev=external@node.use#nodes/laptop` lets it | where you would be | a guest, `dev@study`: it is told of nothing, and what it asks for waits for your word there |
+
+What such a one does is a run of the node it is done at, and `luban ps` there lists it. Nobody answers there for what they asked for here,
+nor here for what they asked there. Whoever is in when you say otherwise is out within a second. Memories stay where they are: what an
+admin learns of a computer is written down at that computer.
+
+Whoever has the computer you chose has the admin of all the others. That is why there is none until you say so.
 
 **A node that is always there.** Luban's services begin with the first command after a computer was started. What starts programs with
 your computer has them begin then: `luban services start`, as a line `@reboot luban services start` of `crontab -e` on Linux and

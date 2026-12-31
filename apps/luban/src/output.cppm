@@ -25,6 +25,8 @@ struct Step {
     std::vector<std::string> words;
 };
 using Steps = std::vector<Step>;
+// Whoever reads is at another node, where this one is called so (`luban at study ps`): what they do next is typed there.
+void asked_from_elsewhere(std::string called);
 std::string line_of(const Step& step);
 std::string line_of(const subos::Problem& problem);
 // `next` of an answer, as openas has it (6.6).
@@ -192,6 +194,15 @@ void said(Stream to, Kind kind, Mark mark, std::string_view text, bool lines = f
     ui::screen::write(to, kind, ui::draw_lines(mark, legible(theirs(text), lines), ui::screen::room(to), role));
 }
 
+std::string called_there;    // luban.cli.output's `asked_from_elsewhere`; empty: whoever reads is here
+
+// A step as whoever reads types it.
+std::vector<std::string> typed(const Step& s) {
+    auto words = s.words;
+    if (!called_there.empty() && words.size() > 1 && words.front() == "luban" && words[1] != "at") words.insert_range(words.begin() + 1, std::array<std::string, 2>{"at", called_there});
+    return words;
+}
+
 std::string drawn(const Steps& next, const ui::screen::Room& room) {
     const auto those = next | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), theirs(s.why)}; }) | std::ranges::to<std::vector>();
     return ui::draw(std::span<const ui::Command>(those), room);
@@ -220,7 +231,9 @@ Steps steps_in(const subos::Problem& problem) {
 
 std::string theirs(std::string_view text) { return in_chinese_here() ? in_chinese(text) : std::string{text}; }
 
-std::string line_of(const Step& step) { return step.words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
+void asked_from_elsewhere(std::string called) { called_there = std::move(called); }
+
+std::string line_of(const Step& step) { return typed(step) | std::views::join_with(' ') | std::ranges::to<std::string>(); }
 
 std::string line_of(const subos::Problem& p) {
     if (in_chinese_here()) return legible(std::format("{}{}{}", in_chinese(p.where, p.what), p.help.empty() ? "" : "：", steps_in(p).empty() ? in_chinese(p.help) : p.help));
@@ -228,7 +241,7 @@ std::string line_of(const subos::Problem& p) {
 
 Json to_json(const Steps& steps) {
     Json out = Json::array();
-    for (const auto& s : steps) out.push_back({{"why", s.why}, {"request", s.words}});
+    for (const auto& s : steps) out.push_back({{"why", s.why}, {"request", typed(s)}});
     return out;
 }
 

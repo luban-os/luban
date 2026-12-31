@@ -76,7 +76,7 @@ luban node meet ada.card                              # 从此认识他们
 | 在路由器后面 | 不需要开端口：信在它认识的、别人到得了的节点上等它，有两个就用两个，或用 `--inbox` 指明的 |
 | 别人看得到什么 | 信给谁、多大、何时到期。内容为收信人密封，在别处读不出 |
 | 这个节点替别人做什么 | 替认识的人留着信，直到取走（`--takes`）；把同一个 owner 的两个节点接在一起（`--relays`） |
-| 别人可以在这里做什么 | 什么也不行。你自己的其他节点可以做你能做的，只要你在这里说过（`--lets domain`） |
+| 别人可以在这里做什么 | 什么也不行。在这里说过 `--lets domain` 以后，你在自己的其他节点上可以做你在这里能做的；你为全部节点选定的 admin 也可以来（[见下](#全部节点共用一个-admin)） |
 
 **同一个 owner 的两台计算机。** 两台上执行同一条命令，前后不超过五分钟：
 
@@ -109,6 +109,30 @@ luban windows study:12 attach                         # 那边第 12 次运行�
 luban may                                             # 等你答复的问题，这里的和那边的
 luban allow study:4                                   # 在这里答复 study 的第 4 个问题
 ```
+
+### 全部节点共用一个 admin
+
+每个节点有自己的 [admin](11-agents.md#admin)，只照看那一个节点。也可以选一个，让它兼管其余的：
+
+```bash
+luban node set --admin study         # 在有你密钥的那个节点上执行，也就是别的节点加入的那一个
+luban node set --own yes             # 在只要自己的 admin 照看的节点上执行，不论对全部节点怎么说
+luban node set --admin none          # 不再兼管
+luban node set --primary study       # 需要选一个节点时首选它：luban agent set dev --standby primary
+```
+
+此后 `study` 的 admin 和你一样使用其他节点，如 `luban at laptop ps`，在那里它就是那里的 admin：
+
+| 从你的另一个节点来的 | 什么时候让进 | 身份 |
+|---|---|---|
+| 你 | 那个节点说过 `--lets domain` | 你 |
+| 你选定的那个节点的 admin | 除非那个节点说过 `--own yes` | 那里的 admin：能做到哪一步由那个节点 `may.toml` 的 `[admin]` 规定，该先问你的也在那里问 |
+| 其他 agent，先要有[授权](11-agents.md#可以做什么)，如 `agent:dev=external@node.use#nodes/laptop` | 与你相同 | 客人 `dev@study`：什么也不告诉它，它请求的事在那个节点等你答复 |
+
+它做的事是那个节点上的一次运行，在那里用 `luban ps` 看得到。在一边请求的事，不能由自己在另一边答复。你改了主意，已经进来的在一秒内退出。
+记忆不搬动：admin 对一台计算机的了解，记在那台计算机上。
+
+谁拿到选定的那台计算机，就拿到了其余各台的 admin。所以在你说之前，没有这样一个 admin。
 
 **一直在的节点。** 计算机启动以后，luban 的服务从第一条命令开始运行。要让它们随计算机一起开始，就让系统启动 `luban services start`：
 Linux 和 macOS 上在 `crontab -e` 里写一行 `@reboot luban services start`；Windows 上执行 `schtasks /create /tn luban /sc onlogon /tr "luban services start"`。

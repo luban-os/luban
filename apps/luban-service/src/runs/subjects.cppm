@@ -47,6 +47,7 @@ using oself::Statement;
 constexpr std::string_view kAsked[] = {"sign", "permit", "subject-new", "subject-next", "subject-gone", "key-out", "key-in", "who", "node-add", "node-rm", "node-join", "node-set",
                                        "node-who", "node-card", "node-sign", "node-open", "node-domain"};
 constexpr std::string_view kOwner = "owner", kNode = "node", kDomain = "domain", kCard = ".card";
+constexpr std::pair<std::string_view, std::string_view> kNotTheOwners {"the nodes of its owner", "are said by the owner alone, whose key is at another node"};
 constexpr auto             kLets = 15s;                      // between that it is said that something is to come, and that it does
 constexpr auto             kGood = std::chrono::days{30};    // a card, which is another before half of that is over
 
@@ -106,11 +107,11 @@ struct Subjects::Impl {
         std::chrono::steady_clock::time_point until;
         bool                                  used { false };
     };
-    // The nodes of one owner, as they said it last (openferry 2.3).
+    // The nodes of one owner, as they said it last (openferry 2.3). `admin`, `primary`: one of them, or empty.
     struct Domain {
         std::uint64_t            n { 0 };
         std::vector<std::string> nodes;
-        std::string              secret, text;
+        std::string              secret, text, admin, primary;
     };
 
     explicit Impl(const Home& its_home) : home(its_home), keys(its_home, its_home.root == std::filesystem::path{its_home.person_home} / ".luban") {}
@@ -150,6 +151,8 @@ struct Subjects::Impl {
             if (!one.is_string() || !openself::is_name(one.get_ref<const std::string&>())) return std::nullopt;
             out.nodes.push_back(one.get<std::string>());
         }
+        for (auto [name, into] : {std::pair{"admin", &out.admin}, {"primary", &out.primary}})
+            if (const auto one = oself::text_in(s.body, name); one && std::ranges::contains(out.nodes, *one)) *into = *one;
         return out;
     }
     std::optional<Domain> domain() {
@@ -157,16 +160,22 @@ struct Subjects::Impl {
         const auto s    = text ? oself::read(*text) : oself::Result<Statement>{std::unexpected(openself::Fault::malformed)};
         return s ? domain_in(*s) : std::nullopt;
     }
-    // Said by the owner, whose key is here: these are the nodes from now on.
-    std::expected<Domain, Problems> say(std::vector<std::string> nodes, std::string secret) {
+    // Said by the owner, whose key is here: so it is from now on. One of the two that is no node of theirs any more is none.
+    std::expected<Domain, Problems> say(const Domain& now_) {
         const auto owner = this->owner();
         if (!owner) return std::unexpected(owner.error());
-        if (!keys.has(*owner)) return no("the nodes of its owner", "are said by the owner alone, whose key is at another node", "luban node, there");
-        const auto before = domain();
-        auto made = signed_as(*owner, {.kind = std::string{openferry::kind::domain}, .from = *owner, .when = now(), .body = {{"n", before ? before->n + 1 : 1}, {"nodes", nodes}, {"secret", secret}}});
+        if (!keys.has(*owner)) return no(std::string{kNotTheOwners.first}, std::string{kNotTheOwners.second}, "luban node, there");
+        const auto  before = domain();
+        oself::Json body {{"n", before ? before->n + 1 : 1}, {"nodes", now_.nodes}, {"secret", now_.secret}};
+        for (const auto& [name, one] : {std::pair{"admin", &now_.admin}, {"primary", &now_.primary}})
+            if (std::ranges::contains(now_.nodes, *one)) body[name] = *one;
+        auto made = signed_as(*owner, {.kind = std::string{openferry::kind::domain}, .from = *owner, .when = now(), .body = std::move(body)});
         if (!made) return std::unexpected(made.error());
         if (const auto kept = keys.put(kDomain, made->text()); !kept) return std::unexpected(kept.error());
-        return *domain_in(*made);
+        auto is = *domain_in(*made);
+        for (const auto& [name, was, one] : {std::tuple{"admin", before ? before->admin : "", is.admin}, {"primary", before ? before->primary : "", is.primary}})
+            if (was != one) noted(one.empty() ? std::format("no node is the {} of the owner's any more", name) : std::format("a node is the {} of the owner's", name), one.empty() ? was : one);
+        return is;
     }
 
     std::expected<Statement, Problems> signed_as(const std::string& subject, Statement what) {
@@ -330,13 +339,13 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         auto domain = this->domain();
         // One alone is all there are; and one that was left out by its owner is of none.
         if (!domain && keys.has(*owner)) {
-            auto one = say({*node}, oself::hex(made()));
+            auto one = say({.nodes = {*node}, .secret = oself::hex(made())});
             if (!one) return std::unexpected(one.error());
             domain = std::move(*one);
         }
         Json subjects = about("who", Json::object()).value_or(Json::array());
         Json out {{"node", *node}, {"owner", *owner}, {"subjects", std::move(subjects)}, {"kept", keys.kept() == Keys::Kept::store ? "in the system's store" : "in a file of this home"}};
-        if (domain && std::ranges::contains(domain->nodes, *node)) out["domain"] = {{"n", domain->n}, {"nodes", domain->nodes}, {"secret", domain->secret}, {"text", domain->text}};
+        if (domain && std::ranges::contains(domain->nodes, *node)) out["domain"] = {{"n", domain->n}, {"nodes", domain->nodes}, {"secret", domain->secret}, {"text", domain->text}, {"admin", domain->admin}, {"primary", domain->primary}};
         return out;
     }
     if (asked == "node-card") return card(word(with, "subject"), with.value("at", Json::array()), with.value("inbox", std::vector<std::string>{})).transform([](std::string text) { return Json{{"card", std::move(text)}}; });
@@ -357,8 +366,26 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
             std::filesystem::remove(file, none);
             return nothing();
         }
+        auto words = with.value("words", std::map<std::string, std::vector<std::string>>{});
+        // Two are said of all nodes, by their owner, and not of this one.
+        std::optional<Domain> all;
+        for (const auto* name : {"admin", "primary"}) {
+            const auto said = words.extract(name);
+            if (said.empty()) continue;
+            if (!all) all = domain().value_or(Domain{.nodes = {*node}, .secret = oself::hex(made())});
+            auto& into = std::string_view{name} == "admin" ? all->admin : all->primary;
+            into       = said.mapped().empty() ? std::string{} : said.mapped().back();
+            if (!into.empty() && !std::ranges::contains(all->nodes, into)) return no(std::format("`{}`", into), "is none of the owner's nodes", "luban node");
+        }
+        if (all) {
+            if (const auto owner = this->owner(); !owner || !keys.has(*owner)) return no(std::string{kNotTheOwners.first}, std::string{kNotTheOwners.second}, "luban node, there");
+            if (words.empty()) {
+                if (const auto said = say(*all); !said) return std::unexpected(said.error());
+                return Json{{"settings", read_node_settings(text->value_or("")).transform([](const Node_settings& s) { return s.print; }).value_or("")}};
+            }
+        }
         auto anew = text->value_or("");
-        for (const auto& [name, values] : with.value("words", std::map<std::string, std::vector<std::string>>{})) {
+        for (const auto& [name, values] : words) {
             auto next = with_setting(anew, name, values);
             if (!next) return no(file.string(), "does not read", "put it right, or `luban node set --off` and begin again");
             anew = std::move(*next);
@@ -366,6 +393,8 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         const auto reads = read_node_settings(anew);
         if (!reads) return std::unexpected(reads.error());
         if (const auto wrote = write_file(file, anew); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
+        if (all)
+            if (const auto said = say(*all); !said) return std::unexpected(said.error());
         return Json{{"settings", reads->print}};
     }
     if (asked == "node-domain") {
@@ -396,15 +425,15 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         return Json{{"owner", cards.front().name()}};
     }
     // node-add, node-rm
-    const auto before = domain();
-    auto nodes = before ? before->nodes : std::vector{*node};
+    auto  all   = domain().value_or(Domain{.nodes = {*node}, .secret = oself::hex(made())});
+    auto& nodes = all.nodes;
     if (asked == "node-add") {
         const auto cards = cards_in(word(with, "cards"));
         if (cards.empty() || cards.front().keys.subject() != openself::Subject::node) return no("what was given", "is no card of a node", "luban node card, there");
         const auto& name = cards.front().name();
         if (std::ranges::contains(nodes, name)) return Json{{"node", name}, {"nodes", nodes}};
         nodes.push_back(name);
-        const auto said = say(nodes, before ? before->secret : oself::hex(made()));
+        const auto said = say(all);
         if (!said) return std::unexpected(said.error());
         noted("a node of the owner's is there", name);
         return Json{{"node", name}, {"nodes", nodes}};
@@ -416,7 +445,8 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
     const auto gone = *one;
     nodes.erase(one);
     // What the others know each other by is another from then on: the one that goes has the old one.
-    const auto said = say(nodes, oself::hex(made()));
+    all.secret      = oself::hex(made());
+    const auto said = say(all);
     if (!said) return std::unexpected(said.error());
     noted("a node is the owner's no more", gone);
     return Json{{"node", gone}, {"nodes", nodes}};

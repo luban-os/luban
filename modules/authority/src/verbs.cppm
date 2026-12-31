@@ -91,7 +91,7 @@ inline constexpr Verb kVerbs[] = {
     {"work.attest",     openas::Effect::irreversible, "Bear witness to another's work; that it was there, that you answer for it, or what came of doing it again", false, false, true},
     {"node.show",       openas::Effect::read,         "This node, your other nodes, and how they are reached"},
     {"node.card",       openas::Effect::read,         "The card of this node, its owner or an agent; whoever has it can write to them"},
-    {"node.use",        openas::Effect::external,     "Do something at another node of yours", true},
+    {"node.use",        openas::Effect::external,     "Do something at another node of yours"},
     {"node.port",       openas::Effect::external,     "Have a port of another node of yours here; until Ctrl-C", true},
     {"node.set",        openas::Effect::external,     "How this node is found, and what others may do here", true},
     {"node.meet",       openas::Effect::reversible,   "Know somebody from now on, by the card they gave", true},
@@ -171,8 +171,8 @@ constexpr Ask kAsks[] = {
     {"matters", "matter.list", kAgents},       {"matter-say", "matter.say", kAgents},   {"matter-keep", "matter.deliver", kNodes},   {"matter-part", "matter.list", kNodes},      {"tasks", "task.list", kAgents},
     {"works", "work.list", kAgents},           {"work-did", "work.publish", kAgents},   {"work-attest", "work.attest", kAgents},   {"work-place", "work.place", kAgents},   {"place-read", "task.list", kNodes},
     {"work-redo", "work.redo", "plugins"},
-    {"node", "node.show", kNodes, true},       {"card", "node.card", kNodes, true},     {"node-meet", "node.meet", kNodes, true},    {"node-set", "node.set", kRuns, true},
-    {"node-reach", "node.use", kNodes, true}, {"pair", "node.pair", kNodes, true},
+    {"node", "node.show", kNodes},       {"card", "node.card", kNodes, true},     {"node-meet", "node.meet", kNodes, true},    {"node-set", "node.set", kRuns, true},
+    {"node-reach", "node.use", kNodes}, {"pair", "node.pair", kNodes, true},
     {"node-add", "node.add", kRuns, true},     {"node-join", "node.join", kRuns, true}, {"node-rm", "node.remove", kRuns, true},
 };
 

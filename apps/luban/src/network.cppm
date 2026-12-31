@@ -19,6 +19,7 @@ import luban.cli.asking;
 import luban.cli.at;
 import luban.cli.pairing;
 import luban.cli.place;
+import luban.cli.visit;
 import luban.home;
 import luban.ipc.files;
 import luban.sha.sha256;
@@ -442,6 +443,14 @@ int show_node(const Typed& t, const Json& n) {
         const auto called = word(n.value("names", Json::object()), one.c_str());
         if (one != word(n, "node")) rows.push_back({std::string{std::exchange(head, "")}, called.empty() ? one : std::format("{}, {}", called, one)});
     }
+    // By what each is called, and this one as this one.
+    const auto which = [&](const std::string& one) {
+        const auto called = word(n.value("names", Json::object()), one.c_str());
+        return one.empty() ? std::string{} : one == word(n, "node") ? "this one" : called.empty() ? short_of(one) : called;
+    };
+    rows.push_back({"primary", which(word(n, "primary"))});
+    if (const auto admin = which(word(n, "admin")); !admin.empty())
+        rows.push_back({"looked after by", n.value("own", false) ? std::format("its own admin alone, and not that of {}", admin) : word(n, "admin") == word(n, "node") ? "its admin, as the owner's others are" : std::format("its admin, and that of {}", admin)});
     if (n.value("on", false)) {
         rows.push_back({"others come in", n.contains("listens") ? "at " + word(n, "listens") : n.contains("no_door") ? "nowhere: " + word(n, "no_door") : "nowhere: this node goes to them"});
         for (std::string_view head = "is found at"; const auto& one : words_of(n, "at")) rows.push_back({std::string{std::exchange(head, "")}, one});
@@ -470,10 +479,24 @@ int set_node(const Typed& t) {
     for (const auto& [option, value] : t.options) {
         if (option == "--off" || is_for_a_program(option)) continue;
         if (option == "--unset") words[value].clear();
-        else if ((option == "--link" || option == "--introduce") && value != "yes" && value != "no") return misunderstood(std::format("{} is yes or no", option), t.command);
+        else if ((option == "--link" || option == "--introduce" || option == "--own") && value != "yes" && value != "no") return misunderstood(std::format("{} is yes or no", option), t.command);
         else words[option.substr(2)].push_back(value);
     }
     if (t.has("--off") && !words.empty()) return misunderstood("--off is all there is to say with it", t.command);
+    // Two are nodes of the owner's, which are written down by their names; `none` takes the word back.
+    for (const auto* name : {"admin", "primary"}) {
+        const auto it = words.find(name);
+        if (it == words.end() || it->second.empty()) continue;
+        if (it->second.back() == "none") {
+            it->second.clear();
+            continue;
+        }
+        auto       outside = Outside::here();
+        const auto node    = outside ? outside->ask("node") : Answer{std::unexpected(outside.error())};
+        const auto one     = node ? node_meant(*node, it->second.back()) : std::unexpected(node.error());
+        if (!one) return refuse("this node is as it was", one.error(), t.json());
+        it->second = {*one};
+    }
     return asks(t, "node-set", {{"words", words}, {"off", t.has("--off")}}, "this node is as it was", [&](Outside& outside, const Json& said) {
         const auto now = node_that_goes_by(outside, said);
         return now ? show_node(t, *now) : refuse("it is written down, and does not answer yet", now.error(), t.json());
