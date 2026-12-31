@@ -21,6 +21,9 @@ std::vector<Handed> handed_to(const Record& r);
 // Whether a run is the asker's own: itself, one beneath it, or one it asked for beside itself; for a person, all that
 // act for them.
 bool is_own(const Board& board, RunId id, From from);
+// Whether it is that one, or beneath it: what it has, the asker gave it. One that was asked for beside has its owner's, though it is the asker's
+// own. All are beneath a person.
+bool is_beneath(const Board& board, RunId id, From from);
 
 // The run a question is about, and whether it is the asker's own.
 struct Meant {
@@ -195,6 +198,11 @@ bool is_own(const Board& board, RunId id, From from) {
     return false;
 }
 
+bool is_beneath(const Board& board, RunId id, From from) {
+    const std::scoped_lock held{board.lock};
+    return !from || std::ranges::contains(board.table.family(*from), id);
+}
+
 std::vector<Handed> handed_to(const Record& r) {
     std::vector<Handed> out;
     const auto who = r.active() ? openas::parse(r.actor) : std::nullopt;
@@ -265,6 +273,9 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
 
 bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks) {
     if (request.file || request.environment || request.definition || !request.otherwise.empty() || !request.again.empty() || request.arguments.empty()) return false;
+    // Beneath whoever asks a program has the variables they give it, and is the one they find: what they may passed on with it is no more
+    // the program's the code named than theirs.
+    if (!request.beside && !request.may.empty()) return false;
     if (request.work != said.value("work", std::string{})) return false;
     // Which file its program is, and what starts that. By a name alone it is the one that is found here where it is given what is its
     // owner's; and beneath whoever asks, the one of that name they find: those are their own programs, in their own environment.

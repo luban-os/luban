@@ -140,7 +140,7 @@ private:
     // What a supervisor asks for the program it is about to start, and whether it may; `term`: which one of the run's it is.
     Answer take(RunId id, std::uint64_t term);
     Answer try_to(RunId id, std::uint64_t term);
-    Answer carry(std::string_view asked, RunId id, const Json& with, bool own);    // `sleep`, `wake`, `renew`
+    Answer carry(std::string_view asked, RunId id, const Json& with, bool beneath);    // `sleep`, `wake`, `renew`
     Answer list(const Json& with, From from);
     std::vector<Json> uses(std::span<const Record> records, bool soon);
     Answer since(const std::string& mark, RunId after, From from);
@@ -826,10 +826,11 @@ Answer Manager::try_to(RunId id, std::uint64_t term) {
     return nothing();
 }
 
-Answer Manager::carry(std::string_view asked, RunId id, const Json& with, bool own) {
-    // One that is not theirs goes on with what its owner would give it: a variable can be a program, and the words of one are its own.
-    const auto variables = own ? with.value("variables", std::vector<std::string>{}) : os::env::variables();
-    const auto arguments = own ? with.value("arguments", std::vector<std::string>{}) : std::vector<std::string>{};
+Answer Manager::carry(std::string_view asked, RunId id, const Json& with, bool beneath) {
+    // One that is not beneath whoever asks goes on with what its owner would give it: a variable can be a program, and the words of one are
+    // its own.
+    const auto variables = beneath ? with.value("variables", std::vector<std::string>{}) : os::env::variables();
+    const auto arguments = beneath ? with.value("arguments", std::vector<std::string>{}) : std::vector<std::string>{};
     const auto done = asked == "sleep" ? carriers_.sleep(id) : asked == "wake" ? carriers_.wake(id, arguments, variables, size_in(with)) : carriers_.renew(id, variables, size_in(with));
     if (!done) return std::unexpected(done.error());
     const std::scoped_lock held{board_.lock};
@@ -1630,7 +1631,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
             return refused(called, "has no windows in memory", "windows = \"virtual\" in its environment");
         return board_.ask_service("windows", "use", with, call.take_handles());
     }
-    if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, of->own);
+    if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, is_beneath(board_, id, from));
     if (asked == "pause") return pause(id, true);
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);

@@ -49,6 +49,11 @@ UTest Flows__WhatIsStartedIsWhatTheCodeSaid{"Flows.WhatIsStartedIsWhatTheCodeSai
     };
     expect(!but([](Request& r) { r.path = "/work/own/cc"; }) && !but([](Request& r) { r.work = "/work/below"; }) && !but([](Request& r) { r.arguments.back() = "40"; }));
     expect(!but([](Request& r) { r.line.memory = 2ull << 30; }) && !but([](Request& r) { r.may = {"external@run.beside"}; }) && !but([](Request& r) { r.beside = true; }));
+    auto passed = said;
+    passed["options"]["may"] = "external@run.beside";
+    auto passes = is;
+    passes.may  = {"external@run.beside"};
+    expect(!is_said_of_a_start(passes, passed, home, asks)) << "whose program it is, is not known where it has variables of theirs";
     expect(!but([](Request& r) { r.again = {"make", "all"}; }) && !but([](Request& r) { r.otherwise = "direct"; }));
     expect(!but([](Request& r) { r.through = {{{"/work/own/loader"}}}; })) << "what starts it is what starts it here";
     // By its place, which is the same file by either name of its directory.

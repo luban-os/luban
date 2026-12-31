@@ -571,7 +571,9 @@ const child kOnward{"onward", [](std::vector<std::string> a) {
 
 // Writes down each time how it was started, and how it was told to end; and works until then.
 const child kSession{"session", [](std::vector<std::string> a) {
-    std::ofstream{a.at(0), std::ios::app} << (a.size() > 1 ? a.at(1) : "anew") << '\n';
+    // With the variable a case looks for, where it was given one.
+    const auto given = os::env::get("SAYS");
+    std::ofstream{a.at(0), std::ios::app} << (a.size() > 1 ? a.at(1) : "anew") << (given ? " " + *given : "") << '\n';
     while (!os::interrupt::requested()) {
         if (fs::exists(a.at(0) + std::string{kEnough})) return 0;
         std::this_thread::sleep_for(5ms);
