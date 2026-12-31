@@ -586,9 +586,9 @@ UTest SystemCommands__OneIsRemovedWhenThatIsMeant{"SystemCommands.OneIsRemovedWh
     me.makes("box");
     write(me.root("box") / "home/ann/letter", "to keep\n");
     // What a program of it put where one of its directories was is not walked: not a home elsewhere, not a whole computer.
-    write(me.home.root / "many/a", "x"), write(me.home.root / "many/b", "y");
-    fs::create_symlink(me.home.root / "many", me.root("box") / "opt");
-    fs::create_symlink(me.home.root / "many", me.root("box") / "srv");
+    write(me.here / "many/a", "x"), write(me.here / "many/b", "y");
+    fs::create_symlink(me.here / "many", me.root("box") / "opt");
+    fs::create_symlink(me.here / "many", me.root("box") / "srv");
     const auto asks = me({"rm", "box"});
     expect(eq(asks.status, 1) && asks.err.contains("--yes") && fs::exists(me.root("box"))) << asks.err;
     // Where nothing is kept apart, what its loader wrote for the program that tried it is there as well.
@@ -839,7 +839,7 @@ UTest SystemCommands__WhatItsLinksSayLeadsNowhereElse{"SystemCommands.WhatItsLin
     const Owner me;
     me.makes("box"), me.makes("other"), me.makes("third");
     write(me.root("other") / "home/diary", "dear diary of the other\n");
-    const auto elsewhere = me.home.root / "private";
+    const auto elsewhere = me.here / "private";
     write(elsewhere / "id", "a key of this computer\n");
     const auto box = me.root("box");
     // To another system, by a name a run covers, and to all of it at once.

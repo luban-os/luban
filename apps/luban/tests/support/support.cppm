@@ -785,6 +785,11 @@ public:
     }
     ~Luban() {
         for (const auto& [id, r] : runs(false)) static_cast<void>((*this)({"stop", "--now", std::to_string(id)}));
+        // Whatever a case did: what luban made there is what `setup --remove` takes away. A file may be the case's own.
+        std::error_code none;
+        for (const auto& one : fs::directory_iterator{home.root, none})
+            if (const auto name = one.path().filename().string(); one.is_directory(none) || name.ends_with(".json"))
+                expect(std::ranges::contains(luban::kInHome, name)) << name << "is no name of luban's";
     }
 
     spawn_options how(std::vector<std::string> words, std::vector<std::string> command = luban_command()) const {
