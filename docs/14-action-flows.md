@@ -57,7 +57,8 @@ A flow reads. What else it does is stated: `--may <effect>[@<verb>,…][#<place>
 | `--may external@run.start --may irreversible@run.take` | start programs, and take what they changed |
 
 - It never does more than whoever asked for it may do. A bound gives nothing: it only holds.
-- A `<place>` is `runs/12` or `systems/box`. For other commands a bound names none.
+- A `<place>` is `runs/12` or `systems/box`. For other commands a bound names none, and a request that names none, as to stop everything, is
+  within no bound with a place.
 - What is the owner's own, another flow, and what is for somebody at a terminal (`attach`, `enter`) is not asked for in one.
 - `--requests 100`, `--time 1m` and `--memory 64M` are its limits where nothing else is said. At its end the request in hand ends as it
   would alone, and no other begins.
@@ -66,9 +67,10 @@ A flow reads. What else it does is stated: `--may <effect>[@<verb>,…][#<place>
 ## Who is asked
 
 Each request is judged as if it were made alone. Where one within the bounds would wait for the owner's word, the owner is asked before the
-flow begins, once, about all of it: `luban may 4` shows the bounds, the limits and the code whole. The answer is for this code, this once:
-with one byte changed it is asked again, and what the agent asks for beside its flow is asked about as ever. `--ask` has it asked about in
-any case, and `--say "tidy up"` tells whoever is asked what it is for.
+flow begins, once, about all of it: `luban may 4` shows the bounds, the limits, the arguments, the directory and the code whole. The answer
+is for all of that together, this once: with a byte of it changed it is asked again, also where an agent was let to ask for flows
+(`aflow.run`). Each request of the code is let once, as the code made it; what the agent asks for beside it is asked about as ever.
+`--ask` has it asked about in any case, and `--say "tidy up"` tells whoever is asked what it is for.
 
 ## What is left of it
 

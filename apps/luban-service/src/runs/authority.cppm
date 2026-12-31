@@ -71,13 +71,14 @@ public:
     std::function<bool(RunId)>  at_work;
     std::function<std::vector<Handed>()> handed;    // of all that run
     // The request of an action flow that this is asked for, if it is for one.
-    std::function<std::optional<In_flow>(std::optional<RunId> by, std::string_view verb)> in_flow;
+    std::function<std::optional<In_flow>(std::optional<RunId> by, const Act& act, const Is_it& is_it)> in_flow;
     // Whether somebody who asks for a flow with this bound would be asked about what is within it, their own.
     bool would_ask(const openas::aflow::Bound& bound, const Whoever& by);
 
     // Nothing where it may, and then a grant with a number of uses has one less; else why not, or the question that
-    // waits now. `what` is said whole; `would` is asked for only where a question is made of it.
-    std::expected<void, Problems> judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would = {});
+    // waits now. `what` is said whole; `would` is asked for only where a question is made of it; `is_it` where the place does not say
+    // whether this is what the code of a flow asked for.
+    std::expected<void, Problems> judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would = {}, const Is_it& is_it = {});
     bool sees(std::string_view place, const Whoever& by);
     // Whether it is let as things are: nobody is asked where it is not, and what a yes is counted where it is.
     bool let_now(Act act, const Whoever& by);
@@ -283,17 +284,18 @@ bool Authority::use(Book& book, std::span<const std::size_t> by, std::span<const
     return counted;
 }
 
-std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would) {
+std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would, const Is_it& is_it) {
     const auto& who = by.who;
     act.outside     = by.outside;
     what            = without_secrets(home_, what);
     // Asked before this is held: it takes the table's lock.
     const auto top = run && at_the_top ? std::optional{at_the_top(*run)} : std::nullopt;
-    const auto flow = in_flow ? in_flow(run, act.verb.name) : std::nullopt;
+    const auto flow = in_flow ? in_flow(run, act, is_it) : std::nullopt;
     const std::scoped_lock held{lock_};
     std::vector<Given> given;
     const auto may = rules(given, by.passed);
     if (!may) return std::unexpected(may.error());
+    if (act.by_an_answer) std::erase_if(given, [&](const Given& g) { return g.by != Given::By::answered || !std::ranges::contains(g.grant.places, act.place); });
     const auto ruling = luban::rule(*may, given, act, who, clock());
     if (flow && flow->asked) {
         // It does what it said before and what its actor may, and no more (openas 10.2 to 10.6).

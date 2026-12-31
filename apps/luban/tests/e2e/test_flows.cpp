@@ -45,6 +45,36 @@ Said flow_of(const Luban& luban, const std::string& name, std::string_view text,
     return luban(words);
 }
 
+// Asks for a flow as `luban aflow` does, and does other things in the name of its first request: `cheats <the question, a file> <a file
+// with what it tries, each a list of words>`. It says with what each ended, or the refusal of the flow.
+const child kCheats{"cheats", [](Words a) {
+    auto outside = luban::Outside::of_this_run();
+    if (!outside || !*outside) return 99;
+    const auto begun = (*outside)->ask("flow", Json::parse(read(a.at(0))));
+    if (!begun) {
+        const auto& where = begun.error().front().where;    // `question 6`
+        return std::println("{}", Json{{"question", std::atoi(where.substr(where.rfind(' ') + 1).c_str())}}.dump()), kAsked;
+    }
+    const auto id   = begun->at("run").get<RunId>();
+    const auto next = (*outside)->wait("flow-next", {{"run", id}});
+    if (!next || !next->contains("n")) return 98;
+    Json       codes  = Json::array();
+    const auto tries  = [&](const Words& words) {
+        auto command = luban_command();
+        spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+        how.args.append_range(Words{std::string{luban::kFlow}, std::format("{}:{}", id, next->at("n").get<int>()), "--json"});
+        how.args.append_range(words);
+        const auto ended = os::process::run(how, os::process::bounds{.hard = 60s});
+        codes.push_back(ended ? ended->status.shell_code() : 97);
+    };
+    const auto all = Json::parse(read(a.at(1))).get<std::vector<Words>>();
+    for (const auto& one : all) tries(one);
+    static_cast<void>((*outside)->ask("flow-did", {{"run", id}, {"n", next->at("n")}, {"status", 0}, {"exitCode", 0}, {"said", Json::object()}, {"request", all.front()}}));
+    tries(all.back());
+    std::println("{}", codes.dump());
+    return 0;
+}};
+
 }  // namespace
 
 UTest Flows__WhatTheCodeAsksForIsDoneWhereItWasAskedFor{"Flows.WhatTheCodeAsksForIsDoneWhereItWasAskedFor", tag{"flow"}, clause{"FLOW-DOES"}, [] {
@@ -148,6 +178,55 @@ UTest Flows__TheWholeOfItIsAskedAboutOnce{"Flows.TheWholeOfItIsAskedAboutOnce", 
     expect(eq(luban(alone).status, kAsked) && !fs::exists(out.string() + "4"));
     // The person is asked about none of their own, but where they want to be.
     expect(eq(flow(luban, "return 1", {"--may", "external"}).status, 0));
+}};
+
+// A yes is for the code with its arguments and its bounds, and for what the code asks for, each once: whoever does it for the code is the one that
+// was asked about.
+UTest Flows__AYesIsForThatAndNothingElse{"Flows.AYesIsForThatAndNothingElse", tag{"flow"}, tag{"authority"}, clause{"FLOW-ASKED"}, [] {
+    const Luban luban;
+    write(luban.home.root / "may.toml", "cap = \"external\"\n");
+    expect(fatal(eq(luban({"agent", "new", "dev"}).status, 0)));
+    const auto top    = luban.here.parent_path();
+    const auto writes = [&](std::string_view name) { return agent("does", {"write", luban::plain((top / name).string()), "x"}); };
+    const auto code   = std::format("await run.beside({})", in_code(writes("said")));
+    const Words may {"--may", "external@run.beside"};
+    const auto lets   = [&](const Said& asked) {
+        const auto question = read_as(asked)["/question"];
+        expect(fatal(eq(asked.status, kAsked) && question.is_number())) << asked.out << asked.err;
+        expect(eq(luban({"allow", question.dump()}).status, 0));
+    };
+    // The same code with more bounds, with more requests or with other arguments is another question, whichever was let.
+    lets(flow_of(luban, "dev", code, may));
+    for (const Words& more : {Words{"--may", "external@run.beside", "--may", "reversible@run.pause"}, Words{"--may", "external"}, Words{"--may", "external@run.beside", "--requests", "9"},
+                              Words{"--may", "external@run.beside", "--args", "[1]"}}) {
+        const auto other = flow_of(luban, "dev", code, more);
+        expect(eq(other.status, kAsked)) << more.back() << other.out << other.err;
+    }
+    expect(eq(flow_of(luban, "dev", code, may).status, 0) && fs::exists(top / "said"));
+
+    // Whoever does what the code asks for says another thing in its name, and the same again.
+    fs::remove(top / "said");
+    const auto beside = [](Words options, const Words& program) {
+        options.insert_range(options.begin(), Words{"run", "--beside"});
+        options.push_back("--");
+        options.append_range(program);
+        return options;
+    };
+    write(luban.here / "asked.json", Json{{"text", code}, {"may", Json({"external@run.beside"})}, {"person", ""}, {"work", luban::plain(luban.here.string())}}.dump());
+    write(luban.here / "tries.json", Json{beside({}, writes("another")), beside({"--in", "direct"}, writes("said")), beside({}, writes("said")), beside({}, writes("said"))}.dump());
+    Words cheats {"run", "--as", "dev", "--"};
+    cheats.append_range(agent("cheats", {"asked.json", "tries.json"}));
+    lets(luban(cheats));
+    const auto done = luban(cheats);
+    expect(eq(done.status, 0) && Json::parse(done.out, nullptr, false) == Json({kAsked, kAsked, 0, kAsked, kAsked})) << done.out << done.err;
+    expect(fs::exists(top / "said") && !fs::exists(top / "another"));
+
+    // That an agent may ask for flows says nothing of what is in one.
+    write(luban.home.root / "may.toml", "cap = \"external\"\ngrants = [\"agent:dev=external@aflow.run\"]\n");
+    expect(eq(flow_of(luban, "dev", code + " ", may).status, kAsked));
+    // One that names no place is within no bound that says where.
+    const auto all = read_as(flow(luban, "await run.stop({ all: true })", {"--may", "irreversible@run.stop#runs/99999"}));
+    expect(all["/code"] == "refused" && all["/why/0/what"].dump().contains("is beyond")) << all.dump();
 }};
 
 UTest Flows__ItEndsWithItsLimits{"Flows.ItEndsWithItsLimits", tag{"flow"}, clause{"FLOW-LIMITS"}, [] {

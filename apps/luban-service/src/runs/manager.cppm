@@ -78,12 +78,13 @@ constexpr std::size_t kEnded = 200;    // runs that have ended and are still tol
 constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal of its own last
 constexpr std::size_t kHosts = 1000;    // that one run asked for and are written down; of more it is said that there are
 
-// What can be said of a taking, as `luban take` names it.
-constexpr std::array<std::string_view, 6> kHow = {"files", "ignored", "mine", "theirs", "marks", "undo"};
 
-// The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
-// is a place of its own beneath the run, like the ways `kHow` names.
-constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
+// One beside whoever asks is started as its owner would: with what programs are found in here, and not with what whoever asks says.
+std::expected<Request, std::string> asked_for(const Json& with, From from) {
+    auto request = read_request(with);
+    if (request && from && request->beside) request->finds = finds_in(os::env::variables());
+    return request;
+}
 
 // By which what a run changed is taken, never one's own: the parts of it one by one, for whoever puts them where it
 // belongs with hands of its own, and all of it done here.
@@ -226,9 +227,9 @@ Manager::Manager(Home home, Table table)
         const std::scoped_lock held{board_.lock};
         return board_.table.all() | std::views::values | std::views::transform(handed_to) | std::views::join | std::ranges::to<std::vector>();
     };
-    authority_.in_flow = [this](std::optional<RunId> by, std::string_view verb) {
+    authority_.in_flow = [this](std::optional<RunId> by, const Act& act, const Is_it& is_it) {
         const auto word = in_a_flow();
-        return word.empty() ? std::nullopt : flows_.of(word, by, verb);
+        return word.empty() ? std::nullopt : flows_.of(word, by, act, is_it);
     };
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
@@ -518,7 +519,7 @@ bool Manager::idle() {
 // ── the questions ────────────────────────────────────────────────────
 
 std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bool by_luban) {
-    const auto request = read_request(with);
+    const auto request = asked_for(with, from);
     if (!request) return refused("the question", request.error());
     const Turns::Turn turn{turns_, request->once};
     auto admitted = luban::admitted(board_, authority_, *request, from, by_luban);
@@ -566,7 +567,7 @@ void Manager::theirs_to_start(RunId id) {
 }
 
 Answer Manager::explain(const Json& with, From from) {
-    const auto request = read_request(with);
+    const auto request = asked_for(with, from);
     if (!request) return refused("the question", request.error());
     RunId number = 0;
     {
@@ -641,7 +642,7 @@ Answer Manager::flow(const Json& with, From from) {
     const auto by       = whoever(board_, from);
     bool       answered = !from;
     if (openas::aflow::asks_before(wanted->flow, wanted->wanted, [&](const auto& bound) { return authority_.would_ask(bound, by); })) {
-        const Act act {.verb = verb("aflow.run"), .place = std::format("flows/{}", wanted->flow.name), .own = false, .known = true};
+        const Act act {.verb = verb("aflow.run"), .place = place_of(*wanted), .own = false, .known = true, .by_an_answer = true};
         if (auto yes = authority_.judge(act, by, line_of(*wanted), from, [&] { return whole(*wanted); }); !yes) return std::unexpected(yes.error());
         answered = true;
     }

@@ -55,6 +55,8 @@ import luban.run.shown;
 import luban.environment.contents;
 import luban.secrets.unsaid;
 import luban.sha.sha256;
+import luban.environment.launch;
+import mcpplibs.os.env;
 
 namespace luban {
 
@@ -258,6 +260,45 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
     return choice;
 }
 
+// Whether a run is the one that code asked for (openas 10.5).
+bool as_the_code_said(const Request& request, const Json& said, const Home& home) {
+    if (request.file || request.environment || request.definition || !request.otherwise.empty() || !request.again.empty() || request.arguments.empty()) return false;
+    if (request.beside) {
+        // What it is given is its owner's: which file its program is, what starts that and where are not whoever asks' to say. By a name
+        // alone it is the one that is found here.
+        const auto& name  = request.arguments.front();
+        const auto  found = name.contains('/') ? std::optional{beneath(plain(name), request.work)}
+                                               : mcpplibs::os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); });
+        const auto  by    = found ? through_here(*found, home) : std::expected<std::vector<Through>, Problems>{std::unexpected(Problems{})};
+        if (!by || request.path != *found || request.through != *by || request.work != said.value("work", std::string{})) return false;
+    }
+    const auto texts = [](const Json& of) {
+        std::vector<std::string> out;
+        for (const auto& one : of.is_array() ? of : Json::array({of})) out.push_back(one.is_string() ? one.get<std::string>() : one.dump());
+        return out;
+    };
+    Asked                    line;
+    std::vector<std::string> may;
+    for (const auto& option : said.value("options", Json::object()).items()) {
+        const auto& name = option.key();
+        const auto& with = option.value();
+        if (with.is_null() || with == false) continue;
+        const auto text = with.is_string() ? with.get<std::string>() : with.dump();
+        if (name == "in") line.in = text;
+        else if (name == "branch") line.files = "branch";
+        else if (name == "agent") line.agent = true;
+        else if (name == "temp") line.temp = true;
+        else if (name == "detach") line.detached = true;
+        else if (name == "link") line.link = text;
+        else if (name == "memory") line.memory = read_bytes(text);
+        else if (name == "time") line.time = read_time(text);
+        else if (name == "may") may = texts(with);
+        else if (name == "hideSecretsIn" || name == "hide-secrets-in") line.hide_secrets_in = texts(with);
+        else return false;
+    }
+    return request.arguments == texts(said.value("args", Json::array())) && request.line == line && request.may == may;
+}
+
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban) {
     const auto by     = whoever(board, from);
     const bool beside = !from || request.beside;
@@ -289,7 +330,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     const bool beside_it = from && request.beside;
     const Act  act {.verb = verb(beside_it ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !beside_it, .known = true};
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return as_the_code_said(request, said, board.home); }); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;

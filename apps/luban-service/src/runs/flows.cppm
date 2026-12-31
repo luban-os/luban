@@ -7,6 +7,7 @@ export module luban.service.runs.flows;
 import std;
 export import luban.ipc.client;
 export import luban.run.record;
+export import luban.authority.may;
 import openas;
 import openas.aflow;
 
@@ -16,10 +17,18 @@ export namespace luban {
 inline constexpr openas::aflow::Limits kMostOfAFlow {.seconds = 3600, .requests = 1000, .bytes = 256 << 20};
 inline constexpr std::size_t           kLongestFlow = 64 << 10;    // bytes of its code
 
+// What can be said of a taking, as `luban take` names it.
+inline constexpr std::array<std::string_view, 6> kHow = {"files", "ignored", "mine", "theirs", "marks", "undo"};
+
+// The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
+// is a place of its own beneath the run, like the ways `kHow` names.
+inline constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
+
 struct Wanted_flow {
     openas::aflow::Flow flow;
     std::string         text;
     Json                args;
+    std::string         work;                // the directory it is asked for in, where what it asks for is done
     bool                wanted { false };    // that it is asked about before it begins
     bool                tries { false };     // nothing but reading is done
     std::string         say;                 // what it is for, in the words of whoever asks
@@ -28,6 +37,9 @@ std::expected<Wanted_flow, Problems> read_flow(const Json& with);
 // What whoever is asked reads of it, and what they are shown whole.
 std::string line_of(const Wanted_flow& flow);
 Json        whole(const Wanted_flow& flow);
+// Its place, where it is judged: by its name, and beneath that by its arguments, its bounds and its limits. A yes is for all of these:
+// the same code with others is another question.
+std::string place_of(const Wanted_flow& flow);
 
 // Why a request is not done that a flow did not say it would make; `place` where that is why.
 subos::Problem beyond(std::string_view verb, openas::Effect effect, std::string_view place);
@@ -37,8 +49,10 @@ struct In_flow {
     openas::aflow::Flow flow;
     std::uint32_t       made { 0 };           // before it
     bool                answered { false };
-    bool                asked { false };      // the code asked for this verb, and it is not done yet: else this is a part of what luban does for it
+    bool                asked { false };      // the code asked for this, and it is not done yet: else this is a part of what luban does for it
 };
+// Whether something is what the code said, by the `args` and `options` it gave.
+using Is_it = std::function<bool(const Json& said)>;
 
 class Flows {
 public:
@@ -62,8 +76,9 @@ public:
     // A run was begun by the request of that word: it is told with the answer. Whether there is one.
     bool began(std::string_view word, From from, RunId run);
 
-    // By the word of `in_a_flow`; nothing where that is none of `from`'s.
-    std::optional<In_flow> of(std::string_view word, From from, std::string_view verb);
+    // By the word of `in_a_flow`; nothing where that is none of `from`'s. Whoever does what the code asks for may say another thing in
+    // its name, or the same again: what is judged is held against what the code said, and is let once.
+    std::optional<In_flow> of(std::string_view word, From from, const Act& act, const Is_it& is_it);
 
 private:
     struct Request {
@@ -73,6 +88,7 @@ private:
         std::optional<xbus::Call> waits;     // the engine, for the answer
         bool                      given { false };    // to whoever does it
         std::optional<RunId>      began {};           // the run that is what it asked for
+        std::optional<std::string> at {};             // the place it was judged at
     };
     struct Live {
         From                      from;
@@ -126,11 +142,39 @@ std::vector<std::string> undo_of(std::string_view verb, const Json& what, const 
     return {};
 }
 
-// Where that is, so far as the words say it. What is about a run is judged where that is known.
+std::vector<std::string> texts_in(const Json& of) {
+    std::vector<std::string> out;
+    for (const auto& one : of.is_array() ? of : Json::array({of}))
+        if (one.is_string()) out.push_back(one.get<std::string>());
+        else if (one.is_number()) out.push_back(one.dump());
+    return out;
+}
+
+// Where that is, so far as the words say it: what is judged later is seen again where it is.
 std::optional<std::string> place_of(std::string_view verb, const Json& args) {
     static constexpr std::string_view of_a_system[] = {"system.new", "system.config", "system.upgrade", "system.rollback", "system.remove", "system.export"};
-    if (!std::ranges::contains(of_a_system, verb) || args.empty() || !args.front().is_string()) return std::nullopt;
-    return "systems/" + args.front().get<std::string>();
+    const auto first = texts_in(args) | std::views::take(1) | std::ranges::to<std::vector>();
+    if (first.empty()) return std::nullopt;
+    if (std::ranges::contains(of_a_system, verb)) return "systems/" + first.front();
+    if (verb.starts_with("run.") && verb != "run.start" && verb != "run.beside" && std::ranges::all_of(first.front(), [](char c) { return c >= '0' && c <= '9'; })) return "runs/" + first.front();
+    return std::nullopt;
+}
+
+// Whether something at `place` is of what the code named: what it is called there is the code's word for it, and how it is taken is
+// among what the code chose.
+bool names(std::string_view place, const Json& said) {
+    const auto slash = place.find('/');
+    if (slash == place.npos) return true;
+    const auto rest = place.substr(slash + 1);
+    const auto holds = [](std::string_view all, std::string_view one) { return all.starts_with(one) && (all.size() == one.size() || all[one.size()] == '/'); };
+    const auto args  = texts_in(said.value("args", Json::array()));
+    // The start of a long name that nobody writes out.
+    if (std::ranges::none_of(args, [&](const std::string& a) { return !a.empty() && (holds(rest, a) || holds(place, a) || (a.size() >= 8 && rest.starts_with(a))); })) return false;
+    if (!place.starts_with("runs/") || !rest.contains('/')) return true;
+    const auto options = said.value("options", Json::object());
+    const auto ways    = rest.substr(rest.find('/') + 1);
+    return ways == kAsItIs ? std::ranges::none_of(kHow, [&](std::string_view w) { return options.value(w, false); })
+                           : ways == kByHand || std::ranges::all_of(ways | std::views::split('+'), [&](auto&& w) { return options.value(std::string_view{w}, false); });
 }
 
 // A person's own commands about systems are done where they are, and judged by nobody: that a flow goes no further than it said is seen
@@ -139,10 +183,8 @@ bool within(const openas::aflow::Flow& flow, const Verb& does, const Json& args)
     if (does.effect == openas::Effect::read) return true;
     const openas::Verb verb {.name = std::string{does.name}, .summary = {}, .effect = does.effect};
     const auto         place = place_of(does.name, args);
-    return std::ranges::any_of(flow.may, [&](const aflow::Bound& b) {
-        if (place || b.places.empty()) return b.holds(verb, place);
-        return does.name.starts_with("run.") && b.holds(verb, b.places.front());    // where, is seen when it is judged
-    });
+    // One that names no place, as to stop everything, is at none, and within no bound that says where.
+    return std::ranges::any_of(flow.may, [&](const aflow::Bound& b) { return b.holds(verb, place); });
 }
 
 }  // namespace
@@ -156,6 +198,7 @@ std::expected<Wanted_flow, Problems> read_flow(const Json& with) {
     Wanted_flow out;
     out.text   = with.at("text").get<std::string>();
     out.args   = with.value("args", Json{});
+    out.work   = with.value("work", std::string{});
     out.wanted = with.value("ask", false);
     out.tries  = with.value("try", false);
     out.say    = with.value("say", std::string{});
@@ -185,7 +228,15 @@ Json whole(const Wanted_flow& f) {
     Json out {{"flow", f.flow.name}, {"text", f.text}, {"may", Json::array()}, {"requests", f.flow.limits.requests}, {"seconds", f.flow.limits.seconds}};
     for (const auto& b : f.flow.may) out["may"].push_back(aflow::format(b));
     if (!f.args.is_null()) out["args"] = f.args;
+    if (!f.work.empty()) out["work"] = f.work;
     return out;
+}
+
+std::string place_of(const Wanted_flow& f) {
+    auto rest = whole(f);
+    rest.erase("text");
+    rest["bytes"] = f.flow.limits.bytes;
+    return std::format("flows/{}/{}", f.flow.name, sha256::hex(rest.dump()).substr(0, 16));
 }
 
 void Flows::begin(RunId id, From from, Wanted_flow flow, bool answered) {
@@ -338,15 +389,19 @@ bool Flows::began(std::string_view word, From from, RunId run) {
     return true;
 }
 
-std::optional<In_flow> Flows::of(std::string_view word, From from, std::string_view verb) {
+std::optional<In_flow> Flows::of(std::string_view word, From from, const Act& act, const Is_it& is_it) {
     const auto [id, n] = read(word);
     const std::scoped_lock held{lock_};
     const auto it = live_.find(id);
     if (it == live_.end() || it->second.from != from) return std::nullopt;
-    const auto& live = it->second;
-    const auto  one  = std::ranges::find(live.requests, n, &Request::n);
-    if (one == live.requests.end() || !one->given) return In_flow{.flow = live.is.flow, .made = live.made, .answered = false, .asked = false};
-    return In_flow{.flow = live.is.flow, .made = n - 1, .answered = live.answered, .asked = one->verb == verb};
+    auto&      live = it->second;
+    const auto one  = std::ranges::find(live.requests, n, &Request::n);
+    auto       said = one != live.requests.end() ? one->what : Json{};
+    said["work"]    = live.is.work;
+    const bool is   = one != live.requests.end() && one->given && one->verb == act.verb.name && !one->at && !live.ended && (is_it ? is_it(said) : names(act.place, said));
+    if (!is) return In_flow{.flow = live.is.flow, .made = live.made, .answered = false, .asked = false};
+    one->at = act.place;
+    return In_flow{.flow = live.is.flow, .made = n - 1, .answered = live.answered, .asked = true};
 }
 
 }  // namespace luban

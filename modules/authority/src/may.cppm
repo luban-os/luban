@@ -83,6 +83,7 @@ struct Act {
     bool        known { false };  // it is not, and whoever asks knows of it: what they would have made
     bool        within { false };     // it is within what is allowed to whoever it is with, which is a grant as well
     bool        outside { false };    // whoever asks has read what came from outside of this system
+    bool        by_an_answer { false };    // it stands for more than itself: only an answer to this very question lets it, and no grant of its kind
 };
 
 enum class Says : std::uint8_t {

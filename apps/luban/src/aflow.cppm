@@ -143,7 +143,7 @@ int aflow(const Typed& t) {
     const auto file = t.words.front();
     auto       text = text_given(file);
     if (!text) return refuse(kNot, text.error(), t.json());
-    Json with {{"text", std::move(*text)}, {"may", t.values("--may")}, {"ask", t.has("--ask")}, {"try", t.has("--try")}, {"person", persons_name()}};
+    Json with {{"text", std::move(*text)}, {"may", t.values("--may")}, {"ask", t.has("--ask")}, {"try", t.has("--try")}, {"person", persons_name()}, {"work", path_here({})}};
     if (const auto say = t.value("--say")) with["say"] = *say;
     if (const auto args = t.value("--args")) {
         with["args"] = read_json(*args);
