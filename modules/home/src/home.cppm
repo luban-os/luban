@@ -81,6 +81,11 @@ std::string beneath(std::string name, std::string_view directory);
 
 // A file whole, or what kept it from being read; nothing where there is none.
 std::expected<std::optional<std::string>, std::string> read_file(const std::filesystem::path& file);
+// What a system says of itself: a file by a name that begins at `/`; nothing where there is none, or more than such a file holds. On Windows
+// openkal has some of them, and only the C library, which is asked here, knows them by such a name.
+std::optional<std::string> of_the_system(const std::filesystem::path& file);
+// One of its `/etc`; an application of Android names a directory of its own for that (KAL_ETC).
+std::optional<std::string> of_etc(std::string_view name);
 // Replaces it as a whole: a reader finds the old text or the new, whenever the writer ends or the power goes, and it is on the disk when
 // this returns.
 std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text);
@@ -163,6 +168,19 @@ std::expected<std::optional<std::string>, std::string> read_file(const std::file
     return std::unexpected(text.error().message());
 }
 
+std::optional<std::string> of_etc(std::string_view name) { return of_the_system(std::filesystem::path{os::env::get("KAL_ETC").value_or("/etc")} / name); }
+
+std::optional<std::string> of_the_system(const std::filesystem::path& file) {
+    constexpr std::size_t kMost = 64 * 1024;
+    std::error_code       none;
+    if (!std::filesystem::is_regular_file(file, none)) return std::nullopt;
+    std::ifstream in {file, std::ios::binary};
+    std::string   text(kMost + 1, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    return text.size() <= kMost ? std::optional{std::move(text)} : std::nullopt;
+}
+
 std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text) {
     if (const auto written = os::fs::write_atomic(file, text); !written) return std::unexpected(written.error().message());
     // What is in it is; that it has this name is the directory's.
@@ -195,11 +213,7 @@ std::string persons_name() {
     return {};
 }
 
-std::optional<std::string> asks_names() {
-    constexpr std::size_t kMost = 64 * 1024;
-    auto text = read_file(std::filesystem::path{os::env::get("KAL_ETC").value_or("/etc")} / "resolv.conf");
-    return text && *text && (*text)->size() <= kMost ? std::move(*text) : std::nullopt;
-}
+std::optional<std::string> asks_names() { return of_etc("resolv.conf"); }
 
 std::int64_t now() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();

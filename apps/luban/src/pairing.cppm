@@ -38,7 +38,7 @@ std::string own_name() {
     std::string name;
     for (const auto* one : {"COMPUTERNAME", "HOSTNAME"})
         if (name.empty()) name = os::env::get(one).value_or("");
-    if (name.empty()) name = read_file("/etc/hostname").value_or(std::nullopt).value_or("");
+    if (name.empty()) name = of_etc("hostname").value_or("");
     name = name.substr(0, name.find_first_of(".\r\n"));
     for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     std::erase_if(name, [](unsigned char c) { return !std::isalnum(c) && c != '-' && c != '_'; });

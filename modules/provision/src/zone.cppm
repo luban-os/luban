@@ -19,21 +19,13 @@ std::string rule_in(std::string_view file);
 
 module :private;
 
-import mcpplibs.os.fs;
+import luban.home;
 
 namespace luban {
 
 namespace {
 
-namespace os = mcpplibs::os;
-
-constexpr std::string_view kFiles = "/usr/share/zoneinfo/", kSystems = "/etc/localtime";
-constexpr std::size_t      kMost  = 64u << 10;    // of a file of a zone: the largest there is has some 4 KiB
-
-std::string rule_at(const std::string& file) {
-    std::error_code none;
-    return std::filesystem::is_regular_file(file, none) ? rule_in(os::fs::read(file, kMost).value_or("")) : std::string{};
-}
+constexpr std::string_view kFiles = "/usr/share/zoneinfo/";
 
 }  // namespace
 
@@ -50,10 +42,10 @@ std::string zone_rule(std::string_view tz) {
     // A program of a run says it, and no other file is looked at for it.
     if (!tz.empty() && !tz.starts_with('/')) {
         const bool named = !tz.contains("..") && std::ranges::all_of(tz, [](unsigned char c) { return std::isalnum(c) || std::string_view{"/_-+"}.contains(static_cast<char>(c)); });
-        if (auto rule = named ? rule_at(std::format("{}{}", kFiles, tz)) : std::string{}; !rule.empty()) return rule;
+        if (auto rule = named ? rule_in(of_the_system(std::format("{}{}", kFiles, tz)).value_or("")) : std::string{}; !rule.empty()) return rule;
         if (!tz.contains('/') && std::ranges::any_of(tz, [](unsigned char c) { return std::isdigit(c); })) return std::string{tz};
     }
-    return rule_at(std::string{kSystems});
+    return rule_in(of_etc("localtime").value_or(""));
 }
 
 }  // namespace luban

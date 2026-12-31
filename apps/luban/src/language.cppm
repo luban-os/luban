@@ -36,8 +36,7 @@ constexpr std::string_view kLanguage = "language";
 std::string systems_language() {
     for (const auto name : {"LC_ALL", "LC_MESSAGES", "LANG"})
         if (auto value = os::env::get(name); value && !value->empty()) return *value;
-    const auto text = read_file("/etc/locale.conf");
-    return text && *text ? language_in(**text) : std::string{};
+    return language_in(of_etc("locale.conf").value_or(""));
 }
 
 }  // namespace
