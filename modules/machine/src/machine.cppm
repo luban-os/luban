@@ -726,7 +726,7 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
             offer_call(kMachineOpen, [this](const Json& with, Handles brought) -> Answer {
                 if (brought.size() != 1) return refused("the machine", "was given no connection");
                 const auto took = hypervisor->open(with.value("from", std::string{}), with.value("port", std::uint16_t{0}), kal_handle{brought.front().kind(), static_cast<std::uintptr_t>(brought.front().value())});
-                if (!took) return refused("the machine", std::format("takes no connection at port {}", with.value("port", 0u)));
+                if (!took) return refused("the machine", std::format("takes no connection at port {}: {}", with.value("port", 0u), took.error()));
                 return nothing();
             });
             offer_call(kMachineDatagram, [this](const Json& with, Handles) -> Answer {

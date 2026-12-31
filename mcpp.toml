@@ -42,7 +42,7 @@ mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "322bafb2b5406cbff80a944e9a5bfa4daaccf430" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "c965af227a71c43b96e4375c35d8b3f44dd7703e" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ab5a465c87c3755edebf753b5b8e69920dee5741" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "f79c5719d45f26bccc6722408a799efda3b4fa2e" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b5452ed1ed9e295489833b051bf6325163df4ff0" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
