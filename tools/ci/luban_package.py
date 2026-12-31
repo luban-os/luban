@@ -88,14 +88,16 @@ whole = [
     (f"bin/okrun{exe}", 0o755, start),
     # Windows gives an ordinary user no link: there the name is a copy of the loader.
     *([("bin/luban.exe", 0o755, start)] if exe else []),
+    *([("bin/osal.exe", 0o755, start)] if exe else []),
     ("bin/luban.okrun", 0o644, RECORD),
+    ("bin/osal.okrun", 0o644, RECORD),
     *([("lib/libopenkal-names.dylib", 0o755, names.read_bytes())] if plat.startswith("macosx-") else []),
     *((f"lib/{at}", mode, data) for at, mode, data in same),
     *theirs,
     *((at if at.startswith("share/") else f"lib/{at}", mode, data) for at, mode, data in begins),
     *rights,
 ]
-write(f"luban-{version}-{plat}", whole, [] if exe else [("bin/luban", "okrun")], bool(exe))
+write(f"luban-{version}-{plat}", whole, [] if exe else [("bin/luban", "okrun"), ("bin/osal", "okrun")], bool(exe))
 outdir = outdir / "parts"
 outdir.mkdir(exist_ok=True)
 write(f"luban-{version}", same + rights)

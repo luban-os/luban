@@ -6,6 +6,7 @@ import luban.test.terminal;
 import mcpplibs.cliui.testing;
 import mcpplibs.os.env;
 import mcpplibs.mtest;
+import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -61,7 +62,7 @@ UTest Terminal__AnAgentThatIsHeldUnaskedIsToldOfOnce{"Terminal.AnAgentThatIsHeld
     const auto        image = agent("exit", {"0"});
     const auto        named = me.here / "omp.oke";
     fs::copy_file(image.front(), named);
-    fs::permissions(named, fs::perms::owner_exec, fs::perm_options::add);
+    static_cast<void>(os::fs::set_executable(named, true));
     const auto runs = [&](Words options) {
         options.insert_range(options.begin(), Words{"run"});
         options.append_range(Words{"--", luban::plain(named.string())});

@@ -8,6 +8,7 @@ import std;
 export import luban.ipc.client;
 export import luban.run.record;
 export import luban.authority.may;
+import mcpplibs.os.channel;
 import openas;
 import openas.aflow;
 
@@ -62,6 +63,13 @@ bool is_said_of_a_system(const Json& said, std::span<const std::string> command)
 class Flows {
 public:
     void begin(RunId id, From from, Wanted_flow flow, bool answered);
+    // What its engine is started with in the place of a terminal: nothing to read, and somewhere to write what it cannot say to luban
+    // any more. It is let go once the engine has begun.
+    struct Streams {
+        std::vector<mcpplibs::os::channel::stream> held;
+        Handles                                    given;
+    };
+    Streams listens(RunId id);
 
     // What the engine is to run; and what it says.
     Answer text(RunId id);
@@ -96,6 +104,13 @@ private:
         std::optional<RunId>      began {};           // the run that is what it asked for
         std::optional<std::string> at {};             // the place it was judged at
     };
+    // What an engine wrote, the end of it.
+    struct Written {
+        std::mutex              lock;
+        std::condition_variable changed;
+        std::string             last;
+        bool                    over { false };
+    };
     struct Live {
         From                      from;
         Wanted_flow               is;
@@ -107,6 +122,7 @@ private:
         std::optional<xbus::Call> waits;       // whoever does them, for the next
         std::optional<Json>       ended;
         bool                      told { false };    // how it ended, to whoever asked for it
+        std::shared_ptr<Written>  written;
     };
     // Under the lock. What whoever asked for it is told next, if there is something.
     static std::optional<Json> next_of(Live& live);
@@ -124,6 +140,7 @@ module :private;
 import luban.authority.verbs;
 import luban.authority.words;
 import luban.sha.sha256;
+import openkal.types;
 
 namespace luban {
 
@@ -255,6 +272,35 @@ void Flows::begin(RunId id, From from, Wanted_flow flow, bool answered) {
     live_.insert_or_assign(id, Live{.from = from, .is = std::move(flow), .answered = answered});
 }
 
+Flows::Streams Flows::listens(RunId id) {
+    using mcpplibs::os::channel::stream;
+    constexpr std::size_t kKept = 4096;
+    Streams out;
+    auto    nothing = stream::pipe(), writes = stream::pipe();
+    if (!nothing || !writes) return out;
+    nothing->second.close();
+    const auto written = std::make_shared<Written>();
+    {
+        const std::scoped_lock held{lock_};
+        if (const auto it = live_.find(id); it != live_.end()) it->second.written = written;
+    }
+    std::thread([written, from = std::move(writes->first)]() mutable {
+        for (auto some = from.read(); some && !some->empty(); some = from.read()) {
+            const std::scoped_lock held{written->lock};
+            written->last += *some;
+            if (written->last.size() > kKept) written->last.erase(0, written->last.size() - kKept);
+        }
+        {
+            const std::scoped_lock held{written->lock};
+            written->over = true;
+        }
+        written->changed.notify_all();
+    }).detach();
+    out.held.push_back(std::move(nothing->first)), out.held.push_back(std::move(writes->second));
+    for (const auto which : {0, 1, 1}) out.given.push_back(Handle::lent(static_cast<std::intptr_t>(out.held[static_cast<std::size_t>(which)].handle()), kal::kind::stream));
+    return out;
+}
+
 std::optional<Json> Flows::next_of(Live& live) {
     if (!live.lines.empty()) return Json{{"print", std::exchange(live.lines, {})}};
     if (const auto next = std::ranges::find(live.requests, false, &Request::given); next != live.requests.end()) {
@@ -368,13 +414,22 @@ Answer Flows::print(RunId id, const Json& with) {
 }
 
 void Flows::over(RunId id, const Ending& ending, bool stopped) {
+    std::shared_ptr<Written> written;
     {
         const std::scoped_lock held{lock_};
         std::erase_if(live_, [&](const auto& f) { return f.second.from == id || (f.first == id && f.second.told); });
         const auto it = live_.find(id);
         if (it == live_.end() || it->second.ended) return;
+        written = it->second.written;
     }
-    Json error {{"code", "failed"}, {"message", std::format("its engine ended: {}", ending.why.empty() ? std::string{name_of(ending.how)} : text_of(ending.why))}};
+    auto why = !ending.why.empty() ? text_of(ending.why) : ending.how == How::returned ? std::format("returned {}", ending.status) : std::string{name_of(ending.how)};
+    if (written) {
+        std::unique_lock held{written->lock};
+        written->changed.wait_for(held, std::chrono::seconds{1}, [&] { return written->over; });
+        while (!written->last.empty() && written->last.back() <= ' ' && written->last.back() >= 0) written->last.pop_back();
+        if (!written->last.empty()) why += ", and wrote: " + legible(written->last);
+    }
+    Json error {{"code", "failed"}, {"message", std::format("its engine ended: {}", why)}};
     if (ending.how == How::time) error = {{"code", "timeout"}, {"message", "it took longer than it may"}, {"hint", "--time"}};
     else if (stopped || ending.how == How::terminated) error = {{"code", "failed"}, {"message", "it was stopped"}};
     static_cast<void>(end(id, {{"exitCode", 1}, {"error", std::move(error)}}));

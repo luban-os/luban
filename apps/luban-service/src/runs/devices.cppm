@@ -35,6 +35,11 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     std::vector<std::string>                  desktop;
     const auto* const                         one = device(name);
     if (!one) return refused(name, "is no device luban gives");
+    // Its supervisor says that it has begun, and where its desktop is, right after its program was started, which may ask before.
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10}; std::chrono::steady_clock::now() < until; std::this_thread::sleep_for(std::chrono::milliseconds{5})) {
+        const std::scoped_lock held{board.lock};
+        if (board.table.find(id)->state != State::preparing) break;
+    }
     {
         const std::scoped_lock held{board.lock};
         const auto& r   = *board.table.find(id);

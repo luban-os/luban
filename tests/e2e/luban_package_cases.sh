@@ -22,7 +22,8 @@ name=$(basename "$archive"); name=${name%.tar.gz}; name=${name%.zip}
 
 windows=; exe=
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe ;; esac
-if [[ -z "$windows" ]]; then root=$(mktemp -d /tmp/lpc.XXXXXX); else root=$(mktemp -d); fi
+# By its own path: `/tmp` is a link on macOS, and to a program that is held there it is a directory of its own.
+if [[ -z "$windows" ]]; then root=$(cd "$(mktemp -d /tmp/lpc.XXXXXX)" && pwd -P); else root=$(mktemp -d); fi
 cleanup() {
     if [[ -z "$windows" ]]; then pkill -f "$root" 2>/dev/null || true; fi
     rm -rf "$root" 2>/dev/null || true

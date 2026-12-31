@@ -656,14 +656,17 @@ Answer Manager::flow(const Json& with, From from) {
     // In a file of several programs it is entered by its name.
     if (!in_one_file().empty() && !through->empty()) through->front().command.append_range(started_from(name_of(Part::aflow), engine) | std::views::take(2));
     // It works on nothing: a directory with nothing in it stands for the project of a run.
-    const auto empty = board_.home.flows();
+    // By its own name, as a run's directory is: a home may be named through a link, or by a short name.
     std::error_code made;
-    std::filesystem::create_directories(empty, made);
+    std::filesystem::create_directories(board_.home.flows(), made);
+    const auto empty = std::filesystem::weakly_canonical(board_.home.flows(), made);
+    // What its programs have besides what the code may, in MiB: some systems count what a program has asked for, used or not.
+    constexpr std::uint64_t kBesideItsCode = 256;
     // It asks for nothing but its own: where nothing holds a program here, it is held by having no word for anything else.
     const auto held = [&](std::string_view like) {
         Request request {.path = engine, .arguments = {std::string{name_of(Part::aflow)}}, .through = *through, .work = plain(empty.string()), .finds = {}, .person = with.value("person", std::string{}), .line = {}, .file = {}, .environment = {}};
         request.line.in     = "aflow.toml";
-        request.environment = Text{"aflow.toml", std::format("like = \"{}\"\n{}[bounds]\ntime = \"{}s\"\nmemory = \"{}M\"\n", like, like == "confined" ? "[has]\nbase = \"none\"\n" : "", wanted->flow.limits.seconds, (wanted->flow.limits.bytes >> 20) + 64)};
+        request.environment = Text{"aflow.toml", std::format("like = \"{}\"\n{}[bounds]\ntime = \"{}s\"\nmemory = \"{}M\"\n", like, like == "confined" ? "[has]\nbase = \"none\"\n" : "", wanted->flow.limits.seconds, (wanted->flow.limits.bytes >> 20) + kBesideItsCode)};
         request.line.files  = "original";
         return to_json(request);
     };
@@ -682,7 +685,8 @@ Answer Manager::flow(const Json& with, From from) {
     // With what is kept of it, for as long.
     static_cast<void>(write_file(board_.home.run(id) / "flow.ts", wanted->text));
     flows_.begin(id, from, std::move(*wanted), answered);
-    auto started = carriers_.start(id, begun->record.term, {}, {});
+    const auto streams = flows_.listens(id);
+    auto       started = carriers_.start(id, begun->record.term, {}, streams.given);
     if (started) return Json{{"run", id}};
     const std::scoped_lock lock{board_.lock};
     if (!board_.table.find(id)->tried) finish(id, {How::refused, 0, started.error()});

@@ -6,7 +6,8 @@ import luban.ipc.client;
 int main() {
     using namespace luban;
     auto outside = Outside::of_this_run();
-    if (!outside || !*outside) return std::println(std::cerr, "luban-aflow is started by `luban aflow`"), 2;
+    if (!outside) return std::println(std::cerr, "luban-aflow is started by `luban aflow`"), 2;
+    if (!*outside) return say("there is nothing to run", outside->error()), 2;
     const auto given = (*outside)->ask("flow-text");
     if (!given) return say("there is nothing to run", given.error()), 2;
     const auto ended = flow::run({.text = given->at("text").get<std::string>(), .args = given->at("args").dump(), .verbs = given->at("verbs").get<std::vector<std::string>>(), .bytes = given->at("bytes").get<std::uint64_t>(),

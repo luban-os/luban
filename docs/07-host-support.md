@@ -61,6 +61,7 @@ programs and its network, and off the clipboard, the keys, and the services that
 - a branch is at another path, and `HOME`, `TMPDIR` and the `XDG_` variables of the run name the directories where they lie;
 - most programs find `~`, `/tmp` and the project at their usual names as well: luban's library answers for them. The programs in `/bin`
   and `/usr/bin` take no library, so a script writes to `$TMPDIR` and not to `/tmp`;
+- `/tmp` is the run's own. What lies in this computer's `/tmp`, a project say, is at `/private/tmp`, which is its name on macOS;
 - a directory given under two names is one directory, held to the narrower of the two, and what may be written under one name may be under both;
 - the system's judge of certificates is there with `connect = "all"` alone: it fetches what a certificate names, from anywhere. A program that asks
   it, as those written in Go do, refuses a connection to a host that is named in `connect`.

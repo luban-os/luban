@@ -447,8 +447,9 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
 
     // A connection to a provider of a device, which luban outside starts for the machine, or for one program of it, alone.
     std::expected<kal_handle, std::string> provided(std::string_view device) const {
+        // The second end is the machine's program's, which is confined: not every system gives such a one the first (openkal-windows, docs/design.md).
         kal_conn mine {}, theirs {};
-        if (kal_conn_pair(kal::conn::messages_with_handles.bits, &mine, &theirs) != kal_ok) return std::unexpected("no connection can be made");
+        if (kal_conn_pair(kal::conn::messages_with_handles.bits, &theirs, &mine) != kal_ok) return std::unexpected("no connection can be made");
         Handles with;
         with.emplace_back(static_cast<std::intptr_t>(theirs.h), kal::kind::conn);
         auto       said   = node->call_with(at("outside/device"), Json{{"device", device}}.dump(), std::move(with), 30s);
@@ -611,6 +612,15 @@ struct Machine::State : std::enable_shared_from_this<Machine::State> {
     }
 
     std::string saying() const { return std::format("{} says more", (directory / "log").string()); }
+    // What its program wrote last, for whoever is told that there is no machine; empty where it wrote nothing.
+    std::string wrote_last() const {
+        constexpr std::size_t kMost = 400;
+        const auto log = read_file(directory / "log");
+        if (!log || !*log) return {};
+        std::string_view text {**log};
+        text = text.substr(0, text.find_last_not_of(" \r\n") + 1);
+        return std::string{text.substr(text.size() - std::min(text.size(), kMost))};
+    }
 
     // The machine is turned off, by its first program or else from here.
     void finish() {
@@ -842,9 +852,9 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     if (!running) return std::unexpected(std::move(running.error()));
     state->running.emplace(std::move(*running));
 
-    // The processors' provider, outside of it, and the connection it is told over.
+    // The processors' provider, outside of it, and the connection it is told over: the second end is the confined program's, as in `provided`.
     kal_conn provider_end {}, providers {};
-    if (kal_conn_pair(kal::conn::messages_with_handles.bits, &providers, &provider_end) != kal_ok) return refused("a machine", "no connection can be made");
+    if (kal_conn_pair(kal::conn::messages_with_handles.bits, &provider_end, &providers) != kal_ok) return refused("a machine", "no connection can be made");
     {
         auto theirs = os::channel::endpoint::adopt(provider_end.h);
         const auto out = os::channel::stream::view(state->logged().h);
@@ -939,7 +949,8 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     if (!made) {
         static_cast<void>(state->unit->stop());
         static_cast<void>(state->unit->wait());
-        return refused("a machine", std::format("cannot be made: {}", made.error()), state->saying());
+        const auto last = state->wrote_last();
+        return refused("a machine", last.empty() ? std::format("cannot be made: {}", made.error()) : std::format("cannot be made: {}, and wrote: {}", made.error(), last), state->saying());
     }
     notes.push_back({"machine", "the run is in a machine, which ends when its supervisor does", {}});
     return machine;

@@ -700,6 +700,7 @@ constexpr i18n::Entry kAnswers[] = {
     {"cannot be read", "读不了"},
     {"cannot be read: {}", "读不了：{}"},
     {"cannot be made: {}", "创建不了：{}"},
+    {"cannot be made: {~}, and wrote: {}", "创建不了：{}。它最后输出：{}"},
     {"{} cannot be made: {}", "创建不了{}：{}"},
     {"{} cannot be written: {}", "写不了{}：{}"},
     {"cannot be written: {}", "写不了：{}"},

@@ -186,7 +186,7 @@ int inside(std::vector<std::string> words) {
     // Kept until this program has gone: what serves the loopback and the bus uses them to the last.
     static std::optional<Outside> outside;
     if (auto met = Outside::of_this_run(); met && *met) outside.emplace(std::move(**met));
-    else std::println(std::cerr, "luban: no luban answers outside of this environment: no host is reached, and nothing more can be started in it");
+    else std::println(std::cerr, "luban: no luban answers outside of this environment{}: no host is reached, and nothing more can be started in it", met ? std::format(" ({})", text_of(met->error())) : std::string{});
     if (outside && std::ranges::contains(brought, kHostsWord)) {
         if (const auto port = hear_hosts([](const Wanted_host& wanted) { return asked_outside(*outside, wanted); })) variables = led_to(std::move(variables), *port);
         else std::println(std::cerr, "luban: nothing can listen here, and no host is reached: {}", port.error());

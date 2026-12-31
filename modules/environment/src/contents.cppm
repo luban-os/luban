@@ -48,6 +48,7 @@ struct Around {
     std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
     const System*            system { nullptr };    // the one the environment is laid over
     bool                     of_a_linux { true };   // or the kernel is a Linux of its own and this system none: its directories are of no use there
+    bool                     unix_names { true };   // a program can be given `/usr/bin`: on Windows no name begins so
 };
 
 struct Outfit {
@@ -366,7 +367,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     Outfit out {.program = around.program, .tools = {}};
     // They are started by their names in a directory the run has for it. Without the system's directories that is where
     // those are, and all a root has for its programs with it: they look for headers, libraries and each other there.
-    const bool stand_in = only_named && definition.base == kBaseNone;
+    const bool stand_in = only_named && definition.base == kBaseNone && around.unix_names;
     if (!environment.tools.empty()) out.tools = stand_in ? "/usr/bin" : around.tools + "/bin";
     bool one_of_them = false;
     for (const auto& t : environment.tools) {

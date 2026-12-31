@@ -525,7 +525,8 @@ private:
             },
             .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string(),
             .system  = system ? &*system : nullptr,
-            .of_a_linux = !of_another_linux(e)};
+            .of_a_linux = !of_another_linux(e),
+            .unix_names = of_another_linux(e) || subos::abilities().names || std::filesystem::is_directory("/usr", ignored)};
         auto outfit = complete(e, definition, from.needs, around, wrong_);
         path_ = std::move(outfit.program);
         if (outfit.systems) programs_.clear();

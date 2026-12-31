@@ -85,6 +85,14 @@ if [[ "$(uname -s)" == Linux ]]; then
 else
     has_windows "on this system's desktop"
 fi
+# A program that is started by the package's loader, and not by luban, has them as well.
+if [[ -n "$windows" ]]; then
+    said=$(cd "$root/work" && PATH="$top/bin:$PATH" HOME="$root/home" USERPROFILE="$(cygpath -w "$root/home")" "$top/bin/okrun$exe" letter.oke --check 2>&1) || { echo "$said"; fail "by okrun alone a program has no windows"; }
+else
+    said=$(cd "$root/work" && env -i PATH="$top/bin:/usr/bin:/bin" HOME="$root/home" XDG_RUNTIME_DIR="$root/runtime" ${display:+DISPLAY="$display"} "$top/bin/okrun" letter.oke --check 2>&1) \
+        || { echo "$said"; fail "by okrun alone a program has no windows"; }
+fi
+grep -q 'all was seen' <<<"$said" || { echo "$said"; fail "by okrun alone what a program drew was not shown"; }
 # An environment that names no windows gives none, whatever is on this desktop.
 if [[ "$(uname -s)" == Linux ]]; then
     said=$(as_person run --in confined -- ./letter.oke --check) && fail "an environment that names no windows has some: $said"

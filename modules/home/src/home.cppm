@@ -73,8 +73,8 @@ inline constexpr std::string_view kAdmin = "admin";
 bool is_agents_name(std::string_view name);
 bool is_agent(const Home& home, std::string_view name);
 
-// The name a system gave this program, with `/` between its parts: beneath a volume (`C:\work`) it is given
-// with the other separator.
+// The name a system gave this program, with `/` between its parts: beneath a volume (`C:\work`) it is given with the other
+// separator, and may be a short one (`C:\Users\RUNNER~1`), which is made whole: what a run is given is known by its name.
 std::string plain(std::string name);
 // `name` from a root, taken to be beneath `directory` where it is not.
 std::string beneath(std::string name, std::string_view directory);
@@ -132,8 +132,14 @@ bool is_agent(const Home& home, std::string_view name) {
 }
 
 std::string plain(std::string name) {
-    if (name.size() > 1 && name[1] == ':') std::ranges::replace(name, '\\', '/');
-    return name;
+    if (name.size() < 2 || name[1] != ':') return name;
+    std::ranges::replace(name, '\\', '/');
+    const auto mark = name.find('~');
+    if (mark + 1 >= name.size() || name[mark + 1] < '0' || name[mark + 1] > '9') return name;
+    std::error_code none;
+    auto whole = std::filesystem::weakly_canonical(name, none).string();
+    std::ranges::replace(whole, '\\', '/');
+    return none || whole.empty() ? name : whole;
 }
 
 std::string beneath(std::string name, std::string_view directory) {

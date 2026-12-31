@@ -42,7 +42,7 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/openhal-terminal$exe"; do
+for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/osal$exe" bin/osal.okrun "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
 # The loader goes by its own name, and `luban` is a link to it that holds wherever the package is put.

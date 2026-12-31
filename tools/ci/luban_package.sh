@@ -7,6 +7,7 @@
 #                         loader of what it starts, as under a link)
 #   lib/libopenkal-names.dylib  on macOS, of okrun's package: a program loads it and finds a directory at the name it was given under
 #   bin/luban.okrun       the launch record of that name: the file is ../lib/luban.okb
+#   bin/osal              the windows of a program that is started by okrun alone, in the same way: a link, and its record
 #   lib/luban.okb         the programs luban consists of, for every processor and the same bytes on every system (tools/ci/bundle.sh):
 #                         luban; luban-init, the first program in an environment and in a machine and what sees to the services;
 #                         luban-service and luban-agent, the services; luban-aflow, which runs the code of an action flow; okplug,

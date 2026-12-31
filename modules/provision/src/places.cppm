@@ -381,10 +381,11 @@ bool Places::written(const subos::Place& place) const {
 }
 
 std::string Places::where(std::string_view name) const {
+    // One that is at its own name is there, whatever place it is within.
     const Held* deepest = nullptr;
     for (const auto& h : held)
-        if (!h.lies.empty() && subos::below(name, h.at) && (!deepest || h.at.size() > deepest->at.size())) deepest = &h;
-    if (!deepest) return std::string{name};
+        if (subos::below(name, h.at) && (!deepest || h.at.size() > deepest->at.size())) deepest = &h;
+    if (!deepest || deepest->lies.empty()) return std::string{name};
     const auto rest = *subos::below(name, deepest->at);
     return rest.empty() ? deepest->lies : std::format("{}/{}", deepest->lies, rest);
 }

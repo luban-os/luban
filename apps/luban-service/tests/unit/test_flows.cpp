@@ -36,8 +36,9 @@ UTest Flows__WhatIsStartedIsWhatTheCodeSaid{"Flows.WhatIsStartedIsWhatTheCodeSai
     Record     asks;
     // It finds the project's branch at another path than the project's own.
     asks.elsewhere = {{"/work", "/versions/run-3/files"}};
-    const Json said {{"args", {"make", "-j", 4}}, {"options", {{"branch", true}, {"memory", "1G"}}}, {"work", "/work"}};
-    Request    is {.path = "/usr/bin/make", .arguments = {"make", "-j", "4"}, .through = {}, .work = "/work", .finds = {}, .person = {}, .line = {}, .file = {}, .environment = {}};
+    // A name no computer has a program of: which one is found by it is not to matter here.
+    const Json said {{"args", {"nobodys", "-j", 4}}, {"options", {{"branch", true}, {"memory", "1G"}}}, {"work", "/work"}};
+    Request    is {.path = "/usr/bin/nobodys", .arguments = {"nobodys", "-j", "4"}, .through = {}, .work = "/work", .finds = {}, .person = {}, .line = {}, .file = {}, .environment = {}};
     is.line.files  = "branch";
     is.line.memory = 1ull << 30;
     expect(is_said_of_a_start(is, said, home, asks));
@@ -54,7 +55,7 @@ UTest Flows__WhatIsStartedIsWhatTheCodeSaid{"Flows.WhatIsStartedIsWhatTheCodeSai
     auto passes = is;
     passes.may  = {"external@run.beside"};
     expect(!is_said_of_a_start(passes, passed, home, asks)) << "whose program it is, is not known where it has variables of theirs";
-    expect(!but([](Request& r) { r.again = {"make", "all"}; }) && !but([](Request& r) { r.otherwise = "direct"; }));
+    expect(!but([](Request& r) { r.again = {"nobodys", "all"}; }) && !but([](Request& r) { r.otherwise = "direct"; }));
     expect(!but([](Request& r) { r.through = {{{"/work/own/loader"}}}; })) << "what starts it is what starts it here";
     // By its place, which is the same file by either name of its directory.
     auto       by_place = said;

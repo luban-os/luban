@@ -84,7 +84,7 @@ std::vector<fs::path> directories() {
     const auto here = fs::path{luban_command().back()}.parent_path();
     std::error_code none;
     if (in_one_file() || fs::exists(here / "luban-init.oke", none)) return {here};
-    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init"};
+    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init", here.parent_path() / "aflow"};
 }
 std::string programs() { return os::env::join_list(directories()); }
 

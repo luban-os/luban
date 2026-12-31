@@ -241,6 +241,7 @@ UTest TakingOwn__WhatCannotBeReadIsNotRemoved{"TakingOwn.WhatCannotBeReadIsNotRe
 // A language closes its cache of what it fetched: it goes with the run it was fetched in, from its home and from its branch.
 UTest TakingOwn__WhatARunClosedGoesWithIt{"TakingOwn.WhatARunClosedGoesWithIt", tag{"confined"}, clause{"RUN-DROP"}, [] {
     if (&kal_fs_set_writable_at == nullptr) skip("this loader has no way to say who may write a file");
+    if (!fs::exists("/bin/sh")) skip("this system has no shell of its own");
     const Person me;
     constexpr auto closes = "for at in ~ .; do mkdir -p $at/fetched/module && echo x > $at/fetched/module/file && chmod -R a-w $at/fetched || exit 9; done";
     auto how = me.how({"run", "--in", "confined", "--", "/bin/sh", "-c", closes});

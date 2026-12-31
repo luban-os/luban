@@ -273,8 +273,14 @@ UTest Confined__ToolsAreThePackagesNamed{"Confined.ToolsAreThePackagesNamed", ta
     };
     // Without the system's directories, the tools are all there is.
     me.defines("only", "[has]\nbase = \"none\"\ntools = [\"xim:tool\"]\n");
-    const auto said = runs("only", {"tool", "--mtest-child", "does", "list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"});
-    expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << said.out << said.err;
+    if (can().names || fs::is_directory("/usr")) {
+        const auto said = runs("only", {"tool", "--mtest-child", "does", "list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"});
+        expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << said.out << said.err;
+    } else {
+        // No name begins so on Windows: they are where the run has them.
+        const auto said = runs("only", {"tool", "--mtest-child", "does", "read", "file"});
+        expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), Words{"original"})) << said.out << said.err;
+    }
     // Beside them, and where nothing is held, they are found first.
     me.defines("beside", "[has]\ntools = [\"xim:tool\", \"xim:greets\"]\n");
     me.defines("agreed", "like = \"direct\"\n[has]\ntools = [\"xim:greets\"]\n");

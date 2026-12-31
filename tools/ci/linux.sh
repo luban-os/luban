@@ -11,7 +11,7 @@ to=${1:?usage: linux.sh <directory> <processor>}
 arch=${2:?usage: linux.sh <directory> <processor>}
 xlings=2026.12.31.1 busybox=1.37.0
 # Of xlings' archive; empty while that version is not released: then it is the one its pull request packed, which takes a token.
-xlings_sum=
+xlings_sum=f88632ef386cf346fbdcbeffe6056d9393292a7ec03021657f8462639b590cd2
 
 export PATH="$PATH:/usr/sbin:/sbin"
 mkdir -p "$to"; to=$(cd "$to" && pwd)

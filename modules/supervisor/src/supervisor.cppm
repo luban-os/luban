@@ -466,17 +466,18 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
                 return refuse(kFailed, {{std::string{name}, "is set, and leads git to that place from any directory: the branch would not keep it apart", std::format("unset {}", name)}});
     // What was settled otherwise than whoever asked may expect.
     std::ranges::for_each(record.notes, note);
-    // Windows in memory are given to whatever a run is held to; the luban in one that has only what is named gives them itself.
-    if (!only_named(record) && std::ranges::contains(record.environment.devices, kVirtualWindows)) {
-        const auto at = hear_device(kVirtualWindows, [node = manager.node(), id = record.id](Handle connection) -> std::expected<void, std::string> {
+    // Windows are given to whatever a run is held to; the luban in one that has only what is named gives them itself.
+    for (const auto* one : only_named(record) ? std::vector<const Device*>{} : by_provider(record.environment.devices)) {
+        if (!one->name.starts_with(kWindows)) continue;
+        const auto at = hear_device(one->name, [node = manager.node(), id = record.id, name = one->name](Handle connection) -> std::expected<void, std::string> {
             Handles with;
             with.push_back(std::move(connection));
-            auto       said   = node->call_with("runs/device", Json{{"run", id}, {"device", kVirtualWindows}}.dump(), std::move(with), 30s);
+            auto       said   = node->call_with("runs/device", Json{{"run", id}, {"device", name}}.dump(), std::move(with), 30s);
             const auto answer = said ? joined(*said, nullptr) : Answer{refused("the manager", said.error().message)};
             return answer ? std::expected<void, std::string>{} : std::unexpected(text_of(answer.error()));
         }, plain(home.run(record.id).string()));
         if (!at) return refuse(kFailed, {{"windows", at.error(), {}}});
-        variables.push_back(std::format("{}={}", device(kVirtualWindows)->variable, *at));
+        variables.push_back(std::format("{}={}", one->variable, *at));
     }
     const auto places = places_of(home, manager, record);
     if (asked.stop_requested() || by_the_bus->to_end()) return refuse(kFailed, {{std::format("run {}", record.id), "was asked to end before it had started", {}}});
