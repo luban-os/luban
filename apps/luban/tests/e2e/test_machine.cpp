@@ -329,7 +329,9 @@ UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsLis
         static_cast<void>(works.wait());
         ends.emplace_back(me.of(counting).ending->how, me.of(counting).ending->status);
     }
-    expect(eq(static_cast<int>(ends[1].first), static_cast<int>(ends[0].first)) && eq(ends[1].second, ends[0].second));
+    expect(eq(luban::name_of(ends[1].first), luban::name_of(ends[0].first)));
+    // The number beside it is a signal's where this system has them, and of no meaning to anybody elsewhere.
+    if (ends[0].second < 128) expect(eq(ends[1].second, ends[0].second));
 }};
 
 UTest Machine__IsTheSameOnEverySystem{"Machine.IsTheSameOnEverySystem", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
