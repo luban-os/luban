@@ -13,6 +13,7 @@ luban agent tell dev 构建红了    # 在它的终端上写一行，并说明�
 luban may                # 什么在等一句话
 luban allow 4            # 准许一次；--for 2h，--always
 luban help --json        # 每个命令、它的参数，以及它对外界的后果
+luban aflow tidy.ts      # 一个请求里的代码，提出多个请求（14）
 ```
 
 ## agent 是一个名字

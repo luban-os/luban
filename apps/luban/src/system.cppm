@@ -65,6 +65,18 @@ std::string until(const Json& q) {
     return grant->runs ? "once" : "always";
 }
 
+void show_flow(const Json& flow) {
+    std::vector<std::vector<std::string>> rows;
+    const auto may = flow.value("may", std::vector<std::string>{});
+    for (std::string_view head = "does at most"; const auto& one : may) rows.push_back({std::string{std::exchange(head, "")}, one});
+    if (may.empty()) rows.push_back({"does at most", "nothing: it only reads"});
+    rows.push_back({"requests", std::to_string(flow.value("requests", 0u))});
+    rows.push_back({"for", std::format("{}s", flow.value("seconds", 0ull))});
+    if (flow.contains("args")) rows.push_back({"args", flow["args"].dump()});
+    facts(rows);
+    put("{}", legible(flow.value("text", std::string{}), true));
+}
+
 std::string line_of_question(const Json& q) {
     const auto state = word(q, "state");
     auto line = std::format("question {} of {}: {}", q.value("question", 0u), who_of(word(q, "who")), word(q, "what"));
@@ -168,6 +180,8 @@ int may(const Typed& t) {
                 tell("{}", line_of_question(q));
                 // Of a program all that it would have, as `luban run --explain` says it.
                 if (const auto record = q.contains("would") ? read_record(q["would"]) : std::unexpected(std::string{})) static_cast<void>(show_explained(*record, q["would"]));
+                // Of an action flow its bounds, and its code whole: that is what a yes is to.
+                else if (q.contains("would") && q["would"].contains("text")) show_flow(q["would"]);
             }
             // Whoever waited goes on by the status.
             const auto state = word(q, "state");

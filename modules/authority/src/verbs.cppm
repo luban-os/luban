@@ -20,6 +20,7 @@ struct Verb {
 inline constexpr Verb kVerbs[] = {
     {"me",              openas::Effect::read,         "Who you are here, and what waits for you; with what you may do"},
     {"run.start",       openas::Effect::external,     "Run a program, and keep track of all it starts"},
+    {"aflow.run",       openas::Effect::external,     "Run code that asks for one thing after another; it does no more than you say before"},
     {"run.beside",      openas::Effect::external,     "Start a run beside the one that asks, with what its owner could give it"},
     {"system.enter",    openas::Effect::external,     "Go into a system, at its shell"},
     {"run.list",        openas::Effect::read,         "What runs, who started it, and what it uses"},
@@ -121,6 +122,8 @@ inline constexpr Verb kVerbs[] = {
 // The verb of that name; a name that is none ends the program: it is written here and not given.
 const Verb& verb(std::string_view name);
 bool        is_verb(std::string_view name);
+// Whether an action flow can ask for it (openas 10.3): not what is the owner's own, another flow, or what is for somebody at a terminal.
+bool        for_a_flow(const Verb& verb);
 
 // A question somebody may ask of luban, by the word it is asked with. All are asked of the manager of runs, which knows
 // who asks; what another service answers it hands on to that one (luban.home.services), with who asked.
@@ -146,6 +149,7 @@ constexpr std::string_view kAgents = "agents", kNodes = "nodes", kRuns = "runs";
 constexpr Ask kAsks[] = {
     {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
     {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"}, {"sleep", "run.sleep"}, {"wake", "run.wake"}, {"renew", "run.renew"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
+    {"flow", "aflow.run"},
     {"links", "link.list", kRuns, true}, {"link-move", "link.move", kRuns, true},
     {"system-list", "system.list"},       {"system-show", "system.show"},       {"system-history", "system.history"}, {"system-search", "system.search"},     {"system-config", "system.config"},
     {"system-new", "system.new"},         {"system-upgrade", "system.upgrade"}, {"system-rollback", "system.rollback"}, {"system-remove", "system.remove"},
@@ -180,6 +184,11 @@ const Verb& verb(std::string_view name) {
     const auto one = std::ranges::find(kVerbs, name, &Verb::name);
     if (one == std::end(kVerbs)) std::unreachable();
     return *one;
+}
+
+bool for_a_flow(const Verb& verb) {
+    static constexpr std::string_view never[] = {"aflow.run", "run.attach", "system.enter", "agent.admin"};
+    return !verb.owners && !std::ranges::contains(never, verb.name);
 }
 
 std::span<const Ask> asks() { return kAsks; }

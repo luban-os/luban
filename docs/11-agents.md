@@ -14,6 +14,7 @@ luban agent tell dev the build is red    # a line on its terminal, with who says
 luban may                # what waits for a word
 luban allow 4            # let it be done once; --for 2h, --always
 luban help --json        # every command, its words, and what it does to the world
+luban aflow tidy.ts      # code that asks for many of them in one request (14)
 ```
 
 ## An agent is a name

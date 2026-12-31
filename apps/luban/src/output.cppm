@@ -189,7 +189,7 @@ std::string drawn(const Steps& next, const ui::screen::Room& room) {
 
 // openas's word for why (6.3), so far as it can be told from the reasons.
 std::string_view code_of(const Problems& why) {
-    if (question_in(why)) return "needs-answer";
+    if (question_in(why) || std::ranges::any_of(why, [](const auto& p) { return p.what.starts_with("needs the owner's word, and nobody was asked"); })) return "needs-answer";
     if (std::ranges::any_of(why, [](const auto& p) { return p.what == kNotThere || p.what == "is not there"; })) return "not-found";
     if (why.size() == 1 && is_verb(why.front().where)) return "refused";
     return "failed";

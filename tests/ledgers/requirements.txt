@@ -324,3 +324,26 @@ SYSTEM-WRITE
 # whatever is in a text or an archive that somebody else wrote, it is read or refused soon, and nothing is written where it does not
 # belong
 RUN-HOSTILE
+
+# the code of an action flow has the language, what it was given and the verbs, and nothing else: no file, no network, no other code; a
+# request of it is the command that would be typed, and its types are those of the commands
+FLOW-CODE
+
+# what the code asks for is done as whoever asked for the flow, where they are; what came of it and what it did are told, and the
+# code is kept with the record of its run
+FLOW-DOES
+
+# what is beyond the bounds a flow stated is not done, whatever its actor may; what is the owner's own, another flow, or for somebody at a
+# terminal is not asked for in one
+FLOW-BOUNDS
+
+# where the owner is asked, it is once, before the flow begins, about its code, its bounds and its limits; the answer is for that code and
+# that one time, and for nothing its actor asks for beside it
+FLOW-ASKED
+
+# a flow ends with its time, its number of requests, or when it is stopped: what it is at ends as it would alone, no other request begins,
+# and what was done is told
+FLOW-LIMITS
+
+# a flow that is tried reads, and says what else it would have done
+FLOW-TRIED

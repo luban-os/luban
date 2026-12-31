@@ -32,6 +32,7 @@ const std::vector<Of>& all() {
         {"stop", {{"luban stop 12", "a run, with all it started"}, {"luban stop box", "all that runs in the system box"}, {"luban stop --all", "everything"}}},
         {"wake", {{"luban wake 12", "a run that sleeps goes on"}}},
         {"windows", {{"luban windows 12", "which windows it has"}, {"luban windows 12 see window.png", "a picture of the newest"}, {"luban windows 12 click 120 40", "as a person clicks"}, {"luban windows 12 type \"dear reader\"", "as a person types"}}},
+        {"aflow", {{"luban aflow tidy.ts --may irreversible@run.stop", "code that asks for many things, and ends runs at most"}, {"luban aflow tidy.ts --try", "what it would do"}, {"luban help --types", "what the code finds"}}},
         {"diff", {{"luban diff 12", "every change"}, {"luban diff 12 --names", "which files"}}},
         {"take", {{"luban take 12", "into the project"}, {"luban take 12 --files", "without the commits"}, {"luban take --undo 12", "back out of the project"}}},
         {"drop", {{"luban drop 12", "what it changed on its branch is gone"}}},

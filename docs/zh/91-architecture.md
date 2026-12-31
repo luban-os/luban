@@ -25,7 +25,7 @@
 ## 组成
 
 ```
- apps/        luban             luban-init          luban-service <名字>       luban-agent
+ apps/        luban             luban-init          luban-service <名字>       luban-agent        luban-aflow
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
               运行的守护者       启动各个服务         network、windows、
                                                       nodes、plugins
@@ -70,6 +70,7 @@
 | [oanet](https://github.com/luban-os/oanet)、[oferry](https://github.com/luban-os/oferry) | 约定过什么、做过什么；信怎样送到一个名字 | 服务 `nodes` |
 | [osal](https://github.com/luban-os/osal) | 内存里的窗口 | 服务 `windows`；在桌面上由它的程序 `osal` 给出窗口，它与设备的提供者一样 |
 | [ohal](https://github.com/luban-os/ohal) 的 `disk` | 磁盘怎样放在文件里 | `image` |
+| [mlibs.ts](https://github.com/meng-engine/mlibs) | 动作流的语言 | `luban-aflow`，环境里什么也没有的一次运行（[14](14-action-flows.md)） |
 
 `docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本，其中 `tools/real/` 经 SSH 在真的 Mac 上检验安装包，并据此起草预览版。真正启动 luban
 的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。

@@ -33,6 +33,12 @@ What a person who has luban finds changed, the newest first. A release has the s
   Takes xlings 2026.12.31.1: `xlings self update`.
 - **The Tab key completes luban's commands** in bash, zsh, fish and PowerShell, with the numbers of runs and questions and the names of
   agents and environments: `luban setup --completion <shell>`.
+- **Action flows**: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
+  before; whoever is asked is asked once, about all of it, and `--try` says what it would do
+  ([14](docs/14-action-flows.md)).
+- **Homebrew's `/opt` is a person's own on macOS**: a `confined` run has it where the environment names it,
+  `files = [{ at = "/opt/homebrew" }]`.
+- **Several runs started at the same moment all begin at once.** One in some sixty waited for five seconds, and could not reach luban afterwards.
 - **Luban is one file for every system**: `luban.okb` has all its programs, for x86_64 and for arm64, and each plugin is one file as well. A
   release has it alone beside the packages, which hold the same with what belongs to one system.
 - **On Windows programs know your time zone.** Every ok image showed universal time.

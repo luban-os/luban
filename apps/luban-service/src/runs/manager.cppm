@@ -27,6 +27,8 @@ import luban.ipc.client;
 import luban.service.runs.links;
 import luban.service.runs.live_runs;
 import luban.environment.choice;
+import luban.environment.launch;
+import luban.service.runs.flows;
 import luban.service.runs.system;
 import luban.service.runs.systems;
 import luban.provision.explained;
@@ -50,6 +52,7 @@ import luban.subos.core;
 import luban.subos.core.path;
 import luban.xbus.node;
 import openas;
+import openas.aflow;
 import openbus;
 import openkal.types;
 import openkal.process;
@@ -112,6 +115,7 @@ private:
     void theirs_to_start(RunId id);
     void runs_now(RunId id);
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
+    Answer flow(const Json& with, From from);
     bool   held_to_nothing(RunId id);    // it finds all that the person does, luban's own files with it
     void        watch_the_room();
     void        over_is(const Json& question, std::string_view why);
@@ -194,6 +198,7 @@ private:
     int                     looked_ { 0 };                // and that the runs were looked at on it
     Gate gate_ { std::clamp(std::thread::hardware_concurrency(), 4u, 64u) };    // of those that are started
     Carriers                carriers_;
+    Flows                   flows_;
     Subjects                subjects_;
     On_links                links_;
     // The names by which something is asked, by whom they are for: a run, or whoever is in none. Each name is an answer of
@@ -220,6 +225,10 @@ Manager::Manager(Home home, Table table)
     authority_.handed     = [this] {
         const std::scoped_lock held{board_.lock};
         return board_.table.all() | std::views::values | std::views::transform(handed_to) | std::views::join | std::ranges::to<std::vector>();
+    };
+    authority_.in_flow = [this](std::optional<RunId> by, std::string_view verb) {
+        const auto word = in_a_flow();
+        return word.empty() ? std::nullopt : flows_.of(word, by, verb);
     };
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
@@ -279,6 +288,7 @@ void Manager::finish(RunId id, const Ending& ending) {
         }
         else to_decide = std::format("; what it changed waits for a decision: luban diff {}", id);
     }
+    later([this, id, how = *r.ending, stopped = r.stopped] { flows_.over(id, how, stopped); });
     const bool well = r.ending->how == How::returned && r.ending->status == 0;
     if (!well && !r.stopped) {
         std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
@@ -526,6 +536,10 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
             return refused("limits.memory", shared.error());
         }
     open_door(record.id);
+    if (const auto word = in_a_flow(); !word.empty() && flows_.began(word, from, record.id)) {
+        const std::scoped_lock held{board_.lock};
+        board_.note(luban::journal::Kind::Lifecycle, "for an action flow", record, {{"request", word}});
+    }
     return admitted;
 }
 
@@ -615,6 +629,57 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
     auto started = carriers_.start(id, begun->record.term, size_in(with), streams);
     const std::scoped_lock held{board_.lock};
     if (started) return to_json(*board_.table.find(id));
+    if (!board_.table.find(id)->tried) finish(id, {How::refused, 0, started.error()});
+    return std::unexpected(std::move(started.error()));
+}
+
+// Its engine is a run beneath the one that asks, which has nothing: the code as it was judged is there for it to ask for, and what that asks
+// for is done by whoever asked for the flow.
+Answer Manager::flow(const Json& with, From from) {
+    auto wanted = read_flow(with);
+    if (!wanted) return std::unexpected(wanted.error());
+    const auto by       = whoever(board_, from);
+    bool       answered = !from;
+    if (openas::aflow::asks_before(wanted->flow, wanted->wanted, [&](const auto& bound) { return authority_.would_ask(bound, by); })) {
+        const Act act {.verb = verb("aflow.run"), .place = std::format("flows/{}", wanted->flow.name), .own = false, .known = true};
+        if (auto yes = authority_.judge(act, by, line_of(*wanted), from, [&] { return whole(*wanted); }); !yes) return std::unexpected(yes.error());
+        answered = true;
+    }
+    const auto engine  = file_of(Part::aflow);
+    auto       through = through_here(engine, board_.home);
+    if (!through) return std::unexpected(through.error());
+    // In a file of several programs it is entered by its name.
+    if (!in_one_file().empty() && !through->empty()) through->front().command.append_range(started_from(name_of(Part::aflow), engine) | std::views::take(2));
+    // It works on nothing: a directory with nothing in it stands for the project of a run.
+    const auto empty = board_.home.root / "flows";
+    std::error_code made;
+    std::filesystem::create_directories(empty, made);
+    // It asks for nothing but its own: where nothing holds a program here, it is held by having no word for anything else.
+    const auto held = [&](std::string_view like) {
+        Request request {.path = engine, .arguments = {std::string{name_of(Part::aflow)}}, .through = *through, .work = plain(empty.string()), .finds = {}, .person = with.value("person", std::string{}), .line = {}, .file = {}, .environment = {}};
+        request.line.in     = "aflow.toml";
+        request.environment = Text{"aflow.toml", std::format("like = \"{}\"\n{}[bounds]\ntime = \"{}s\"\nmemory = \"{}M\"\n", like, like == "confined" ? "[has]\nbase = \"none\"\n" : "", wanted->flow.limits.seconds, (wanted->flow.limits.bytes >> 20) + 64)};
+        request.line.files  = "original";
+        return to_json(request);
+    };
+    auto       begun     = begin(held("confined"), from, true);
+    const auto unbounded = begun ? Problems{} : begun.error();
+    if (!begun) begun = begin(held("direct"), from, true);
+    if (!begun) return std::unexpected(begun.error());
+    const auto id = begun->record.id;
+    {
+        const std::scoped_lock lock{board_.lock};
+        board_.change(id, [&](Record& r) { r.flow = Flow_of_a_run{wanted->flow.name, whole(*wanted)["may"].get<std::vector<std::string>>()};
+            for (const auto& p : unbounded) r.notes.push_back({"the engine", std::format("is held by having no word for anything else, and by no boundary: {} {}", p.where, p.what), p.help});
+        });
+        board_.note(luban::journal::Kind::Lifecycle, "flow", *board_.table.find(id), {{"flow", wanted->flow.name}});
+    }
+    // With what is kept of it, for as long.
+    static_cast<void>(write_file(board_.home.run(id) / "flow.ts", wanted->text));
+    flows_.begin(id, from, std::move(*wanted), answered);
+    auto started = carriers_.start(id, begun->record.term, {}, {});
+    if (started) return Json{{"run", id}};
+    const std::scoped_lock lock{board_.lock};
     if (!board_.table.find(id)->tried) finish(id, {How::refused, 0, started.error()});
     return std::unexpected(std::move(started.error()));
 }
@@ -1387,6 +1452,19 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
             return to_json(a.record);
         });
     if (asked == "explain") return explain(with, from);
+    if (asked == "flow") return flow(with, from);
+    if (asked == "flow-next") return flows_.next(with.at("run").get<RunId>(), from, call, later);
+    if (asked == "flow-did") {
+        const auto id   = with.at("run").get<RunId>();
+        auto       done = flows_.did(id, from, with);
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = done ? board_.table.find(id) : nullptr) board_.note(luban::journal::Kind::Lifecycle, "flow did", *r, {{"n", with["n"]}, {"request", with.value("request", Json::array())}, {"status", with.value("status", 1)}});
+        return done;
+    }
+    if (from && asked == "flow-text") return flows_.text(*from);
+    if (from && asked == "flow-ask") return flows_.ask(*from, with, call, later);
+    if (from && asked == "flow-print") return flows_.print(*from, with);
+    if (from && asked == "flow-end") return flows_.end(*from, with);
     if (asked == "start") return start(with, from, call.take_handles(), !from && with.value("by_itself", false));
     if (asked == "connect") {
         if (!from) return refused("the network", "is a person's own to use");
@@ -1592,7 +1670,7 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
-    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram"};
+    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened"};
     const auto of = [&] {
@@ -1614,8 +1692,12 @@ void Manager::offer(const std::string& prefix, From from) {
     }
     auto& names = of->all;
     names.clear();
+    // What asks by a name that is not there finds no luban, and cannot say so to anybody.
+    const auto said_not = [&](const std::string& name, const auto& offered) {
+        if (!offered) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "a name is not offered"}, {"name", name}, {"why", offered.error().message}}});
+    };
     const auto put = [&](std::string name, xbus::CallHandler answers) {
-        static_cast<void>(board_.node->offer(name, {}, std::move(answers)));
+        said_not(name, board_.node->offer(name, {}, std::move(answers)));
         names.push_back(std::move(name));
     };
     // Of a run it is all at once: many runs with a name for each question of each would be tens of thousands on the bus.
@@ -1636,7 +1718,7 @@ void Manager::offer(const std::string& prefix, From from) {
         // What it is and does is told on the bus with it.
         xbus::OfferOptions options;
         if (const auto* does = verb_of(asked)) options.verb = does->name, options.effect = openas::name(does->effect);
-        static_cast<void>(board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
+        said_not(name, board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
         names.push_back(name);
     };
     for (const auto& ask : asks()) add(ask.asked);

@@ -33,6 +33,7 @@ import luban.run.record;
 import luban.run.table;
 import luban.cli.network;
 import luban.cli.system;
+import luban.cli.aflow;
 import luban.cli.changes;
 import luban.cli.git_there;
 import luban.cli.shared_linux;
@@ -593,8 +594,10 @@ int show_page(const Page& page) {
     return 0;
 }
 
-// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once.
-int help(std::span<const std::string> words, bool whole, bool json) {
+// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once, and to who writes an
+// action flow as TypeScript.
+int help(std::span<const std::string> words, bool whole, bool json, bool types) {
+    if (types) return put_text(Stream::Out, declared_for_flows()), 0;
     if (json) return give(description());
     if (words.empty()) return show_page(overview(whole));
     const auto together = words | std::views::join_with(' ') | std::ranges::to<std::string>();
@@ -704,6 +707,10 @@ int stop_in(std::span<const std::string> rest) {
 
 // All of a command but its last line.
 int does(std::vector<std::string> words) {
+    if (words.size() > 1 && words.front() == kFlow) {
+        works_for_a_flow(std::move(words[1]));
+        words.erase(words.begin(), words.begin() + 2);
+    }
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
     if (!words.empty() && words.front() == "__complete") return complete({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
@@ -730,7 +737,7 @@ int does(std::vector<std::string> words) {
         if (!of.empty() && of.front() == "help") of.erase(of.begin());
         // Behind the words of a command may be others that are none: `luban diff 12 --help`.
         while (of.size() > 1 && !found(of | std::views::join_with(' ') | std::ranges::to<std::string>()) && is_command(of.front())) of.pop_back();
-        return help(of, said("--all"), json);
+        return help(of, said("--all"), json, said("--types"));
     }
     if (at >= words.size()) {
         if (said("--version")) return json ? give(Json{{"client", "luban"}, {"version", kVersion}, {"interface", kInterface}}) : (put("luban {}", kVersion), 0);
@@ -767,6 +774,7 @@ int does(std::vector<std::string> words) {
     if (const auto status = of_the_images(*t)) return *status;
     if (const auto status = of_the_systems(*t)) return *status;
     if (t->command == "run") return run(*t);
+    if (name == "aflow") return aflow(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);

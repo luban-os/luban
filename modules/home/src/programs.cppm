@@ -10,7 +10,8 @@ enum class Part : std::uint8_t {
     luban,    // what a person or an agent types, and the supervisor of the run it waits for
     init,     // the system's side: the first program in an environment and in a machine, and what sees to the services
     service,  // one of the services, by its name
-    agent     // the service of the agents
+    agent,    // the service of the agents
+    aflow     // the engine of an action flow
 };
 
 // The file of one: this one, where it holds several programs; else beside this program's, or in a directory `kPrograms` names.
@@ -74,7 +75,7 @@ const std::vector<std::string>& own() {
 }  // namespace
 
 std::string_view name_of(Part part) {
-    static constexpr std::string_view names[] = {"luban", "luban-init", "luban-service", "luban-agent"};
+    static constexpr std::string_view names[] = {"luban", "luban-init", "luban-service", "luban-agent", "luban-aflow"};
     return names[static_cast<std::size_t>(part)];
 }
 

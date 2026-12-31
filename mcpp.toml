@@ -21,7 +21,7 @@
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
     "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby",
-    "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
+    "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent", "apps/luban-aflow",
 ]
 
 [workspace.package]
@@ -49,15 +49,15 @@ osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "5e07cf
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2c6e3ab84809bb02da9badfcae08751c8433d9ea" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
+luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "60014d2aeae16f0baf4b55d6e5a288ed6b605bd0" }
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
-openlifa.openas   = "0.4.0"
+openlifa.openas   = { git = "https://github.com/openlifa/openas.git", rev = "d598e24c21e9b95146a7ce0478fa5307ce93d672", features = ["aflow"], override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
 luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }

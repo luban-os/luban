@@ -12,6 +12,7 @@ import openkal.*
 import openbus
 import openbus.*
 import openas
+import openas.aflow
 import luban.subos.core*
 import luban.xbus*
 import luban.climodel
@@ -45,6 +46,10 @@ depend openhal.disk
 in apps/luban-agent
 import luban.agentsys*
 depend luban.agentsys
+# The language of action flows, for their engine alone: what it runs is held to nothing.
+in apps/luban-aflow
+import mlibs.ts
+depend mlibs.ts
 in modules/provision
 import luban.xfs*
 depend luban.xfs
