@@ -239,7 +239,7 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     // What was kept back is said.
     const auto tell = [&](std::vector<std::string> all) {
         const auto before = notes.size();
-        auto       out    = told(record, std::move(all), notes);
+        auto       out    = told(home, record, std::move(all), notes);
         if (notes.size() > before) note(notes.back());
         return out;
     };

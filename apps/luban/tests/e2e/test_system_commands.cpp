@@ -491,6 +491,9 @@ UTest SystemCommands__ARunKeepsItsGeneration{"SystemCommands.ARunKeepsItsGenerat
     expect(eq(me.of(id).generation, 1));
     // Another is looked into without going back to it.
     expect(eq(me({"run", "--in", "box@4", "--", "of-5", "--mtest-child", "exit", "4"}).status, 4) && ne(me({"run", "--in", "box@4", "--", "of-6"}).status, 0) && eq(me.generation("box"), 8));
+    // Its programs find no other generation's either: what comes after is found in a run of the newest alone.
+    const auto finds = [&](const char* in) { return me({"run", "--in", in, "--", "of-5", "--mtest-child", "does", "variable", "PATH"}).out; };
+    expect(finds("box").contains("/subos/box/root/usr/bin") && finds("box@4").contains("/usr/bin") && !finds("box@4").contains("/root/")) << finds("box") << finds("box@4");
     expect(me({"run", "--in", "box@77", "--", "tool"}).err.contains("has no generation 77"));
     expect(fatal(counts(counter))) << "it did not go on";
     me({"stop", "--now", std::to_string(id)});
