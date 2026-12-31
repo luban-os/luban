@@ -71,7 +71,7 @@
 | [osal](https://github.com/luban-os/osal) | 内存里的窗口 | 服务 `windows`；在桌面上由它的程序 `osal` 给出窗口，它与设备的提供者一样 |
 | [ohal](https://github.com/luban-os/ohal) 的 `disk` | 磁盘怎样放在文件里 | `image` |
 
-`docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本。真正启动 luban
+`docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本，其中 `tools/real/` 经 SSH 在真的 Mac 上检验安装包，并据此起草预览版。真正启动 luban
 的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。
 
 ### 服务

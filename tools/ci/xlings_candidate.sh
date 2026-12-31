@@ -8,7 +8,7 @@
 set -euo pipefail
 # The branch where none is given, stated here alone: xlings' main, or while Luban needs what that does not
 # hold yet, the branch that does.
-default_branch=main
+default_branch=content-engine    # a system changes as one generation (openxlings/xlings#827)
 dir=${1:?usage: xlings_candidate.sh <dir> [branch] [run]}
 branch=${2:-$default_branch}
 run=${3:-}
