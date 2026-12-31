@@ -33,7 +33,7 @@ What a person who has luban finds changed, the newest first. A release has the s
   Takes xlings 2026.12.31.1: `xlings self update`.
 - **The Tab key completes luban's commands** in bash, zsh, fish and PowerShell, with the numbers of runs and questions and the names of
   agents and environments: `luban setup --completion <shell>`.
-- **Action flows**: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
+- **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
   before; whoever is asked is asked once, about all of it, and `--try` says what it would do
   ([14](docs/14-action-flows.md)).
 - **Homebrew's `/opt` is a person's own on macOS**: a `confined` run has it where the environment names it,

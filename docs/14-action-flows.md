@@ -6,6 +6,8 @@ An action flow is one request whose content is code. The code asks luban for one
 it begins how far it goes at most, and afterwards what it did. An agent that has twenty things to look at and three to do asks once, and
 whoever answers for the owner is asked once.
 
+This is an experiment: it stays if it proves of use to agents, and may change until then.
+
 ## A first one
 
 ```ts
