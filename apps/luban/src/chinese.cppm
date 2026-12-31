@@ -301,6 +301,8 @@ constexpr i18n::Entry kChinese[] = {
     {"Until it is answered", "一直等到有答复"},
     {"Until there is one that was not told yet", "等到有新的一件"},
     {"Until you take it back with `luban deny`", "直到用 `luban deny` 收回"},
+    {"And the admin may let others do the like from now on, for a time", "并且以后同类的由 admin 决定，都有期限"},
+    {"once, and the like is the admin's to answer from now on", "准一次，以后同类的由 admin 决定"},
     {"Up to which effect: read, reversible (default), irreversible, external",
      "最高到哪一级后果：read、reversible（默认）、irreversible、external"},
     {"Upgrade a system; it goes back by itself where that does not work", "升级一个系统；升级后用不了就自动退回"},

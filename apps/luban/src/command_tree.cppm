@@ -193,7 +193,7 @@ All made() {
                    {{"--kernel <FILE>", "Of a system: the kernel a computer starts it with, where it has none"}, {"--size <SIZE>", "Of a system: the size of its files, as in 8G"}, {"--serial <SERIAL>", "With --yes: the serial number the drive must have"}, {"-y, --yes", "Without asking, where --serial says which drive is meant"}}}},
         // permissions
         {"may", {"may.list", {{"question", "A question by its number, `study:12` at another node; or a permission by its word"}}, {{"--wait", "Until it is answered"}, {"--here", "Without those that wait at your other nodes"}}}},
-        {"allow", {"may.allow", {question}, {{"--for <TIME>", "As often as it is asked for so long, as in 2h"}, {"--always", "Until you take it back with `luban deny`"}}}},
+        {"allow", {"may.allow", {question}, {{"--for <TIME>", "As often as it is asked for so long, as in 2h"}, {"--always", "Until you take it back with `luban deny`"}, {"--admin", "And the admin may let others do the like from now on, for a time"}}}},
         {"deny", {"may.deny", {{"question", "The number of a question, or the word of what lasts, as `luban may` lists them; `study:12` at another node", true}}}},
         // agents
         {"admin", {"agent.admin"}},

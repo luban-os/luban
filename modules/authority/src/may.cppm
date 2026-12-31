@@ -22,6 +22,12 @@ struct Admin {
     openas::Cap              may { openas::Effect::external };    // the highest effect it has, unasked, on what is not its own
     std::vector<std::string> asks { "run.beside", "agent.remove", "run.drop" };    // of what is not its own, asked for first
     std::vector<std::string> never;                               // not let at all; both name verbs, or `<word>.*`
+    // What it may let others do for longer than once, as a grant says it without whose it is: `reversible@agent.*#agents`. Where
+    // nothing is written it is what the owner said with an answer.
+    std::optional<std::vector<std::string>> gives;
+    bool                     asks_to_give { true };               // whether the owner is asked for that with a question
+    std::optional<std::chrono::seconds> unused { std::chrono::days{7} };    // what it let ends once it was not used for so long
+    std::chrono::seconds     most { std::chrono::days{90} };      // and after this in any case
 };
 
 // What a program may still do of itself once it has read what somebody outside wrote, who may have written it to lead it. The
@@ -102,6 +108,12 @@ std::string name_of_agent(const openas::Actor& who);
 // one may itself; the admin unless [admin] says otherwise. With which of `given` let it. `Act::outside` is of whoever asked:
 // nobody else answers while what they read may lead them, which is for whoever calls this to see to.
 std::optional<std::vector<std::size_t>> answers(const May& may, std::span<const Given> given, const Act& act, const openas::Actor& asking, const openas::Actor& answering, std::chrono::sys_seconds now);
+// What the admin may let others do for longer, read; nothing where it does not read.
+std::optional<openas::Grant> read_class(std::string_view text);
+// Whether an act is of one. What cannot be had back and what others have of it is only where it is named, and by no `*`.
+bool is_of(const openas::Grant& of, const Act& act);
+// The one an act is of, and all like it: that verb, in places of that kind.
+std::string class_of(const Act& act);
 // What an answer lets: that, by that one, there.
 openas::Grant grant_of(const Act& act, const openas::Actor& who);
 
@@ -260,6 +272,21 @@ std::expected<May, Problems> read_may(std::string_view toml) {
                     admin.say(name, std::format("holds `{}`, which is no verb", one), "a verb as `luban help --json` names it, or a word and `.*`, as in run.*");
             *into = std::move(*said);
         }
+        if (auto said = admin.words("gives")) {
+            for (const auto& one : *said)
+                if (!read_class(one)) admin.say("gives", std::format("holds `{}`, which does not read", one), "<effect>[@<verb>,...][#<place>,...], as in reversible@agent.*#agents");
+            out.admin.gives = std::move(*said);
+        }
+        out.admin.asks_to_give = admin.yes("asks_to_give").value_or(true);
+        const auto time_of = [&](std::string_view name, std::string_view help) -> std::optional<std::chrono::seconds> {
+            const auto word = admin.word(name);
+            const auto time = word ? read_time(*word) : std::nullopt;
+            if (word && !(time && time->count() > 0)) admin.say(name, std::format("is `{}`, which is no time", *word), std::string{help});
+            return time;
+        };
+        if (admin.is("unused", "never")) out.admin.unused.reset();
+        else if (const auto time = time_of("unused", "as in 7d, or never")) out.admin.unused = time;
+        if (const auto time = time_of("most", "as in 90d")) out.admin.most = *time;
     }
     if (const auto owner = file.word("owner")) {
         const auto who = openas::parse(*owner);
@@ -367,6 +394,21 @@ std::optional<std::vector<std::size_t>> answers(const May& may, std::span<const 
     if (const auto name = name_of_agent(asking); !name.empty() && name == name_of_agent(answering)) return std::nullopt;
     if (!may.cap.allows(act.verb.effect) || barred(may, act.verb, answering)) return std::nullopt;
     return Judging{may, given, act, now}.approves(asking, answering);
+}
+
+std::optional<openas::Grant> read_class(std::string_view text) {
+    auto grant = openas::parse_grant(std::format("agent:{}={}", kAdmin, text));
+    return grant && !grant->answers && !grant->until && !grant->runs ? std::optional{std::move(*grant)} : std::nullopt;
+}
+
+bool is_of(const openas::Grant& of, const Act& act) {
+    return act.verb.effect <= of.effect && of.covers(act.verb.name) && (act.verb.effect <= openas::Effect::reversible || std::ranges::contains(of.scope, act.verb.name))
+        && (of.places.empty() || of.reaches(act.place.empty() ? std::nullopt : std::optional<std::string_view>{act.place}));
+}
+
+std::string class_of(const Act& act) {
+    const auto kind = std::string_view{act.place}.substr(0, act.place.find('/'));
+    return std::format("{}@{}{}{}", openas::name(act.verb.effect), act.verb.name, kind.empty() ? "" : "#", kind);
 }
 
 openas::Grant grant_of(const Act& act, const openas::Actor& who) {

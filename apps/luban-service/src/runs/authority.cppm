@@ -26,6 +26,9 @@ struct Question {
     std::optional<openas::Grant> grant;        // once it is let
     std::uint32_t        ran { 0 };
     bool                 lapsed { false };     // it was let for a time, that is over, and it was said
+    bool                 by_admin { false };   // it was let for longer by the admin
+    std::optional<std::chrono::seconds> unused {};    // ... and ends once it was not used for so long
+    std::optional<std::chrono::seconds> proposed {};  // the admin would let it for so long, which is the owner's to say
 };
 
 // Where this stands in what a question says, its number is said.
@@ -35,6 +38,7 @@ inline constexpr std::string_view kItsNumber = "\x01";
 struct Let {
     std::optional<std::chrono::seconds> lasts;     // from now
     bool                                always { false };
+    bool                                and_the_like { false };    // the admin may let the like from now on
 };
 
 // Whoever asks: who they are, the grants that they and those above them were started with, and whether they have read what came
@@ -103,11 +107,15 @@ private:
         std::uint32_t                        next { 1 };
         std::vector<Question>                all;
         std::map<std::string, std::uint32_t> written;    // how often a person's own grants with a number of uses were used
+        std::map<std::string, std::int64_t>  gives;      // what the admin may let others do, and since when
     };
     std::expected<void, Problems> keep(Book book);
     // Each is used now, and one that is for so many uses has one less; whether any is.
     bool use(Book& book, std::span<const std::size_t> by, std::span<const Given> given);
     Json lasting(const Given& g, const May& may) const;
+    // What the admin may let others do for longer: what the file says, or else what the owner said with their answers.
+    std::vector<std::string> given_to_the_admin(const May& may) const;
+    bool in_use(const Question& q) const;    // it was used of late, where it ends otherwise
 
     std::filesystem::path file_;
     const Home&           home_;
@@ -137,8 +145,10 @@ constexpr std::size_t kShown  = 64 << 10;    // bytes: of what a program that wo
 // started, with all that comes of it, and one agent that has a name.
 constexpr std::ptrdiff_t kOfOne = 20, kWaiting = 200, kLeft = 20;    // the last: of runs that are over
 constexpr std::string_view kAnswered = "was answered already, and is the owner's to change";
+constexpr std::string_view kGives = "gives: ";    // before what the admin may give, where that is a word
 constexpr std::string_view kStates[] = {"waits", "let", "denied"};
 
+openas::Actor the_admin() { return {openas::Kind::agent, std::string{kAdmin}, {}}; }
 std::chrono::sys_seconds clock() { return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()); }
 
 Json to_json(const Question& q) {
@@ -152,6 +162,9 @@ Json to_json(const Question& q) {
     if (q.grant) out["grant"] = openas::format(*q.grant);
     if (q.ran) out["ran"] = q.ran;
     if (q.lapsed) out["lapsed"] = true;
+    if (q.by_admin) out["by_admin"] = true;
+    if (q.unused) out["unused"] = q.unused->count();
+    if (q.proposed) out["proposed"] = q.proposed->count();
     return out;
 }
 
@@ -166,11 +179,15 @@ std::optional<Question> read_question(const Json& json) {
     q.state = static_cast<Question::State>(state - std::begin(kStates));
     if (json.contains("run")) q.run = json["run"].get<RunId>();
     q.of = json.value("of", std::set<RunId>{});
+    q.by_admin = json.value("by_admin", false);
+    if (json.contains("unused")) q.unused = std::chrono::seconds{json["unused"].get<std::int64_t>()};
+    if (json.contains("proposed")) q.proposed = std::chrono::seconds{json["proposed"].get<std::int64_t>()};
     if (json.contains("grant")) q.grant = openas::parse_grant(json["grant"].get<std::string>());
     return q;
 }
 
 // What a grant that is no answer is called by: one of may.toml has no number, and is another one where a word of it changes.
+std::string word_of(std::string_view gives) { return "c" + sha256::hex(std::format("{}{}", kGives, gives)).substr(0, 6); }
 std::string word_of(const openas::Grant& g) { return "g" + sha256::hex(openas::format(g)).substr(0, 6); }
 // Whether it is for more than the one time a question was asked for.
 bool lasts(const Given& g) { return g.by != Given::By::answered || g.grant.runs != 1u; }
@@ -187,18 +204,30 @@ Authority::Authority(const Home& home) : file_(home.root / "authority.json"), ho
         if (auto q = read_question(one)) book_.all.push_back(std::move(*q));
     book_.written = json.value("written", std::map<std::string, std::uint32_t>{});
     used_         = json.value("used", decltype(used_){});
+    book_.gives   = json.value("gives", decltype(book_.gives){});
+}
+
+bool Authority::in_use(const Question& q) const {
+    if (!q.unused || !q.grant) return true;
+    const auto used = used_.find(openas::format(*q.grant));
+    const auto last = std::max(q.said, used == used_.end() ? std::int64_t{0} : used->second);
+    return now() - last <= std::chrono::duration_cast<std::chrono::milliseconds>(*q.unused).count();
+}
+
+std::vector<std::string> Authority::given_to_the_admin(const May& may) const {
+    return may.admin.gives ? *may.admin.gives : book_.gives | std::views::keys | std::ranges::to<std::vector>();
 }
 
 bool Authority::open(const Question& q) const {
     if (q.state == Question::State::waits) return true;
-    return q.state == Question::State::let && q.grant && q.grant->holds_at(clock()) && q.grant->within(q.ran);
+    return q.state == Question::State::let && q.grant && q.grant->holds_at(clock()) && q.grant->within(q.ran) && in_use(q);
 }
 
 // Under the lock.
 std::expected<void, Problems> Authority::keep(Book book) {
     auto closed = std::ranges::count_if(book.all, [&](const Question& q) { return !open(q); });
     std::erase_if(book.all, [&](const Question& q) { return !open(q) && closed > static_cast<std::ptrdiff_t>(kClosed) && closed-- > 0; });
-    Json out {{"next", book.next}, {"questions", Json::array()}, {"written", book.written}, {"used", used_}};
+    Json out {{"next", book.next}, {"questions", Json::array()}, {"written", book.written}, {"used", used_}, {"gives", book.gives}};
     for (const auto& q : book.all) out["questions"].push_back(to_json(q));
     if (const auto kept = write_file(file_, out.dump(1, ' ', false, Json::error_handler_t::replace)); !kept) {
         luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "what was let is not written"}, {"why", kept.error()}}});
@@ -222,7 +251,7 @@ std::expected<May, Problems> Authority::rules(std::vector<Given>& given, std::sp
     for (auto& g : given)
         if (const auto ran = book_.written.find(openas::format(g.grant)); ran != book_.written.end()) g.ran = ran->second;
     for (const auto& q : book_.all)
-        if (q.state == Question::State::let && q.grant) given.push_back({*q.grant, Given::By::answered, q.ran});
+        if (q.state == Question::State::let && q.grant && in_use(q)) given.push_back({*q.grant, Given::By::answered, q.ran});
     given.insert(given.end(), passed.begin(), passed.end());
     return may;
 }
@@ -360,7 +389,7 @@ std::vector<Json> Authority::lapsed() {
     const std::scoped_lock held{lock_};
     std::vector<Json> out;
     for (auto& q : book_.all) {
-        if (q.lapsed || q.state != Question::State::let || !q.grant || q.grant->holds_at(clock())) continue;
+        if (q.lapsed || q.state != Question::State::let || !q.grant || (q.grant->holds_at(clock()) && in_use(q))) continue;
         q.lapsed = unsettled_ = true;
         out.push_back(told(q));
     }
@@ -391,6 +420,12 @@ std::optional<Json> Authority::told(const Question& q, const May& may, std::span
     auto out = told(q);
     // Whoever may answer for the owner is told which.
     if (q.state == Question::State::waits && !is_owner(may, who) && !answers_for_none(may, by) && answers(may, given, {.verb = verb(q.verb), .place = q.place, .own = q.own}, q.who, who, clock())) out["answerable"] = true;
+    // The like was let before: whoever's system it is may leave the next to the admin.
+    const Act  act {.verb = verb(q.verb), .place = q.place, .own = q.own};
+    const auto admin = the_admin();
+    if (q.state == Question::State::waits && is_owner(may, who) && !is_owner(may, admin) && out.contains("before") && !may.admin.gives && may.admin.asks_to_give
+        && !book_.gives.contains(class_of(act)) && answers(may, given, act, q.who, admin, clock()))
+        out["like"] = class_of(act);
     return out;
 }
 
@@ -458,8 +493,18 @@ Answer Authority::list(const Whoever& by) {
         if (q.state != Question::State::let || !open(q) || !lasts(g) || !theirs(q.who)) continue;
         auto one = lasting(g, *may);
         one.update({{"word", std::to_string(q.id)}, {"question", q.id}, {"what", q.what}, {"since", q.said}, {"back", {"luban", "deny", std::to_string(q.id)}}});
+        if (q.by_admin) one["by"] = "admin";
+        if (q.unused) one["unused"] = q.unused->count();
         out["lasting"].push_back(std::move(one));
     }
+    if (all)
+        for (const auto& one : given_to_the_admin(*may)) {
+            const auto since = book_.gives.find(one);
+            Json       row {{"word", word_of(one)}, {"class", one}, {"who", openas::format(the_admin())}, {"by", may->admin.gives ? "may.toml" : "answer"}};
+            if (!may->admin.gives && since != book_.gives.end()) row["since"] = since->second, row["back"] = {"luban", "deny", row["word"]};
+            else row["instead"] = "`gives` of [admin] in may.toml";
+            out["gives"].push_back(std::move(row));
+        }
     for (const auto& g : given)
         if ((g.by == Given::By::written || g.by == Given::By::built_in) && theirs(g.grant.actor) && g.grant.holds_at(clock()) && g.grant.within(g.ran)) out["lasting"].push_back(lasting(g, *may));
     for (const auto& r : runs) {
@@ -488,6 +533,16 @@ Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) 
     std::vector<Given> given;
     const auto may = rules(given, whoever.passed);
     if (!may) return std::unexpected(may.error());
+    const bool longer = how.always || how.lasts, admins = !is_owner(*may, by) && name_of_agent(by) == kAdmin;
+    // What the admin would let for longer and may not is told to whoever's system it is, with the question.
+    const auto propose = [&](std::string why) -> Answer {
+        q->proposed = how.always ? may->admin.most : std::min(*how.lasts, may->admin.most);
+        if (auto kept = keep(std::move(next)); !kept) return std::unexpected(std::move(kept.error()));
+        return refused(std::format("{}{}", kQuestion, id), std::move(why));
+    };
+    if (admins && longer && q->state == Question::State::waits && answers_for_none(*may, whoever)
+        && answers(*may, given, {.verb = verb(q->verb), .place = q->place, .own = q->own}, q->who, by, clock()))
+        return propose("is not let by one that has read what came from outside: the owner is told that you would let it, and for how long");
     if (answers_for_none(*may, whoever))
         return refused(std::format("{}{}", kQuestion, id), "is not answered by one that has read what came from outside: that may have been written to lead it", "whoever's system this is answers, or an agent that has not read it");
     const Act act {.verb = verb(q->verb), .place = q->place, .own = q->own};
@@ -495,12 +550,23 @@ Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) 
     if (!approved) return refused(std::format("{}{}", kQuestion, id), std::format("is not {}'s to answer: it is asked of {}", openas::short_form(by), openas::short_form(may->owner)));
     // Who answers for the owner answers what waits, and for that once: a grant is the owner's alone to give (openas 5.4).
     if (!is_owner(*may, by) && q->state != Question::State::waits) return refused(std::format("{}{}", kQuestion, id), std::string{kAnswered});
-    if (!is_owner(*may, by) && (how.always || how.lasts))
+    const bool gives = admins && std::ranges::any_of(given_to_the_admin(*may), [&](const auto& one) { const auto of = read_class(one); return of && is_of(*of, act); });
+    if (how.and_the_like && !is_owner(*may, by)) return refused("--admin", "is the owner's to say: what the admin may let others do for longer");
+    if (how.and_the_like && may->admin.gives) return refused("--admin", "changes nothing: `gives` of [admin] in may.toml says what the admin may let others do for longer", "write it there");
+    if (how.and_the_like && !answers(*may, given, act, q->who, the_admin(), clock()))
+        return refused("--admin", "is not for a question of the admin's own, of what it started, or of what it has to ask for itself");
+    if (admins && longer && !gives) return propose("is let once by whoever answers for the owner: the owner is told that you would let it for longer");
+    if (!is_owner(*may, by) && longer && !gives)
         return refused(std::format("{}{}", kQuestion, id), "is let once by whoever answers for the owner: for longer is the owner's to give", std::format("luban allow {}", id));
     if (q->state == Question::State::let && !open(*q)) return refused(std::format("{}{}", kQuestion, id), "was let, and that is used: whoever needs it again asks again");
     auto grant = grant_of(act, q->who);
-    if (how.lasts) grant.until = clock() + *how.lasts;
+    if (admins && longer) grant.until = clock() + (how.always ? may->admin.most : std::min(*how.lasts, may->admin.most));
+    else if (how.lasts) grant.until = clock() + *how.lasts;
     else if (!how.always) grant.runs = 1;
+    q->by_admin = admins && longer;
+    q->unused   = q->by_admin ? may->admin.unused : std::nullopt;
+    q->proposed.reset();
+    if (how.and_the_like) next.gives.try_emplace(class_of(act), now());
     q->grant  = std::move(grant);
     q->ran    = 0;
     q->lapsed = false;
@@ -533,8 +599,11 @@ Answer Authority::deny(std::uint32_t id, const Whoever& whoever) {
     }
     if (!approved)
         return refused(std::format("{}{}", kQuestion, id), std::format("is not {}'s to answer: it is asked of {}", openas::short_form(by), openas::short_form(may->owner)));
-    if (!is_owner(*may, by) && q->state != Question::State::waits) return refused(std::format("{}{}", kQuestion, id), std::string{kAnswered});
+    // What the admin let for longer it takes back as well.
+    const bool its = q->by_admin && name_of_agent(by) == kAdmin;
+    if (!is_owner(*may, by) && q->state != Question::State::waits && !its) return refused(std::format("{}{}", kQuestion, id), std::string{kAnswered});
     q->state = Question::State::denied;
+    q->proposed.reset();
     q->grant.reset();
     q->said = now();
     use(next, *approved, given);
@@ -551,6 +620,13 @@ Answer Authority::take_back(std::string_view word, const Whoever& whoever) {
     const auto may = rules(given, {});
     if (!may) return std::unexpected(may.error());
     if (!is_owner(*may, whoever.who)) return refused(where, std::format("is not {}'s to take back: that is for {}", openas::short_form(whoever.who), openas::short_form(may->owner)));
+    if (const auto one = std::ranges::find(book_.gives, word, [](const auto& g) { return word_of(std::string_view{g.first}); }); one != book_.gives.end()) {
+        Book next = book_;
+        next.gives.erase(one->first);
+        Json out {{"class", one->first}, {"grant", one->first}, {"who", openas::format(the_admin())}, {"state", "taken back"}};
+        if (auto kept = keep(std::move(next)); !kept) return std::unexpected(std::move(kept.error()));
+        return out;
+    }
     if (const auto r = std::ranges::find(runs, word, [](const Handed& one) { return word_of(one.grant); }); r != runs.end())
         return refused(where, std::format("was given to run {} when it was started, and ends with it", r->run), std::format("luban stop {}", r->run));
     const auto g = std::ranges::find_if(given, [&](const Given& one) { return one.by != Given::By::answered && word_of(one.grant) == word; });

@@ -382,6 +382,45 @@ UTest Authority__TheAdminAnswersForOthers{"Authority.TheAdminAnswersForOthers", 
     expect(eq(passed_on.status, 0)) << passed_on.err;
 }};
 
+// What lasts is the owner's to give, or the admin's in the kinds the owner said with an answer; and then it ends by itself.
+UTest Authority__TheAdminGivesWhatItWasLeft{"Authority.TheAdminGivesWhatItWasLeft", tag{"authority"}, clause{"RUN-ADMIN-GIVES"}, clause{"RUN-ANSWERS"}, [] {
+    const Luban luban;
+    for (const auto* name : {"dev", "one", "two", "three"}) expect(eq(luban({"agent", "new", name}).status, 0));
+    // It sees the others, and what it changes of them is asked for.
+    write(luban.home.root / "may.toml", "grants = [\"agent:dev=read#agents\"]\n");
+    const auto tells = [&](std::string to) { return asks(luban, "dev", {"agent", "set", std::move(to), "--tick", "2h"}); };
+    const auto shown = [&](std::string id) { return Json::parse(luban({"may", std::move(id), "--json"}).out, nullptr, false); };
+    const auto all   = [&] { return Json::parse(luban({"may", "--json"}).out, nullptr, false); };
+    const auto first = tells("one");
+    expect(eq(first.status, kAsked) && !shown("1").contains("like")) << "the first of its kind is asked and no more" << first.status << first.out << first.err;
+    // Nothing was left to it yet: it lets nothing for longer, and the owner is told that it would.
+    const auto early = asks(luban, "admin", {"allow", "1", "--for", "1d"});
+    expect(eq(early.status, 1) && early.err.contains("the owner is told") && eq(shown("1").value("proposed", 0), 86400)) << early.err;
+    expect(luban({"may"}).out.contains("luban allow 1 --for 24h")) << luban({"may"}).out;
+    expect(eq(luban({"allow", "1"}).status, 0) && eq(tells("one").status, 0));
+    // The second time the answer may be more.
+    expect(eq(tells("two").status, kAsked));
+    expect(eq(shown("2").value("like", std::string{}), "reversible@agent.set#agents") && luban({"may"}).out.contains("luban allow 2 --admin")) << shown("2").dump();
+    expect(ne(asks(luban, "admin", {"allow", "2", "--admin"}).status, 0)) << "that is nobody's to say but the owner's";
+    expect(eq(luban({"allow", "2", "--admin"}).status, 0) && eq(all()["gives"].size(), 1uz));
+    expect(eq(tells("three").status, kAsked));
+    const auto given = asks(luban, "admin", {"allow", "3", "--always"});
+    expect(eq(given.status, 0)) << given.err;
+    for (int i = 0; i < 2; ++i) expect(eq(tells("three").status, 0)) << i;
+    const auto lasting = all()["lasting"];
+    const auto its     = std::ranges::find_if(lasting, [](const Json& g) { return g.value("by", std::string{}) == "admin"; });
+    expect(fatal(its != lasting.end())) << lasting.dump();
+    expect(its->contains("until") && eq(its->value("unused", 0), 7 * 86400)) << "it has an end, and one where it is not used";
+    // It takes back what it gave, and nothing of the owner's.
+    expect(eq(asks(luban, "admin", {"deny", "3"}).status, 0) && ne(tells("three").status, 0));
+    expect(eq(luban({"allow", "3", "--always"}).status, 0) && ne(asks(luban, "admin", {"deny", "3"}).status, 0) && eq(tells("three").status, 0));
+    // Never for itself.
+    expect(eq(asks(luban, "admin", {"agent", "rm", "--yes", "one"}).status, kAsked) && ne(luban({"allow", "4", "--admin"}).status, 0) && ne(asks(luban, "admin", {"allow", "4"}).status, 0));
+    // The kind is taken back by its word.
+    const auto word = all()["gives"][0]["word"].get<std::string>();
+    expect(eq(luban({"deny", word}).status, 0) && !all().contains("gives"));
+}};
+
 // Nearly all its owner may, without a word: but what would be lost, and what runs beside its environment.
 UTest Authority__TheAdminTakesChangesAndAsksWhereTheyWouldBeLost{"Authority.TheAdminTakesChangesAndAsksWhereTheyWouldBeLost", tag{"authority"}, clause{"RUN-ADMIN-MAY"}, clause{"RUN-BESIDE"}, [] {
     const Luban luban;

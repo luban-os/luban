@@ -112,6 +112,21 @@ UTest May__WhatTheAdminMayIsWritten{"May.WhatTheAdminMayIsWritten", tag{"run"}, 
     expect(rule(never.may, never.given, {.verb = verb("connect"), .place = "github.com"}, who(kAdminAgent), kNow).why.contains("`never` of [admin]"));
 }};
 
+// What it may let others do for longer than once: kinds of things, each named where it cannot be had back.
+UTest May__WhatTheAdminMayGiveIsWritten{"May.WhatTheAdminMayGiveIsWritten", tag{"run"}, clause{"RUN-ADMIN-GIVES"}, [] {
+    const auto is = [](std::string_view of, std::string_view one, std::string place) { return is_of(read_class(of).value(), {.verb = verb(one), .place = std::move(place), .own = false}); };
+    expect(is("reversible@agent.*#agents", "agent.set", "agents/dev") && !is("reversible@agent.*#agents", "agent.remove", "agents/dev") && !is("reversible@agent.*#agents", "run.pause", "runs/7"));
+    expect(is("reversible", "run.pause", "runs/7") && !is("external", "run.take", "runs/7") && !is("external@run.*", "run.take", "runs/7") && is("external@run.take", "run.take", "runs/7")) << "what cannot be had back is named by itself";
+    expect(!read_class("agent:dev=read") && !read_class("reversible|answers=*") && !read_class("much"));
+    const Act takes {.verb = verb("run.take"), .place = "runs/7", .own = false};
+    expect(eq(class_of(takes), "irreversible@run.take#runs") && is_of(read_class(class_of(takes)).value(), takes));
+    const auto may = read_may(std::string_view{"[admin]\ngives = [\"reversible@agent.*#agents\"]\nunused = \"never\"\nmost = \"30d\"\nasks_to_give = false\n"}).value();
+    expect(may.admin.gives->size() == 1 && !may.admin.unused && may.admin.most == std::chrono::days{30} && !may.admin.asks_to_give);
+    const auto plain = read_may(std::string_view{""}).value();
+    expect(!plain.admin.gives && plain.admin.unused == std::chrono::days{7} && plain.admin.most == std::chrono::days{90} && plain.admin.asks_to_give);
+    for (const std::string_view wrong : {"[admin]\ngives = [\"all\"]\n", "[admin]\nunused = \"long\"\n", "[admin]\nmost = \"never\"\n"}) expect(!read_may(wrong)) << wrong;
+}};
+
 UTest May__NobodyStartsOneThatMayMore{"May.NobodyStartsOneThatMayMore", tag{"run"}, clause{"RUN-NEVER-MORE"}, [] {
     // `dev` may drop runs, and the admin asks before it does.
     Case c {"grants = [\"agent:dev=irreversible@run.*#runs\"]\n"};

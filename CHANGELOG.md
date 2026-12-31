@@ -22,6 +22,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   one started.
 - **`luban diff` says what a run left that is not recorded**: a socket, a file that may not be read, and directories more than 1,024 levels
   deep. Before, only `luban take` said it, and a directory of some thousand levels kept both busy for minutes.
+- **The admin can give permissions that last**, in the kinds of things you left to it: `luban allow 4 --admin`, offered once you let the
+  like before. They end after 7 days without use and after 90 days at most. `luban may` lists them, and `luban deny` takes them back.
 - **Machines on a link find each other** also where one of them has sent nothing yet.
 - **On Windows programs know your time zone.** Every ok image showed universal time.
 

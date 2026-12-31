@@ -1184,9 +1184,10 @@ Answer Manager::answered_by(const Json& with, bool let, From from) {
         if (said) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "taken back"}, {"grant", (*said)["grant"]}, {"actor", openas::format(by.who)}, {"for", (*said)["who"]}}});
         return said;
     }
-    Let how {.lasts = with.contains("lasts") ? std::optional{std::chrono::seconds{with["lasts"].get<std::int64_t>()}} : std::nullopt, .always = with.value("always", false)};
+    Let how {.lasts = with.contains("lasts") ? std::optional{std::chrono::seconds{with["lasts"].get<std::int64_t>()}} : std::nullopt, .always = with.value("always", false), .and_the_like = with.value("admin", false)};
     auto said = let ? authority_.let(id, how, by) : authority_.deny(id, by);
     if (!said) return said;
+    if (how.and_the_like) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "the admin may let the like"}, {"question", id}, {"actor", openas::format(by.who)}}});
     luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {},
                                                     .fields = {{"what", let ? "let" : "denied"}, {"question", id}, {"actor", openas::format(by.who)}, {"for", (*said)["who"]}, {"asked", (*said)["what"]}}});
     happened(Weight::soon, "answer", std::format("{}/{}", at::questions, id), std::format("question {} was {}: {}", id, let ? "let" : "denied", (*said)["what"].get<std::string>()));

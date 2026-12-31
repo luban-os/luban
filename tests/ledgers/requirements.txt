@@ -167,6 +167,11 @@ RUN-ADMIN-MAY
 # as it may itself: never its own, never of whom it started or was started by, never what it would have to ask for
 RUN-ANSWERS
 
+# what lasts longer than one answer is the owner's to give, and the admin's in the kinds of things the owner left to it, by an
+# answer or in may.toml: never for itself or its own, always with an end, and one where it is not used; what the admin would
+# give and may not, or not after it read what came from outside, waits for the owner with the question
+RUN-ADMIN-GIVES
+
 # whoever sees what runs may stop it, whatever is written of what else they may: no word is asked, and the cap keeps nobody
 # from it
 RUN-MAY-STOP
