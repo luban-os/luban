@@ -64,8 +64,8 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 30> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "flows", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
-                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "told", "versions"};
+inline constexpr std::array<std::string_view, 31> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "flows", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+                                                          "programs", "relations.json", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "told", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
 // that looks after the system is there without one. Small letters, digits, `-` and `_`.
