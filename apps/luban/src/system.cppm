@@ -599,7 +599,7 @@ int events(const Typed& t) {
         Things rows;
         for (const auto& e : said.value("events", Json::array()))
             rows.push_back({std::to_string(e.value("id", std::uint64_t{0})), std::format("{} ago", since(e.value("when", std::int64_t{0}), now())), e.value("times", 1) > 1 ? std::to_string(e["times"].get<int>()) : "",
-                            {word(e, "what"), word(e, "weight") == "now" ? Tone::waits : Tone::plain}});
+                            {theirs(word(e, "what")), word(e, "weight") == "now" ? Tone::waits : Tone::plain}});
         if (rows.empty()) tell("nothing happened that you may see");
         else list({{"EVENT", 1, Holds::number}, {"WHEN"}, {"TIMES", 2, Holds::number}, {"WHAT", 0, Holds::text}}, rows);
         return 0;

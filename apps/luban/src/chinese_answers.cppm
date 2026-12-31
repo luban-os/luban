@@ -413,6 +413,24 @@ constexpr i18n::Entry kAnswers[] = {
     {"{n} question open", "{}个问题在等答复"},
     {"{n} questions open", "{}个问题在等答复"},
     {"{w} of {w} left on the disk", "磁盘共{1}，剩余{0}"},
+    // ── what happened ──
+    {"run {n} ({}) failed: {~}", "运行{}（{}）失败：{}"},
+    {"run {n} ({}) ended", "运行{}（{}）结束了"},
+    {"run {n} ({}) ended; {~}", "运行{}（{}）结束了；{}"},
+    {"what it wrote last: {}", "最后的输出：{}"},
+    {"what it changed waits for a decision: {}", "它的改动等你决定：{}"},
+    {"what run {n} ({}) changed waits for a decision: {}", "运行{}（{}）的改动等你决定：{}"},
+    {"run {n} ({}) is lost: whether a program of it is left cannot be told", "运行{}（{}）失去看管：不知道它的程序是否还在"},
+    {"run {n} did not go: a program of it is left", "运行{}没有结束：还有程序留着"},
+    {"run {n} did not go on from what it had saved, and sleeps again: {~}", "运行{}没能从保存的状态继续，又休眠了：{}"},
+    {"run {n} could not be woken, and sleeps still: {~}", "运行{}没有唤醒，仍在休眠：{}"},
+    {"question {n} waits, from {}: {}", "问题{}在等答复，来自{}：{}"},
+    {"question {n} was let: {}", "问题{}已准许：{}"},
+    {"question {n} was denied: {}", "问题{}已拒绝：{}"},
+    {"question {n} is over, as {~}: {}", "问题{}不用答复了，{}：{}"},
+    {"the run that asked has ended", "提问的运行已经结束"},
+    {"the time it was let for has passed", "准许的时间已过"},
+    {"there is little room left for luban's files, with {}", "留给 luban 文件的空间不多了：{}"},
     {"by nobody yet", "还没有"},
     {"by agent admin ({}), run {}", "agent admin（{}），运行{}"},
     {"by agent admin ({}), {}", "agent admin（{}），{}"},
@@ -984,11 +1002,14 @@ std::string filled(const Form& form, const std::vector<std::string_view>& places
 
 std::string said(std::string_view text, int depth) {
     if (const auto it = whole().find(text); it != whole().end()) return std::string{it->second};
-    if (depth > 3) return std::string{text};
+    if (depth > 6) return std::string{text};
+    // How long ago it was stands after what was.
+    if (const auto when = text.rfind(" ("); when != text.npos && when != 0 && text.ends_with(" ago)"))
+        return std::format("{}（{}）", said(text.substr(0, when), depth + 1), said(text.substr(when + 2, text.size() - when - 3), depth + 1));
     for (const auto& form : forms())
         if (const auto places = places_in(form, text)) return filled(form, *places, depth);
     // Two things that are said in one line, each by its own form.
-    for (const auto& [english, chinese] : {std::pair<std::string_view, std::string_view>{": ", "："}, {"; ", "；"}})
+    for (const auto& [english, chinese] : {std::pair<std::string_view, std::string_view>{"; ", "；"}, {": ", "："}})
         if (const auto at = text.find(english); at != text.npos && at != 0) {
             const auto one = text.substr(0, at), other = text.substr(at + english.size());
             auto first = said(one, depth + 1), then = said(other, depth + 1);

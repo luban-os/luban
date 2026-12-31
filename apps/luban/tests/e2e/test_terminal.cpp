@@ -297,5 +297,7 @@ UTest Terminal__WhatIsSaidKeepsToTheWindow{"Terminal.WhatIsSaidKeepsToTheWindow"
     }
     me.reads = "zh";
     for (const auto columns : {40, 80})
-        for (const Words& words : {Words{}, {"help"}, {"help", "runs"}, {"help", "--all"}, {"run", "--help"}}) look(words, static_cast<std::uint16_t>(columns));
+        for (const Words& words : {Words{}, {"help"}, {"help", "runs"}, {"help", "--all"}, {"run", "--help"}, {"ps"}, {"ps", "--all"}, {"show", "1"}, {"show", "2"}, {"diff", "1", "--names"}, {"me"}, {"may"},
+                                   {"agent"}, {"services"}, {"ls"}, {"take", "99"}, {"nothing"}, {"run", "--explain", "--", "nothing"}})
+            look(words, static_cast<std::uint16_t>(columns));
 }};

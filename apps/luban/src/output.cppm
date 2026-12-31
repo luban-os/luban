@@ -443,7 +443,9 @@ void facts(const std::vector<std::vector<std::string>>& rows) {
     constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "args", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
     for (const auto& row : rows) {
         const auto& [label, value] = std::pair{row.front(), row.back()};
-        group.push_back({.label = legible(named(label)), .value = {{legible(std::ranges::contains(ours, label) ? named(value) : std::ranges::contains(somebodys, label) && !value.ends_with(')') ? value : theirs(value))}}});
+        // What luban says beside a name stands behind it, and no system's name has a space.
+        const bool chosen = std::ranges::contains(somebodys, label) && !value.ends_with(')') && !(label == "system" && value.contains(' '));
+        group.push_back({.label = legible(named(label)), .value = {{legible(std::ranges::contains(ours, label) ? named(value) : chosen ? value : theirs(value))}}});
     }
     ui::show(ui::Fields{.groups = {std::move(group)}}, Kind::Fields, to_a_person());
 }

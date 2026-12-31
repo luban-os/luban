@@ -132,6 +132,10 @@ UTest Help__AnAnswerIsInChineseByItsForm{"Help.AnAnswerIsInChineseByItsForm", ta
     // A command or a name that reads like a word of luban's.
     expect(eq(in_chinese("question 3 of agent this: start none; the network, for 5m"), "问题 3，来自 agent this：start none; the network, for 5m"));
     expect(eq(name_in_chinese("STATE"), "状态") && eq(in_chinese("STATE"), "STATE") && eq(in_chinese("yes"), "yes"));
+    // What happened, and how long ago; the command of a run stays whole, whatever is in it.
+    expect(eq(in_chinese("run 3 (sh -c 'exit 1; echo (a) failed') failed: returned 1; what it changed waits for a decision: luban diff 3 (5m ago)"),
+              "运行 3（sh -c 'exit 1; echo (a) failed'）失败：返回 1；它的改动等你决定：luban diff 3（5 分钟前）"));
+    expect(eq(in_chinese("question 4 is over, as the run that asked has ended: delete: all of it"), "问题 4 不用答复了，提问的运行已经结束：delete: all of it"));
     // What has no form here is what it was, whole.
     for (const std::string_view as_it_is : {"", "a sentence nobody knows", "files, of nobody", "{}", "one: two; three", "programs"}) expect(eq(in_chinese(as_it_is), std::string{as_it_is}));
     // As many places as the English has, and none that it has not.
