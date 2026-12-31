@@ -8,7 +8,8 @@ agent hub ops
 for n in ada bob; do gives $n "of-$n" hub; gives hub ops $n; done
 says() { l hub matter say "$(name_of "$1" "of-$1")" "$2" --agent ops > /dev/null; }
 hears() { has "$2" l "$1" matter --agent "of-$1"; }
-for n in ada bob; do says $n "the first"; within 20 "a word comes to $n" hears $n "the first"; done
+says ada "the first"; within 20 "a word comes to ada" hears ada "the first"
+says bob "the first"; within 240 "a word comes to bob, whose router may have forgotten it by now" hears bob "the first"
 sleep 100
 began=$(now); says ada "the second"
 within 5 "after a hundred quiet seconds one comes at once: somebody said now and then that they are there" hears ada "the second"
