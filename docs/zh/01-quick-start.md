@@ -136,3 +136,10 @@ luban setup --undo        # 两者都会去掉；先说明会丢掉什么，等�
 [运行](10-runs.md) | [agent，以及谁能做什么](11-agents.md) | [系统](12-systems.md) |
 `luban help` 按类列出命令，`luban help changes` 是一整类，`luban <命令> --help` 是一条命令，例子在前；`luban help --json` 把这些全部给程序。
 帮助用系统的语言；`luban setup --language en` 或 `zh` 另行指定。
+
+`luban setup --completion <shell>` 输出 `bash`、`zsh`、`fish` 或 `powershell` 的补全脚本，用 Tab 键补全命令、运行、问题、agent 和环境。
+脚本开头写明放在哪里；bash 写进 `~/.bashrc`：
+
+```bash
+source <(luban setup --completion bash)
+```

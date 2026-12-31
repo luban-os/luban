@@ -45,6 +45,7 @@ import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
 import luban.cli.command_tree;
+import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.language;
 import luban.i18n;
@@ -603,6 +604,15 @@ int help(std::span<const std::string> words, bool whole, bool json) {
     return misunderstood(t ? i18n::trf("there is no `luban {}`", together) : t.error().what, {}, t ? std::vector<std::string>{} : t.error().near);
 }
 
+// What a shell reads once, as it is: it stands on standard output alone.
+int completes(const Typed& t) {
+    const auto shell = *t.value("--completion");
+    const auto it    = completion_for(shell);
+    if (!it) return misunderstood(std::format("`{}` is none of the shells luban completes in: {}", shell, kShells | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), t.command);
+    std::print("{}", *it);
+    return 0;
+}
+
 // The language of the help is the person's to choose, and nothing else is changed by it.
 int choose_language(const Typed& t) {
     if (Outside::of_this_run()) return refuse("nothing was changed", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
@@ -695,6 +705,7 @@ int stop_in(std::span<const std::string> rest) {
 // All of a command but its last line.
 int does(std::vector<std::string> words) {
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
+    if (!words.empty() && words.front() == "__complete") return complete({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__systems") return systems_asked_for({words.begin() + 1, words.end()});
@@ -759,7 +770,7 @@ int does(std::vector<std::string> words) {
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "setup") return t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
         const auto run = number(t->words.front());

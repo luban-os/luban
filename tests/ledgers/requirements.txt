@@ -200,6 +200,10 @@ RUN-LAYOUT
 # it ends; with `--steps` it has each step before that, a line each; what luban is, and what it can do here, is told it as well
 RUN-PROGRAMS
 
+# at every press of a key a shell is told what may stand there, commands, runs, questions, agents and environments, from what lies on
+# the disk: no service is asked, and none is started for it
+RUN-COMPLETES
+
 # a run asked for beside the one that asks is a thing of its own to let, `run.beside`: that program with those words, and
 # no other; so is saying, from within a run, which program an agent is, where it runs or that it is always there
 RUN-BESIDE

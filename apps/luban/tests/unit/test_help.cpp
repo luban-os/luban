@@ -3,6 +3,7 @@
 import std;
 import luban.i18n;
 import luban.cli.chinese;
+import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.language;
 import mcpplibs.cliui.help;
@@ -63,6 +64,8 @@ void texts_of(const Page& page, std::set<std::string>& out) {
 std::set<std::string> texts() {
     std::set<std::string> out;
     for (const auto& page : pages()) texts_of(page, out);
+    // What the shell shows beside a name it completes.
+    for (const auto of : {kOfLuban, kOfYours, kSystem, kAgent, kShell, kLanguage}) out.emplace(i18n::tr(of));
     // And of each way a line does not read.
     for (const Words& wrong : std::vector<Words>{{"entr"}, {"--al"}, {"node", "x"}, {"run", "--agnet"}, {"ps", "--all=x"}, {"run", "--memory"}, {"allow"}, {"show", "1", "2"}}) out.insert(read_line(wrong).error_or(Misread{"it reads"}).what);
     return out;

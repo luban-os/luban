@@ -27,6 +27,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **The admin can give permissions that last**, in the kinds of things you left to it: `luban allow 4 --admin`, offered once you let the
   like before. They end after 7 days without use and after 90 days at most. `luban may` lists them, and `luban deny` takes them back.
 - **Machines on a link find each other** also where one of them has sent nothing yet.
+- **The Tab key completes luban's commands** in bash, zsh, fish and PowerShell, with the numbers of runs and questions and the names of
+  agents and environments: `luban setup --completion <shell>`.
 - **Luban is one file for every system**: `luban.okb` has all its programs, for x86_64 and for arm64, and each plugin is one file as well. A
   release has it alone beside the packages, which hold the same with what belongs to one system.
 - **On Windows programs know your time zone.** Every ok image showed universal time.

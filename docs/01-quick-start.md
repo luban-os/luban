@@ -136,3 +136,10 @@ luban setup --undo        # both are gone, once you agreed to what is lost with 
 [Runs](10-runs.md) | [Agents, and who may do what](11-agents.md) | [Systems of their own](12-systems.md) |
 `luban help` has the commands by category, `luban help changes` one category whole, and `luban <command> --help` one command, with examples
 first; `luban help --json` has all of it for a program. The help is in the language of the system: `luban setup --language zh`, or `en`, says otherwise.
+
+`luban setup --completion <shell>` prints what `bash`, `zsh`, `fish` or `powershell` reads to complete commands, runs, questions, agents
+and environments with the Tab key. The first lines of it say where it goes; for bash, in `~/.bashrc`:
+
+```bash
+source <(luban setup --completion bash)
+```
