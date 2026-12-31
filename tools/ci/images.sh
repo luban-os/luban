@@ -4,7 +4,8 @@
 # luban-init.oke, luban-service.oke, luban-agent.oke, okplug.oke, which has a plugin in a program of its own, and the plugins luban
 # comes with (tools/ci/plugins.sh), the mvm.oke and osal.oke a package of luban has with them (tools/ci/programs.sh),
 # what a machine starts with (tools/ci/machine.sh), and draws.oke and letter.oke, what a run's graphics card (tools/ci/draws.sh) and
-# windows are tried with.
+# windows are tried with. <out>/okld is the tool mcpp built for them, of the version of the platform, which puts them into one file
+# (tools/ci/bundle.sh).
 set -euo pipefail
 usage="usage: images.sh <out> <processor>..."
 out="${1:?$usage}"; shift
@@ -22,6 +23,7 @@ for arch in "$@"; do
   bash "$(dirname "$0")/plugins.sh" "$out/$arch/programs" "$arch"
   ls -l "$out/$arch" "$out/$arch/programs"
 done
+cp "$(ls -t "${MCPP_HOME:-$HOME/.mcpp}"/build-cache/v1/tool/mcpplibs/openkal-tools@*/*/bin/okld | head -1)" "$out/okld"
 # The licences of what is linked into them, which a package holds; programs.sh adds those of its own.
 for arch in "$@"; do python3 -I "$(dirname "$0")/licenses.py" "$out/$arch/programs/licenses" mcpp.lock; done
 bash "$(dirname "$0")/programs.sh" "$out" mvm,osal,letter "$@"

@@ -6,7 +6,7 @@
 #
 # <images>/<processor>/programs/ is what tools/ci/images.sh made. Gives <out-dir>/luban.okb, which is started as any of its programs by
 # that one's name (luban, luban-init, luban-service, luban-agent, okplug, mvm, osal), <out-dir>/plugins/<interface>/<name>.okb, and
-# <out-dir>/licenses/. `okld` is on the path (tools/ci/tools.sh okld).
+# <out-dir>/licenses/. <images>/okld does it, which came with them.
 set -euo pipefail
 usage="usage: bundle.sh <out-dir> <images> <processor>..."
 out=${1:?$usage}; images=${2:?$usage}; shift 2
@@ -14,6 +14,8 @@ out=${1:?$usage}; images=${2:?$usage}; shift 2
 root=$(cd "$(dirname "$0")/../.." && pwd)
 version=$(sed -n 's/.*kVersion = "\([^"]*\)".*/\1/p' "$root/modules/home/src/version.cppm")
 rm -rf "$out"; mkdir -p "$out/licenses"
+okld() { "$images/okld" "$@"; }
+chmod +x "$images/okld"    # what carried it here keeps no permissions
 
 programs=()
 for arch in "$@"; do

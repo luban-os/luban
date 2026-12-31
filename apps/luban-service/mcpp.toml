@@ -42,6 +42,7 @@ osal.headless.workspace      = true
 osal.server.workspace        = true
 
 [dev-dependencies]
+luban.test-support       = { path = "../luban/tests/support" }
 mcpplibs.mtest.workspace = true
 
 [test]
