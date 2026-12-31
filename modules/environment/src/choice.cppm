@@ -70,6 +70,9 @@ std::string as_actors_name(std::string name);
 // The number of a run, where a name is one.
 std::optional<RunId> number_of(std::string_view name);
 
+// What a program in a run says of a place it finds at another path is said of the place.
+std::string at_its_name(const Record& run, std::string path);
+
 }  // namespace luban
 
 module :private;
@@ -198,13 +201,6 @@ std::expected<std::vector<std::string>, subos::Problem> directories_of(const Hom
     if (!project) return std::unexpected(project.error());
     if (held && project->one_sided) return std::unexpected(*project->one_sided);
     return std::move(project->directories);
-}
-
-// What a program in a run says of a place it finds at another path is said of the place.
-std::string at_its_name(const Record& run, std::string path) {
-    for (const auto& [at, where] : run.elsewhere)
-        if (const auto rest = subos::below(path, where)) return rest->empty() ? at : std::format("{}/{}", at, *rest);
-    return path;
 }
 
 // What a run needs of luban in an environment of its own: the loader, its first program, and the luban its programs ask.
@@ -902,6 +898,12 @@ std::optional<RunId> number_of(std::string_view name) {
     RunId id = 0;
     const auto [end, wrong] = std::from_chars(name.data(), name.data() + name.size(), id);
     return wrong == std::errc{} && end == name.data() + name.size() && !name.empty() ? std::optional{id} : std::nullopt;
+}
+
+std::string at_its_name(const Record& run, std::string path) {
+    for (const auto& [at, where] : run.elsewhere)
+        if (const auto rest = subos::below(path, where)) return rest->empty() ? at : std::format("{}/{}", at, *rest);
+    return path;
 }
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before) {

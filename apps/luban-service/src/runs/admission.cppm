@@ -260,14 +260,14 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
     return choice;
 }
 
-// Whether a run is the one that code asked for (openas 10.5).
-bool as_the_code_said(const Request& request, const Json& said, const Home& home) {
+// Whether a run, with its places said by their own names, is the one that code asked for (openas 10.5). `asks`: the run the code is asked for in.
+bool as_the_code_said(const Request& request, const Json& said, const Home& home, const Record& asks) {
     if (request.file || request.environment || request.definition || !request.otherwise.empty() || !request.again.empty() || request.arguments.empty()) return false;
     if (request.beside) {
         // What it is given is its owner's: which file its program is, what starts that and where are not whoever asks' to say. By a name
         // alone it is the one that is found here.
         const auto& name  = request.arguments.front();
-        const auto  found = name.contains('/') ? std::optional{beneath(plain(name), request.work)}
+        const auto  found = name.contains('/') ? std::optional{at_its_name(asks, beneath(plain(name), request.work))}
                                                : mcpplibs::os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); });
         const auto  by    = found ? through_here(*found, home) : std::expected<std::vector<Through>, Problems>{std::unexpected(Problems{})};
         if (!by || request.path != *found || request.through != *by || request.work != said.value("work", std::string{})) return false;
@@ -305,7 +305,8 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     for (const auto& text : request.may)
         if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
     // Its one number: it is chosen, let and written under it, so that the way to luban it is given is its own.
-    RunId number = 0;
+    RunId  number = 0;
+    Record asking;
     {
         const std::scoped_lock held{board.lock};
         if (!request.once.empty())
@@ -316,6 +317,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
         const auto taken = board.table.take();
         if (!taken) return refused("the table of runs", taken.error());
         number = *taken;
+        if (asks) asking = *asks;
     }
 
     auto choice = chosen(board, request, from, number);
@@ -330,7 +332,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     const bool beside_it = from && request.beside;
     const Act  act {.verb = verb(beside_it ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !beside_it, .known = true};
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return as_the_code_said(request, said, board.home); }); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return as_the_code_said(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;

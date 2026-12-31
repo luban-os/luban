@@ -639,6 +639,10 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
 Answer Manager::flow(const Json& with, From from) {
     auto wanted = read_flow(with);
     if (!wanted) return std::unexpected(wanted.error());
+    if (from) {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(*from)) wanted->work = at_its_name(*r, std::move(wanted->work));
+    }
     const auto by       = whoever(board_, from);
     bool       answered = !from;
     if (openas::aflow::asks_before(wanted->flow, wanted->wanted, [&](const auto& bound) { return authority_.would_ask(bound, by); })) {
