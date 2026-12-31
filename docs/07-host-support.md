@@ -27,8 +27,8 @@ Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Window
 ## Where it is checked
 
 Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
-branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
-started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine,
+branch, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are started; on Linux x86_64 a
+day of work, and an upgrade from the last release and back. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine,
 and the cases of machines were run on a Mac by hand (macOS 15.5). The cases run on a Linux
 without namespaces too, and a day of work in an application on the emulator of Android 14 and 16 (x86_64). No phone was tried yet.
 
@@ -51,6 +51,7 @@ agreement alone. A start takes about 0.1 to 0.2 ms longer than with a namespace,
 A directory is held there with all that is in it. An environment in which a part of a directory that is written is hidden, or only read, is
 refused with the name of that part. A program luban knows by itself runs on a `branch` then, and says why. What is written to a system, or
 to a directory beside the project (`apart`), cannot be kept beside it: a system is worked in as it is, and such a directory is only read.
+Of what a person chooses for a program while it runs, a file is of use and a directory is refused.
 `luban setup` brings the rest where an administrator can.
 
 ## Where a directory has one name
@@ -78,7 +79,7 @@ cannot look at the directories theirs lie in there, and do not work for a person
 `branch`, and luban says why.
 
 - What a run is given has an entry for it in its access list, taken back afterwards. Ten thousand files take about a second;
-- a file moved into a directory while the run is on is not read, and a directory a person chooses meanwhile is of no use: files are;
+- a file moved into a directory while the run is on is not read; a file or a directory a person chooses meanwhile is of use;
 - a run reaches no server on this computer at `127.0.0.1` but its own;
 - nothing is confined while a volume without access lists (FAT, exFAT) has a letter: a run is refused, with the reason;
 - no part of a directory that is written can be hidden, as on [Linux without a namespace](#where-linux-gives-no-namespace).
