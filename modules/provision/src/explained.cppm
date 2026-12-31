@@ -28,6 +28,9 @@ Json explained(const Request& request, Choice& choice, const Home& home) {
         if (auto unknown = not_known_to_start(request.path, home)) r.notes.push_back(std::move(*unknown));
     const auto plan = planned(r.environment);
     if (plan) r.notes.append_range(notes_of(*plan));
+    // Of a start each directory that is so is named; which they are is not known yet.
+    if (plan && !plan->view && !r.environment.places.empty())
+        r.notes.push_back({"places", "are where they lie: this system shows a directory at no other name than its own, and openkal's programs alone find it at another", {}});
     auto out  = to_json(r);
     out["by"] = {{"in", d.in.by}, {"files", d.files.by}, {"agent", d.agent.by}, {"detached", d.detached.by}};
     if (choice.agent) out["as"] = *choice.agent;

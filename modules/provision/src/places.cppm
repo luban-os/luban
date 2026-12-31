@@ -81,7 +81,8 @@ std::expected<Opened, Problems> open_in(const subos::Environment& environment, c
 // of a definition, where those of the plan are its library's.
 std::expected<subos::Plan, Problems> planned(const subos::Environment& environment);
 
-// What a plan leaves to whoever starts the environment, without what luban does: its tools and its hosts.
+// What a plan leaves to whoever starts the environment, without what luban does: its tools, its devices and its hosts, and a directory that is
+// at no name but its own, which is said of each that is so.
 Problems notes_of(const subos::Plan& plan);
 
 // What a run changed, from what the manager says of it (`changes`).
@@ -608,7 +609,7 @@ std::expected<subos::Plan, Problems> planned(const subos::Environment& environme
 }
 
 Problems notes_of(const subos::Plan& plan) {
-    return plan.notes | std::views::filter([](const auto& n) { return n.where != "hosts" && !n.where.starts_with("tools["); }) | std::ranges::to<Problems>();
+    return plan.notes | std::views::filter([](const auto& n) { return n.where != "hosts" && n.where != "places" && !n.where.starts_with("tools[") && !n.where.starts_with("devices["); }) | std::ranges::to<Problems>();
 }
 
 std::expected<Opened, Problems> open_in(const subos::Environment& stated, const Places& places, Problems& notes) {

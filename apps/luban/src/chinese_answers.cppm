@@ -756,6 +756,7 @@ constexpr i18n::Entry kAnswers[] = {
     {"windows = \"virtual\" in its environment", "在它的环境里写 windows = \"virtual\""},
     {"has no window {n}", "没有窗口{}"},
     {"has no window now", "现在没有窗口"},
+    {"are where they lie: this system shows a directory at no other name than its own, and openkal's programs alone find it at another", "在原来的位置：这个系统不能让目录有别的名字，只有 openkal 的程序能按另外的名字找到"},
     {"its windows", "它的窗口"},
     {"are on a person's desktop now, and nobody else is at them", "现在显示在桌面上，由那里的人操作"},
     {"this desktop", "这个桌面"},
