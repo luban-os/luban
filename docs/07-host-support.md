@@ -9,7 +9,7 @@ What there is on each system, what has to be there, and what to do when somethin
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | runs, `direct` and on a `branch` | yes | yes | yes |
-| `confined`: nothing but what is named | yes | yes ([where names are its own](#where-a-directory-has-one-name)) | not yet: refused where a person asks for it |
+| `confined`: nothing but what is named | yes | yes ([where names are its own](#where-a-directory-has-one-name)) | where a person asks for it, with [limits](#where-a-container-holds-a-run) |
 | a kernel of its own (`kernel = "linux"`) | with KVM | Apple silicon, macOS 15; never tried on a real Mac yet | x86_64, with the Windows Hypervisor Platform |
 | a graphics card for a run (`devices = ["gpu"]`) | x86_64 | yes | yes |
 | sound for a run | yes | yes | yes |
@@ -63,7 +63,21 @@ programs and its network, and off the clipboard, the keys, and the services that
 - a directory given under two names is one directory, held to the narrower of the two, and what may be written under one name may be under both;
 - a directory that a person chooses while a program runs is of no use to it: files are.
 
-`git`, `clang`, `python3` and `make` of Xcode or of its command line tools work in such a run.
+Tools are packages of xlings there as well. `git`, `clang`, `python3` and `make` in `/usr/bin` only start those of Xcode, which a run has
+where a person gives it to it: `files = [{ at = "/Applications/Xcode.app" }, { at = "/Library/Developer" }]` in the environment.
+
+## Where a container holds a run
+
+Windows holds a confined run in a container of its own (AppContainer): to its files, its programs and its network, and off the
+clipboard and the programs outside. Luban asks for one only where a person does, `--in confined` or an environment: `git` and `node`
+cannot look at the directories theirs lie in there, and do not work for a person who is no administrator. An agent works on a
+`branch`, and luban says why.
+
+- What a run is given has an entry for it in its access list, taken back afterwards. Ten thousand files take about a second;
+- a file moved into a directory while the run is on is not read;
+- a run reaches no server on this computer at `127.0.0.1` but its own;
+- nothing is confined while a volume without access lists (FAT, exFAT) has a letter: a run is refused, with the reason;
+- no part of a directory that is written can be hidden, as on [Linux without a namespace](#where-linux-gives-no-namespace).
 
 ## In an application of Android
 

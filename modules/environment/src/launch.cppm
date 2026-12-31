@@ -76,7 +76,7 @@ std::optional<std::string> program_of(const Runner& r) {
 std::expected<std::vector<Through>, Problems> through_here(const std::string& file, const std::optional<Home>& home) {
     std::vector<Through> out;
     const auto kind   = kind_of(file);
-    const auto format = kind ? format_of(*kind) : std::string{};
+    const auto format = kind ? format_of(*kind, format_here()) : std::string{};
     if (format.empty() || format == kOk || format_here().empty() || format == format_here()) return out;
     Problems wrong;
     const auto all = runners(home, wrong);
@@ -96,7 +96,7 @@ std::expected<std::vector<Through>, Problems> through_here(const std::string& fi
 
 std::optional<subos::Problem> not_known_to_start(const std::string& file, const std::optional<Home>& home) {
     const auto kind   = kind_of(file);
-    const auto format = kind ? format_of(*kind) : std::string{};
+    const auto format = kind ? format_of(*kind, format_here()) : std::string{};
     if (format.empty() || format == kOk || format_here().empty() || format == format_here()) return std::nullopt;
     if (const auto by = through_here(file, home); by && !by->empty()) return std::nullopt;
     return subos::Problem{file, std::format("is {}, and nothing known here starts it", name_of(*kind)), what_would(*kind, home)};
@@ -104,7 +104,7 @@ std::optional<subos::Problem> not_known_to_start(const std::string& file, const 
 
 std::string what_would(const Kind& kind, const std::optional<Home>& home) {
     Problems wrong;
-    const auto found = way(format_of(kind), format_here(), runners(home, wrong), [](const Runner&) { return true; });
+    const auto found = way(format_of(kind, format_here()), format_here(), runners(home, wrong), [](const Runner&) { return true; });
     if (!found || found->empty())
         return home ? std::format("no runner is known for it; one is written in {}", home->runners().string()) : "no runner is known for it";
     std::string names, install, kernel;

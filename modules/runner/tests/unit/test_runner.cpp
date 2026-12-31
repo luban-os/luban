@@ -29,6 +29,8 @@ UTest Runners__AProgramIsOfTheFormatItsFileSays{"Runners.AProgramIsOfTheFormatIt
     expect(eq(format_of({Form::native, "Linux", "aarch64", {}}), "linux-aarch64"));
     expect(eq(format_of({Form::native, "macOS", "aarch64", {}}), "macos-arm64"));
     expect(eq(format_of({Form::image, {}, "x86_64", {}}), "ok"));
+    const Kind both {Form::native, "macOS", "x86_64", {}, {"aarch64"}};
+    expect(eq(format_of(both, "macos-arm64"), "macos-arm64") && eq(format_of(both, "macos-x86_64"), "macos-x86_64") && eq(format_of(both, "linux-x86_64"), "macos-x86_64"));
     for (const auto& none : {Kind{Form::script, {}, {}, "/bin/sh"}, Kind{}, Kind{Form::native, "macOS", {}, {}}}) expect(format_of(none).empty());
 }};
 

@@ -64,6 +64,9 @@ UTest Kind__ProgramsOfEachSystem{"Kind.ProgramsOfEachSystem", tag{"run"}, clause
     put(several, 0, 0xcafebabe, 4, true);
     put(several, 4, 2, 4, true);
     expect(of(several) == Kind{Form::native, "macOS", {}, {}});
+    put(several, 8, 0x01000007, 4, true);
+    put(several, 28, 0x0100000c, 4, true);
+    expect(of(several) == Kind{Form::native, "macOS", "x86_64", {}, {"aarch64"}} && eq(name_of(of(several)), "a program for macOS (x86_64, aarch64)"));
     std::string java = several;
     put(java, 4, 65, 4, true);
     expect(of(java) == Kind{}) << "a compiled Java class begins with the same bytes";

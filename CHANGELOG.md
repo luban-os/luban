@@ -6,9 +6,11 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 - **`confined` on macOS.** A run has the files, the programs and the network it was given and nothing else, held by the system's sandbox:
   no other file, no list of what runs, no clipboard, no keys. Agents luban knows run so by themselves, as on Linux. Directories are at their
-  own paths there, and `git`, `clang` and `python3` of Xcode work. Plugins that did not come with luban run as well.
+  own paths there, and Xcode is given where an environment names it. Plugins that did not come with luban run as well.
 - **`confined` without an administrator on Linux 6.2 and later**, where programs get no namespace. Known of it: a part of a directory that
   is written cannot be hidden there. A run that asks for that is refused with the part's name, and an agent luban knows works on a branch.
+- **`confined` on Windows**, where a person asks for it: `luban run --in confined`. The system holds a run in a container of its own. `git` and
+  `node` do not work in one for a person who is no administrator, so agents work on a branch there as before.
 - **`luban setup` asks for an administrator only where the kernel holds nothing without one**, and `luban setup --check --json` says of
   files, programs and the network whether each is held.
 - **A directory whose changes cannot be kept apart is only read**, as was said of it. The run was refused instead.

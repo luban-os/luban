@@ -22,8 +22,9 @@ struct Runner {
 
 // Of an image, which its loader starts wherever there is one.
 inline constexpr std::string_view kOk = "ok";
-// `windows-x86_64`, `linux-aarch64`, `macos-arm64`, `ok`; empty for what has none: a script, or what is not known.
-std::string format_of(const Kind& kind);
+// `windows-x86_64`, `linux-aarch64`, `macos-arm64`, `ok`; empty for what has none: a script, or what is not known. Of a file for
+// several processors the one `here` is of, where that is among them.
+std::string format_of(const Kind& kind, std::string_view here = {});
 
 // The runners from the program's own to the one that is started here, where the kernel starts programs of the format
 // `here`: as few as can be, and a kernel of its own only where nothing else does it. Empty where the program needs none;
@@ -37,7 +38,9 @@ module :private;
 
 namespace luban {
 
-std::string format_of(const Kind& kind) {
+std::string format_of(const Kind& kind, std::string_view here) {
+    for (const auto& other : kind.also)
+        if (auto one = format_of({kind.form, kind.system, other, {}}); one == here) return one;
     if (kind.form == Form::image) return std::string{kOk};
     if (kind.form != Form::native || kind.processor.empty()) return {};
     const auto system = kind.system | std::views::transform([](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c == ' ' ? '-' : c; })

@@ -734,9 +734,13 @@ private:
         const auto plan  = subos::plan(e, subos::abilities());
         auto       parts = subos::parts_of_written(e);
         std::erase_if(parts, [&](const subos::Part& p) { return !holds_something(e, p); });
-        if (plan && (parts.empty() || subos::holds_parts())) return;
+        // The programs of this system are what the loader of images is one of.
+        static const auto here = mcpplibs::os::env::loader().and_then([](const auto& loader) { return kind_of(loader.string()); }).value_or(Kind{}).system;
+        const bool works = !std::ranges::contains(known().not_by_itself, here);
+        if (works && plan && (parts.empty() || subos::holds_parts())) return;
         // A directory it writes in which it is held off a part: its login, and the sessions of others beside it.
-        const auto why     = plan ? std::format("{} is written, and nothing here holds a program off {} in it", parts.front().of, parts.front().at) : plan.error().front().what;
+        const auto why     = plan && !works ? std::format("git and node do not work for a person's programs on {} when they are held; `--in confined` holds one all the same", here)
+                           : plan ? std::format("{} is written, and nothing here holds a program off {} in it", parts.front().of, parts.front().at) : plan.error().front().what;
         const auto instead = by == kKnown ? "branch" : "direct";
         out_.from.in    = {instead, by};
         out_.from.files = {"", by};

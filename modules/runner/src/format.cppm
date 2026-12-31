@@ -19,6 +19,7 @@ struct Kind {
     std::string system;         // of a native one: `Linux`, `macOS`, `Windows`, ...
     std::string processor;      // as it is usually called: `x86_64`, `aarch64`; empty: not told, or several
     std::string interpreter;    // of a script
+    std::vector<std::string> also {};    // the other processors one file is for
     bool operator==(const Kind&) const = default;
 };
 
@@ -88,7 +89,15 @@ std::optional<Kind> mach(const Head& h) {
     for (const auto& [magic, big] : {std::pair{0xfeedfacfu, false}, {0xfeedfaceu, false}, {0xfeedfacfu, true}, {0xfeedfaceu, true}})
         if (h.number(0, 4, big) == magic) return Kind{Form::native, "macOS", named(kMachMachine, h.number(4, 4, big)), {}};
     // Several in one file. A compiled Java class begins with the same four bytes and has a large number next.
-    if (h.number(0, 4, true) == 0xcafebabeu && h.number(4, 4, true) < 20) return Kind{Form::native, "macOS", {}, {}};
+    // Each has a row in a table: the processor first, in 20 bytes, or in 32 where a part may lie further than 4 GB.
+    for (const auto& [magic, row] : {std::pair{0xcafebabeu, 20uz}, {0xcafebabfu, 32uz}}) {
+        const auto many = h.number(4, 4, true);
+        if (h.number(0, 4, true) != magic || many >= 20) continue;
+        Kind out {Form::native, "macOS", {}, {}};
+        for (std::size_t i = 0; i < many; ++i)
+            if (auto one = named(kMachMachine, h.number(8 + i * row, 4, true)); !one.empty()) (out.processor.empty() ? out.processor : out.also.emplace_back()) = std::move(one);
+        return out;
+    }
     return std::nullopt;
 }
 
@@ -134,7 +143,9 @@ Kind recognize(std::span<const std::byte> head) {
 }
 
 std::string name_of(const Kind& kind) {
-    const auto on = kind.processor.empty() ? std::string{} : std::format(" ({})", kind.processor);
+    auto on = kind.processor.empty() ? std::string{} : std::format(" ({}", kind.processor);
+    for (const auto& one : kind.also) on += ", " + one;
+    if (!on.empty()) on += ")";
     switch (kind.form) {
         case Form::image:  return "an ok image" + on;
         case Form::native: return std::format("a program for {}{}", kind.system, on);

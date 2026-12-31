@@ -15,6 +15,7 @@ struct Known {
     std::vector<std::string> copies;                  // files its home begins with
     std::map<std::string, std::vector<std::string>, std::less<>> hosts;    // by what they are for
     std::vector<Runner>      runners;
+    std::vector<std::string> not_by_itself;           // the systems, as a file's format names them, whose programs luban confines when it is asked alone
 };
 const Known& known();
 
@@ -38,7 +39,7 @@ namespace {
 constexpr std::string_view kFacts = R"toml(
 # `base = "host"`: what programs of a system cannot do without. Only read.
 [system]
-files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store", "/snap", "/Library/Developer", "/Applications/Xcode.app"]
+files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store", "/snap"]
 # Directories a run has of its own where nothing else is given at the name: empty at its start, gone with it.
 own   = ["~", "/tmp", "/var/tmp"]
 
@@ -60,6 +61,11 @@ apart = ["~/.mcpp", "~/.cargo/registry", "~/.npm/_cacache", "~/go/pkg", "~/.grad
 "~/.xlings/subos/*" = [".shim-view", "bin", "content", "etc", "generations", "lib", "lib64", "share", "shim-records", "subos", "usr"]
 "~/.deno"           = ["bin"]
 "~/.dotnet"         = ["host", "packs", "sdk", "sdk-manifests", "shared", "templates", "tools", "toolResolverCache"]
+
+# Where programs are of these systems, luban confines none by itself: what is held there cannot look at the directories its own
+# lie in, and without that `git` and `node` do not work for a person who is no administrator.
+[held]
+not_by_itself = ["Windows"]
 
 # A run's own home begins with these. No key is among them.
 [home]
@@ -164,7 +170,8 @@ Read read() {
         Written file {kFacts};
         const auto list = [](Written& t, std::string_view name) { return t.words(name).value_or(std::vector<std::string>{}); };
         {
-            auto system = file.table("system"), tools = file.table("tools"), home = file.table("home"), hosts = file.table("hosts"), only = file.table("only");
+            auto system = file.table("system"), tools = file.table("tools"), home = file.table("home"), hosts = file.table("hosts"), only = file.table("only"), held = file.table("held");
+            out.facts.not_by_itself = list(held, "not_by_itself");
             out.facts.system = list(system, "files");
             out.facts.own    = list(system, "own");
             out.facts.tools  = list(tools, "files");

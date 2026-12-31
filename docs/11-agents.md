@@ -77,7 +77,7 @@ to, and then as long as its program takes to start.
 `agent/admin` is there from the start and has no program until a person chooses one of those installed, on the first
 `luban admin`. It then runs whenever luban does: it is started again when it ends, but not when somebody stopped it, and
 not for ever when it ends at once each time. It is an agent like any other but for what it was given. It runs `confined`
-unless its definition says another environment; where the system can hold no program to that (Windows), it runs
+unless its definition says another environment; where what is held cannot work (Windows), it runs
 `direct`, and its run says so.
 
 ## What one may do
