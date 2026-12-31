@@ -41,7 +41,10 @@ if [ -n "$xlings_sum" ]; then
   fetch xlings.tar.gz "$xlings_sum" "https://github.com/openxlings/xlings/releases/download/v$xlings/xlings-$xlings-openkal-bundle.tar.gz"
 else
   branch=$(sed -n 's/^default_branch=\([^ ]*\).*/\1/p' "$(dirname "$0")/xlings_candidate.sh")
-  id=$(gh api "repos/openxlings/xlings/actions/artifacts?name=xlings-bundle-linux&per_page=50" --jq "[.artifacts[]|select(.workflow_run.head_branch==\"$branch\" and (.expired|not))][0].id")
+  # Of a branch of that repository, and not of one with the same name that somebody asks to have merged from elsewhere.
+  id=$(gh api "repos/openxlings/xlings/actions/artifacts?name=xlings-bundle-linux&per_page=50" \
+    --jq "[.artifacts[]|select(.workflow_run.head_branch==\"$branch\" and .workflow_run.head_repository_id==.workflow_run.repository_id and (.expired|not))][0].id // empty")
+  [ -n "$id" ] || { echo "::error::no build of xlings' branch $branch" >&2; exit 1; }
   gh api "repos/openxlings/xlings/actions/artifacts/$id/zip" > "$work/candidate.zip"
   unzip -q -d "$work/candidate" "$work/candidate.zip"
   (cd "$work/candidate" && sha256sum -c --quiet "xlings-$xlings-openkal-bundle.tar.gz.sha256")

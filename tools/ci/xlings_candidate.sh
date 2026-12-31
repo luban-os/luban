@@ -12,13 +12,15 @@ default_branch=content-engine    # a system changes as one generation (openxling
 dir=${1:?usage: xlings_candidate.sh <dir> [branch] [run]}
 branch=${2:-$default_branch}
 run=${3:-}
+# The runs of that branch, the newest first; of xlings' own, and not of one with the same name in somebody's copy.
+runs() { gh api "repos/openxlings/xlings/actions/workflows/xlings-ci-linux.yml/runs?branch=$branch&per_page=10$1" -q '.workflow_runs[]|select(.head_repository.full_name=="openxlings/xlings")|.id'; }
 if [[ -z "$run" ]]; then
-    run="$(gh run list -R openxlings/xlings -w xlings-ci-linux.yml -b "$branch" -s success -L 1 --json databaseId -q '.[0].databaseId')"
+    run="$(runs "&status=success" | sed -n 1p)"
 fi
 if [[ -z "$run" ]]; then
     # No successful run yet: the newest run whose release job left the candidate (a later lane
     # may have failed; what is integrated is the build, and the summary says which run it was).
-    for r in $(gh run list -R openxlings/xlings -w xlings-ci-linux.yml -b "$branch" -L 10 --json databaseId -q '.[].databaseId'); do
+    for r in $(runs ""); do
         if gh api "repos/openxlings/xlings/actions/runs/$r/artifacts" -q '.artifacts[].name' | grep -qx xlings-linux-x86_64; then
             run="$r"; echo "::warning::no successful xlings Linux CI run on $branch: run $r's candidate"; break
         fi
