@@ -30,7 +30,7 @@ Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and t
 branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
 started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine,
 and the cases of machines were run on a Mac by hand (macOS 15.5). The cases run on a Linux
-without namespaces too, and a day of work in an application on the emulator of Android 10, 14 and 16 (x86_64). No phone was tried yet.
+without namespaces too, and a day of work in an application on the emulator of Android 14 and 16 (x86_64). No phone was tried yet.
 
 ## What the host must have
 
@@ -81,7 +81,7 @@ cannot look at the directories theirs lie in there, and do not work for a person
 
 ## In an application of Android
 
-An application carries luban as it carries any program: Android 10 and later, x86_64 and aarch64, the same images as elsewhere, no root.
+An application carries luban as it carries any program: Android 14 and later, x86_64 and aarch64, the same images as elsewhere, no root.
 
 | What the application gives | Where |
 |---|---|
@@ -93,7 +93,7 @@ An application carries luban as it carries any program: Android 10 and later, x8
 Runs, branches, terminals and systems are there. No boundary, no kernel of its own and no unit that keeps all its programs is, and
 `luban setup --check --json` says so. A program that is no image is started by the runner, also one of the project's own files.
 
-Android 12 and later end programs when applications have more than 32 child processes on the whole device: a command ends with 137 then.
+Android ends programs when applications have more than 32 child processes on the whole device: a command ends with 137 then.
 luban itself has about six. A build stays below that with few jobs, and with `MCPP_BMI_SCHEDULE=off` where mcpp's project turns that
 schedule on: mcpp was built so by itself in an application on the emulator of Android 14, with 23 at most (`-j 3`), in 23 minutes. A
 person can lift the limit in the developer options of Android 14 and later ("Disable child process restrictions").
