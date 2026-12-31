@@ -147,7 +147,7 @@ std::string at_work(std::string text) {
     return text;
 }
 
-// Several files that are fetched at once, as one amount.
+// Several files that are fetched at once, as one amount. While the size of one of them is not known, neither is that of all.
 std::optional<Progress> fetched(const Json& payload) {
     const auto files = payload.is_object() ? payload.find("files") : payload.end();
     if (files == payload.end() || !files->is_array()) return std::nullopt;
@@ -159,6 +159,7 @@ std::optional<Progress> fetched(const Json& payload) {
         if (f.value("started", false) && !f.value("finished", false)) names += (names.empty() ? "" : ", ") + called(word(f, "name"));
     }
     if (names.empty()) return std::nullopt;
+    if (payload.value("sizesReady", Json(true)) == false) all = 0;
     return Progress{.text = std::format("{:.0f}{} MB  fetching {}", had / 1e6, all > had ? std::format(" of {:.0f}", all / 1e6) : "", names), .part = all > 0 ? had / all : -1, .counted = true};
 }
 
