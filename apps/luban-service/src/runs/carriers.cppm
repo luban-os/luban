@@ -36,7 +36,8 @@ public:
     std::expected<void, Problems> start(RunId id, std::uint64_t term, TerminalSize size, const Handles& streams = {});
     // The run needs none until it is woken, with `arguments` or those it goes on with. Woken where it does not sleep, it is
     // there already.
-    std::expected<void, Problems> sleep(RunId id);
+    // `to_move`: it goes on at another node, by its session where it has one.
+    std::expected<void, Problems> sleep(RunId id, bool to_move = false);
     std::expected<void, Problems> wake(RunId id, std::vector<std::string> arguments, std::vector<std::string> variables, TerminalSize size);
     // Another one takes the place of the one there is, with the program as it is now. Where that comes to nothing, the one
     // there is goes on, and nothing has happened.
@@ -50,6 +51,8 @@ public:
     void look(const std::set<std::string>& supervisors);
     // Under the board's lock: whether it is of one that carries the run or is about to.
     static bool is_of(const Record& record, std::uint64_t term) { return term == record.term || (record.next != 0 && term == record.next); }
+    // What its program saved goes, but for what is called so.
+    void forget_saved(RunId id, const std::string& but = {}) const;
 
 private:
     // For as long as it is there this program is in the middle of something about a run.
@@ -73,7 +76,7 @@ private:
     struct Goes {    // how its program goes on
         std::optional<xbus::Handover> itself;
     };
-    std::expected<Goes, Problems> how_it_goes_on(const Record& record);
+    std::expected<Goes, Problems> how_it_goes_on(const Record& record, bool to_move = false);
     std::expected<void, Problems> in_its_place(RunId id, const std::vector<std::string>& variables, TerminalSize size);
     std::optional<xbus::Handover> one_that(RunId id, xbus::Handover::State state, const std::string& but = {}) const;
     std::expected<void, Problems> save(RunId id, const xbus::Handover& with, std::uint64_t for_term);
@@ -84,7 +87,6 @@ private:
     void                          sleeps(RunId id);
     void                          takes_its_place(RunId id);
     void                          begins(RunId id, std::uint64_t term);
-    void                          forget_saved(RunId id, const std::string& but = {}) const;
     void                          call_off(RunId id, std::uint64_t next);
     void                          stays_after_all(RunId id, std::uint64_t term);
     void                          until_settled(RunId id) const;
@@ -219,6 +221,8 @@ std::expected<void, Problems> Carriers::wake(RunId id, std::vector<std::string> 
     {
         const auto r = find(id);
         if (!r) return refused(of(id), "is not there");
+        if (r->away) return refused(of(id), r->away->settled ? std::format("goes on at {}, as run {} there", r->away->called, r->away->run) : "is on its way to another node", r->away->settled ? std::format("luban move {}:{}", r->away->called, r->away->run) : std::string{});
+        if (r->came && !r->came->settled) return refused(of(id), std::format("came from {}, and that it goes on here is still to be said there", r->came->called));
         if (r->carried()) return {};
         if (r->state != State::asleep) return refused(of(id), std::format("has {}", name_of(r->state)), std::format("luban show {}", id));
     }
@@ -322,7 +326,7 @@ std::optional<xbus::Handover> Carriers::one_that(RunId id, xbus::Handover::State
     return std::nullopt;
 }
 
-std::expected<Carriers::Goes, Problems> Carriers::how_it_goes_on(const Record& r) {
+std::expected<Carriers::Goes, Problems> Carriers::how_it_goes_on(const Record& r, bool to_move) {
     if (r.state != State::running) return refused(of(r.id), std::format("is {}", name_of(r.state)), r.state == State::paused ? std::format("luban resume {}", r.id) : std::string{});
     if (!r.detached || !r.terminal) return refused(of(r.id), "is waited for where it was started, and goes with whoever waits", "luban run --detach");
     {
@@ -338,7 +342,7 @@ std::expected<Carriers::Goes, Problems> Carriers::how_it_goes_on(const Record& r
         if (all.size() > 1) return refused(of(r.id), std::format("has {} programs that each go on by themselves, and which of them it is cannot be told", all.size()));
         if (!all.empty()) return Goes{std::move(all.front())};
     }
-    if (r.again.empty())
+    if (r.again.empty() && !(to_move && !r.resume.empty() && !r.sessions.empty()))
         return refused(of(r.id), "cannot go on where it was: its program neither says how it is started again nor saves what it holds itself",
                        std::format("`again` in programs/{}.toml: the words it is started with to go on", called(r.path)));
     return Goes{};
@@ -407,7 +411,7 @@ std::expected<void, Problems> Carriers::leaves(RunId id, std::uint64_t term, boo
     return refused(of(id), "still has a program, or cannot be told to have none");
 }
 
-std::expected<void, Problems> Carriers::sleep(RunId id) {
+std::expected<void, Problems> Carriers::sleep(RunId id, bool to_move) {
     const Turns::Turn turn{turns_, of(id)};
     until_settled(id);
     const Moves moves{*this, id};
@@ -415,7 +419,7 @@ std::expected<void, Problems> Carriers::sleep(RunId id) {
     if (!r) return refused(of(id), "is not there");
     if (r->state == State::asleep) return {};
     if (needs_.attended(id)) return refused(of(id), "has somebody at its terminal", "Ctrl-\\ leaves it");
-    const auto how = how_it_goes_on(*r);
+    const auto how = how_it_goes_on(*r, to_move);
     if (!how) return std::unexpected(how.error());
     if (how->itself)
         if (auto saved = save(id, *how->itself, r->coming()); !saved) return saved;

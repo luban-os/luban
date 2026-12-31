@@ -169,6 +169,32 @@ wrong one is set.
 ./dev` over there takes both up: it is the one others know, there and no more here. Without `--with-key` it has all it knows, and
 speaks for nobody. Remove it here once it is there (`luban agent rm dev`).
 
+### A run goes on at another device
+
+A run that works on a branch goes on at another node of yours, from where it was, and comes back. It is an **experiment**: each of the two
+is told to try it.
+
+```bash
+luban node set --try move --lets domain     # at both
+luban move 12 study                         # run 12 goes on at study
+luban move study:7                          # and comes here, with the number it had here
+```
+
+| | |
+|---|---|
+| goes along | its branch with all that is in it, commits as well; what its program saved, or the session it wrote; how it is started |
+| stays | the project, files that hold keys (`.env`), the login of its program, the rights it was given |
+| holds it there | the environment of that name, as it is written there. The program has to be there as well |
+| can go | a program that goes on by itself ([what carries it](10-runs.md#what-carries-it)), or an agent program of which luban knows how it goes on with one session: `omp`, and any for which `sessions` and `resume` are written ([a program's file](03-environments.md)) |
+| cannot | one that works on the original files, is in a system or a machine, has runs at work in it, or is an agent that has a name. It is said why, and the run goes on |
+
+Never do two act. The run sleeps here before anything of it leaves, and it begins over there once this node has written down that it is that
+one's. Where anything ends or is lost before, it goes on here. After, it waits there until the two have reached each other. Only one has to
+reach the other: a computer behind a router fetches its run by the second form.
+
+Once a run has ended there, the same command brings it home, and what it changed is taken where its project is: `luban take 12`. Where
+that node is gone for good, `luban stop 12` ends the run here, and what it had changed when it left waits for your word.
+
 ### An agent whose computer is lost
 
 Another node of yours can be the **standby** of an agent. It has to let you do there what you may (`luban node set --lets domain`, said

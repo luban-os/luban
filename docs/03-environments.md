@@ -315,6 +315,9 @@ Windows, and on Linux where programs get no namespace, a program in a `confined`
 the run says so. Its commands are held as the run is, and can read what the program was given, its login too. Luban knows the words of
 `codex`; the other agents make a sandbox only where you turn it on.
 
+`sessions = "~/.tool/sessions"` says where an agent program writes down its work, and `resume = ["--resume", "${session}"]` by which words it
+goes on with one of them, wherever that lies: such a run can [go on at another device](13-others.md#a-run-goes-on-at-another-device).
+
 What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
 and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also
 for one without luban.

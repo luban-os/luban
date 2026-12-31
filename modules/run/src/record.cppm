@@ -104,6 +104,23 @@ struct Flow_of_a_run {
     bool operator==(const Flow_of_a_run&) const = default;
 };
 
+// A run that moves between nodes of its owner (luban.service.runs.moving) is one run and has a number at each of them.
+struct Moved {
+    std::string node, called;         // which node, and what its owner calls it
+    RunId       run { 0 };            // its number there; 0: it has none yet
+    std::string way;                  // the word of this one move, which both nodes know it by
+    bool        settled { false };    // which of the two goes on is known
+    bool        woke { false };       // it was carried before, and goes on here where nothing comes of the move
+    bool operator==(const Moved&) const = default;
+};
+
+// What the other node of a move is still to be told: that the run is its own now, or that nothing came of it.
+struct Owed {
+    std::string node, way;
+    bool        goes { false };
+    bool operator==(const Owed&) const = default;
+};
+
 struct Record {
     RunId                    id { 0 };
     std::optional<RunId>     parent;       // the run whose program asked for this one
@@ -161,10 +178,20 @@ struct Record {
     std::uint64_t            next { 0 };          // the term of one that is started beside it, to go on in its place; 0: none
     std::uint64_t            given { 0 };         // the last that was given to one: of what never came about too, whose supervisor may yet come
     std::vector<std::string> again;               // the arguments its program goes on with where it was; none: it cannot, or saves what it holds itself
+    std::vector<std::string> own_words;           // its arguments without what it goes on by, and of an agent without what it was asked to begin with
+    std::vector<std::string> resume;              // the words by which it goes on with one session wherever that lies, `${session}` among them
+    std::string              sessions;            // the directory it writes its sessions to, as its programs find it
     std::string              saved;               // what its program saved for the next one, a directory beneath `Home::door`; empty: nothing waits there
     bool                     lies_down { false }; // its program is told to end and the run is not over: from here on that is not called off
     std::int64_t             before_this { 0 };   // milliseconds it was carried for before the present term, and when that one's program
     std::int64_t             since { 0 };         // started; 0: it has not
+
+    // At another node of its owner's. Settled, it goes on there and not here; else it is about to, and nobody here wakes it.
+    std::optional<Moved>     away;
+    std::optional<Moved>     came;                // it came from there; not settled: that it goes on here is still to be said there
+    std::vector<Owed>        owed;
+    std::string              known_as;            // of one that ever moved: `<node>/<run>` of where it began, the same at every node
+    std::string              session;             // the one its program had when it moved last, beneath `sessions`
 
     bool active() const { return state != State::ended; }
     // The term of the one that comes next, which no other ever had.
@@ -174,7 +201,9 @@ struct Record {
     // For how long it had a program, in milliseconds: that counts for its limit of time.
     std::int64_t carried(std::int64_t now) const { return before_this + (since && carried() ? std::max<std::int64_t>(0, now - since) : 0); }
     // Whether something is still to become of its branches; and whether that is somebody's to say.
-    bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided; }
+    bool undecided() const { return !active() && !branches.empty() && outcome == Outcome::undecided && !is_away(); }
+    // It is another node's now, with what it changed.
+    bool is_away() const { return away && away->settled; }
     bool waits() const { return undecided() && !decided_already(); }
     // A taking of it was ended on its way, or failed there: some of it may be written.
     bool half_taken() const { return outcome == Outcome::undecided && undo; }
@@ -554,6 +583,12 @@ std::expected<Environment, std::string> read_environment(const Json& json) {
     return e;
 }
 
+static Json to_json(const Moved& m) {
+    Json out {{"node", m.node}, {"called", m.called}, {"run", m.run}, {"way", m.way}, {"settled", m.settled}};
+    if (m.woke) out["woke"] = true;
+    return out;
+}
+
 Json to_json(const Record& r) {
     Json out {{"run", r.id}, {"actor", r.actor}, {"agent", r.agent}, {"path", r.path}, {"arguments", r.arguments},
               {"work", r.work}, {"files", r.files}, {"detached", r.detached}, {"environment", to_json(r.environment)}, {"boundary", word(kIsolation, r.boundary)},
@@ -594,10 +629,18 @@ Json to_json(const Record& r) {
     if (r.next) out["next"] = r.next;
     if (r.given) out["given"] = r.given;
     if (!r.again.empty()) out["again"] = r.again;
+    if (!r.own_words.empty()) out["own_words"] = r.own_words;
+    if (!r.resume.empty()) out["resume"] = r.resume;
+    if (!r.sessions.empty()) out["sessions"] = r.sessions;
     if (!r.saved.empty()) out["saved"] = r.saved;
     if (r.lies_down) out["lies_down"] = true;
     if (r.before_this) out["before_this"] = r.before_this;
     if (r.since) out["since"] = r.since;
+    for (const auto& [name, one] : {std::pair{"away", &r.away}, {"came", &r.came}})
+        if (*one) out[name] = to_json(**one);
+    for (const auto& one : r.owed) out["owed"].push_back({{"node", one.node}, {"way", one.way}, {"goes", one.goes}});
+    if (!r.known_as.empty()) out["known_as"] = r.known_as;
+    if (!r.session.empty()) out["session"] = r.session;
     if (!r.branches.empty()) {
         Json branches = Json::array();
         for (const auto& b : r.branches) {
@@ -634,6 +677,7 @@ Json in_a_line(const Record& r, std::string_view command) {
     if (r.over) out["over"] = r.over;
     if (r.ending) out["ending"] = {{"how", word(kHows, r.ending->how)}, {"status", r.ending->status}};
     if (r.waits()) out["waits"] = true;
+    if (r.away) out["away"] = to_json(*r.away);
     return out;
 }
 
@@ -701,10 +745,38 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("next", out.next);
     r.take("given", out.given);
     r.take("again", out.again);
+    r.take("own_words", out.own_words);
+    r.take("resume", out.resume);
+    r.take("sessions", out.sessions);
     r.take("saved", out.saved);
     r.take("lies_down", out.lies_down);
     r.take("before_this", out.before_this);
     r.take("since", out.since);
+    for (const auto& [name, into] : {std::pair{"away", &out.away}, {"came", &out.came}})
+        if (const auto* one = r.at(name)) {
+            Moved   m;
+            Reading of {*one};
+            of.take("node", m.node);
+            of.take("called", m.called);
+            of.take("run", m.run);
+            of.take("way", m.way);
+            of.take("settled", m.settled);
+            of.take("woke", m.woke);
+            if (!of.wrong().empty()) r.wrong(name);
+            *into = std::move(m);
+        }
+    if (const auto* owed = r.at("owed"); owed && owed->is_array())
+        for (const auto& one : *owed) {
+            Owed    o;
+            Reading of {one};
+            of.take("node", o.node);
+            of.take("way", o.way);
+            of.take("goes", o.goes);
+            if (!of.wrong().empty()) r.wrong("owed");
+            out.owed.push_back(std::move(o));
+        }
+    r.take("known_as", out.known_as);
+    r.take("session", out.session);
     r.take("outcome", kOutcomes, out.outcome);
     if (const auto* branches = r.at("branches"); branches && branches->is_array())
         for (const auto& one : *branches) {

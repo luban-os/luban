@@ -36,6 +36,9 @@ struct Request {
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     std::vector<std::string> again {};     // the arguments it goes on with where it was, where whoever asks knows them
     std::string              visits {};    // of somebody who came from another node (luban.service.nodes.visits): `<name>:<node>`
+    // Of a run that comes from another node (luban.service.runs.moving), which nobody's question says: the directories it has branches
+    // of, which need not be here, the first the project's top.
+    std::optional<std::vector<std::string>> comes {};
     bool operator==(const Request&) const = default;
 };
 std::vector<std::string>            finds_in(const std::vector<std::string>& variables);
@@ -78,6 +81,10 @@ std::optional<RunId> number_of(std::string_view name);
 
 // What a program in a run says of a place it finds at another path is said of the place.
 std::string at_its_name(const Record& run, std::string path);
+
+// The words an agent program is started with, but for what it was asked to begin with: that is said once, and not again where it goes
+// on. A word that is no option and follows none is such a one.
+std::vector<std::string> without_what_is_said_once(std::vector<std::string> arguments);
 
 }  // namespace luban
 
@@ -355,7 +362,10 @@ public:
         r.detached  = from.detached.value;
         // It is the same program with more words, whoever says how it goes on.
         r.again     = std::ranges::starts_with(request_.again, r.arguments) ? request_.again : std::vector<std::string>{};
-        if (r.again.empty() && !from.again.empty()) r.again = r.arguments, r.again.append_range(from.again);
+        r.own_words = r.agent ? without_what_is_said_once(r.arguments) : r.arguments;
+        if (r.again.empty() && !from.again.empty()) r.again = r.own_words, r.again.append_range(from.again);
+        r.resume    = from.resume;
+        if (from.sessions && from.sessions->value.starts_with("~/")) r.sessions = at_home(from.sessions->value, home_.person_home);
         return std::move(out_);
     }
 
@@ -529,7 +539,7 @@ private:
                                   "without `--branch`, or with `changes = \"keep\"` in the environment, it works there as well"});
         }
         if (branched || only_named) {
-            auto directories = directories_of(home_, request_.work, before_.parent, only_named);
+            auto directories = request_.comes ? std::expected<std::vector<std::string>, subos::Problem>{*request_.comes} : directories_of(home_, request_.work, before_.parent, only_named);
             if (system) at_home_in(*system, directories);
             if (!directories) return wrong_.push_back(std::move(directories.error()));
             for (const auto& d : *directories) e.places.push_back(as_it_is_outside({.at = d, .from = std::string{branched ? kBranched : kHost} + d, .write = true}));
@@ -589,7 +599,7 @@ private:
             if (!system) {
                 copies(definition.wants.copies);
                 if (from.as || from.agent.value) skills(e);
-                if (from.as) own_sessions(e);
+                if (from.as || request_.comes) own_sessions(e);
             } else if (from.as)
                 wrong_.push_back({"as", std::format("agent {} has a home of its own, and the system {} has another", from.as->value, system->name()), "an environment without `base`"});
         }
@@ -782,7 +792,7 @@ private:
                 return refuse(std::format("cannot be kept apart: {} is not there yet, and {} is only read", name, s.at), std::format("make the directory, or give {} to be written", s.at));
             names.insert(name);
         }
-        const auto from = std::format("{}{}{}/home/{}", kOwn, kAgents, out_.from.as->value, said->value.substr(2));
+        const auto from = out_.from.as ? std::format("{}{}{}/home/{}", kOwn, kAgents, out_.from.as->value, said->value.substr(2)) : std::format("{}sessions", kOwn);
         for (const auto& name : names) {
             const auto it = std::ranges::find(e.places, name, &subos::Place::at);
             if (it == e.places.end()) e.places.push_back({.at = name, .from = from, .write = true});
@@ -958,6 +968,13 @@ std::optional<RunId> number_of(std::string_view name) {
     RunId id = 0;
     const auto [end, wrong] = std::from_chars(name.data(), name.data() + name.size(), id);
     return wrong == std::errc{} && end == name.data() + name.size() && !name.empty() ? std::optional{id} : std::nullopt;
+}
+
+std::vector<std::string> without_what_is_said_once(std::vector<std::string> arguments) {
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < arguments.size(); ++i)
+        if (i == 0 || arguments[i].starts_with('-') || (i > 1 && arguments[i - 1].starts_with('-'))) out.push_back(arguments[i]);
+    return out;
 }
 
 std::string at_its_name(const Record& run, std::string path) {

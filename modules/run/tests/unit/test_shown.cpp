@@ -20,6 +20,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     r.outside     = true;
     r.host        = *host_at("common"), r.host[Of_host::run] = *read_of_it(Of_host::run, std::vector<std::string>{"the-command"}), r.host.by = "the-word-of-the-host";
     r.flow        = Flow_of_a_run{"the-flow", {"reversible@the.bound"}};
+    r.away        = Moved{.node = "the-node", .called = "the-study", .run = 70, .way = "the-way", .settled = true}, r.came = Moved{.node = "the-node", .called = "the-lap", .run = 71, .way = "", .settled = true};
     r.linked      = On_a_link{"the-link", "the-name-there", "the-address"};
     r.environment = {.name = "the-name", .kernel = subos::Kernel::own_linux,
                      .places = {{.at = "/the-place", .from = "host:/the-source", .write = true, .hidden = {"the-hidden"}, .read_only = {"the-read-only"}}},
@@ -34,7 +35,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, on_the_host, visits, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
                                   environment, boundary, notes, branches, generation, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, host, flow, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
-                                  asked, started, over, ending, term, next, given, again, saved, lies_down, before_this, since] = r;
+                                  asked, started, over, ending, term, next, given, again, own_words, resume, sessions, saved, lies_down, before_this, since, away, came, owed, known_as, session] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
     std::string shown;
@@ -43,7 +44,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     for (const std::string_view one : {"/at/the-program", "/at/the-runner", "--the-again", "/the-start", "the-files", "a new one", "the-grant", "run 5", "run 4", "the-other-node", "the-marked", "~/the-copy",
                                        "THE_KEY", "/the-tools", "the-name", "defined by whoever asks", "a Linux of its own, whose root it is", "on a disk that others", "40 days ahead of this computer's", "/the-place  read and written", "/the-source",
                                        "without the-hidden", "only read: the-read-only", "the-tool", "the-device", "the.host, through the-proxy alone", "2.0K", "45 s", "take effect at once",
-                                       "as long as its agent", "the-link: the others there find it as the-name-there and the-address", "nothing else", "what came from outside of this system", "let notify, open, run: the-command; asked for clipboard, ports", "the-word-of-the-host", "the-flow", "reversible@the.bound"})
+                                       "as long as its agent", "the-link: the others there find it as the-name-there and the-address", "nothing else", "what came from outside of this system", "let notify, open, run: the-command; asked for clipboard, ports", "the-word-of-the-host", "the-flow", "reversible@the.bound", "the-study, as run 70 there", "the-lap, as run 71 there"})
         expect(shown.contains(one)) << one << " is not shown in:\n" << shown;
     expect(shown.contains("processors\n3\n")) << shown;
 }};

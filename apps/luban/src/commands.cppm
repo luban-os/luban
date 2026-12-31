@@ -31,6 +31,7 @@ import luban.home.programs;
 import luban.home.version;
 import luban.run.record;
 import luban.run.table;
+import luban.cli.move;
 import luban.cli.network;
 import luban.cli.system;
 import luban.cli.aflow;
@@ -408,6 +409,7 @@ int supervisor_of(const std::string& number, const std::string& term) {
 
 // How a run stands, as a list has it. What it changed waits for a word where `undecided`.
 Cell standing(const Record& r, bool undecided) {
+    if (r.away) return {std::format("{} {}", r.away->settled ? "at" : "on its way to", r.away->called), Tone::quiet};
     if (r.state != State::ended || !r.ending) return {std::string{name_of(r.state)}, r.state == State::running ? Tone::good : r.state == State::lost ? Tone::bad : Tone::quiet};
     const bool well = r.ending->how == How::terminated || (r.ending->how == How::returned && r.ending->status == 0);
     return undecided ? Cell{how(*r.ending) + ", undecided", Tone::waits} : Cell{how(*r.ending), well ? Tone::quiet : Tone::bad};
@@ -499,6 +501,7 @@ int show(const Typed& t) {
     // What it was given is all it finds, and that is all: one that looks for a way out has it.
     const bool by_agreement = r->environment.finds == subos::Finds::given && r->boundary == subos::Isolation::agreed;
     if (by_agreement) rows.push_back({"held by", "agreement alone: its programs find nothing else, and nothing here holds them to that"}), next.push_back({"what this system can hold", {"luban", "setup", "--check"}});
+    rows.append_range(nodes_of_it(*r));
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
@@ -765,6 +768,9 @@ int does(std::vector<std::string> words) {
     }
     if (words.size() > 3 && words.front() == kVisit) return visit_here(words[1] == "admin", words[2], {words.begin() + 3, words.end()});
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
+    if (words.size() == 1 && words.front() == kCome) return comes();
+    if (!words.empty() && words.front() == kGive) return gives({words.begin() + 1, words.end()});
+    if (!words.empty() && words.front() == kMoved) return became_of_a_move({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__complete") return complete({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
@@ -833,6 +839,7 @@ int does(std::vector<std::string> words) {
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
+    if (name == "move") return move(*t);
     if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {

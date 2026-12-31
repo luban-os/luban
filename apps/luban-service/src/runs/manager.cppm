@@ -27,6 +27,7 @@ import luban.ipc.client;
 import luban.service.runs.links;
 import luban.service.runs.host;
 import luban.service.runs.live_runs;
+import luban.service.runs.moving;
 import luban.environment.choice;
 import luban.environment.launch;
 import luban.service.runs.flows;
@@ -206,6 +207,8 @@ private:
     Flows                   flows_;
     Subjects                subjects_;
     On_links                links_;
+    Moving                  moving_;
+    std::atomic<bool>       unsettled_ { false };    // a run is on its way between nodes, and nobody of this program is at it
     // The names by which something is asked, by whom they are for: a run, or whoever is in none. Each name is an answer of
     // the bus that is waited for, so those of one run keep nobody else waiting.
     struct Names { std::mutex lock; std::vector<std::string> all; };
@@ -223,7 +226,12 @@ Manager::Manager(Home home, Table table)
                                 .finish   = [this](RunId id, const Ending& ending) { finish(id, ending); },
                                 .happened = [this](Weight weight, std::string_view kind, RunId id, std::string what) { happened(weight, kind, std::format("{}/{}", at::runs, id), std::move(what)); },
                                 .later    = [this](std::function<void()> what) { later(std::move(what)); }}),
-      subjects_(board_.home), links_(board_) {
+      subjects_(board_.home), links_(board_),
+      moving_(board_, authority_, carriers_, files_, {.who      = [this] { return subjects_.answer("node-who", Json::object()); },
+                                                       .finish   = [this](RunId id, const Ending& ending) { finish(id, ending); },
+                                                       .look     = [this](RunId id) { look_at_its_changes(id); },
+                                                       .happened = [this](Weight weight, std::string_view kind, RunId id, std::string what) { happened(weight, kind, std::format("{}/{}", at::runs, id), std::move(what)); },
+                                                       .later    = [this](std::function<void()> what) { later(std::move(what)); }}) {
     number_events();
     authority_.at_the_top = [this](RunId id) { return board_.at_the_top(id); };
     authority_.at_work    = [this](RunId top) { return board_.at_work(top); };
@@ -512,7 +520,7 @@ void Manager::look() {
 }
 
 bool Manager::idle() {
-    if (attending_ > 0) return false;
+    if (attending_ > 0 || unsettled_) return false;
     if (Clock::now().time_since_epoch().count() - asked_ < std::chrono::duration_cast<Clock::duration>(kIdle).count()) return false;
     const std::scoped_lock held{board_.lock};
     // A run that sleeps needs nobody, but for whoever waits for its end.
@@ -1056,7 +1064,10 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
             if (!r->active()) continue;
             // Of one that sleeps nothing is left to end.
             if (r->state == State::asleep) {
-                board_.change(one, [](Record& r) { r.stopped = true; });
+                board_.change(one, [](Record& r) {
+                    r.stopped = true;
+                    if (r.is_away()) r.away.reset();    // what it had changed when it left waits for a word here
+                });
                 finish(one, {How::terminated, 0, {}});
                 continue;
             }
@@ -1653,6 +1664,8 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         board_.held[*from].refused = {{board_.table.find(*from)->path, with.value("why", std::string{}), {}}};
         return nothing();
     }
+    if (asked == "move-in") return moving_.comes(with);
+    if (asked == "move-was") return moving_.moved(with);
     if (asked == "hold") return hold(with, call.take_handles());
     if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), with.value("after", RunId{0}), from) : list(with, from);
     const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
@@ -1711,11 +1724,13 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     const auto how = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
     // What a grant covers is its place and all beneath, so the ways of taking stand beside each other: a yes for one is
     // none for another. By the parts whoever asks chooses the way themselves.
-    const auto way   = part ? std::string{kByHand} : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
+    const auto way   = part ? std::string{kByHand} : asked == "move" ? with.value("node", std::string{}) : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
     const auto place = std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way);
-    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : how;
+    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : asked == "move" ? std::format("to {}", with.value("node", std::string{})) : how;
     // What comes into what is in one's own hands is taken there, part by part, and the parts are what is judged.
     if (from && asked == "bring" && of->own && files_.in_its_hands(*from, id)) return Json{{"yourself", true}};
+    if (asked == "move")
+        if (const auto can = moving_.can_go(id); !can) return std::unexpected(can.error());
     bool goes_on = false;
     if (from && part) {
         const std::scoped_lock held{board_.lock};
@@ -1759,6 +1774,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         return said;
     }
     if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, is_beneath(board_, id, from));
+    if (asked == "move") return moving_.go(id, with.value("node", std::string{}), call.take_handles());
     if (asked == "pause") return pause(id, true);
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);
@@ -1809,7 +1825,7 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
     static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
-    constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
+    constexpr std::string_view persons[]   = {"move-in", "move-was", "begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened"};
     const auto of = [&] {
         const std::scoped_lock held{offering_};
@@ -1899,7 +1915,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
     offer("runs/", std::nullopt);
     // The supervisors of what runs tell each manager what they hold.
     board_.node->publish(std::string{kAnother}, "{}");
-    Clock::time_point swept {};
+    Clock::time_point swept {}, settled {};
     do {
         open_doors();
         look();
@@ -1909,6 +1925,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
             swept = now + 1min;
             later([this] { files_.tidy(); authority_.settle(); });
         }
+        if (const auto now = Clock::now(); now >= settled) settled = now + 20s, later([this] { unsettled_ = moving_.look(); });
     } while (!over.within(kTick) && !idle());
     // What is asked from now on is asked of the next one. What was asked before the names went is answered, but for what
     // takes longer than whoever ends this one waits.

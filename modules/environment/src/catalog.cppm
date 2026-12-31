@@ -121,7 +121,8 @@ package = "xim:linux-kernel-virt"
 // runs `confined` where this system can hold it so. `again`: the words by which it goes on with its last session of the
 // directory. `own_sandbox`: the words by which it makes no sandbox of its own, before what else it is told, where a run is
 // `confined` and this system lets no program in one make another. `sessions`: where it writes down its work, of one that finds that by the directory alone; an agent that has a
-// name has its own there.
+// name has its own there. `resume`: the words by which it goes on with one of them, wherever that lies, and with what its last process left
+// unfinished.
 constexpr std::string_view kPrograms = R"toml(
 [omp]
 agent    = true
@@ -129,6 +130,7 @@ in       = "confined"
 needs    = { files = [{ at = "~/.omp", write = true }], connect = ["models", "packages"] }
 sessions = "~/.omp/agent/sessions"
 again    = ["--continue"]
+resume   = ["--restore", "${session}"]
 
 [codex]
 agent = true

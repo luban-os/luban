@@ -142,7 +142,7 @@ std::string all_of(const Choice& choice, bool beside) {
     auto out = std::format("start {}{}{}", word_of(r.path.empty() ? r.arguments.front() : r.path), r.arguments.size() > 1 ? " " : "", words_of(std::span{r.arguments}.subspan(std::min(r.arguments.size(), 1uz))));
     if (!r.path.empty() && called(r.arguments.front()) != called(r.path)) out += std::format(", called {}", word_of(r.arguments.front()));
     for (const auto& one : r.through) out += std::format(", through {}", words_of(one.command));
-    if (r.again.size() > r.arguments.size()) out += std::format(", and with {} where it is woken", words_of(std::span{r.again}.subspan(r.arguments.size())));
+    if (r.again.size() > 1 && r.again != r.arguments) out += std::format(", and with {} where it is woken", words_of(std::span{r.again}.subspan(1)));
     out += std::format(", in {}", word_of(r.work));
     if (choice.agent) out += std::format(", as agent {}", *choice.agent);
     if (beside) out += ", beside what asks for it and not within that";

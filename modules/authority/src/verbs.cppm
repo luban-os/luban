@@ -30,6 +30,7 @@ inline constexpr Verb kVerbs[] = {
     {"run.sleep",       openas::Effect::reversible,   "Keep a run without its program; woken, it goes on where it was"},
     {"run.wake",        openas::Effect::external,     "Let a run that sleeps go on where it was"},
     {"run.renew",       openas::Effect::external,     "Go on with the newest version of a run's program; nothing it has in hand is lost"},
+    {"run.move",        openas::Effect::external,     "Go on with a run at another device of yours (experiment)"},
     {"run.stop",        openas::Effect::irreversible, "End a run, with all it started", false, true},
     {"run.attach",      openas::Effect::external,     "Go to the terminal of a run; Ctrl-\\ leaves it, and it goes on"},
     {"run.windows",     openas::Effect::external,     "See and use the windows a run has in memory"},
@@ -154,7 +155,7 @@ namespace {
 constexpr std::string_view kAgents = "agents", kNodes = "nodes", kRuns = "runs";
 constexpr Ask kAsks[] = {
     {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
-    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"}, {"sleep", "run.sleep"}, {"wake", "run.wake"}, {"renew", "run.renew"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
+    {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"}, {"sleep", "run.sleep"}, {"wake", "run.wake"}, {"renew", "run.renew"}, {"move", "run.move"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
     {"flow", "aflow.run"},
     {"host", "host.show"},    {"host-open", "host.open"}, {"host-copy", "host.copy"}, {"host-paste", "host.paste"}, {"host-port", "host.ports"},
     {"links", "link.list", kRuns, true}, {"link-move", "link.move", kRuns, true},

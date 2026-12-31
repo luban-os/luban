@@ -748,7 +748,7 @@ void Nodes::look() {
 Answer Nodes::shown() {
     const auto is = who();
     if (is.node.empty()) return no("this node", "cannot be told: the manager of runs does not say it");
-    Json out {{"settings", settings_.print}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", held_}, {"nodes", is.nodes}, {"on", settings_.on}, {"admin", is.admin}, {"primary", is.primary}, {"own", settings_.own},
+    Json out {{"settings", settings_.print}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", held_}, {"nodes", is.nodes}, {"on", settings_.on}, {"admin", is.admin}, {"primary", is.primary}, {"own", settings_.own}, {"tries", settings_.tries},
               {"contacts", contacts().size()}, {"takes", openferry::name_of(settings_.takes)}, {"relays", openferry::name_of(settings_.relays)}, {"inbox", inbox()}, {"at", settings_.at}};
     std::size_t waits = 0;
     {

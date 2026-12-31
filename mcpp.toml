@@ -42,7 +42,7 @@ mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }
+luban.xfs        = { path = "../xfs" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "2b9e9c8ed62f89b0216947610414702f54b218cb" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b08a49e358faeeeb12b2c2bd733d857f2a8989f2" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
@@ -64,7 +64,7 @@ luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17
 luban.oferry      = { path = "../oferry" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.8"
-luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }
+luban.xfs-merging           = { path = "../xfs/merging" }
 openlifa.openanet-criterion = "0.1.0"
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.8.

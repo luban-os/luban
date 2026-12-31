@@ -77,7 +77,7 @@ struct Category {
 };
 const std::vector<Category>& categories() {
     static const std::vector<Category> all {
-        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "windows", "aflow"}},
+        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "move", "windows", "aflow"}},
         {{"changes", "Changes", "What a run changed on its branch: look at it, take it, or drop it"}, {"diff", "take", "drop"}, {}},
         {{"systems", "Systems", "Linux systems of your own: make one, go into it, upgrade it, go back"}, {"new", "enter", "ls", "status", "upgrade", "rm"}, {"search", "history", "rollback", "config", "export", "import", "write"}},
         {{"permissions", "Permissions", "What waits for your answer, and what was allowed"}, {"may", "allow", "deny"}, {}},
@@ -184,6 +184,7 @@ All made() {
         {"sleep", {"run.sleep", {run}}},
         {"wake", {"run.wake", {run}}},
         {"renew", {"run.renew", {run}}},
+        {"move", {"run.move", {{"run", "Its number, as `luban ps` lists it; of one at another device that is to come here, as in study:12", true}, {"device", "Where it goes on; without it, here"}}}},
         {"windows", {"run.windows", {{"run", "Its number, as `luban ps` lists it; with `attach` also one at another device, as in study:12", true}, {"act", "attach, see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; without one they are listed. `attach` shows them on this desktop until it ends", false, true, true}},
                      {{"--window <NUMBER>", "Which of them; else the newest"}, {"--button <NAME>", "left (default), right or middle"}, {"--times <NUMBER>", "2 for a double click"}}}},
         {"aflow", {"aflow.run", {{"file", "The code, TypeScript; `-` to type or pipe it", true}}, together({
@@ -265,6 +266,7 @@ All made() {
                             under("What others may do here", {{"--lets <WHOM>", "Who may do here what you may, from their node: none (default), or domain: your own other nodes"},
                                                               {"--admin <NODE>", "Of all your nodes, the one whose admin looks after the others as well; or `none` (default)"},
                                                               {"--own <yes|no>", "Whether the admin of this node alone looks after it, whatever is said for all (no)"},
+                                                              {"--try <WHAT>", "An experiment that is tried here: move, runs go on at another node; or `none` (default)"},
                                                               more("--takes <WHOSE>", "Whose letters it keeps for them: none, domain, related, known (default)"),
                                                               more("--relays <WHOM>", "Whom it joins to one another: none, domain (default), related")}),
                             under("Of all your nodes", {{"--primary <NODE>", "The one that is taken where one is to be chosen: `--standby primary`; or `none` (default)"}}),

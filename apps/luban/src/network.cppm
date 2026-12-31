@@ -458,6 +458,7 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"keeps letters for", word(n, "takes")});
         rows.push_back({"joins to one another", word(n, "relays")});
         rows.push_back({"lets do here what you may", word(n, "lets")});
+        rows.push_back({"tries", joined_words(words_of(n, "tries"))});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
         for (std::string_view head = "clocks"; const auto& one : n.value("clocks", Json::array())) {
             const auto node = word(one, "node"), called = word(n.value("names", Json::object()), node.c_str());
@@ -484,13 +485,14 @@ int set_node(const Typed& t) {
     }
     if (t.has("--off") && !words.empty()) return misunderstood("--off is all there is to say with it", t.command);
     // Two are nodes of the owner's, which are written down by their names; `none` takes the word back.
-    for (const auto* name : {"admin", "primary"}) {
+    for (const auto* name : {"admin", "primary", "try"}) {
         const auto it = words.find(name);
         if (it == words.end() || it->second.empty()) continue;
         if (it->second.back() == "none") {
             it->second.clear();
             continue;
         }
+        if (std::string_view{name} == "try") continue;    // an experiment is no node
         auto       outside = Outside::here();
         const auto node    = outside ? outside->ask("node") : Answer{std::unexpected(outside.error())};
         const auto one     = node ? node_meant(*node, it->second.back()) : std::unexpected(node.error());

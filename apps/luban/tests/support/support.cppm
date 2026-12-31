@@ -585,6 +585,36 @@ const child kSession{"session", [](std::vector<std::string> a) {
     return 0;
 }};
 
+// As an agent program does: what it does is written down as a session, beneath the directory of all of them, and says of which directory
+// it is; it begins a new one, or goes on with that of a file. A line for each thing it did, with the next number, and the last of them in
+// `said` where it works. It ends with a file `enough` there.
+const child kOfAgents{"works-on", [](std::vector<std::string> a) {
+    std::error_code none;
+    const auto      cwd = luban::plain(fs::current_path(none).string());
+    const fs::path  all = fs::path{os::env::get("HOME").value_or(os::env::get("USERPROFILE").value_or(""))} / ".talks/sessions";
+    fs::path        session;
+    int             number = 0;
+    for (std::size_t i = 0; i + 1 < a.size(); ++i)
+        if (a[i] == "--restore") session = a[i + 1];
+    const auto anew = session.empty();
+    if (anew) {
+        auto of = cwd;
+        for (auto& c : of) if (c == '/' || c == ':') c = '-';
+        session = all / of / std::format("{:08x}.jsonl", std::random_device{}());
+        fs::create_directories(session.parent_path(), none);
+        write(session, std::format("{{\"type\":\"session\",\"cwd\":{}}}\n", Json(cwd).dump()));
+    }
+    for (const auto line : read(session) | std::views::split('\n'))
+        if (const auto one = Json::parse(std::string_view{line}, nullptr, false); one.is_object()) number = one.value("n", number);
+    if (!anew && number == 0) return 6;
+    for (int i = 0; i < 6000 && !os::interrupt::requested(); ++i, std::this_thread::sleep_for(20ms)) {
+        if (fs::exists("enough", none)) return 0;
+        std::ofstream{session, std::ios::app} << std::format("{{\"n\":{},\"words\":{}}}\n", ++number, a.size());
+        std::ofstream{"said"} << number << "\n";
+    }
+    return 3;
+}};
+
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
 // `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),

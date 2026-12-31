@@ -325,6 +325,10 @@ SYSTEM-MEDIUM
 # a drive is written over where it is a whole one nothing uses and its name or its number was said; never for a run
 SYSTEM-WRITE
 
+# a run goes on at another node of its owner's with its files and with what its program had in hand, and comes back; what cannot go says why
+# and runs on; whatever ends or is lost on the way, it goes on at one of the two and never at both
+RUN-MOVE
+
 # whatever is in a text or an archive that somebody else wrote, it is read or refused soon, and nothing is written where it does not
 # belong
 RUN-HOSTILE

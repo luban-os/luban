@@ -14,6 +14,8 @@ std::string by_names(std::span<const Through> through);
 
 // `told` is the record as it was told (luban.provision.explained), with what decided each part.
 std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlohmann::json& told);
+// Of a run that moves between nodes of its owner: where it goes on, and where it came from.
+std::vector<std::vector<std::string>> nodes_of_it(const Record& record);
 
 }  // namespace luban
 
@@ -119,6 +121,14 @@ std::string by_names(std::span<const Through> through) {
          | std::views::join_with(std::string_view{", then "}) | std::ranges::to<std::string>();
 }
 
+std::vector<std::vector<std::string>> nodes_of_it(const Record& record) {
+    std::vector<std::vector<std::string>> rows;
+    const auto as = [](const Moved& m, std::string_view more) { return std::format("{}, as run {} there{}", m.called.empty() ? m.node.substr(0, 12) : m.called, m.run, more); };
+    if (record.away) rows.push_back({"goes on at", record.away->settled ? as(*record.away, "") : std::format("{} soon: it is on its way", record.away->called)});
+    if (record.came) rows.push_back({"came from", as(*record.came, record.came->settled ? "" : "; that it goes on here is still to be said there")});
+    return rows;
+}
+
 std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlohmann::json& told) {
     const std::function<std::string(const char*)> by = [&](const char* word) {
         return told.contains("by") ? told["by"].value(word, std::string{"the run it is asked for in"}) : std::string{};
@@ -127,7 +137,8 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     Rows rows {{"program", record.path}};
     if (!record.through.empty()) rows.push_back({"through", by_names(record.through)});
     // Which words it is given beside its own once it has slept.
-    if (record.again.size() > record.arguments.size()) rows.push_back({"goes on with", listed(std::span{record.again}.subspan(record.arguments.size()))});
+    if (record.again.size() > 1 && record.again != record.arguments) rows.push_back({"goes on with", listed(std::span{record.again}.subspan(1))});
+    rows.append_range(nodes_of_it(record));
     if (!record.work.empty()) rows.push_back({"starts in", record.work});
     rows.push_back({"in", std::format("{}  ({}){}", record.environment.name, by("in"), defined.empty() ? "" : ", defined by " + defined)});
     if (record.shares) rows.push_back({"", std::format("the environment of run {}", *record.shares)});
