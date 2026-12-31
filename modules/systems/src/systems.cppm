@@ -37,10 +37,15 @@ struct Plan {
 Json to_json(const Plan& plan);
 
 struct Generation {
-    int           number { 0 };
-    bool          in_effect { false };
-    std::string   made, why;    // when, as it is written there
-    std::uint64_t links { 0 };
+    int         number { 0 }, of { 0 };    // the one it was made from; 0: it is not known
+    bool        in_effect { false };
+    bool        prepared { false };        // it was never in effect: whoever made it was ended before it was
+    bool        kept { false };
+    std::string made, why;                 // when, as it is written there
+};
+struct History {
+    std::vector<Generation> all;           // by their numbers
+    int                     before { 0 };  // what the one in effect was made from; 0: nothing
 };
 Json to_json(const Generation& generation);
 
@@ -63,7 +68,8 @@ struct Moves {
 };
 Json to_json(const Moves& moves);
 
-// Whether something runs in a system of that name, as it should: asked once it is made, and once it has another generation.
+// Whether something runs in a system, as it should: asked by its name once it is made, and of another generation, `box@3`, before that is in
+// effect.
 using Tried = std::function<std::expected<void, Problems>(const std::string& name)>;
 
 class Systems {
@@ -80,7 +86,7 @@ public:
 
     std::vector<std::string> names() const;
     std::expected<Standing, subos::Problem> standing(const std::string& name) const;
-    std::expected<std::vector<Generation>, subos::Problem> history(const std::string& name) const;
+    std::expected<History, Problems> history(const std::string& name) const;
 
     std::expected<Plan, Problems> plan(const Wanted_system& wanted) const;
     // That a person has seen what is not luban's own of it, and wants it.
@@ -94,7 +100,10 @@ public:
     std::expected<Moves, Problems> would_move(const std::string& name, const std::string& to) const;
     std::expected<Moves, Problems> upgrade(const std::string& name, const std::string& to, const Tried& tried) const;
     // To that generation, or to the one before; which it was and which it is.
-    std::expected<std::pair<int, int>, Problems> go_back(const std::string& name, std::optional<int> to) const;
+    std::expected<std::pair<int, int>, Problems> go_back(const std::string& name, std::optional<int> to, const Tried& tried) const;
+    // Removes the generations nobody needs: all but the one in effect, the newest, those that are kept and those `in_use`, which runs have.
+    // One that was prepared and is not in effect stays a week, for whoever made it to say.
+    void collect(const std::string& name, const std::set<int>& in_use) const;
     std::expected<void, Problems> remove(const std::string& name) const;
     // Of these packages, `xim-x-glibc/2.44.3`, those that are not yet where all systems of this person have theirs.
     std::vector<std::string> not_here(std::span<const std::string> packages) const;
@@ -107,16 +116,16 @@ public:
     static Json                  owners_file(const System& system);
 
 private:
-    struct Edition;    // what of a system says which edition it is made from
-
     void tell(Progress::Kind kind, std::string text) const;
     std::expected<System, Problems> named(const std::string& name) const;
-    std::expected<Moves, Problems>  moves(const std::string& name, const std::string& to, bool only_said) const;
+    std::expected<Moves, Problems>  moves(const System& system, const std::string& to) const;
     std::expected<void, Problems>   complete(const Plan& plan, const std::optional<Account>& account, const Tried& tried, const std::function<std::expected<void, Problems>(const System&)>& then) const;
     std::expected<void, Problems>   begin_the_domain() const;
     // Of what xlings knows of one by that name, in the directory of the systems and in its own.
     std::expected<void, Problems>   take_away(const std::string& name, const Sink& tell = {}) const;
-    std::expected<void, Problems>   take_effect(const System& system, int generation) const;
+    // The generation takes the place of `expected`, or whoever put another there meanwhile is told of.
+    std::expected<void, Problems>   take_effect(const std::string& name, int generation, int expected) const;
+    std::expected<History, Problems> history_of(const std::string& name) const;
     std::string                     successor_of(const System& system) const;
     std::set<std::filesystem::path> left_over(const std::string& name) const;
     std::vector<std::filesystem::path> homes() const;
@@ -154,9 +163,11 @@ namespace {
 
 // Whose a system is; and that luban goes into it by itself, so xlings asks for nothing on this system that could.
 constexpr std::string_view kOwner = R"({"kind":"rootfs","owner":"luban"})", kEnters = R"({"kind":"rootfs","owner":"luban","enters":"owner"})";
-constexpr std::string_view kPointer = "root", kGenerations = "root.gen";
-// Of the manifest beside a system: what is its own, and not its edition's.
-constexpr std::string_view kItsOwn[] = {"workspace", "configured", "subos_info"};
+// Of the generations nothing asks for, the newest that stay to go back to; and for how long one stays that never was in effect.
+constexpr std::size_t kNewest = 5;
+constexpr auto        kPreparedFor = std::chrono::days{7};
+// What is to be done where the one that has the packages knows of no generations.
+constexpr std::string_view kNewer = "xlings self update";
 
 std::unexpected<Problems> no(std::string where, std::string what, std::string help = {}) { return std::unexpected(Problems{{std::move(where), std::move(what), std::move(help)}}); }
 
@@ -192,32 +203,6 @@ std::optional<int> number_in(std::string_view text) {
     return wrong == std::errc{} && end == text.data() + text.size() && n > 0 ? std::optional{n} : std::nullopt;
 }
 
-std::vector<int> generations_in(const fs::path& instance) {
-    std::vector<int> out;
-    std::error_code  none;
-    for (fs::directory_iterator it {instance / kGenerations, none}, end; !none && it != end; it.increment(none))
-        if (const auto n = number_in(it->path().filename().string())) out.push_back(*n);
-    std::ranges::sort(out);
-    return out;
-}
-
-std::optional<int> in_effect(const fs::path& instance) {
-    std::error_code none;
-    const auto to = fs::read_symlink(instance / kPointer, none);
-    return none ? std::nullopt : number_in(to.filename().string());
-}
-
-// The generation is in effect whole or not at all: whoever begins a run finds one or the other.
-std::expected<void, std::string> point_to(const fs::path& instance, int generation) {
-    const auto beside = instance / std::format("{}.next", kPointer);
-    std::error_code none;
-    fs::remove(beside, none);
-    auto done = os::fs::create_link(std::format("{}/{}", kGenerations, generation), beside, true);
-    if (done) done = os::fs::rename(beside, instance / kPointer);
-    if (!done) return std::unexpected(done.error().message());
-    return {};
-}
-
 std::vector<std::string> desktops_in(const System& system) {
     std::vector<std::string> out;
     for (const auto* where : {"/usr/local/share/wayland-sessions", "/usr/share/wayland-sessions"}) {
@@ -244,52 +229,6 @@ std::expected<os::fs::lock, Problems> held(const Home& home, const std::string& 
 
 }  // namespace
 
-// ── which edition each generation was made from ──────────────────────
-//
-// An upgrade changes the packages and what is written of the edition; a generation holds the packages alone. So luban keeps the other
-// half, by the number of the generation, and puts it back with that.
-
-struct Systems::Edition {
-    fs::path instance, owners, kept;
-
-    Edition(const Home& home, const System& system)
-        : instance(instance_of(system)), owners(plain((instance.parent_path().parent_path() / "config/subos" / system.name() / "instance.json").string())), kept(home.systems() / (system.name() + ".json")) {}
-
-    Json now() const {
-        auto of_the_template = json_in(instance / ".xlings.json");
-        for (const auto own : kItsOwn) of_the_template.erase(std::string{own});
-        return {{"edition", json_in(owners).value("edition", Json::object())}, {"manifest", std::move(of_the_template)}};
-    }
-    std::expected<void, std::string> put(const Json& what) const {
-        auto file = json_in(owners), manifest = json_in(instance / ".xlings.json"), whole = what.value("manifest", Json::object());
-        file["edition"] = what.value("edition", Json::object());
-        for (const auto own : kItsOwn)
-            if (manifest.contains(own)) whole[std::string{own}] = manifest[std::string{own}];
-        if (auto done = write_file(instance / ".xlings.json", whole.dump(2) + "\n"); !done) return done;
-        return write_file(owners, file.dump(2) + "\n");
-    }
-    // Of a generation nothing is written of, it is that of the one it came after.
-    Json of(int generation) const {
-        const auto  all   = members(json_in(kept));
-        const Json* found = nullptr;
-        int below = 0, above = std::numeric_limits<int>::max();
-        for (const auto& [number, what] : all) {
-            const auto n = number_in(number).value_or(0);
-            if (n <= generation && n > below) below = n, above = 0, found = &what;
-            else if (n > generation && n < above) above = n, found = &what;
-        }
-        return found ? *found : now();
-    }
-    std::expected<void, std::string> remember(const std::map<int, Json>& more) const {
-        auto       all = json_in(kept);
-        const auto are = generations_in(instance);
-        for (auto it = all.begin(); it != all.end();)
-            it = !are.empty() && number_in(it.key()).value_or(0) < are.front() ? all.erase(it) : std::next(it);
-        for (const auto& [generation, what] : more) all[std::to_string(generation)] = what;
-        return write_file(kept, all.dump());
-    }
-};
-
 // ── data ─────────────────────────────────────────────────────────────
 
 Json to_json(const Plan& p) {
@@ -301,7 +240,13 @@ Json to_json(const Plan& p) {
     return out;
 }
 
-Json to_json(const Generation& g) { return {{"generation", g.number}, {"in_effect", g.in_effect}, {"made", g.made}, {"why", g.why}, {"links", g.links}}; }
+Json to_json(const Generation& g) {
+    Json out {{"generation", g.number}, {"in_effect", g.in_effect}, {"made", g.made}, {"why", g.why}};
+    if (g.of) out["of"] = g.of;
+    if (g.prepared) out["prepared"] = true;
+    if (g.kept) out["kept"] = true;
+    return out;
+}
 
 Json to_json(const Standing& s) {
     Json out {{"name", s.name}, {"title", s.title}, {"edition", s.edition}, {"chain", s.chain}, {"packages", s.packages}, {"generation", s.generation}, {"users", s.accounts}, {"shell", s.shell}, {"desktops", s.desktops}};
@@ -397,7 +342,7 @@ std::expected<Standing, subos::Problem> Systems::standing(const std::string& nam
     out.edition    = word(edition, "ref");
     out.chain      = words(edition, "chain");
     out.shell      = system->program(system->shell()).value_or("");
-    out.generation = in_effect(instance).value_or(0);
+    out.generation = system->generation();
     out.accounts   = accounts_in(system->here("/"));
     out.desktops   = desktops_in(*system);
     // Each that was put into it, by its name and version. Those a generation left behind have no program in effect, and are not told;
@@ -413,18 +358,24 @@ std::expected<Standing, subos::Problem> Systems::standing(const std::string& nam
     return out;
 }
 
-std::expected<std::vector<Generation>, subos::Problem> Systems::history(const std::string& name) const {
-    const auto system = System::named(xlings_.directory(), name);
-    if (!system) return std::unexpected(system.error());
-    const auto instance = instance_of(*system);
-    const auto current  = in_effect(instance);
-    std::vector<Generation> out;
-    for (const int n : generations_in(instance)) {
-        const auto said = json_in(instance / kGenerations / std::to_string(n) / "generation.json");
-        Generation g {.number = n, .in_effect = current == n, .made = word(said, "created"), .why = word(said, "reason")};
-        if (const auto links = said.find("links"); links != said.end() && links->is_number_unsigned()) g.links = links->get<std::uint64_t>();
-        out.push_back(std::move(g));
+std::expected<History, Problems> Systems::history(const std::string& name) const {
+    if (const auto system = named(name); !system) return std::unexpected(system.error());
+    return history_of(name);
+}
+
+std::expected<History, Problems> Systems::history_of(const std::string& name) const {
+    const auto one = at_work();
+    if (!one) return std::unexpected(one.error());
+    const auto said = one->ask("environment_info", {{"name", name}});
+    if (!said) return std::unexpected(said.error());
+    const auto about = said->last("environment_info").value_or(Json::object()).value("generations", Json::object());
+    if (!about.is_object() || !about.contains("all")) return no("xlings", "does not say which generations there are", std::string{kNewer});
+    History out {.before = about.value("previous", 0)};
+    for (const auto& g : about["all"]) {
+        const auto state = word(g, "state");
+        out.all.push_back({.number = g.value("number", 0), .of = g.value("base", 0), .in_effect = state == "current", .prepared = state == "prepared", .kept = g.value("kept", false), .made = word(g, "created"), .why = word(g, "reason")});
     }
+    std::ranges::sort(out.all, {}, &Generation::number);
     return out;
 }
 
@@ -693,13 +644,20 @@ std::string Systems::successor_of(const System& system) const {
     return one == all->systems.end() ? std::string{} : one->ref;
 }
 
-std::expected<Moves, Problems> Systems::moves(const std::string& name, const std::string& to, bool only_said) const {
-    std::vector<std::string> words {"upgrade", name};
+// Why one that has the packages did not do it: an older one does not know the word.
+Problems of_the_generations(Problems why) {
+    for (auto& p : why)
+        if (p.what.contains("unknown capability")) p = {"xlings", "is from before a system was changed as a whole", std::string{kNewer}};
+    return why;
+}
+
+std::expected<Moves, Problems> Systems::moves(const System& system, const std::string& asked) const {
+    const auto               to = asked.empty() ? successor_of(system) : asked;
+    std::vector<std::string> words {"upgrade", system.name(), "--dry-run"};
     if (!to.empty()) words.append_range(std::vector<std::string>{"--to", to});
-    if (only_said) words.push_back("--dry-run");
     const auto one = at_work();
     if (!one) return std::unexpected(one.error());
-    const auto said = one->subos(words, true, tell_);
+    const auto said = one->subos(words, false, tell_);
     if (!said) return std::unexpected(said.error());
     const auto plan = said->last("subos_upgrade_plan").value_or(Json::object());
     Moves out {.any = !plan.value("up_to_date", false), .from = word(plan, "from"), .to = word(plan, "to")};
@@ -712,97 +670,85 @@ std::expected<Moves, Problems> Systems::moves(const std::string& name, const std
 std::expected<Moves, Problems> Systems::would_move(const std::string& name, const std::string& to) const {
     const auto system = named(name);
     if (!system) return std::unexpected(system.error());
-    return moves(name, to.empty() ? successor_of(*system) : to, true);
+    return moves(*system, to);
 }
 
+// Another generation is made whole beside the one in effect, tried, and takes its place in one step. Whatever ends that meanwhile, the
+// system is on the one it had, and so is whatever begins in it.
 std::expected<Moves, Problems> Systems::upgrade(const std::string& name, const std::string& to, const Tried& tried) const {
     const auto system = named(name);
     if (!system) return std::unexpected(system.error());
     const auto one_at_a_time = held(home_, name);
     if (!one_at_a_time) return std::unexpected(one_at_a_time.error());
-    const Edition edition {home_, *system};
-    const auto    before = in_effect(edition.instance);
-    if (!before) return no(std::format("the system {}", name), "has no generation in effect", "luban history " + name);
-    const auto was = edition.now();
-    // What is written of it before is what it goes back to.
-    if (const auto kept = edition.remember({{*before, was}}); !kept) return no(edition.kept.string(), kept.error());
+    auto moved = moves(*system, to);
+    if (!moved || !moved->any) return moved;
 
     tell(Progress::Kind::step, std::format("upgrading {}", name));
-    auto moved = moves(name, to.empty() ? successor_of(*system) : to, false);
-    const auto back = [&](Problems why, std::string_view what) -> std::expected<Moves, Problems> {
-        tell(Progress::Kind::step, std::format("going back to generation {} of {}", *before, name));
-        auto undone = take_effect(*system, *before);
-        if (const auto put = edition.put(was); undone && !put) undone = no(edition.instance.string(), put.error());
-        if (undone) why.push_back({std::format("the system {}", name), std::format("{}, and is as it was before: generation {}", what, *before), {}});
-        else why.append_range(undone.error());
-        return std::unexpected(std::move(why));
-    };
-    if (!moved) return in_effect(edition.instance) == before && edition.now() == was ? std::expected<Moves, Problems>{std::unexpected(moved.error())} : back(moved.error(), "was upgraded in part");
-    const auto after = in_effect(edition.instance).value_or(0);
-    if (!moved->any) return moved;
-    moved->goes_back = after != *before;
+    const auto one = at_work();
+    if (!one) return std::unexpected(one.error());
+    const auto said = one->ask("prepare_generation", {{"subos", name}, {"change", {{"edition", moved->to}}}, {"asked_by", "luban"}, {"reason", std::format("{} to {}", moved->from, moved->to)}}, tell_);
+    if (!said) return std::unexpected(of_the_generations(said.error()));
+    const auto made   = said->last("generation").value_or(Json::object());
+    const int  number = made.value("number", 0), base = made.value("base", 0);
+    if (word(made, "state") != "prepared") return moved;
     if (tried && system->program("/bin/sh")) {
-        tell(Progress::Kind::step, std::format("trying {}", name));
-        if (auto works = tried(name); !works) return back(works.error(), "does not work once it is upgraded");
+        tell(Progress::Kind::step, std::format("trying generation {} of {}", number, name));
+        if (auto works = tried(std::format("{}@{}", name, number)); !works) {
+            auto why = works.error();
+            why.push_back({std::format("the system {}", name), std::format("does not work once it is upgraded, and is as it was: generation {}", base), {}});
+            if (const auto gone = one->to_its_end().ask("drop_generation", {{"subos", name}, {"number", number}}); !gone) why.append_range(gone.error());
+            return std::unexpected(std::move(why));
+        }
     }
-    if (const auto kept = edition.remember({{after, edition.now()}}); !kept) tell(Progress::Kind::note, std::format("{}: {}", edition.kept.string(), kept.error()));
+    if (auto done = take_effect(name, number, base); !done) return std::unexpected(done.error());
+    moved->goes_back = true;
     return moved;
 }
 
-// The generation, with the packages it was made from, and what its programs look libraries up in.
-std::expected<void, Problems> Systems::take_effect(const System& system, int generation) const {
-    const auto instance = instance_of(system);
-    const auto before   = in_effect(instance);
-    if (const auto done = point_to(instance, generation); !done) return no(std::format("generation {}", generation), done.error());
-    const auto recorded = json_in(instance / "generations" / std::format("{}.content.json", generation)).value("content", 0);
+std::expected<void, Problems> Systems::take_effect(const std::string& name, int generation, int expected) const {
     const auto one = at_work();
-    if (!one) {
-        if (before) static_cast<void>(point_to(instance, *before));
-        return std::unexpected(one.error());
-    }
+    if (!one) return std::unexpected(one.error());
     // By whoever ends it: from here it is done to its end.
-    const Xlings xlings = one->to_its_end();
-    auto restored = xlings.ask("scope_restore", {{"name", system.name()}, {"source", recorded > 0 ? "content" : "record"}, {"generation", recorded > 0 ? recorded : generation}});
-    if (!restored) {
-        if (before) static_cast<void>(point_to(instance, *before));
-        auto why = restored.error();
-        why.push_back({std::format("generation {} of {}", generation, system.name()), "was not brought back", {}});
-        return std::unexpected(std::move(why));
-    }
-    // A package that is there is installed once more, which fetches nothing and lays out what goes with the generation.
-    for (const auto& [package, version] : members(owners_file(system).value("edition", Json::object()), "packages")) {
-        if (!version.is_string()) continue;
-        if (const auto laid = xlings.install({std::format("{}@{}", package, version.get<std::string>())}, system.name()); !laid)
-            tell(Progress::Kind::note, std::format("generation {} is in effect; its list of libraries is from the one before: {}", generation, laid.error().front().what));
-        break;
-    }
-    // What is made of the same packages is the same generation.
-    if (in_effect(instance) != generation) return point_to(instance, generation).transform_error([&](const std::string& why) { return Problems{{std::format("generation {}", generation), why, {}}}; });
-    return {};
+    return one->to_its_end().ask("take_generation", {{"subos", name}, {"number", generation}, {"expected", expected}}).transform([](const Heard&) {}).transform_error(of_the_generations);
 }
 
-std::expected<std::pair<int, int>, Problems> Systems::go_back(const std::string& name, std::optional<int> to) const {
+std::expected<std::pair<int, int>, Problems> Systems::go_back(const std::string& name, std::optional<int> to, const Tried& tried) const {
     const auto system = named(name);
     if (!system) return std::unexpected(system.error());
     const auto one_at_a_time = held(home_, name);
     if (!one_at_a_time) return std::unexpected(one_at_a_time.error());
-    const Edition edition {home_, *system};
-    const auto    all = generations_in(edition.instance);
-    const auto    now = in_effect(edition.instance).value_or(0);
-    if (!to) {
-        const auto below = std::ranges::lower_bound(all, now);
-        if (below == all.begin()) return no(std::format("the system {}", name), "has no generation before the one in effect", "luban history " + name);
-        to = *std::prev(below);
+    const auto are = history_of(name);
+    if (!are) return std::unexpected(are.error());
+    const auto now = std::ranges::find(are->all, true, &Generation::in_effect);
+    if (now == are->all.end()) return no(std::format("the system {}", name), "has no generation in effect", "luban history " + name);
+    // What an older xlings made says nothing of where it came from: it is the one before it.
+    if (!to) to = std::ranges::contains(are->all, are->before, &Generation::number) ? are->before : now == are->all.begin() ? 0 : std::prev(now)->number;
+    if (*to == 0) return no(std::format("the system {}", name), "has no generation before the one in effect", "luban history " + name);
+    const auto there = std::ranges::find(are->all, *to, &Generation::number);
+    if (there == are->all.end()) return no(std::format("generation {} of {}", *to, name), "is not there", "luban history " + name);
+    if (there == now) return no(std::format("generation {} of {}", *to, name), "is the one in effect");
+    // Nobody ever worked in it.
+    if (there->prepared && tried && system->program("/bin/sh")) {
+        tell(Progress::Kind::step, std::format("trying generation {} of {}", *to, name));
+        if (auto works = tried(std::format("{}@{}", name, *to)); !works) return std::unexpected(works.error());
     }
-    if (!std::ranges::contains(all, *to)) return no(std::format("generation {} of {}", *to, name), "is not there", "luban history " + name);
-    if (*to == now) return no(std::format("generation {} of {}", *to, name), "is the one in effect");
-    // The next generation there will be comes of this one, whatever number it has.
-    const auto then = edition.of(*to);
-    if (const auto kept = edition.remember({{now, edition.now()}, {*to, then}, {all.back() + 1, then}}); !kept) return no(edition.kept.string(), kept.error());
-    tell(Progress::Kind::step, std::format("going back to generation {} of {}", *to, name));
-    if (auto done = take_effect(*system, *to); !done) return std::unexpected(done.error());
-    if (const auto put = edition.put(then); !put) return no(edition.instance.string(), put.error());
-    return std::pair{now, *to};
+    tell(Progress::Kind::step, std::format("going to generation {} of {}", *to, name));
+    if (auto done = take_effect(name, *to, now->number); !done) return std::unexpected(done.error());
+    return std::pair{now->number, *to};
+}
+
+void Systems::collect(const std::string& name, const std::set<int>& in_use) const {
+    const auto one_at_a_time = held(home_, name);
+    const auto are = one_at_a_time ? history_of(name) : std::unexpected(Problems{});
+    const auto one = at_work();
+    if (!are || !one) return;
+    const auto long_ago = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now() - kPreparedFor));
+    std::size_t newer = 0;
+    for (const auto& g : are->all | std::views::reverse) {
+        if (!g.prepared && newer++ < kNewest) continue;
+        if (g.in_effect || g.kept || g.number == are->before || in_use.contains(g.number) || (g.prepared && g.made > long_ago)) continue;
+        static_cast<void>(one->ask("drop_generation", {{"subos", name}, {"number", g.number}}));
+    }
 }
 
 std::pair<std::size_t, std::uintmax_t> Systems::holds(const std::string& name) const {

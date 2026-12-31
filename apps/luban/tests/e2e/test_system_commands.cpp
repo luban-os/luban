@@ -23,7 +23,8 @@ using Words = std::vector<std::string>;
 //
 // Beside its answers it does what files in its directory say: `newest` is the version of luban's own edition, `fails` keeps it from making
 // anything, `full` from laying out the directory of the systems, `breaks` has the next generation begin no program, `waits` keeps it from beginning for a while, `without-network` leaves it with
-// the packages it has or is given.
+// the packages it has or is given, `meanwhile` has somebody change a system while a generation of it waits, and `without-generations` is one
+// from before those were asked for.
 
 std::string word(const Json& of, const char* name) { return of.is_object() ? of.value(name, std::string{}) : std::string{}; }
 void say(const Json& event) { std::println("{}", event.dump()); }
@@ -31,7 +32,7 @@ void data(std::string_view kind, const Json& payload) { say({{"kind", "data"}, {
 int  error(std::string_view what, std::string_view help = "") { return say({{"kind", "error"}, {"message", what}, {"hint", help}}), 1; }
 
 struct Answering {
-    static constexpr const char* kSaid[] = {"newest", "fails", "breaks", "without-network", "fetches-nothing"};
+    static constexpr const char* kSaid[] = {"newest", "fails", "breaks", "without-network", "fetches-nothing", "meanwhile", "without-generations"};
 
     fs::path    at {std::getenv("XLINGS_HOME")}, domain = at.filename() == "private" || at == "/xlings" ? at : at / "domains/xlings/private";    // it may be asked there itself
     std::string newest = fs::exists(at / "newest") ? read(at / "newest") : "2";
@@ -47,21 +48,56 @@ struct Answering {
         if (ref.starts_with("my:os")) return Json::array({Json{{"ref", "my:os@1"}, {"index", "mine"}, {"manifest", {{"packages", {"my:tool@1"}}}}}, tiny});
         return std::nullopt;
     }
-    // One generation more, with these programs beside its shell.
-    void generation(const std::string& name, const std::set<std::string>& programs) const {
+    static fs::path prepared(const fs::path& system, int number) { return system / "root.gen" / std::format(".{}-prepared", number); }
+    int current(const std::string& name) const {
+        std::error_code none;
+        const auto to = fs::read_symlink(instance(name) / "root", none);
+        return none ? 0 : std::stoi(to.filename().string());
+    }
+    // One generation more, with these programs beside its shell and of that edition: whole, and not in effect.
+    int prepare(const std::string& name, const std::set<std::string>& programs, const Json& of, std::string_view reason) const {
         const auto system = instance(name);
         int next = 1;
-        while (fs::exists(system / "root.gen" / std::to_string(next))) ++next;
-        const auto usr = system / "root.gen" / std::to_string(next) / "usr";
+        while (fs::exists(system / "root.gen" / std::to_string(next)) || fs::exists(prepared(system, next)) || fs::exists(system / "content" / std::format("{}.json", next))) ++next;
+        const auto usr = prepared(system, next) / "usr";
         fs::create_directories(usr / "bin");
         for (const auto& p : programs) fs::create_symlink("/xlings/data/xpkgs/xim-x-shell/1/bin/tool", usr / "bin" / p);
         fs::create_symlink(std::format("/xlings/data/xpkgs/xim-x-shell/1/bin/{}", fs::remove(at / "breaks") ? "broken" : "sh"), usr / "bin/sh");
-        write(usr / "../generation.json", Json{{"created", "2026-01-01T00:00:00Z"}, {"reason", "workspace change"}, {"links", programs.size()}}.dump());
-        write(system / "generations" / std::format("{}.content.json", next), Json{{"content", next}}.dump());
-        write(system / "content" / std::format("{}.json", next), Json(programs).dump());
+        write(system / "content" / std::format("{}.json", next), Json{{"base", current(name)}, {"programs", programs}, {"edition", of}, {"reason", reason}}.dump());
+        return next;
+    }
+    // In effect, with what it is made of, in one step.
+    void take(const std::string& name, int number) const {
+        const auto system = instance(name);
+        if (fs::exists(prepared(system, number))) fs::rename(prepared(system, number), system / "root.gen" / std::to_string(number));
         fs::remove(system / "root");
-        fs::create_symlink(std::format("root.gen/{}", next), system / "root");
-        packages(name, programs);
+        fs::create_symlink(std::format("root.gen/{}", number), system / "root");
+        const auto is = json(system / "content" / std::format("{}.json", number));
+        packages(name, is["programs"].get<std::set<std::string>>());
+        edition(name, is["edition"]);
+    }
+    Json generations(const std::string& name) const {
+        const auto system = instance(name);
+        auto       all    = Json::array();
+        for (int n = 1; fs::exists(system / "content" / std::format("{}.json", n)); ++n) {
+            const bool waits = fs::exists(prepared(system, n));
+            if (!waits && !fs::exists(system / "root.gen" / std::to_string(n))) continue;
+            const auto is = json(system / "content" / std::format("{}.json", n));
+            all.push_back({{"number", n}, {"base", is["base"]}, {"state", waits ? "prepared" : n == current(name) ? "current" : "earlier"}, {"created", waits ? "2999-01-01T00:00:00Z" : "2026-01-01T00:00:00Z"}, {"reason", is["reason"]}, {"kept", false}});
+        }
+        return {{"current", current(name)}, {"previous", json(system / "content" / std::format("{}.json", current(name)))["base"]}, {"all", all}};
+    }
+    int refused(const std::string& name, std::string_view why) const { return data("generation_refused", {{"name", name}, {"why", why}}), error(std::format("'{}': {}", name, why)); }
+    int prepare(const std::string& name, const Json& with) const {
+        const auto of = layers(with["change"]["edition"].get<std::string>());
+        if (!of) return error("is not found");
+        if (with["change"].size() != 1) return error("is more than an edition");
+        auto programs = now(name);
+        programs.insert("of-" + (*of)[0]["ref"].get<std::string>().substr(11));
+        const int number = prepare(name, programs, *of, word(with, "reason"));
+        // Somebody else changes it before this one is taken.
+        if (fs::remove(at / "meanwhile")) take(name, prepare(name, now(name), *layers(json(owners(name))["edition"]["ref"]), "meanwhile"));
+        return data("generation", {{"name", name}, {"number", number}, {"base", json(instance(name) / "content" / std::format("{}.json", number))["base"]}, {"state", "prepared"}}), 0;
     }
     void packages(const std::string& name, const std::set<std::string>& programs) const {
         auto of = json(instance(name) / ".xlings.json");
@@ -93,7 +129,7 @@ struct Answering {
             fs::remove(domain / one);
             if (fs::exists(at / one)) fs::copy_file(at / one, domain / one);
         }
-        fs::remove(at / "breaks");
+        fs::remove(at / "breaks"), fs::remove(at / "meanwhile");
         return data("domain", {{"at", asked}, {"home", luban::plain(domain.string())}, {"downloads", luban::plain((at / "data/runtimedir").string())},
                                {"sets", {{"XLINGS_HOME", asked}, {"HOME", asked}, {"PATH", "/xlings/bin:/bin"}}}, {"passes", {"XLINGS_NON_INTERACTIVE", "https_proxy"}}}), 0;
     }
@@ -152,20 +188,14 @@ struct Answering {
         write(root / "etc/group", "root:x:0:\n");
         fs::create_symlink("usr/bin", root / "bin");
         write(instance(name) / ".xlings.json", Json{{"from", from}, {"packages", {"xim:shell@1"}}}.dump());
-        generation(name, {"tool"});
-        edition(name, *of);
+        take(name, prepare(name, {"tool"}, *of, "workspace change"));
         return 0;
     }
     int upgrade(const std::string& name, const std::string& to, bool dry) const {
         auto       of   = json(owners(name));
         const auto was  = of["edition"]["ref"].get<std::string>(), is = std::format("luban:tiny@{}", to.empty() ? newest : to);
         data("subos_upgrade_plan", {{"from", was}, {"to", is}, {"up_to_date", was == is}, {"upgrade", {{{"key", "xim:shell"}, {"from", "1"}, {"to", "1.1"}}}}, {"add", Json::array()}, {"keep", Json::array()}});
-        if (dry || was == is) return 0;
-        auto programs = now(name);
-        programs.insert("of-" + is.substr(11));
-        generation(name, programs);
-        edition(name, *layers(is));
-        return 0;
+        return dry ? 0 : error("is not asked for any more");
     }
     int subos(const Words& words) const {
         const auto value = [&](std::string_view option) { const auto it = std::ranges::find(words, option); return it == words.end() ? std::string{} : *std::next(it); };
@@ -197,10 +227,17 @@ struct Answering {
             auto       programs = now(name);
             const auto before   = programs.size();
             for (const auto& target : with["targets"].get<Words>()) programs.insert(target.substr(target.find(':') + 1, target.find('@') - target.find(':') - 1));
-            if (programs.size() != before) generation(name, programs);
+            if (programs.size() != before) take(name, prepare(name, programs, *layers(json(owners(name))["edition"]["ref"]), "workspace change"));
             return 0;
         }
-        if (asked == "scope_restore") return packages(word(with, "name"), json(instance(word(with, "name")) / "content" / std::format("{}.json", with["generation"].get<int>())).get<std::set<std::string>>()), 0;
+        // One from before a system was changed as a whole knows none of these.
+        if (const auto name = word(with, "subos"); asked.ends_with("_generation") && !fs::exists(at / "without-generations")) {
+            const auto number = with.value("number", 0);
+            if (asked == "prepare_generation") return prepare(name, with);
+            if (asked == "take_generation") return with["expected"].get<int>() != current(name) ? refused(name, "moved") : (take(name, number), 0);
+            if (asked == "drop_generation") return number == current(name) ? refused(name, "in_effect") : (fs::remove_all(prepared(instance(name), number)), fs::remove_all(instance(name) / "root.gen" / std::to_string(number)), 0);
+        }
+        if (asked == "environment_info") return data("environment_info", {{"environment", word(with, "name")}, {"generations", generations(word(with, "name"))}}), 0;
         return error("unknown capability: " + asked);
     }
 };
@@ -396,7 +433,8 @@ UTest SystemCommands__AnUpgradeThatDoesNotWorkIsUndone{"SystemCommands.AnUpgrade
     // Its next generation begins no program: it is on the one before, and is made from what that is made from.
     write(me.xlings / "breaks", "");
     const auto broken = me({"upgrade", "box"});
-    expect(eq(broken.status, 1) && broken.err.contains("is as it was before") && eq(me.generation("box"), 1)) << broken.err;
+    expect(eq(broken.status, 1) && broken.err.contains("does not work once it is upgraded") && eq(me.generation("box"), 1)) << broken.err;
+    expect(eq(me.told({"history", "box"})["generations"].size(), 1uz)) << "what did not work is there still";
     expect(eq(me.told({"status", "box", "--check"})["edition"].get<std::string>(), "luban:tiny@2") && me.told({"upgrade", "box", "--dry-run"})["any"].get<bool>());
     const auto moved = me.told({"upgrade", "box"});
     expect(moved["goes_back"].get<bool>() && eq(me.generation("box"), 3) && eq(me.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@3")) << moved.dump();
@@ -409,6 +447,56 @@ UTest SystemCommands__AnUpgradeThatDoesNotWorkIsUndone{"SystemCommands.AnUpgrade
     expect(eq(me({"rollback", "box", "--to", "3"}).status, 0) && eq(me.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@3"));
     for (const auto& words : {Words{"rollback", "box", "--to", "9"}, {"rollback", "box", "--to", "3"}, {"rollback", "box", "--to", "x"}, {"rollback", "none"}, {"upgrade", "none"}, {"history", "none"}}) expect(eq(me(words).status, 1)) << words.back();
     expect(eq(me.generation("box"), 3));
+}};
+
+// What somebody else made of it while a generation was tried is not taken back by that, and an xlings that changes a system in steps does not
+// change it.
+UTest SystemCommands__AnUpgradeTakesThePlaceOfWhatItWasMadeFrom{"SystemCommands.AnUpgradeTakesThePlaceOfWhatItWasMadeFrom", tag{"system"}, clause{"SYSTEM-UPGRADE"}, [] {
+    const Owner me;
+    me.makes("box");
+    write(me.xlings / "newest", "3");
+    write(me.xlings / "without-generations", "");
+    const auto old = me({"upgrade", "box"});
+    expect(eq(old.status, 1) && old.err.contains("xlings self update") && eq(me.generation("box"), 1)) << old.err;
+    fs::remove(me.xlings / "without-generations");
+    write(me.xlings / "meanwhile", "");
+    const auto late = me({"upgrade", "box"});
+    expect(eq(late.status, 1) && late.err.contains("moved") && eq(me.generation("box"), 3)) << late.err;
+    // The one that waited is there to be told of, and is tried before it is in effect.
+    const auto waits = me.told({"history", "box"})["generations"][1];
+    expect(eq(waits["generation"].get<int>(), 2) && waits["prepared"].get<bool>()) << waits.dump();
+    const auto taken = me({"rollback", "box", "--to", "2"});
+    expect(eq(taken.status, 0) && taken.err.contains("trying generation 2") && eq(me.generation("box"), 2)) << taken.err;
+    expect(eq(me.told({"status", "box"})["edition"].get<std::string>(), "luban:tiny@3"));
+}};
+
+// A run has the packages it began with until it ends, and they are there as long; what nothing needs is not kept for ever.
+UTest SystemCommands__ARunKeepsItsGeneration{"SystemCommands.ARunKeepsItsGeneration", tag{"system"}, clause{"SYSTEM-GENERATIONS"}, [] {
+    const Owner me;
+    me.makes("box");
+    const auto counter = me.here / "counter";
+    const auto begun = me({"run", "--detach", "--in", "box", "--", "tool", "--mtest-child", "count", counter.string()});
+    expect(fatal(eq(begun.status, 0) && counts(counter))) << begun.err;
+    const auto id = std::stoull(begun.out);
+    for (int n = 3; n <= 9; ++n) {
+        write(me.xlings / "newest", std::to_string(n));
+        expect(eq(me({"upgrade", "box"}).status, 0)) << n;
+    }
+    const auto numbers = [&] {
+        std::vector<int> out;
+        for (const auto& g : me.told({"history", "box"})["generations"]) out.push_back(g["generation"].get<int>());
+        return out;
+    };
+    expect(eq(numbers(), std::vector<int>{1, 4, 5, 6, 7, 8})) << "what the run has is not there, or what nobody needs is";
+    expect(eq(me.of(id).generation, 1));
+    // Another is looked into without going back to it.
+    expect(eq(me({"run", "--in", "box@4", "--", "of-5", "--mtest-child", "exit", "4"}).status, 4) && ne(me({"run", "--in", "box@4", "--", "of-6"}).status, 0) && eq(me.generation("box"), 8));
+    expect(me({"run", "--in", "box@77", "--", "tool"}).err.contains("has no generation 77"));
+    expect(fatal(counts(counter))) << "it did not go on";
+    me({"stop", "--now", std::to_string(id)});
+    expect(fatal(ended(me, id)));
+    write(me.xlings / "newest", "10");
+    expect(eq(me({"upgrade", "box"}).status, 0) && eq(numbers(), std::vector<int>{5, 6, 7, 8, 9}));
 }};
 
 // Whoever shows the systems looks again when one is made, goes on another generation, is removed, or was to be and is not; and only then.

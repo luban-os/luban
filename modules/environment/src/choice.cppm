@@ -270,12 +270,13 @@ public:
             out_.record.proxy  = owner->proxy;
             if (from.link) wrong_.push_back({"link", std::format("is said by {}, and the run is in the environment of run {}", from.link->by, owner->id), "--in an environment of its own"});
             out_.record.root   = owner->root;
+            out_.record.generation = owner->generation;
             out_.record.ahead  = owner->ahead;
             out_.record.outside = owner->outside;
             out_.record.tools  = owner->tools;
             out_.record.copies = owner->copies;
             if (const auto name = system_in(owner->environment); !name.empty() && !typed().contains('/')) {
-                const auto system = System::named(Installed::of(home_.person_home).directory(), name);
+                const auto system = System::named(Installed::of(home_.person_home).directory(), owner->generation ? std::format("{}@{}", name, owner->generation) : name);
                 path_ = system ? system->program(typed()).value_or("") : "";
                 programs_.clear();
             }
@@ -462,6 +463,7 @@ private:
         const auto installed = Installed::of(home_.person_home);
         const auto system    = laid_over(definition, installed);
         if (definition.system() && !system) return;
+        if (system) out_.record.generation = system->generation();
         if (!system && e.kernel == subos::Kernel::outer && programs_.size() != request_.through.size()) {
             e.kernel    = subos::Kernel::own_linux;
             e.finds     = subos::Finds::given;
@@ -623,7 +625,7 @@ private:
             wrong_.push_back({std::move(where), std::move(what), std::move(help)});
             return std::nullopt;
         };
-        if (not_finished(home_.systems(), *name)) return wrong_.push_back(unfinished(*name)), std::nullopt;
+        if (const auto one = System::called(*name).first; not_finished(home_.systems(), one)) return wrong_.push_back(unfinished(one)), std::nullopt;
         auto system = System::named(installed.directory(), *name);
         if (!system) return wrong_.push_back(system.error()), std::nullopt;
         if (e.finds == subos::Finds::all)

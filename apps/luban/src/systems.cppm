@@ -12,6 +12,8 @@ export namespace luban {
 
 // The runs that are at work in a system, by their numbers. What is done to its files as a whole waits for them.
 std::expected<std::vector<std::string>, Problems> runs_in(const std::string& system);
+// Of a system that has another generation now: those nobody needs any more go, and never one that a run has.
+void remove_old_generations(const Home& home, const std::string& system);
 
 // Whether they are made in an environment of luban's, for which nothing of this system has to be prepared.
 bool are_made_from_inside(const Home& home);
@@ -279,12 +281,13 @@ private:
     }
 
     int history() const {
-        const auto all = systems_.history(name());
-        if (!all) return no("nothing is known of it", all.error());
+        const auto said = systems_.history(name());
+        if (!said) return no("nothing is known of it", said.error());
+        const auto* all = &said->all;
         if (t_.json()) return give(Json{{"system", name()}, {"generations", *all | std::views::transform([](const Generation& g) { return to_json(g); }) | std::ranges::to<std::vector<Json>>()}});
         std::vector<std::vector<Cell>> rows;
-        for (const auto& g : *all) rows.push_back({std::to_string(g.number), g.made, std::to_string(g.links), {g.in_effect ? "in effect" : "", Tone::good}});
-        luban::list({{"GENERATION"}, {"MADE"}, {"LINKS", 1, Holds::number}, {"STANDS"}}, rows);
+        for (const auto& g : *all) rows.push_back({std::to_string(g.number), g.made, {g.in_effect ? "in effect" : g.prepared ? "prepared, and never in effect" : g.kept ? "kept" : "", g.in_effect ? Tone::good : Tone::plain}, g.why});
+        luban::list({{"GENERATION"}, {"MADE"}, {"STANDS"}, {"MADE FOR", 1}}, rows);
         return 0;
     }
 
@@ -334,7 +337,7 @@ private:
         const auto to = t_.value("--to").value_or("");
         const auto moved = t_.has("--dry-run") ? systems_.would_move(name(), to) : systems_.upgrade(name(), to, trial());
         if (!moved) return t_.has("--dry-run") ? no("what would move is not known", moved.error()) : failed("nothing was upgraded", moved.error());
-        if (moved->any && !t_.has("--dry-run")) became_ = Became::changed;
+        if (moved->any && !t_.has("--dry-run")) became_ = Became::changed, remove_old_generations(home_, name());
         Steps next;
         if (moved->any && t_.has("--dry-run")) next.push_back({"move it", {"luban", "upgrade", name()}});
         if (moved->goes_back) next.push_back({"go back", {"luban", "rollback", name()}});
@@ -357,11 +360,13 @@ private:
             if (wrong != std::errc{} || end != said->data() + said->size() || n < 1) return misunderstood(std::format("`{}` is no generation's number: luban history {}", *said, name()), t_.command);
             to = n;
         }
-        const auto went = systems_.go_back(name(), to);
+        const auto went = systems_.go_back(name(), to, trial());
         if (!went) return failed("nothing has changed", went.error());
         became_ = Became::changed;
+        remove_old_generations(home_, name());
         if (t_.json()) return give(Json{{"system", name()}, {"from", went->first}, {"to", went->second}});
         did("{} is on generation {}, and was on {}; what runs there already goes on as it was", name(), went->second, went->first);
+        tell("what its programs wrote in /etc, /var and /home stays, also where a newer one wrote it in a form of its own");
         return 0;
     }
 
@@ -426,6 +431,20 @@ std::expected<std::vector<std::string>, Problems> runs_in(const std::string& sys
     for (const auto& one : *all)
         if (const auto r = read_record(one); r && system_in(r->environment) == system) out.push_back(std::to_string(r->id));
     return out;
+}
+
+void remove_old_generations(const Home& home, const std::string& system) {
+    auto       outside = Outside::here();
+    const auto all     = outside ? outside->ask("list", {{"all", false}}) : std::unexpected(Problems{});
+    if (!all) return;
+    std::set<int> in_use;
+    for (const auto& one : *all) {
+        const auto r = read_record(one);
+        if (!r) return;
+        if (system_in(r->environment) == system) in_use.insert(r->generation);
+    }
+    // One that an older luban started does not say which it has.
+    if (!in_use.contains(0)) Systems{home}.collect(system, in_use);
 }
 
 bool are_made_from_inside(const Home& home) {

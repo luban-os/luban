@@ -241,10 +241,12 @@ fs::path empty_place(const Home& home, const Covers& covers, const subos::Place&
     return covers.room / name;
 }
 
-// The person's system that is of this name, as it is now.
-std::optional<System> system_named(const Home& home, const std::string& name) {
+// The person's system a run is in, with the packages it had when the run was asked for: another generation of them may be in effect
+// by now, and the program was found in that one.
+std::optional<System> system_of(const Home& home, const Record& record) {
+    const auto name = system_in(record.environment);
     if (name.empty()) return std::nullopt;
-    auto system = System::named(Installed::of(home.person_home).directory(), name);
+    auto system = System::named(Installed::of(home.person_home).directory(), record.generation ? std::format("{}@{}", name, record.generation) : name);
     return system ? std::optional{std::move(*system)} : std::nullopt;
 }
 
@@ -392,7 +394,7 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
     if (record.environment.places.empty()) return Places{};
     begin_home(home, record);
     const auto in     = system_in(record.environment);
-    const auto system = system_named(home, in);
+    const auto system = system_of(home, record);
     if (!in.empty() && !system) return refused(std::format("the system {}", in), "is not there any more");
     if (system) begin_system(record, *system);
     if (auto wrong = make_room(home, record); !wrong.empty()) return std::unexpected(std::move(wrong));

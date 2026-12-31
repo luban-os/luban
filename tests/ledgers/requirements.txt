@@ -288,9 +288,12 @@ SYSTEM-AGREE
 # nobody logs in with one
 SYSTEM-USER
 
-# a system is moved to the newest of its edition by one generation more; one in which nothing runs is undone, its packages and what
-# is written of its edition with it, and so is one a person goes back from
+# a system is moved to the newest of its edition by one generation more, which is made whole and tried before it is in effect: whatever
+# ends that, and whatever does not work, leaves the system on the one it had, and what somebody else changed meanwhile is not lost
 SYSTEM-UPGRADE
+
+# a run has the generation it began with until it ends, and that is there as long; of the others the newest stay to go back to
+SYSTEM-GENERATIONS
 
 # a system is removed when a person says so, who was told what is in it, and not while something runs there
 SYSTEM-REMOVE

@@ -117,6 +117,7 @@ struct Record {
     subos::Isolation         boundary { subos::Isolation::agreed };    // the one its programs are held by: at least what the environment asks for
     Problems                 notes;        // what of the environment is held otherwise than it reads
     std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
+    int                      generation { 0 };    // of the packages of the system it is in, which it has until it ends; 0: it is in none
     std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
     std::vector<std::string> copies;       // files its own home begins with
     std::vector<std::string> keys;         // variables that hold a key and are passed all the same
@@ -553,6 +554,7 @@ Json to_json(const Record& r) {
     if (!r.belonging.empty()) out["belonging"] = r.belonging;
     if (r.started) out["started"] = r.started;
     if (r.over) out["over"] = r.over;
+    if (r.generation) out["generation"] = r.generation;
     if (r.shares) out["shares"] = *r.shares;
     if (!r.copies.empty()) out["copies"] = r.copies;
     if (!r.keys.empty()) out["keys"] = r.keys;
@@ -639,6 +641,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("started", out.started);
     r.take("over", out.over);
     r.take("terminal", out.terminal);
+    r.take("generation", out.generation);
     r.take("shares", out.shares);
     r.take("copies", out.copies);
     r.take("keys", out.keys);
