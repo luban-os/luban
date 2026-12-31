@@ -91,6 +91,10 @@ out=$(as_person "$luban" --version 2>&1) || fail "luban --version: $out"
 echo "$out"
 grep -qF "$version" <<<"$out" || fail "luban --version does not say $version: $out"
 
+# The programs are one file, and each name of the package starts its own: osal, which a person has no use for, says what it is.
+out=$(as_person "$top/bin/osal$exe" 2>&1 < /dev/null) && fail "bin/osal does as if a program had started it: $out"
+[[ "$out" == "osal: "* ]] || fail "bin/osal is another program: $out"
+
 log "luban run -- true"
 out=$(as_person "$luban" run -- true 2>&1) || fail "luban run -- true (exit $?): $out"
 echo "$out"

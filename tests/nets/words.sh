@@ -46,8 +46,9 @@ rises() { local was=0 n; for n in "$@"; do [ "${n:-0}" -gt "$was" ] || { echo "n
 # An agent of a system, and its name.
 agent() { l "$1" agent new "$2" > /dev/null || fails "an agent $2 at $1"; }
 name_of() { l "$1" agent keys "$2" | head -n 1; }
-# What an agent `dev` does, whose program is `sh -c "$beats"`: five times a second it writes down when that was.
-beats='mkdir -p ~/told; while :; do echo "$(date +%s%3N)" >> ~/told/session.jsonl; sleep 0.2; done'
+# What an agent `dev` does, whose program is `sh -c "$beats"`: five times a second it writes down when that was. The second is the clock's, and
+# what follows is how many it wrote in that one before: not every system's `date` knows a part of a second.
+beats='mkdir -p ~/told; while :; do s=$(date +%s); [ "$s" = "$in" ] && n=$((n + 1)) || n=0; in=$s; printf "%s%03d\n" "$s" "$n" >> ~/told/session.jsonl; sleep 0.2; done'
 beats_at() { at "$1" sh -c "cat '$(home_at "$1")/agents/dev/home/told/session.jsonl'"; }
 last_at() { beats_at "$1" | tail -n 1; }
 more_at() { local was; was=$(last_at "$1"); sleep 1; rises "$was" "$(last_at "$1")"; }

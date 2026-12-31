@@ -6,7 +6,8 @@
 # <directory> holds what CI made of one commit, as `gh run download <run> -D <directory>` leaves it: luban-package-macos-aarch64/ and
 # run-images-aarch64/. Everything on the Mac lies in ~/luban-real, its home and its xlings among it, and is gone afterwards (KEEP=1
 # leaves it). What was written elsewhere in the person's home meanwhile is listed. One line for each step, and what failed whole.
-# SSH: other words for `ssh`, `-F <file>` say. MACHINE=0 leaves out the machines, which need a download of 60 MB.
+# SSH: other words for `ssh`, `-F <file>` say. MACHINE=0 leaves out the machines, which need a download of 60 MB. PROXY: what fetches the
+# tools for it there, `http://127.0.0.1:7897` say.
 set -euo pipefail
 to=${1:?usage: tools/real/mac.sh <ssh destination> <directory> [<archive of the last release>]}
 from=$(cd "${2:?usage: tools/real/mac.sh <ssh destination> <directory> [<archive of the last release>]}" && pwd)
@@ -21,13 +22,15 @@ read -ra ssh <<< "ssh ${SSH:-}"
   || fail "$to is no Mac with Apple silicon, or has a ~/luban-real of its own"
 tar -C "$root" -czf - tools tests/e2e xlings.toml | "${ssh[@]}" "$to" 'tar -xzf - -C ~/luban-real'
 tar -C "$from/run-images-aarch64" -czf - aarch64 | "${ssh[@]}" "$to" 'tar -xzf - -C ~/luban-real'
+[[ -z "$older" || "$(basename "$older")" != "$(basename "$archive")" ]] || fail "$older has the version of the new one"
 for one in "$archive" ${older:+"$older"}; do "${ssh[@]}" "$to" "cat > ~/luban-real/packages/$(basename "$one")" < "$one"; done
 
-"${ssh[@]}" "$to" "bash -s -- $(basename "$archive") $(basename "${older:-none}") ${MACHINE:-1} ${KEEP:-0}" << 'E'
+"${ssh[@]}" "$to" "bash -s -- $(basename "$archive") $(basename "${older:-none}") ${MACHINE:-1} ${KEEP:-0} ${PROXY:-}" << 'E'
 top=$HOME/luban-real; cd "$top" || exit 1
 new=packages/$1 old=packages/$2 machine=$3 keep=$4 bad=0
+fetch=(env ${5:+"https_proxy=$5" "http_proxy=$5"})
 # The person's name, and nothing else of theirs: a home, a place for temporary files and an xlings that end with this.
-as() { env -i USER="$USER" LOGNAME="$USER" HOME="$top/home" TMPDIR="$top/t" TERM=xterm LANG=en_US.UTF-8 GITHUB_PATH="$top/t/path" PATH="$top/home/.xlings/subos/current/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$@" < /dev/null; }
+as() { env -i USER="$USER" LOGNAME="$USER" HOME="$top/home" TMPDIR="$top/t" TERM=xterm LANG=en_US.UTF-8 PATH="$top/t/loader:$top/home/.xlings/subos/current/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$@" < /dev/null; }
 step() {
   local name=$1 from=$SECONDS status; shift
   "$@" > "log/$name.log" 2>&1; status=$?
@@ -35,10 +38,12 @@ step() {
   [ $status = 0 ] || { bad=1; grep -aE 'FAIL|error|✗' -A8 "log/$name.log" | tail -60; }
 }
 touch t/began; sleep 1
-step tools as bash tools/ci/tools.sh okrun
+# What starts the test images is the loader the package has.
+mkdir t/loader && tar -xzf "$new" -C t/loader --strip-components=2 '*/bin/okrun'
 step package as bash tests/e2e/luban_package_test.sh "$new"
 if [ "$machine" = 1 ]; then
-  step kernel as xlings install -y -g linux-kernel-virt
+  step xlings as "${fetch[@]}" GITHUB_PATH="$top/t/path" bash tools/ci/tools.sh
+  step kernel as "${fetch[@]}" xlings install -y -g linux-kernel-virt
   kernel=$(ls -d "$top"/home/.xlings/data/xpkgs/xim-x-linux-kernel-virt/*/lib/modules/*/vmlinuz | tail -1)
   step cases as env LUBAN_E2E_MACHINE=1 LUBAN_KERNEL="$kernel" bash tests/e2e/luban_package_cases.sh "$new" aarch64/cli-e2e.oke
 else
