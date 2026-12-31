@@ -185,9 +185,9 @@ UTest Windows__AreOnADesktopForAWhile{"Windows.AreOnADesktopForAWhile", clause{"
     // Whoever comes last has them, and the one before gives up.
     auto second = shows(me, other, attach);
     expect(eq(other.window().is.title, std::string{"one colour"}));
-    expect(desk.empty()) << "they are on two desktops";
-    std::this_thread::sleep_for(1s);
-    expect(eq(other.windows().size(), 1uz) && desk.windows().empty());
+    const auto over = viewer.wait();
+    expect(over && eq(over->shell_code(), 0)) << "it has none to show any more";
+    expect(desk.empty() && eq(other.windows().size(), 1uz)) << "they are on two desktops";
 
     // Without anybody they are in memory, as the program has them now.
     second.kill();
@@ -196,9 +196,6 @@ UTest Windows__AreOnADesktopForAWhile{"Windows.AreOnADesktopForAWhile", clause{"
     expect(eq(me.does({"close"}).status, 0));
     const auto ended = me.program.wait();
     expect(ended && eq(ended->shell_code(), 5));
-    // The first one is there until the run ends, and ends with it.
-    const auto over = viewer.wait();
-    expect(over && eq(over->shell_code(), 0));
 }};
 
 // At a terminal it says what is so, and Ctrl-C ends it and nothing else.

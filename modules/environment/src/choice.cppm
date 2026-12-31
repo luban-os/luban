@@ -279,7 +279,7 @@ public:
             // Its tools are its own directory, and there already.
             if (!owner->tools.empty() && !typed().contains('/')) {
                 const auto in = home_.own(owner->shares.value_or(owner->id)) / kOfTools.substr(kOwn.size()) / "bin";
-                if (mcpplibs::os::env::find_executable(typed(), in.string())) path_ = std::format("{}/{}", owner->tools, typed());
+                if (const auto it = mcpplibs::os::env::find_executable(typed(), in.string())) path_ = std::format("{}/{}", owner->tools, it->filename().string());
             }
             path_ = found_there(owner->environment, std::move(path_));
             if (path_.empty()) wrong_.push_back({typed(), "is not on the path", {}});
@@ -524,6 +524,7 @@ private:
                 return by ? std::nullopt : std::optional{by.error()};
             },
             .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string(),
+            .ending  = of_another_linux(e) ? std::string{} : ending_of(command_of(Part::luban).front()),
             .system  = system ? &*system : nullptr,
             .of_a_linux = !of_another_linux(e),
             .unix_names = of_another_linux(e) || subos::abilities().names || std::filesystem::is_directory("/usr", ignored)};

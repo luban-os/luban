@@ -23,7 +23,8 @@ name=$(basename "$archive"); name=${name%.tar.gz}; name=${name%.zip}
 windows=; exe=
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe ;; esac
 # By its own path: `/tmp` is a link on macOS, and to a program that is held there it is a directory of its own.
-if [[ -z "$windows" ]]; then root=$(cd "$(mktemp -d /tmp/lpc.XXXXXX)" && pwd -P); else root=$(mktemp -d); fi
+# And by its whole one: the directory of temporary files may be named in the short form on Windows, which a program that is held there cannot make whole.
+if [[ -z "$windows" ]]; then root=$(cd "$(mktemp -d /tmp/lpc.XXXXXX)" && pwd -P); else root=$(cygpath -u "$(cygpath -l -w "$(mktemp -d)")"); fi
 cleanup() {
     if [[ -z "$windows" ]]; then pkill -f "$root" 2>/dev/null || true; fi
     rm -rf "$root" 2>/dev/null || true

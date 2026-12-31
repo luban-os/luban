@@ -16,6 +16,8 @@ public:
     xbus::Node& node() { return *node_; }
     // The two buses meet a moment after the way is there.
     Answer ask(std::string_view what, const Json& body, std::chrono::milliseconds most);
+    // Whether whoever is there can be asked; a network that fell silent tells nobody, so one that did not answer is not reached either.
+    bool reached() const { return !silent_ && node_->connected(); }
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -24,6 +26,7 @@ private:
     std::string                 name_;
     std::shared_ptr<xbus::Node> node_;
     Clock::time_point           until_ { Clock::now() + kSoon };
+    bool                        silent_ { false };
 };
 
 }  // namespace luban
@@ -50,7 +53,9 @@ Answer Visit::ask(std::string_view what, const Json& body, std::chrono::millisec
     for (;; std::this_thread::sleep_for(5ms)) {
         auto said = node_->call_with(there(what), body.dump(-1, ' ', false, Json::error_handler_t::replace), {}, most);
         if (said) return joined(*said, nullptr);
-        if (said.error().code != openbus::ErrorCode::not_found || Clock::now() > until_) return refused(std::format("the way to {}", name_), std::format("ended: {}", said.error().message));
+        if (said.error().code == openbus::ErrorCode::not_found && Clock::now() <= until_) continue;
+        silent_ = true;
+        return refused(std::format("the way to {}", name_), std::format("ended: {}", said.error().message));
     }
 }
 

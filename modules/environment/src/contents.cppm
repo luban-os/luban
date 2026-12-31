@@ -46,6 +46,7 @@ struct Around {
     std::function<std::expected<Package, subos::Problem>(const std::string&)> package;
     std::function<std::optional<subos::Problem>(const std::string&)> no_device {};    // why a device cannot be given
     std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
+    std::string              ending {};  // of the names its tools are there by, beyond those of the programs (`ending_of`)
     const System*            system { nullptr };    // the one the environment is laid over
     bool                     of_a_linux { true };   // or the kernel is a Linux of its own and this system none: its directories are of no use there
     bool                     unix_names { true };   // a program can be given `/usr/bin`: on Windows no name begins so
@@ -377,7 +378,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
             continue;
         }
         if (!std::exchange(one_of_them, one_of_them || std::ranges::contains(found->programs, around.typed, &Program::name)) && one_of_them)
-            out.program = std::format("{}/{}", out.tools, around.typed);
+            out.program = std::format("{}/{}{}", out.tools, around.typed, around.ending);
         if (only_named)
             for (const auto& d : found->directories) now.add({.at = d, .from = std::string{kHost} + d});
     }

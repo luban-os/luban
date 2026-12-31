@@ -359,7 +359,7 @@ Words run(std::string_view name, Words words, Words options = {}) {
 
 }  // namespace
 
-// What joins two computers, and can be cut: whoever is joined is told at once, and nobody comes by it until it is mended.
+// What joins two computers, and can be cut: whoever is joined is told at once, and nobody comes by it until it is mended; or falls silent.
 class Cable {
 public:
     std::string to(std::uint16_t port) {
@@ -376,11 +376,9 @@ public:
                 auto to = os::net::connect({os::net::address::loopback_v4(), port});
                 if (!to) continue;
                 const auto b = std::make_shared<os::ipc::connection>(std::move(*to));
-                {
-                    const std::scoped_lock held{lock_};
-                    all_.append_range(std::array{std::weak_ptr{a}, std::weak_ptr{b}});
-                }
-                std::thread([a, b] { luban::relay(luban::side_of(a), luban::side_of(b)); }).detach();
+                const std::scoped_lock held{lock_};
+                all_.append_range(std::array{std::weak_ptr{a}, std::weak_ptr{b}});
+                std::thread([a, b, wire = wire_] { luban::relay(luban::side_of(a), luban::side_of(b), *wire); }).detach();
             }
         }};
         return at;
@@ -393,10 +391,16 @@ public:
         all_.clear();
     }
     void mend() { cut_ = false; }
+    // Nothing comes by the connections there are, and nobody is told; one that is made from now on is as any.
+    void falls_silent() {
+        const std::scoped_lock held{lock_};
+        std::exchange(wire_, std::make_shared<luban::Wire>())->silent = true;
+    }
 
 private:
     std::atomic<bool>                               cut_ { false };
     std::mutex                                      lock_;
+    std::shared_ptr<luban::Wire>                    wire_ { std::make_shared<luban::Wire>() };
     std::vector<std::weak_ptr<os::ipc::connection>> all_;
     std::jthread                                    carries_;
 };
@@ -800,6 +804,12 @@ UTest Network__WindowsOfOneAreAtTheOther{"Network.WindowsOfOneAreAtTheOther", cl
 
     const Desktop desk{mine.lap.scratch->at / "desk"};
     auto          viewer = shows(mine.lap, desk, {"windows", of, "attach"});
+    std::string   said;
+    const auto    is_reached_again = [&] {
+        if (const auto piece = viewer.read_output_for(100ms); piece && *piece) said += **piece;
+        constexpr std::string_view kAgain = "is reached again";
+        return std::ranges::distance(said | std::views::split(kAgain)) - 1;
+    };
     const auto    before = desk.window();
     const auto    first  = before.sees();
     expect(eq(before.is.title, std::string{"one colour"}) && before.is.width == 200u);
@@ -813,11 +823,22 @@ UTest Network__WindowsOfOneAreAtTheOther{"Network.WindowsOfOneAreAtTheOther", cl
     std::this_thread::sleep_for(3s);
     expect(eq(desk.windows().size(), 1uz)) << "the window stays where it was";
     cable.mend();
+    expect(eventually([&] { return is_reached_again() == 1; }, 60s)) << said << mine.lap.how_it_stands();
     expect(eventually([&] { return desk.windows().size() == 1 && desk.window().sees() == pressed; }, 60s)) << "as the program has it" << mine.lap.how_it_stands();
     expect(eventually([&] { return told(mine.study, {"windows", std::to_string(id)}).contains("attached"); }, 30s)) << mine.study.how_it_stands();
     expect(eq(desk.window().at.get(), before.at.get())) << "it is the same window";
 
-    // It is closed here, and has asked there whether it goes: it does.
+    // A network that falls silent tells nobody. What is there now is asked after for ten seconds at most, and looked for again.
+    const auto drawn = desk.window().is.frames;
+    cable.falls_silent();
+    expect(eventually([&] { return is_reached_again() == 2; }, 90s)) << said << mine.lap.how_it_stands();
+    expect(eventually([&] { return told(mine.study, {"windows", std::to_string(id)}).contains("attached"); }, 30s)) << mine.study.how_it_stands();
+
+    // The program's again, and drawn anew.
+    expect(eventually([&] { return desk.windows().size() == 1 && desk.windows()[0].is.frames > drawn && desk.windows()[0].sees() == pressed; }, 30s)) << mine.lap.how_it_stands();
+    expect(eq(desk.window().at.get(), before.at.get()));
+
+    // It is closed here, and there the program is asked whether it goes: it does.
     expect(before.at->closes(before.is.surface));
     const auto ended = program.wait();
     expect(ended && eq(ended->shell_code(), 5));

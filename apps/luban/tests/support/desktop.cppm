@@ -67,6 +67,7 @@ private:
 process shows(const Luban& me, const Desktop& on, std::vector<std::string> words) {
     auto how = me.how(std::move(words));
     how.env.emplace_back("OPENSAL", on.named);
+    how.out = stdio::pipe;
     auto one = process::spawn(how);
     expect(fatal(one.has_value()));
     return std::move(*one);

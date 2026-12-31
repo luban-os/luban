@@ -25,7 +25,7 @@ public:
     void take(Side side);
     bool broken() const;    // since `take`
     bool over() const;
-    std::string why() const;    // it is, where that is no word of the program's or of the person's
+    std::string why() const;    // it is, where the program did not say so
     void end();
 
 private:
@@ -133,7 +133,7 @@ std::expected<std::unique_ptr<Shown>, std::string> Shown::here(const std::string
     auto surfaces = desktop(whose, person);
     if (!surfaces) return std::unexpected(surfaces.error());
     auto state = std::make_unique<State>();
-    auto relay = osal::far::Relay::upon(std::move(*surfaces), {.keeps = stays, .broken = [s = state.get()](std::string_view) { s->broken = true; }});
+    auto relay = osal::far::Relay::upon(std::move(*surfaces), {.keeps = stays, .broken = [s = state.get()] { s->broken = true; }});
     if (!relay) return std::unexpected(relay.error());
     state->relay = std::move(*relay);
     return std::unique_ptr<Shown>(new Shown(std::move(state)));
@@ -147,7 +147,7 @@ bool Shown::broken() const { return state_->broken; }
 bool Shown::over() const { return state_->over; }
 std::string Shown::why() const {
     using enum osal::far::Relay::Ended;
-    return state_->over && (state_->how == wrong || state_->how == surfaces) ? state_->relay->why() : std::string{};
+    return state_->over && (state_->how == wrong || state_->how == surfaces || state_->how == person) ? state_->relay->why() : std::string{};
 }
 void Shown::end() { state_->relay->end(); }
 

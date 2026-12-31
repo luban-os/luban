@@ -47,6 +47,8 @@ using NameThere = std::function<std::string(std::string_view)>;
 // meant to be: one that wants words or variables, by a loader of images and the record beside the name (openkal-image,
 // docs/names.md). `root` is what this directory is to its programs, `/` where it stands in for the system's.
 void make_tools(const std::vector<Package>& packages, const std::filesystem::path& to, const std::string& loader, const std::string& root, const NameThere& there = {});
+// What the names of programs end with where this one is a program: `.exe`, or nothing.
+std::string ending_of(std::string_view program);
 
 // Whether version `a` comes after `b`: number by number, as people count them.
 bool newer(std::string_view a, std::string_view b);
@@ -210,7 +212,7 @@ void by_record(const Program& p, const fs::path& bin, const std::string& loader,
         record += std::format("{} {}={}\n", list ? "prepend" : "set", name, with_root(value, root));
     }
     if (!write_passing(bin / (p.name + ".okrun"), record)) return;
-    const fs::path  from {loader}, at = bin / (p.name + from.extension().string());
+    const fs::path  from {loader}, at = bin / (p.name + ending_of(loader));
     std::error_code ec;
     if (!there) fs::create_symlink(from, at, ec);
     if (there || ec) fs::create_hard_link(from, at, ec);
@@ -277,15 +279,17 @@ std::expected<Package, subos::Problem> Installed::package(std::string_view name)
     return out;
 }
 
+std::string ending_of(std::string_view program) { return program.ends_with(".exe") ? ".exe" : ""; }
+
 void make_tools(const std::vector<Package>& packages, const fs::path& to, const std::string& loader, const std::string& root, const NameThere& there) {
     std::error_code ignored;
     const auto bin = to / "bin";
     fs::create_directories(bin, ignored);
     for (const auto& p : packages | std::views::transform(&Package::programs) | std::views::join) {
-        if (fs::symlink_status(bin / p.name, ignored).type() != fs::file_type::not_found) continue;
+        if (std::ranges::any_of(std::array{p.name, p.name + ending_of(loader)}, [&](const auto& name) { return fs::symlink_status(bin / name, ignored).type() != fs::file_type::not_found; })) continue;
         const bool by_file = p.arguments.empty() && p.variables.empty() && !p.image;
         std::error_code ec;
-        if (by_file) fs::create_symlink(p.file, bin / p.name, ec);
+        if (by_file) fs::create_symlink(p.file, bin / (p.name + ending_of(p.file)), ec);
         if (!by_file || ec) by_record(p, bin, loader, root, there);
     }
     fs::create_directory_symlink(".", to / "usr", ignored);    // as a root it has all of it by this name as well

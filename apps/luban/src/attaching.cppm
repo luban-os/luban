@@ -46,7 +46,7 @@ public:
         if (!visit) return std::unexpected(visit.error());
         return There{outside, std::move(*visit), run};
     }
-    bool reached() { return !visit_ || visit_->node().connected(); }
+    bool reached() { return !visit_ || visit_->reached(); }
     Answer programs() {
         return visit_ ? visit_->ask("windows", {{"run", run_}}, 10s) : outside_->ask("windows", {{"run", run_}, {"do", "programs"}});
     }
@@ -121,7 +121,7 @@ int attach_windows(const Typed& t, const std::string& node, RunId run) {
         const auto broken = all | std::views::filter([](const auto& one) { return one.second.shown->broken(); }) | std::views::keys | std::ranges::to<std::set>();
         now = there->programs();
         if (!now) {
-            if (!there->reached()) continue;
+            if (!there->reached()) continue;    // it is looked for again
             return refuse(kNot, now.error(), t.json());
         }
         for (const auto& p : now->value("programs", Json::array())) {
@@ -152,7 +152,8 @@ int attach_windows(const Typed& t, const std::string& node, RunId run) {
             }
             there->give(program, by, *it->second.shown);
         }
-        if (!now->value("active", false) && now->value("programs", Json::array()).empty()) break;
+        const auto there_are = now->value("programs", Json::array());
+        if (there_are.empty() ? !now->value("active", false) : std::ranges::all_of(there_are, [&](const auto& p) { return gone.contains(p.value("program", 0u)); })) break;
     }
     return 0;
 }

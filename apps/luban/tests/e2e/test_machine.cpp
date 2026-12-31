@@ -31,6 +31,13 @@ struct Inside : Person {
         defines(name, std::format("[has]\n{}{}", files, more_of_it));
         defines(std::format("{}-box", name), std::format("{}{}{}", kMachine, files, more_of_it));
     }
+    // The same steps there, where a path of this system's is what a Linux knows it by.
+    Said does_there(std::string_view name, Words steps) const { return does({"--in", std::format("{}-box", name)}, as_there(std::move(steps))); }
+    static Words as_there(Words words) {
+        for (auto& w : words)
+            if (w.size() > 2 && w[1] == ':') w = luban::in_a_machine(luban::plain(w));
+        return words;
+    }
 };
 
 // Without what the loader of images keeps in the home of its own,
@@ -84,10 +91,10 @@ UTest Machine__SeesWhatARunHeldHereSees{"Machine.SeesWhatARunHeldHereSees", tag{
                        "write", (me.here / "beside").string(), "x", ";", "list", me.here.string()};
     const auto here = me.does({"--in", "plain"}, steps);
     const auto first = me.last();
-    const auto there = me.does({"--in", "plain-box"}, steps);
+    const auto there = me.does_there("plain", steps);
     const auto second = me.last();
     expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
-    auto seen = others(here.out);
+    auto seen = Inside::as_there(others(here.out));
     if (!can().names) seen.push_back("app");    // a directory it was given a part of is not listed where it is this system's own
     expect(eq(others(there.out), seen)) << there.out;
     expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.itself / "left") && !fs::exists(me.here / "beside"));
@@ -116,7 +123,7 @@ UTest Machine__WhatAPersonNamesIsGivenThereAsHere{"Machine.WhatAPersonNamesIsGiv
                        "read", "tests/one", ";", "write", "tests/one", "changed", ";", "read", "tests/one", ";", "read", "secrets/one", ";",
                        "variable", "SOME_TOKEN", ";", "variable", "OTHER_API_KEY", ";", "variable", "PLAIN"};
     const auto here  = me.does({"--in", "mine"}, steps);
-    const auto there = me.does({"--in", "mine-box"}, steps);
+    const auto there = me.does_there("mine", steps);
     expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
     expect(eq(others(there.out), others(here.out))) << there.out << there.err;
     // Without names of its own a directory given as two is one, and what may be written in it is what may be under either.
@@ -140,7 +147,7 @@ UTest Machine__AnyNumberOfOtherEnvironmentsIsLeftOut{"Machine.AnyNumberOfOtherEn
     me.both("plain", "");
     const Words steps {"list", (me.itself / ".xlings/subos").string(), ";", "list", (box(39) / "tmp").string(), ";", "read", (box(39) / "bin/tool").string(), ";", "write", (box(39) / "home/mine").string(), "x"};
     const auto here  = me.does({"--in", "plain"}, steps);
-    const auto there = me.does({"--in", "plain-box"}, steps);
+    const auto there = me.does_there("plain", steps);
     expect(eq(lines(there.out), (Words{"box39", "a tool"}))) << there.out << there.err;
     expect(eq(there.out, here.out) && eq(there.status, here.status) && !fs::exists(box(39) / "home/mine")) << here.err << there.err;
 }};
@@ -158,7 +165,7 @@ UTest Machine__HasRoomForWhatARunHereHas{"Machine.HasRoomForWhatARunHereHas", ta
     me.both("many", std::format("files = [{}]\n", files));
     const Words steps {"read", (me.itself / "many/0/file").string(), ";", "read", (me.itself / "many/11/file").string(), ";", "write", (me.itself / "many/11/new").string(), "x"};
     const auto here  = me.does({"--in", "many"}, steps);
-    const auto there = me.does({"--in", "many-box"}, steps);
+    const auto there = me.does_there("many", steps);
     expect(eq(there.out, "the 0th\nthe 11th\n")) << there.out << there.err;
     expect(eq(there.out, here.out) && eq(there.status, here.status) && !fs::exists(me.itself / "many/11/new")) << here.out << here.status << there.status << here.err << there.err;
 }};
@@ -170,7 +177,7 @@ UTest Machine__ItsToolsAreThereAsHere{"Machine.ItsToolsAreThereAsHere", tag{"mac
     fs::create_directories(image.parent_path());
     fs::copy_file(agent("exit", {}).front(), image);
     write(script, "#!/bin/sh\necho \"$GREETS $*\"\n");
-    fs::permissions(script, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    static_cast<void>(os::fs::set_executable(script, true));
     const auto one = [](Json entry) { return Json{{"type", "program"}, {"versions", {{"1", std::move(entry)}}}}; };
     write(home / ".xlings.json", Json{{"versions", {{"tool", one({{"path", image.parent_path().string()}, {"file", "tool.oke"}, {"format", "ok"}})},
                                                     {"greets", one({{"path", script.parent_path().string()}, {"alias", {"greets --root=${XLINGS_DYNAMIC_SUBOS_DIR}"}}, {"envs", {{"GREETS", "says"}}}})}}}}.dump());
@@ -186,9 +193,12 @@ UTest Machine__ItsToolsAreThereAsHere{"Machine.ItsToolsAreThereAsHere", tag{"mac
     };
     Words tool {"tool", "--mtest-child", "does"};
     tool.append_range(steps);
-    const auto here = runs("only", tool), there = runs("only-box", tool);
-    expect(eq(here.status.shell_code(), 0) && eq(there.status.shell_code(), 0)) << here.err << there.err;
-    expect(eq(others(there.out), others(here.out))) << there.out << there.err;
+    const auto there = runs("only-box", tool);
+    expect(eq(there.status.shell_code(), 0) && eq(others(there.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << there.out << there.err;
+    if (can().names || fs::is_directory("/usr")) {    // on Windows no name begins so
+        const auto here = runs("only", tool);
+        expect(eq(here.status.shell_code(), 0) && eq(others(here.out), others(there.out))) << here.out << here.err;
+    }
     // Beside them they are found first.
     me.both("beside", "tools = [\"xim:tool\", \"xim:greets\"]\n");
     for (const auto& words : {Words{"greets", "you"}, Words{"/bin/sh", "-c", "greets you"}}) {
@@ -205,7 +215,7 @@ UTest Machine__AHostIsReachedByItsNameFromIt{"Machine.AHostIsReachedByItsNameFro
     me.both("net", "connect = [\"example.test\", \"*.below.test\"]\n");
     me.both("plain", "");
     const auto port = person.at().substr(person.at().rfind(':') + 1);
-    const std::string much(100'000, 'm');
+    const std::string much(starts_scripts() ? 100'000 : 20'000, 'm');    // Windows has a command line of 32,767
     // By the machine's own network card, and no word about a proxy; the number is this computer's there.
     const Words steps {"variable", "https_proxy", ";", "sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";",
                        "sends", "10.0.2.2", "x", ";", "sends", "192.0.2.7", "x", ";", "asks", port, ";", "sends", "Example.Test", much};

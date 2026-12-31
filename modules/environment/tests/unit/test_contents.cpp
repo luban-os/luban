@@ -282,6 +282,9 @@ UTest Surroundings__AToolIsItsPackageAndWhatThatNeeds{"Surroundings.AToolIsItsPa
     const auto agreed = completed(defined("like = \"branch\"\n" + host), around);
     expect(eq(agreed.outfit.program, "/home/me/.luban/runs/7/own/tools/bin/git") && eq(from(agreed, "/packages/git/2"), ""));
     // Named by its file, a program is that file; where nobody has it, that is said, and so is a tool that is not there.
+    // Its name there ends as those of this system's programs do.
+    around.ending = ".exe";
+    expect(eq(completed(defined(host), around).outfit.program, "/home/me/.luban/runs/7/own/tools/bin/git.exe"));
     around.typed = around.program = "/usr/bin/git";
     expect(eq(completed(defined(host), around).outfit.program, "/usr/bin/git"));
     around.typed = "hg", around.program = "";

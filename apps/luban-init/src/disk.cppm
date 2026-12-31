@@ -117,10 +117,14 @@ std::pair<std::string, std::vector<std::string>> on_the_disk(const User& user, s
         if (const auto found = os::env::find_executable(path, finds_on_the_disk(user))) path = found->string();
     const bool stays = words.size() == 2 && words.back() == kStay;
     if (stays || is_prepared(user.home)) return {std::move(path), std::move(words)};
-    const auto own = std::format("{}/{}", kGivenInSystem, file_name_of(Part::init));
+    // By the loader: a file that came from a system that says of none whether it is a program is no program here.
+    const auto loader = std::format("{}/okrun", kGivenInSystem);
     if (words.empty()) words.push_back(path);
-    words.insert_range(words.begin(), std::vector<std::string>{own, std::string{kPrepared}, path});
-    return {own, std::move(words)};
+    std::vector<std::string> by {loader};
+    by.append_range(started_from(name_of(Part::init), std::format("{}/{}", kGivenInSystem, file_name_of(Part::init))));
+    by.append_range(std::array{std::string{kPrepared}, path});
+    words.insert_range(words.begin(), std::move(by));
+    return {loader, std::move(words)};
 }
 
 int prepared(std::vector<std::string> words) {

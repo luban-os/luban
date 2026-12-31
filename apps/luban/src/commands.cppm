@@ -284,7 +284,7 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     // In a system a program is that system's, which is found by its name there.
     if (!system_in(record->environment).empty() && !direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
     // A directory it does not have is none to start in: it begins where the run did.
-    if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = "";
+    if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = record->work;
     return start_beside(manager, *record, std::move(with), json);
 }
 
