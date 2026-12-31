@@ -505,6 +505,7 @@ private:
             .finds   = request_.finds,
             .through = programs_ | std::views::transform([](const Through& t) { return t.command.front(); }) | std::ranges::to<std::vector<std::string>>(),
             .luban   = luban_files(),
+            .persons = persons_here(),
             .cache   = loaders_cache(home_.person_home),
             .door    = home_.door(before_.id).string(),
             .own_home = from.as ? std::format("{}{}/home", kAgents, from.as->value) : std::string{"home"},

@@ -65,6 +65,7 @@ programs and its network, and off the clipboard, the keys, and the services that
 
 Tools are packages of xlings there as well. `git`, `clang`, `python3` and `make` in `/usr/bin` only start those of Xcode, which a run has
 where a person gives it to it: `files = [{ at = "/Applications/Xcode.app" }, { at = "/Library/Developer" }]` in the environment.
+`/opt`, where Homebrew is, is a person's own and none of the system's: `files = [{ at = "/opt/homebrew" }]` gives it.
 
 ## Where a container holds a run
 

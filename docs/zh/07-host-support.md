@@ -59,7 +59,8 @@ macOS 不能让一个目录以别的名字出现。受限的运行由系统的�
 - 一个目录以两个名字给出时仍是一个目录：隐藏的部分按较严的算，能写的按能写的算。
 
 工具在这里同样来自 xlings 的包。`/usr/bin` 里的 `git`、`clang`、`python3` 和 `make` 只是去启动 Xcode 里的那一个；要让运行用到它，由人在环境里
-给出：`files = [{ at = "/Applications/Xcode.app" }, { at = "/Library/Developer" }]`。
+给出：`files = [{ at = "/Applications/Xcode.app" }, { at = "/Library/Developer" }]`。Homebrew 所在的 `/opt` 由人自己装，不属于系统，同样要写明：
+`files = [{ at = "/opt/homebrew" }]`。
 
 ## 由容器限制一次运行时
 

@@ -11,6 +11,7 @@ export namespace luban {
 struct Known {
     std::vector<std::string> system, tools, apart;    // directories, by names that may begin with `~`
     std::vector<std::string> own;                     // those a run has of its own, where nothing else is there
+    std::map<std::string, std::vector<std::string>, std::less<>> persons;    // of `system`, by the systems where a person fills them
     std::map<std::string, std::vector<std::string>, std::less<>> only;    // beneath these, what is shown of them; `*`: each there
     std::vector<std::string> copies;                  // files its home begins with
     std::map<std::string, std::vector<std::string>, std::less<>> hosts;    // by what they are for
@@ -18,6 +19,8 @@ struct Known {
     std::vector<std::string> not_by_itself;           // the systems, as a file's format names them, whose programs luban confines when it is asked alone
 };
 const Known& known();
+// Those of `Known::persons` on this system.
+const std::vector<std::string>& persons_here();
 
 // What is known of a program by the name it is called by, and the names there are.
 std::optional<Asked>            known_of(std::string_view program);
@@ -42,6 +45,10 @@ constexpr std::string_view kFacts = R"toml(
 files = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix/store", "/gnu/store", "/snap"]
 # Directories a run has of its own where nothing else is given at the name: empty at its start, gone with it.
 own   = ["~", "/tmp", "/var/tmp"]
+# Of those above, by the system as a file's format names it: what is there is a person's own (Homebrew) and none of the
+# system's. It is given where the environment names it.
+[system.persons]
+macOS = ["/opt"]
 
 # The same: where the tools of a person are.
 [tools]
@@ -176,6 +183,8 @@ Read read() {
             out.facts.not_by_itself = list(held, "not_by_itself");
             out.facts.system = list(system, "files");
             out.facts.own    = list(system, "own");
+            auto persons = system.table("persons");
+            for (const auto& name : persons.names()) out.facts.persons.emplace(name, list(persons, name));
             out.facts.tools  = list(tools, "files");
             out.facts.apart  = list(tools, "apart");
             out.facts.copies = list(home, "copies");
@@ -221,6 +230,13 @@ Runner read_runner(Written& table, std::string_view name) {
 
 const Known&                    known() { return all().facts; }
 const std::vector<std::string>& known_programs() { return all().names; }
+const std::vector<std::string>& persons_here() {
+    static const auto here = [] {
+        const auto it = known().persons.find(system_here());
+        return it == known().persons.end() ? std::vector<std::string>{} : it->second;
+    }();
+    return here;
+}
 Problems                        problems_of_known() { return all().wrong; }
 
 std::optional<Asked> known_of(std::string_view program) {

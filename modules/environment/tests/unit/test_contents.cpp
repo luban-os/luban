@@ -210,6 +210,28 @@ UTest Surroundings__WhatCannotBeGivenIsSaid{"Surroundings.WhatCannotBeGivenIsSai
     expect(eq(completed(defined("[[has.files]]\nat = \"/opt/tool/bin\"\n"), here.around("/opt/tool/bin/t")).wrong.size(), 0uz));
 }};
 
+UTest Surroundings__WhatAPersonPutBesideTheSystemIsGivenByName{"Surroundings.WhatAPersonPutBesideTheSystemIsGivenByName", tag{"run"}, clause{"RUN-CONFINED"}, [] {
+    Here here;
+    here.directories.insert_range(std::vector<std::string>{"/opt", "/opt/homebrew"});
+    here.links = {{"/opt/homebrew/bin/node", "/opt/homebrew/Cellar/node/1/bin/node"}};
+    expect(eq(from(completed(defined(), here.around()), "/opt"), "host:/opt")) << "a system's own, elsewhere";
+
+    const auto there = [&](std::string program) {
+        auto out    = here.around(std::move(program));
+        out.persons = {"/opt"};
+        return out;
+    };
+    const auto w = completed(defined(), there("/usr/bin/sh"));
+    expect(eq(w.wrong.size(), 0uz) && eq(from(w, "/opt"), "") && eq(from(w, "/usr"), "host:/usr"));
+    expect(eq(from(w, "/opt/luban/bin"), "host:/opt/luban/bin")) << "luban's own files are what it is started from";
+
+    const auto none = completed(defined(), there("/opt/homebrew/bin/node"));
+    expect(fatal(eq(none.wrong.size(), 1uz)));
+    expect(none.wrong.front().help.contains(R"(files = [{ at = "/opt/homebrew" }])")) << none.wrong.front().help;
+    const auto named = completed(defined("[[has.files]]\nat = \"/opt/homebrew\"\n"), there("/opt/homebrew/bin/node"));
+    expect(eq(named.wrong.size(), 0uz) && eq(from(named, "/opt/homebrew"), "host:/opt/homebrew") && eq(from(named, "/opt"), ""));
+}};
+
 UTest Surroundings__AProgramIsFoundWhereItsNameLeads{"Surroundings.AProgramIsFoundWhereItsNameLeads", tag{"run"}, clause{"RUN-CONFINED"}, [] {
     Here here;
     here.links = {{"/opt/tool/bin/t", "/srv/store/t-1/bin/t"}};

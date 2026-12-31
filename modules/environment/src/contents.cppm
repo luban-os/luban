@@ -32,6 +32,7 @@ struct Around {
     std::vector<std::string> finds;      // the directories programs are found in by their names
     std::vector<std::string> through;    // the files that start it, where the system does not
     std::vector<std::string> luban;      // the files this program is started from
+    std::vector<std::string> persons {}; // of the system's directories, those that are given only where they are named
     std::string              cache;      // what the loader of images keeps of them, to start them sooner; may be empty
     std::string              door;       // the directory of the run's name
     std::string              own_home { "home" };    // which of luban's directories its own home is
@@ -166,12 +167,19 @@ public:
         }
     }
 
-    // A file the run starts from is found by its name, and by what the name leads to.
-    void file(const std::string& name, std::string_view what) {
+    // A file the run starts from is found by its name, and by what the name leads to. A program of a person's own directory
+    // needs more of it than the part it lies in: the whole is named, or it is not started.
+    void file(const std::string& name, std::string_view what, bool of_a_person = true) {
         std::set<std::string> paths {name, around_.real(name)};
         for (const auto& path : paths) {
             if (path.empty() || std::ranges::any_of(e_.places, [&](const Place& p) { return gives(p, path); })) continue;
             const auto directory = directory_of(path);
+            if (const auto it = std::ranges::find_if(around_.persons, [&](const auto& d) { return subos::below(path, d).has_value(); }); of_a_person && it != around_.persons.end()) {
+                const auto rest = *subos::below(path, *it);
+                wrong_.push_back({path, std::format("is {}, and {} is given here only where it is named", what, *it),
+                                  std::format("a package of xlings, or in the environment: files = [{{ at = \"{}/{}\" }}]", *it, rest.substr(0, rest.find('/')))});
+                return;
+            }
             Place p {.at = directory, .from = std::string{kHost} + directory};
             if (too_wide(directory) || !around_.given({p})) {
                 wrong_.push_back({path, std::format("is {}, and its directory is not one to give: {}", what, directory), "state one that holds it, in the environment's `files`"});
@@ -381,7 +389,8 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     for (const auto& one : environment.devices)
         if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
     if (definition.base == kBaseHost) {
-        if (around.of_a_linux) now.known_places(known().system, kHost, false);
+        if (around.of_a_linux)
+            now.known_places(known().system | std::views::filter([&](const auto& at) { return !std::ranges::contains(around.persons, at); }) | std::ranges::to<std::vector<std::string>>(), kHost, false);
         now.known_places(known().tools, kHost, false);
         now.known_places(known().apart, kApart, true);
         now.only_as_meant();
@@ -394,7 +403,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     const bool of_that_linux = !around.of_a_linux && (!out.program.contains('/') || std::ranges::any_of(known().system, [&](const auto& at) { return subos::below(out.program, at).has_value(); }));
     if (!one_of_them && !of_that_linux) now.file(out.program, "the program of the run");
     for (const auto& f : around.through) now.file(f, "what starts the program of the run");
-    for (const auto& f : around.luban) now.file(f, "a file of luban's");
+    for (const auto& f : around.luban) now.file(f, "a file of luban's", false);
     if (!around.cache.empty()) now.known_places({around.cache}, kHost, false);
     now.add({.at = around.door, .from = std::string{kLubans} + "door"});
     return out;

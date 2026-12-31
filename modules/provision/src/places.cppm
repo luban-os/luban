@@ -467,6 +467,10 @@ subos::Environment to_read(const Record& record) {
         p.write = false;
         places.push_back(std::move(p));
     }
+    // Git may be one a person put beside the system, and it is luban that starts it here.
+    if (only_named && !in_a_system)
+        for (const auto& at : persons_here())
+            if (std::error_code none; fs::is_directory(at, none) && !std::ranges::contains(places, at, &subos::Place::at)) places.push_back({.at = at, .from = std::string{kHost} + at});
     e.places = std::move(places);
     // Where everything is there, the network is cut where it can be.
     if (const auto can = subos::abilities(); only_named || can.own_network || can.no_network) e.network = subos::Network::none, e.hosts.clear();
