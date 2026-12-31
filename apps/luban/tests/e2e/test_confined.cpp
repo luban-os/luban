@@ -954,3 +954,14 @@ UTest Confined__RunsThatBeginAtOnceEachReachLuban{"Confined.RunsThatBeginAtOnceE
     const auto done = os::process::run(how, os::process::bounds{.hard = 120s});
     expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
 }};
+
+// A program that holds what it starts in a sandbox of its own is told to leave that, where a run that is held can hold no other; and is
+// left as it is anywhere else.
+UTest Confined__ASandboxWithinOneIsLeftOut{"Confined.ASandboxWithinOneIsLeftOut", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    const auto   program = agent("says", {}).front();
+    write(me.home.programs() / (luban::called(program) + ".toml"), "own_sandbox = [\"--no-sandbox\"]\n");
+    const auto told = [&](std::string_view in) { return me({"run", "--in", std::string{in}, "--explain", "--json", "--", program, "word"}).out.contains("--no-sandbox"); };
+    expect(eq(told("confined"), !luban::subos::holds_parts() || !luban::subos::abilities().names));
+    expect(!told("direct") && !told("branch"));
+}};

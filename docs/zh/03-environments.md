@@ -224,6 +224,10 @@ files   = [{ at = "~/.config/tool", write = true }]
 connect = ["models"]
 ```
 
+`own_sandbox = ["--no-sandbox"]` 写出用哪几个参数关掉这个程序自带的沙箱。在 macOS、Windows，以及程序得不到命名空间的 Linux 上，
+`confined` 的运行里不能再建一层沙箱：luban 带上这几个参数启动它，并说明这一点。它执行的命令受这次运行的约束，也读得到给了它的东西，
+包括它的登录信息。luban 已知 `codex` 的参数；其他 agent 的沙箱默认是关的。
+
 给了可写的目录，写进去的东西以后谁读都算数。agent 程序得到的是它登录和设置所在的目录（`~/.omp`）：它放进去的东西，包括扩展，下次启动这个程序时
 还在，不经 luban 启动时也一样。
 

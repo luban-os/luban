@@ -334,6 +334,11 @@ public:
         r.path      = path_;
         // Whoever goes into a system without a word is at its shell, as one who logs in.
         r.arguments = !request_.arguments.empty() ? request_.arguments : request_.path.empty() ? std::vector<std::string>{path_, "-l"} : std::vector{path_};
+        // What holds the run holds what the program starts as well, and leaves it no sandbox to make where there is no namespace to be had.
+        if (!from.own_sandbox.empty() && !request_.arguments.empty() && r.environment.isolation == subos::Isolation::kernel && r.environment.kernel == subos::Kernel::outer && !makes_another(subos::abilities())) {
+            r.arguments.insert(r.arguments.begin() + 1, from.own_sandbox.begin(), from.own_sandbox.end());
+            r.notes.push_back({"the program's own sandbox", std::format("is off, since none can be made within this run: the commands of {} are held as it is, and can read its login", typed()), {}});
+        }
         r.may = request_.may;
         r.through   = programs_;
         r.work      = work_;
@@ -347,6 +352,8 @@ public:
     }
 
 private:
+    // Whether a program in a run that is held can hold another so.
+    static bool makes_another(const subos::Abilities& can) { return can.confines && can.names && (!can.holds_parts || can.holds_parts()); }
     // The program as it was asked for.
     const std::string& typed() const { return request_.arguments.empty() ? request_.path : request_.arguments.front(); }
 

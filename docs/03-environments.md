@@ -264,6 +264,11 @@ files   = [{ at = "~/.config/tool", write = true }]
 connect = ["models"]
 ```
 
+`own_sandbox = ["--no-sandbox"]` says by which words the program makes no sandbox of its own for the commands it starts. On macOS, on
+Windows, and on Linux where programs get no namespace, a program in a `confined` run can make none: it is started with these words then, and
+the run says so. Its commands are held as the run is, and can read what the program was given, its login too. Luban knows the words of
+`codex`; the other agents make a sandbox only where you turn it on.
+
 What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
 and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also
 for one without luban.

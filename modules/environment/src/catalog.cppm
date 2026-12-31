@@ -112,7 +112,8 @@ package = "xim:linux-kernel-virt"
 
 // By the names programs are called by, in the form of a person's programs/<name>.toml. An agent program that is here
 // runs `confined` where this system can hold it so. `again`: the words by which it goes on with its last session of the
-// directory. `sessions`: where it writes down its work, of one that finds that by the directory alone; an agent that has a
+// directory. `own_sandbox`: the words by which it makes no sandbox of its own, before what else it is told, where a run is
+// `confined` and this system lets no program in one make another. `sessions`: where it writes down its work, of one that finds that by the directory alone; an agent that has a
 // name has its own there.
 constexpr std::string_view kPrograms = R"toml(
 [omp]
@@ -126,6 +127,7 @@ again    = ["--continue"]
 agent = true
 in    = "confined"
 again = ["resume", "--last"]
+own_sandbox = ["-c", "sandbox_mode=\"danger-full-access\""]
 needs = { files = [{ at = "~/.codex", write = true }], connect = ["models", "packages"], variables = ["OPENAI_API_KEY"] }
 
 [gemini]
