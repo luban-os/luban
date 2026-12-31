@@ -83,7 +83,7 @@ std::optional<RunId> number_of(std::string_view name);
 std::string at_its_name(const Record& run, std::string path);
 
 // The words an agent program is started with, but for what it was asked to begin with: that is said once, and not again where it goes
-// on. A word that is no option and follows none is such a one.
+// on. A word that is no option and that no option can have for its value is such a one.
 std::vector<std::string> without_what_is_said_once(std::vector<std::string> arguments);
 
 }  // namespace luban
@@ -973,7 +973,7 @@ std::optional<RunId> number_of(std::string_view name) {
 std::vector<std::string> without_what_is_said_once(std::vector<std::string> arguments) {
     std::vector<std::string> out;
     for (std::size_t i = 0; i < arguments.size(); ++i)
-        if (i == 0 || arguments[i].starts_with('-') || (i > 1 && arguments[i - 1].starts_with('-'))) out.push_back(arguments[i]);
+        if (i == 0 || arguments[i].starts_with('-') || (i > 1 && arguments[i - 1].starts_with('-') && !arguments[i - 1].contains('='))) out.push_back(arguments[i]);
     return out;
 }
 

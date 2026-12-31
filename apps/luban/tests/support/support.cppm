@@ -616,7 +616,7 @@ const child kOfAgents{"works-on", [](std::vector<std::string> a) {
 }};
 
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
-// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
+// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `at-home <file> [<text>]` (beneath `HOME`: read, or written), `git <words>`, `luban <words>`,
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `holds <host> <n>` (keeps so
 // many ways there, and says how many it was given), `knocks <n>` (asks it for so
@@ -682,6 +682,11 @@ const child kDoes{"does", [](std::vector<std::string> a) {
                 kal::fs::close(std::exchange(in, next));
             }
             kal::fs::close(in);
+        } else if (what == "at-home") {    // a file beneath the home the program is told of: read, or with these words written
+            const auto file = fs::path{os::env::get("HOME").value_or(os::env::get("USERPROFILE").value_or("nowhere"))} / word(1);
+            std::error_code why;
+            if (step.size() > 2) std::ofstream{file, std::ios::binary} << word(2);
+            else std::print("{}", fs::exists(file, why) && std::ifstream{file} ? read(file) : "nothing\n");
         } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));

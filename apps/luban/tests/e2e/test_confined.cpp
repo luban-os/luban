@@ -115,6 +115,29 @@ UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDi
     expect(eq(said.status, 125) && said.err.contains("and a run has room for") && said.err.contains("name one that holds several of them")) << said.out << said.err;
 }};
 
+// Whatever a program is given beneath its person's home it finds beneath `HOME` as well, which names the run's own: also where this system
+// shows no directory at another name, and where one of the run's own lies further in.
+UTest Confined__WhatItIsGivenIsBeneathItsHome{"Confined.WhatItIsGivenIsBeneathItsHome", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    const auto   tool = me.itself / ".tool";
+    write(tool / "login", "a login\n"), write(tool / "deep/sessions/persons", "of the person\n"), write(tool / "deep/settings", "small\n");
+    me.defines("logged-in", "[has]\nfiles = [{ at = \"~/.tool\", write = true }]\n");
+    for (int again = 0; again < 2; ++again) {
+        const auto said = me.does({"--in", "logged-in"}, {"at-home", ".tool/login", ";", "at-home", ".tool/deep/sessions/persons", ";", "at-home", ".tool/written", std::format("{}\n", again)});
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"a login", "of the person"}))) << said.out << said.err;
+        expect(eq(read(tool / "written"), std::format("{}\n", again))) << "what it writes there is the person's";
+    }
+    if (!me.held || !luban::subos::holds_parts()) return;
+    // An agent that has a name finds the login, and its own sessions in the place of the person's.
+    write(me.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"confined\"\nsessions = \"~/.tool/deep/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    for (int again = 0; again < 2; ++again) {
+        const auto said = me.does({"--as", "dev"}, {"at-home", ".tool/login", ";", "at-home", ".tool/deep/settings", ";", "at-home", ".tool/deep/sessions/persons", ";", "at-home", ".tool/deep/sessions/devs", ";", "at-home", ".tool/deep/sessions/devs", "x\n"});
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"a login", "small", "nothing", again ? "x" : "nothing"}))) << said.out << said.err;
+        expect(!fs::exists(tool / "deep/sessions/devs"));
+    }
+}};
+
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
 UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     const Person me;

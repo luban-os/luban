@@ -322,9 +322,10 @@ std::expected<Refs, std::string> began_of(const Git& git, const Repository& r, c
 // What the run put away and whoever takes has not: the newest first.
 std::expected<std::vector<Stash>, std::string> stashed_by(const Git& git, const Repository& r, const Refs& began, const Refs& now, const Theirs& theirs) {
     if (r.anew || now.stash.empty() || now.stash == began.stash) return std::vector<Stash>{};
-    auto       out   = stashes_in(Git::run(r.here, theirs(When::now, r.at, kStashes)));
-    const auto had   = began.stash.empty() ? std::expected<std::vector<Stash>, std::string>{std::vector<Stash>{}} : stashes_in(Git::run(r.here, theirs(When::began, r.at, kStashes)));
-    const auto known = stashes_in(git.asked(r.here, kStashes));
+    auto       out   = stashes_in(Git::run(started_in(r), theirs(When::now, r.at, kStashes)));
+    const auto had   = began.stash.empty() ? std::expected<std::vector<Stash>, std::string>{std::vector<Stash>{}} : stashes_in(Git::run(started_in(r), theirs(When::began, r.at, kStashes)));
+    std::error_code none;
+    const auto known = std::filesystem::is_directory(r.here, none) ? stashes_in(git.asked(r.here, kStashes)) : std::expected<std::vector<Stash>, std::string>{std::vector<Stash>{}};
     for (const auto* those : {&had, &known}) {
         if (!*those) return std::unexpected(those->error());
         if (out) std::erase_if(*out, [&](const Stash& s) { return std::ranges::contains(**those, s.commit, &Stash::commit); });
@@ -841,7 +842,9 @@ std::expected<std::set<std::string>, std::string> ignored_by(const Git& git, con
         if (auto half = self(some.first(some.size() / 2), git_says); !half) return half;
         return self(some.subspan(some.size() / 2), git_says);
     };
-    if (!r.anew)
+    // Of a run that came from another node the project may not be here.
+    std::error_code none;
+    if (!r.anew && std::filesystem::is_directory(r.here, none))
         if (auto here = ask(paths, [&](std::string_view all) { return git.asked(r.here, kIgnored, all); }); !here) return std::unexpected(here.error());
     if (auto there = ask(paths, [&](std::string_view all) { return Git::run(started_in(r), theirs(When::now, r.at, kIgnored), all); }); !there) return std::unexpected(there.error());
     return out;

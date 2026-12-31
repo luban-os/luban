@@ -60,6 +60,8 @@ macOS shows a directory at no other name than its own. A run that is confined th
 programs and its network, and off the clipboard, the keys, and the services that start programs. What differs is names:
 
 - a branch is at another path, and `HOME`, `TMPDIR` and the `XDG_` variables of the run name the directories where they lie;
+- beneath `HOME` the run finds what it is given of yours, by links: a login is where its program looks for it. Where an agent has a part of
+  such a directory for itself, its sessions say, a file that is written new beside that stays in the agent's home;
 - most programs find `~`, `/tmp` and the project at their usual names as well: luban's library answers for them. The programs in `/bin`
   and `/usr/bin` take no library, so a script writes to `$TMPDIR` and not to `/tmp`;
 - `/tmp` is the run's own. What lies in this computer's `/tmp`, a project say, is at `/private/tmp`, which is its name on macOS;

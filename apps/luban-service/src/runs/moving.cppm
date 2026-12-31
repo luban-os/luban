@@ -78,6 +78,7 @@ import luban.environment.launch;
 import luban.home.programs;
 import luban.provision.places;
 import luban.service.nodes.settings;
+import luban.subos.core;
 import luban.subos.core.path;
 import openkal.stream;
 import openkal.timeout;
@@ -231,11 +232,11 @@ std::optional<fs::path> outside_of_it(const Home& home, const Record& r, const s
 
 // The session its program has: the last it wrote that says it is of the directory the run works in, or the one it came with; by its name
 // beneath the directory of all sessions. Programs name the files as they like; which directory a session is of is in its first lines.
-std::optional<std::string> last_session(const fs::path& all, const std::string& work, const std::string& came_with, std::int64_t since) {
+std::optional<std::string> last_session(const fs::path& all, const std::vector<std::string>& works, const std::string& came_with, std::int64_t since) {
     std::optional<std::string> out;
     std::error_code            none;
     fs::file_time_type         last {};
-    const auto                 word = std::format("\"cwd\":{}", Json(work).dump());
+    const auto                 words = works | std::views::transform([](const auto& at) { return std::format("\"cwd\":{}", Json(at).dump()); }) | std::ranges::to<std::vector>();
     for (fs::recursive_directory_iterator it {all, fs::directory_options::skip_permission_denied, none}, end; !none && it != end; it.increment(none)) {
         if (it.depth() >= 1 && it->is_directory(none)) it.disable_recursion_pending();
         if (!it->is_regular_file(none) || it->path().extension() != ".jsonl") continue;
@@ -252,30 +253,32 @@ std::optional<std::string> last_session(const fs::path& all, const std::string& 
         std::ifstream file {it->path(), std::ios::binary};
         file.read(head.data(), static_cast<std::streamsize>(head.size()));
         head.resize(static_cast<std::size_t>(file.gcount()));
-        if (!head.contains(word)) continue;
+        if (std::ranges::none_of(words, [&](const auto& word) { return head.contains(word); })) continue;
         out = name, last = at;
     }
     return out;
 }
 
-// The session a run would go on with, and the directory it works in as its program knows it.
+// The session a run would go on with.
 struct Session {
     fs::path    all;     // where all of them are
     std::string name;    // beneath that; empty: it has written none
-    std::string cwd;
 };
 Session session_of(const Home& home, const Record& r) {
-    Session out {.all = outside_of_it(home, r, r.sessions).value_or(fs::path{}), .name = {}, .cwd = r.work};
-    // Where a branch lies at another name than its project's, there.
+    Session out {.all = outside_of_it(home, r, r.sessions).value_or(fs::path{}), .name = {}};
+    // A branch may lie at another name than its project's: a program of this system knows the directory by that, an image by the project's.
+    std::vector works {r.work};
     for (const auto& [at, there] : r.elsewhere)
-        if (const auto rest = subos::below(r.work, at)) out.cwd = rest->empty() ? there : std::format("{}/{}", there, *rest);
-    if (!out.all.empty()) out.name = last_session(out.all, out.cwd, r.session, r.asked).value_or("");
+        if (const auto rest = subos::below(r.work, at)) works.push_back(rest->empty() ? there : std::format("{}/{}", there, *rest));
+    if (!out.all.empty()) out.name = last_session(out.all, works, r.session, r.asked).value_or("");
     return out;
 }
-// The words by which its program goes on with that.
-std::vector<std::string> words_with(const Record& r, const std::string& session) {
-    auto out = r.own_words;
-    for (const auto& word : r.resume) out.push_back(word == "${session}" ? std::format("{}/{}", r.sessions, session) : word);
+// The words by which its program goes on with that: by its name in the run, or, where this system shows a directory at no other name, by
+// where it lies.
+std::vector<std::string> words_with(const Home& home, const Record& r, const std::string& session) {
+    auto       out = r.own_words;
+    const auto all = subos::abilities().names ? r.sessions : outside_of_it(home, r, r.sessions).transform([](const fs::path& p) { return plain(p.string()); }).value_or(r.sessions);
+    for (const auto& word : r.resume) out.push_back(word == "${session}" ? std::format("{}/{}", all, session) : word);
     return out;
 }
 
@@ -385,12 +388,12 @@ Answer Moving::packed(const Record& r, const Json& has, const fs::path& into) {
     Json out {{"itself", !r.saved.empty()}, {"stay", std::move(stay)}};
     // One that goes on by a session has it with it, and what the program keeps beside that under the same name.
     if (r.active() && r.saved.empty() && !r.resume.empty()) {
-        const auto [all, one, cwd] = session_of(board_.home, r);
+        const auto [all, one] = session_of(board_.home, r);
         if (one.empty()) return refused(of(r.id), "has written no session yet, by which it would go on", "let it do something first");
         const auto beside = one.substr(0, one.size() - fs::path{one}.extension().string().size());
         add("session", one, all / one);
         for (const auto& name : files_beneath(all / beside)) add("session", std::format("{}/{}", beside, name), all / beside / name);
-        out["session"] = one, out["cwd"] = cwd;
+        out["session"] = one;
     } else if (r.active() && r.saved.empty() && r.agent) {
         return refused(of(r.id), "cannot go on elsewhere: luban does not know by which words its program goes on with one session", std::format("`sessions` and `resume` in programs/{}.toml", called(r.path)));
     } else if (r.active() && r.saved.empty() && r.again.empty()) {
@@ -412,7 +415,7 @@ void Moving::stays(RunId id, const std::string& way) {
         board_.change(id, [&](Record& r) {
             r.owed.push_back({r.away->node, way, false}), r.away.reset();
             // By that it goes on with what it was in the middle of.
-            if (!session.empty()) r.session = session, r.again = words_with(r, session);
+            if (!session.empty()) r.session = session, r.again = words_with(board_.home, r, session);
         });
     }
     needs_.later([this, id] { tell_what_is_owed(id); });
@@ -466,7 +469,7 @@ Answer Moving::go(RunId id, const std::string& node, Handles streams) {
     if (!r) return std::unexpected(r.error());
     const auto what = packed(*r, takes->value("has", Json::array()), into);
     if (!what) return back(what.error());
-    auto told = there->tell({{"itself", (*what)["itself"]}, {"session", what->value("session", std::string{})}, {"cwd", what->value("cwd", std::string{})}, {"files", (*what)["files"]}});
+    auto told = there->tell({{"itself", (*what)["itself"]}, {"session", what->value("session", std::string{})}, {"files", (*what)["files"]}});
     std::uint64_t bytes = 0;
     for (const auto& one : (*what)["files"]) {
         if (!told) break;
@@ -723,7 +726,7 @@ Answer Moving::ready(const Json& with) {
             r.saved   = last.value("itself", false) ? std::format("saved-{}", r.coming()) : "";
             if (!session.empty()) {
                 r.session = session;
-                r.again   = words_with(r, session);
+                r.again   = words_with(board_.home, r, session);
             }
         });
     }
