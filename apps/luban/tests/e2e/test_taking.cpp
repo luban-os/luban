@@ -132,7 +132,8 @@ UTest Taking__AnEndedOneGoesBackWhole{"Taking.AnEndedOneGoesBackWhole", tag{"bra
         Said again;
         if (left == "undecided") {
             again = decide(luban, "take", run);
-            expect(eq(again.status, 0)) << round << ": " << again.err;
+            // What was ended is finished by itself as well, and may be before this asks.
+            expect(again.status == 0 || outcome(luban, run) == "taken") << round << ": " << again.err;
         }
         expect(eq(p.said({"log", "-1", "--format=%s"}), "the run's")) << round << ": it was " << left << "; " << again.out << again.err << luban.how_it_stands();
         expect(fs::exists(p.at / "deep/11")) << round << ": it was " << left << "; " << again.out << again.err << luban.how_it_stands();

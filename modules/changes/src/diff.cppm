@@ -59,10 +59,14 @@ std::expected<Diff, Refused> diff(Outside& outside, RunId run) {
         else if (!c.directory) ++out.ignored;
     }
     // A directory is told where nothing in it is.
-    const auto paths = shown | std::views::filter([](const Changed& c) { return !c.directory; }) | std::views::transform(&Changed::path) | std::ranges::to<std::vector>();
-    std::erase_if(shown, [&](const Changed& c) { return c.directory && std::ranges::any_of(paths, [&](const auto& p) { return subos::below(p, c.path).has_value(); }); });
+    const auto paths = shown | std::views::transform(&Changed::path) | std::ranges::to<std::set>();
+    std::erase_if(shown, [&](const Changed& c) {
+        const auto first = paths.lower_bound(c.path + "/");
+        return c.directory && first != paths.end() && first->starts_with(c.path + "/");
+    });
 
     out.notes = told_of_links(shown);
+    out.notes.append_range(told_of(place.value("notes", Json::array()), ignored));
 
     constexpr std::size_t kAsked = 64;    // at once
     std::map<std::string, Changed*, std::less<>> files;

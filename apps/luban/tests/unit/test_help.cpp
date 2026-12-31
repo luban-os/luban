@@ -167,6 +167,6 @@ UTest Help__EveryCommandHasItsCategory{"Help.EveryCommandHasItsCategory", tag{"r
 }};
 
 UTest Language__IsReadFromWhatTheSystemSays{"Language.IsReadFromWhatTheSystemSays", tag{"run"}, clause{"RUN-HELP"}, [] {
-    expect(eq(language_in("\r\nHKEY_CURRENT_USER\\Control Panel\\International\r\n    LocaleName    REG_SZ    zh-CN\r\n\r\n"), std::string{"zh-CN"}));
-    expect(language_in("ERROR: The system was unable to find the specified registry key or value.").empty() && language_in("LocaleName REG_SZ").empty());
+    expect(eq(language_in("# of this system\nLC_TIME=C\nLANG=zh_CN.UTF-8\n"), std::string{"zh_CN.UTF-8"}) && eq(language_in("LANG=\"de_DE.UTF-8\"\n"), std::string{"de_DE.UTF-8"}));
+    expect(language_in("").empty() && language_in("LC_ALL=zh_CN.UTF-8\n").empty());
 }};

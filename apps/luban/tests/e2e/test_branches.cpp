@@ -302,6 +302,24 @@ UTest Branch__ARunThatChangesNothingLeavesNothing{"Branch.ARunThatChangesNothing
     expect(eq(decide(luban, "drop", left).status, 0) && !luban({"ps"}).out.contains("waiting"));
 }};
 
+// Directories deeper than any name says are said and never taken, and nothing of them stays when the run is dropped.
+UTest Branch__WhatLiesTooDeepIsSaidAndGoes{"Branch.WhatLiesTooDeepIsSaidAndGoes", tag{"branch"}, clause{"RUN-DROP"}, [] {
+    const Luban luban;
+    fs::create_directories(luban.here / "plain");
+    write(luban.here / "plain/file", "one\n");
+    const auto run  = works(luban, luban.here / "plain", {"write", "made", "new\n", ";", "deep", "1500"});
+    const auto said = luban({"diff", std::to_string(run)});
+    expect(said.out.contains("made") && (said.out + said.err).contains("levels deep: not recorded") && said.out.size() < 8000) << said.out << said.err;
+    expect(eq(decide(luban, "drop", run).status, 0));
+    const auto kept = [&] {
+        std::error_code none;
+        for (fs::directory_iterator project {luban.home.versions() / "kept", none}, end; !none && project != end; project.increment(none))
+            if (fs::exists(project->path() / std::format("run-{}", run), none)) return true;
+        return false;
+    };
+    expect(eventually([&] { return !kept(); }));
+}};
+
 // What an environment keeps from a run is tracked by git all the same: that it is not there is no removal, whatever the run
 // commits, also where the repository lies elsewhere.
 UTest Branch__WhatIsHiddenIsNotTakenForRemoved{"Branch.WhatIsHiddenIsNotTakenForRemoved", tag{"branch"}, clause{"RUN-TAKE"}, clause{"RUN-DEFINITION"}, [] {

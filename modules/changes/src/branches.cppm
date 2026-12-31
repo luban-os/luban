@@ -63,6 +63,8 @@ std::expected<std::vector<std::string>, Problems> ignored_of(const std::optional
 std::vector<std::string> left_out(const std::vector<std::string>& files, const std::set<std::string>& ignored, const std::vector<std::string>& new_directories);
 // Of links that lead out of the project, that they do: a line for each.
 std::vector<std::string> told_of_links(const std::vector<Changed>& changes, const std::vector<std::string>& without = {});
+// Of what a look found and does not hold (`path`, `what`): a line for each, a path longer than a person reads by its beginning.
+std::vector<std::string> told_of(const Json& notes, const std::vector<std::string>& without = {});
 // Whether a path is one of these or below one.
 bool among(std::string_view path, const std::vector<std::string>& names);
 // The first few of many, and how many more there are.
@@ -205,6 +207,17 @@ std::vector<std::string> left_out(const std::vector<std::string>& files, const s
 std::vector<std::string> told_of_links(const std::vector<Changed>& changes, const std::vector<std::string>& without) {
     return changes | std::views::filter([&](const Changed& c) { return c.leads_out && !among(c.path, without); })
          | std::views::transform([](const Changed& c) { return std::format("{}: is a link that leads out of the project, to {}", c.path, c.link); }) | std::ranges::to<std::vector>();
+}
+
+std::vector<std::string> told_of(const Json& notes, const std::vector<std::string>& without) {
+    constexpr std::size_t    kRead = 160;
+    std::vector<std::string> out;
+    for (const auto& n : notes)
+        if (const auto path = n.value("path", std::string{}); !among(path, without)) {
+            const auto cut = path.size() > kRead ? path.rfind('/', kRead) : path.npos;
+            out.push_back(std::format("{}{} {}", path.substr(0, cut), cut == path.npos ? "" : "/...", n.value("what", std::string{})));
+        }
+    return out;
 }
 
 bool among(std::string_view path, const std::vector<std::string>& names) {

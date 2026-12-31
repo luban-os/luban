@@ -633,6 +633,17 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             for (fs::directory_iterator it {word(1), why}, end; !why && it != end; it.increment(why)) names.push_back(it->path().filename().string());
             std::ranges::sort(names);
             for (const auto& n : names) std::println("{}", n);
+        } else if (what == "deep") {    // so many directories, each in the one before it: deeper than a name says
+            const auto here = std::string{luban::plain(fs::current_path().string())};
+            const auto at   = kal::fs::locate(here.data(), here.size());
+            const auto rest = at.rest < here.size() ? std::string_view{here}.substr(at.rest) : std::string_view{"."};
+            kal_dir    in {}, next {};
+            done = kal_fs_open_dir(at.base, rest.data(), rest.size(), &in) == kal_ok;
+            for (int i = 0; done && i < std::stoi(word(1)); ++i) {
+                done = kal_fs_mkdir(in, "d", 1) == kal_ok && kal_fs_open_dir(in, "d", 1, &next) == kal_ok;
+                kal::fs::close(std::exchange(in, next));
+            }
+            kal::fs::close(in);
         } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));

@@ -18,7 +18,12 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **A program beside a run begins where the run did**, where you ask from a directory the run does not have. It was refused.
 - **`luban setup` asks for an administrator only where the kernel holds nothing without one**, and `luban setup --check --json` says of
   files, programs and the network whether each is held.
-- **A directory whose changes cannot be kept apart is only read**, as was said of it. The run was refused instead.
+- **A directory whose changes cannot be kept apart is only read**, as was said of it. The run was refused instead, and so was a run that
+  one started.
+- **`luban diff` says what a run left that is not recorded**: a socket, a file that may not be read, and directories more than 1,024 levels
+  deep. Before, only `luban take` said it, and a directory of some thousand levels kept both busy for minutes.
+- **Machines on a link find each other** also where one of them has sent nothing yet.
+- **On Windows programs know your time zone.** Every ok image showed universal time.
 
 ## 2026.12.31.1
 

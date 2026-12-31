@@ -144,18 +144,9 @@ std::expected<std::vector<Shared>, Problems> shares_of(const Record& record, con
 
 // ── what the machine starts with ─────────────────────────────────────
 
-// Who the programs are in the machine: the person, whose the files are.
-std::string person() {
-    const auto number = [](std::string_view which) -> std::string {
-        os::process::spawn_options how {.program = "id", .args = {std::string{which}}};
-        how.in = os::process::stdio::null;
-        const auto done = os::process::run(how, os::process::bounds{.hard = 5s});
-        std::string said = done && done->status.success() ? done->out : std::string{};
-        while (said.ends_with('\n')) said.pop_back();
-        return !said.empty() && std::ranges::all_of(said, [](char c) { return c >= '0' && c <= '9'; }) ? said : "1000";
-    };
-    return number("-u") + ":" + number("-g");
-}
+// Who the programs are in the machine: its person, as whose its file service shows every file. The number is the machine's own, and
+// the same on every system.
+constexpr std::string_view kPerson = "1000:1000";
 
 constexpr std::string_view kEverywhere[] = {"TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE"};
 
@@ -777,7 +768,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
 
     auto shared = shares_of(record, places, layers->machine->outer.finds == subos::Finds::given);
     if (!shared) return std::unexpected(std::move(shared.error()));
-    const auto owner = person();
+    const std::string owner {kPerson};
     // What the loader keeps, here and as the run's programs are told of it: the loader there keeps it at the same place.
     std::string cache, cache_there;
     const auto  told = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with(std::string{kLoadersCache} + "="); });
