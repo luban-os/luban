@@ -270,7 +270,9 @@ Started start(const Home& home, Outside& manager, const Record& record, const Pl
     if (only_named(record)) {
         // The luban there is the first program, and starts the run's.
         program.arguments = command_of(Part::init, first_words(record));
-        for (auto& file : program.arguments | std::views::take(command_of(Part::init).size())) file = name_in(record.environment, file);
+        const auto files = files_of(Part::init);
+        for (auto& word : program.arguments | std::views::take(command_of(Part::init).size()))
+            if (std::ranges::contains(files, word)) word = name_in(record.environment, word);
         program.path      = program.arguments.front();
         program.variables = with_the_cache(tell(std::move(program.variables)));
         if (!opened->running.plan().view) program.variables = as_it_lies(std::move(program.variables), [&](std::string_view at) { return places.where(at); });

@@ -36,13 +36,11 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
-image="$top/lib/$image/luban.oke"
-[[ -f "$image" ]] || fail "the launch record names no image of the package"
+image="$top/lib/luban.okb"
+[[ -f "$image" ]] || fail "the package has no lib/luban.okb"
 
 # The loader for a machine's Linux, which is a program for Linux as any other: the package's own on a Linux.
-arch=$(basename "$(dirname "$image")")
-linux="$top/lib/$arch/machine/okrun"; [[ -f "$linux" ]] || linux="$top/bin/okrun"
+linux="$top/lib/machine/okrun"; [[ -f "$linux" ]] || linux="$top/bin/okrun"
 
 # What carried the test image here keeps no permissions.
 chmod +x "$cases"

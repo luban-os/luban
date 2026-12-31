@@ -1,5 +1,5 @@
-// luban.home.programs: the programs luban consists of, and how one of them starts another. They lie beside one another,
-// images started by the loader that started this one.
+// luban.home.programs: the programs luban consists of, and how one of them starts another. They lie beside one another, or in one
+// file (an okb), images started by the loader that started this one.
 export module luban.home.programs;
 
 import std;
@@ -13,9 +13,19 @@ enum class Part : std::uint8_t {
     agent     // the service of the agents
 };
 
-// The file of one: beside this program's, else in a directory `kPrograms` names.
+// The file of one: this one, where it holds several programs; else beside this program's, or in a directory `kPrograms` names.
 inline constexpr std::string_view kPrograms = "LUBAN_PROGRAMS";
 std::string file_of(Part part);
+// What it is called: a file of several programs, started by that name, enters that one.
+std::string_view name_of(Part part);
+// The file of several programs this one is in; empty where each is a file of its own.
+std::string in_one_file();
+// A name of its own for the file of one, by which that one is entered where the file has several.
+std::string file_name_of(Part part);
+// The words after a loader's name that start a program of luban's from the file at `at`.
+std::vector<std::string> started_from(std::string_view name, const std::string& at);
+// The files it is started with: the loader where there is one, and its own.
+std::vector<std::string> files_of(Part part);
 // How it is started, with these words after its name.
 std::vector<std::string> command_of(Part part, std::vector<std::string> words = {});
 // The first word of luban-init for a program in an environment made for it alone (luban.init.within).
@@ -63,10 +73,31 @@ const std::vector<std::string>& own() {
 
 }  // namespace
 
-std::string file_of(Part part) {
+std::string_view name_of(Part part) {
     static constexpr std::string_view names[] = {"luban", "luban-init", "luban-service", "luban-agent"};
+    return names[static_cast<std::size_t>(part)];
+}
+
+std::string file_name_of(Part part) { return std::format("{}{}", name_of(part), fs::path{own().back()}.extension().string()); }
+
+std::string in_one_file() { return own().back().ends_with(".okb") ? own().back() : std::string{}; }
+
+std::vector<std::string> started_from(std::string_view name, const std::string& at) {
+    if (!at.ends_with(".okb")) return {at};
+    return {std::format("--argv0={}", name), "--", at};
+}
+
+std::vector<std::string> files_of(Part part) {
+    std::vector<std::string> out;
+    if (own().size() > 1) out.push_back(own().front());
+    out.push_back(file_of(part));
+    return out;
+}
+
+std::string file_of(Part part) {
     const fs::path mine {own().back()};
-    const auto     name = std::string{names[static_cast<std::size_t>(part)]} + mine.extension().string();
+    const auto     name = std::format("{}{}", name_of(part), mine.extension().string());
+    if (!in_one_file().empty()) return own().back();
     if (mine.filename() == name) return own().back();
     auto directories = os::env::split_list(os::env::get(kPrograms).value_or(""));
     directories.insert(directories.begin(), mine.parent_path());
@@ -79,7 +110,7 @@ std::string file_of(Part part) {
 std::vector<std::string> command_of(Part part, std::vector<std::string> words) {
     std::vector<std::string> out;
     if (own().size() > 1) out.push_back(own().front());
-    out.push_back(file_of(part));
+    out.append_range(started_from(name_of(part), file_of(part)));
     std::ranges::move(words, std::back_inserter(out));
     return out;
 }

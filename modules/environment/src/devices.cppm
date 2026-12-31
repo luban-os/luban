@@ -16,6 +16,7 @@ std::optional<subos::Problem> none_for(std::string_view device, subos::Kernel ke
 
 module :private;
 
+import luban.home.programs;
 import luban.home;
 import luban.home.devices;
 import luban.home.finding;
@@ -40,6 +41,7 @@ std::expected<std::string, subos::Problem> provider_of(std::string_view name, co
     const auto    name_of = [&](std::string_view ending) { return std::format("{}{}", one->provider, ending); };
     const auto    image = name_of(".oke"), program = name_of(".exe");
     auto at = plain(find.set(one->variable).value_or(std::string{}));
+    if (at.empty() && one->name == kWindows) at = in_one_file();
     if (at.empty()) at = find.program(one->provider, {one->provider, program, image});
     if (there(at)) return at;
     return std::unexpected(subos::Problem{where, std::format("needs a provider of it, {}, which is not here", one->provider),

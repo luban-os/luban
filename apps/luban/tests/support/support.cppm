@@ -75,12 +75,15 @@ std::vector<std::string> luban_command() {
     return out;
 }
 
+// Whether that is one file with every program luban consists of, as a package has it.
+bool in_one_file() { return luban_command().back().ends_with(".okb"); }
+
 // The directories of the programs luban consists of: one where they lie beside one another, and one of each package
 // where a build keeps them apart. The last has luban-init.
 std::vector<fs::path> directories() {
     const auto here = fs::path{luban_command().back()}.parent_path();
     std::error_code none;
-    if (fs::exists(here / "luban-init.oke", none)) return {here};
+    if (in_one_file() || fs::exists(here / "luban-init.oke", none)) return {here};
     return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init"};
 }
 std::string programs() { return os::env::join_list(directories()); }

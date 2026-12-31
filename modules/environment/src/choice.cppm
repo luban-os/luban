@@ -209,7 +209,7 @@ std::string at_its_name(const Record& run, std::string path) {
 
 // What a run needs of luban in an environment of its own: the loader, its first program, and the luban its programs ask.
 std::vector<std::string> luban_files() {
-    auto files = command_of(Part::init);
+    auto files = files_of(Part::init);
     files.push_back(file_of(Part::luban));
     return files;
 }

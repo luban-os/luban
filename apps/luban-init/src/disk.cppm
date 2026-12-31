@@ -21,6 +21,7 @@ int stay();
 
 module :private;
 
+import luban.home.programs;
 import luban.environment.beginning;
 import luban.home;
 import luban.ipc.client;
@@ -116,7 +117,7 @@ std::pair<std::string, std::vector<std::string>> on_the_disk(const User& user, s
         if (const auto found = os::env::find_executable(path, finds_on_the_disk(user))) path = found->string();
     const bool stays = words.size() == 2 && words.back() == kStay;
     if (stays || is_prepared(user.home)) return {std::move(path), std::move(words)};
-    const auto own = std::format("{}/luban-init.oke", kGivenInSystem);
+    const auto own = std::format("{}/{}", kGivenInSystem, file_name_of(Part::init));
     if (words.empty()) words.push_back(path);
     words.insert_range(words.begin(), std::vector<std::string>{own, std::string{kPrepared}, path});
     return {own, std::move(words)};

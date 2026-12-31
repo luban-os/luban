@@ -61,10 +61,10 @@ luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506d
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
 luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
-openkal-plugin              = "0.10.2"
+openkal-plugin              = "0.10.8"
 luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "d94a4efb3083991ec0a1978291c5e3a9f6ec82e6" }
 openlifa.openanet-criterion = "0.1.0"
 
-# The images' C library, runner and implementations: the group that holds openkal 0.27.7.
+# The images' C library, runner and implementations: the group that holds openkal 0.27.8.
 [workspace.target.'cfg(os = "openkal")']
-platform = "openkal-platform@0.34.7"
+platform = "openkal-platform@0.34.8"

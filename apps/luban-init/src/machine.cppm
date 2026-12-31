@@ -17,6 +17,7 @@ int within(std::vector<std::string> words);
 
 module :private;
 
+import luban.home.programs;
 import luban.ipc.client;
 import luban.ipc.protocol;
 import luban.environment.beginning;
@@ -278,8 +279,10 @@ private:
                                         .args    = {"--bus", (dir_ / "luban.sock").string(), "--as", one->terminal, "--size", std::format("{}x{}", columns, rows)}};
         if (!work.empty()) how.args.append_range(std::vector<std::string>{"--cwd", work});
         how.args.push_back("--");
-        if (const auto loader = os::env::loader(); loader && kind_of(path).value_or(Kind{}).form == Form::image) how.args.push_back(loader->string());
-        how.args.push_back(path);
+        if (const auto loader = os::env::loader(); loader && kind_of(path).value_or(Kind{}).form == Form::image) {
+            how.args.push_back(loader->string());
+            how.args.append_range(started_from(words.empty() ? path : words.front(), path));
+        } else how.args.push_back(path);
         if (!words.empty()) how.args.append_range(words | std::views::drop(1));
         how.cwd = work;
         how.in  = os::process::stdio::null;

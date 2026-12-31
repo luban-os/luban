@@ -86,7 +86,6 @@ constexpr std::uint64_t    kMemoryWithADisk = 8ull << 30;    // the same of one 
 constexpr std::uint32_t    kProcessors = 4;         // the same, at most
 constexpr std::uint64_t    kLittleRoom = 5ull << 30;         // for a disk that grows with what is written
 constexpr std::string_view kGivenTag = "given", kBeginTag = "begin", kDiskName = "disk0";
-constexpr std::string_view kInit       = "luban-init.oke";    // the machine's first program, among what it is given
 constexpr std::string_view kCommandLine = "console=hvc0 reboot=k panic=-1 quiet";
 constexpr std::string_view kShared = "/.shares";    // where the outer environment has what the machine shares
 constexpr auto             kBoot = 60s;
@@ -215,7 +214,7 @@ std::expected<std::string, Problems> first_of(const Record& record, const Home& 
         if (value.empty()) out += std::format("{}\n", key);
         else if (const auto said = say(key, value); !said) return std::unexpected(said.error());
     }
-    for (const auto& word : {std::format("{}/{}", system ? kGivenInSystem : kWithinGiven, kInit), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
+    for (const auto& word : {std::format("{}/{}", system ? kGivenInSystem : kWithinGiven, file_name_of(Part::init)), std::string{kInMachine}, brought_word(record)}) out += std::format("run {}\n", word);
     return out;
 }
 
@@ -790,7 +789,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     const auto text = first_of(record, home, *shared, record.root ? "0:0" : owner, cache_there, least);
     if (!text) return std::unexpected(text.error());
     if (const auto written = write_passing(first / "first", *text); !written) return refused(first.string(), written.error());
-    if (!put(of.image, first / kInit, false)) return refused(of.image, "cannot be given to the machine");
+    if (!put(of.image, first / file_name_of(Part::init), false)) return refused(of.image, "cannot be given to the machine");
     if (!of.terminal.empty() && !put(of.terminal, first / kWithinTerminal, true)) return refused(of.terminal, "cannot be given to the machine");
     if (record.disk || other)
         if (auto given = give_luban(of, first); !given) return std::unexpected(std::move(given.error()));
@@ -868,7 +867,7 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
         return refused("a machine", "no connection can be made");
     }
     // An image is started by its path as any program is: the loader of this one runs it (openkal-image).
-    subos::Program program {.path = of.mvm, .arguments = {of.mvm, "serve"}, .variables = {}, .work = program_directory};
+    subos::Program program {.path = of.mvm, .arguments = {of.mvm == in_one_file() ? "mvm" : of.mvm, "serve"}, .variables = {}, .work = program_directory};
     if (!cache.empty()) program.variables.push_back(std::format("{}={}", kLoadersCache, cache));
     const kal_spawn_streams streams {kal_stream_of(kal_handle{kal::kind::conn, theirs.h}), state->logged(), state->logged()};
     auto unit = state->running->start(program, streams);

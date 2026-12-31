@@ -101,8 +101,7 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     out.of_a_linux = on_a_linux();
 
     Problems missing;
-    const auto of_the_machine = fs::path{out.image}.parent_path() / "machine";
-    out.begins = plain(find.set("LUBAN_MACHINE").value_or(of_the_machine.string()));
+    out.begins = begins_in(find);
     if (!out.of_a_linux) {
         out.loader = plain(find.set("LUBAN_LOADER").value_or(loader_there(out.begins)));
         if (!there(out.loader))
@@ -127,7 +126,8 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
         if (const auto named = find.set(variable)) return plain(*named);
         return find.program(package, names);
     };
-    out.mvm = program("LUBAN_MVM", "mvm", {"mvm.oke", "mvm"});
+    // A luban that is one file has it in that.
+    out.mvm = !in_one_file().empty() && !find.set("LUBAN_MVM") ? in_one_file() : program("LUBAN_MVM", "mvm", {"mvm.oke", "mvm"});
     if (!there(out.mvm))
         missing.push_back({"a machine", "needs mvm, which is not here", "put it beside the loader, or name it in LUBAN_MVM"});
     else out.mvm_is_an_image = kind_of(out.mvm).value_or(Kind{}).form == Form::image;
@@ -136,7 +136,7 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
         missing.push_back({"a machine", "needs a processors' provider, openhal-cpu, which is not here",
                            "put it beside the loader, or name it in LUBAN_PROVIDER"});
     out.terminal = out.of_a_linux ? program("LUBAN_TERMINAL", "openhal-terminal", {"openhal-terminal"})
-                                  : plain(find.set("LUBAN_TERMINAL").value_or((of_the_machine / "openhal-terminal").string()));
+                                  : plain(find.set("LUBAN_TERMINAL").value_or((fs::path{out.begins} / "openhal-terminal").string()));
     // In the machine it has no other program to load it.
     if (!there(out.terminal) || !stands_alone(out.terminal)) out.terminal.clear();
     if (!missing.empty()) return std::unexpected(std::move(missing));

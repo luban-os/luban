@@ -59,7 +59,7 @@ std::expected<Around, std::string> around(const Home& home) {
     if (const auto door = home.node() / "door"; std::filesystem::is_symlink(door, ignored)) std::filesystem::remove(door, ignored);
     std::filesystem::create_directories(home.node() / "door", ignored);
     if (!add(plain(home.node().string()), true)) return std::unexpected(std::format("{} cannot be opened", home.node().string()));
-    for (const auto& file : command_of(Part::service))
+    for (const auto& file : files_of(Part::service))
         if (const auto at = plain(std::filesystem::path{file}.parent_path().string()); !add(at, false)) return std::unexpected(std::format("{} cannot be opened", at));
     if (const auto cache = loaders_cache(home.person_home); !cache.empty()) add(cache, false);
     return out;

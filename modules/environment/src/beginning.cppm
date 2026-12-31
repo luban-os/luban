@@ -4,6 +4,7 @@
 export module luban.environment.beginning;
 
 import std;
+export import luban.home.finding;
 import luban.home;
 import luban.home.terms;
 
@@ -12,8 +13,8 @@ export namespace luban {
 // Two files of a directory: luban's package has them, `LUBAN_MACHINE` may name another.
 inline constexpr std::string_view kBeginsBusybox = "busybox", kBeginsCertificates = "ca-certificates.crt";
 
-// The directory with what a Linux begins with: `LUBAN_MACHINE`, else `machine` beside luban's programs.
-std::string begins_in();
+// The directory with what a Linux begins with: `LUBAN_MACHINE`, else `machine` beside luban's programs, or in the package of it.
+std::string begins_in(const Finding& find = Finding{});
 
 // The loader of images for a Linux that is none of this system's: `LUBAN_LOADER`, else beside those files.
 std::string loader_there(const std::string& from = begins_in());
@@ -103,7 +104,14 @@ std::expected<void, Problems> least_in(const fs::path& root, const std::string& 
     return least(root, **busybox, **certificates);
 }
 
-std::string begins_in() { return plain(os::env::get("LUBAN_MACHINE").value_or((fs::path{file_of(Part::init)}.parent_path() / "machine").string())); }
+std::string begins_in(const Finding& find) {
+    if (const auto named = find.set("LUBAN_MACHINE")) return plain(*named);
+    const auto beside = fs::path{file_of(Part::init)}.parent_path() / "machine";
+    std::error_code none;
+    if (!fs::is_directory(beside, none))
+        for (const auto& version : find.installed(kMachinePackage)) return plain((version / "machine").string());
+    return plain(beside.string());
+}
 
 std::string loader_there(const std::string& from) { return plain(os::env::get("LUBAN_LOADER").value_or((fs::path{from} / "okrun").string())); }
 

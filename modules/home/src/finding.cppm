@@ -12,6 +12,9 @@ bool there(const std::filesystem::path& file);
 bool in_an_application();
 std::vector<std::filesystem::path> entries(const std::filesystem::path& directory);
 
+// The package that has every provider of this system's devices (luban-os/ohal), and the one with what a Linux in a machine begins with.
+inline constexpr std::string_view kProvidersPackage = "openhal", kMachinePackage = "luban-machine";
+
 class Finding {
 public:
     // `said`: the variables of the person who asks; `person`: their home directory. This program's own come after.
@@ -100,7 +103,8 @@ std::string Finding::program(std::string_view package, std::initializer_list<std
             for (const auto name : names)
                 if (const auto file = in.front() / std::format("lib{}.so", name); there(file)) return plain(file.string());
     }
-    for (const auto& version : installed(package)) in.push_back(version / "bin"), in.push_back(version);
+    for (const auto of : {package, kProvidersPackage})
+        for (const auto& version : installed(of)) in.push_back(version / "bin"), in.push_back(version);
     for (const auto name : names)
         for (const auto& directory : in)
             if (there(directory / name)) return plain((directory / name).string());

@@ -113,7 +113,7 @@ std::expected<Record, Problems> meet(const Home& home, Outside& manager, const s
             if (each_step_is_read()) noted(says);
             else if (os::terminal::interactive(os::terminal::stream::err)) aside("{}", says);
         }
-        const auto first = std::format("{}/luban-init.oke", kGivenInSystem);
+        const auto first = std::format("{}/{}", kGivenInSystem, file_name_of(Part::init));
         Request asked {.path = first, .arguments = {first, std::string{kStay}}, .work = "/", .finds = {}, .person = persons_name(), .line = {}, .file = {}, .environment = {}};
         asked.line.in       = environment;
         asked.line.detached = true;

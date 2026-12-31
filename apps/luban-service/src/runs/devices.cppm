@@ -17,6 +17,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
 
 module :private;
 
+import luban.home.programs;
 import luban.environment.devices;
 import luban.home.devices;
 import luban.journal;
@@ -61,6 +62,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     const auto program = provider_of(name, board.home.person_home);
     if (!program) return done(program.error().what);
     os::process::spawn_options how {.program = *program};
+    if (*program == in_one_file()) how.argv0 = one->provider;
     if (const auto parts = parts_of(*one, environment.devices); !parts.empty()) how.args.push_back("--parts=" + parts);
     // Windows are told whose they are, and have their screen from its provider.
     if (one->name == kWindows) {
