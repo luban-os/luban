@@ -126,8 +126,10 @@ UTest Machine__WhatAPersonNamesIsGivenThereAsHere{"Machine.WhatAPersonNamesIsGiv
     const auto there = me.does_there("mine", steps);
     expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
     expect(eq(others(there.out), others(here.out))) << there.out << there.err;
-    // Without names of its own a directory given as two is one, and what may be written in it is what may be under either.
-    expect(eq(fs::exists(me.itself / "notes/two"), !can().names) && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    // Without names of its own a directory given as two is one, and what may be written in it is what may be under either; on Windows no name
+    // begins as the second does, and it is given as the first alone.
+    expect(eq(fs::exists(me.itself / "notes/two"), !can().names && fs::is_directory("/usr")));
+    expect(fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
     expect(there.err.contains("OTHER_API_KEY") && !there.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << there.err;
 }};
 
@@ -264,7 +266,7 @@ UTest Machine__ItsProgramsAreALinuxs{"Machine.ItsProgramsAreALinuxs", tag{"machi
 }};
 
 UTest Machine__ItsStreamsAndStatusAreItsOwn{"Machine.ItsStreamsAndStatusAreItsOwn", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
-    const Inside me;
+    Inside me;
     me.both("plain", "variables = [\"MCPP_BIN_LUBAN\"]\n");    // a path of this system's, which a Linux of its own is told where it is named
     auto words = agent("tell", {"a b", ""});
     words.insert(words.begin(), {"run", "--in", "plain-box", "--"});
@@ -277,7 +279,8 @@ UTest Machine__ItsStreamsAndStatusAreItsOwn{"Machine.ItsStreamsAndStatusAreItsOw
     // One that is not there is not started, and that is said.
     const auto none = me({"run", "--in", "plain-box", "--", (me.project / "none").string()});
     expect(ne(none.status, 0)) << none.out;
-    // No further run is asked for from inside it yet.
+    // No further run is asked for from inside it yet; the luban it asks by is where a Linux knows it.
+    if (const auto by = Inside::as_there({luban_command().back()}); by.front() != luban_command().back()) me.more.emplace_back("MCPP_BIN_LUBAN", by.front());
     for (const auto& options : {Words{"luban", "run", "--"}, {"luban", "run", "--memory", "64M", "--"}}) {
         auto inner = agent("does", {"where"});
         inner.insert(inner.begin(), options.begin(), options.end());
@@ -311,7 +314,7 @@ UTest Machine__ItIsListedHeldAndStoppedAndOthersStartedBesideIt{"Machine.ItIsLis
         expect(eq(first.wait()->shell_code(), 0));
 
         RunId counting = 0;
-        auto  works = there.start({"--in", in}, agent("count", {counter.string()}), counting);
+        auto  works = there.start({"--in", in}, in == "open" ? agent("count", {counter.string()}) : agent("count", Inside::as_there({counter.string()})), counting);
         const auto number = std::to_string(counting);
         expect(fatal(counts(counter)));
         expect(me({"ps"}).out.contains(number));
