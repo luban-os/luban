@@ -76,7 +76,8 @@ rights and its variables anew, as they are then, and keeps no picture of memory.
 | `confined` | a branch of the project | nothing but what is named |
 
 A command runs `direct` and an agent on a `branch`, unless something says otherwise; the agents luban knows run
-`confined` where the system can hold them to it. `--branch` is short for `--in branch`; asked for in a run that is
+`confined` where the system can hold them to it. That is said once for each of them, at a terminal, with the way to have it run
+otherwise: `luban run --in branch -- <agent>`, or `in = "branch"` in `~/.luban/programs/<agent>.toml`. `--branch` is short for `--in branch`; asked for in a run that is
 confined it is a branch in `confined`, and no weaker environment is given there. `luban run --in 3 -- git status` runs
 beside the programs of run 3, on its files, and is ended with it (137). To luban it is a run of its own: it asks as who it
 is. What it writes stays as it does for run 3, so `--temp` is refused for a run that has the environment of the one it is

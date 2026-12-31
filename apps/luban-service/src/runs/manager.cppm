@@ -651,7 +651,7 @@ Answer Manager::flow(const Json& with, From from) {
     // In a file of several programs it is entered by its name.
     if (!in_one_file().empty() && !through->empty()) through->front().command.append_range(started_from(name_of(Part::aflow), engine) | std::views::take(2));
     // It works on nothing: a directory with nothing in it stands for the project of a run.
-    const auto empty = board_.home.root / "flows";
+    const auto empty = board_.home.flows();
     std::error_code made;
     std::filesystem::create_directories(empty, made);
     // It asks for nothing but its own: where nothing holds a program here, it is held by having no word for anything else.
@@ -1449,7 +1449,9 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "begin")
         return begin(with, from).transform([this](const Admitted& a) {
             if (!a.again) theirs_to_start(a.record.id);
-            return to_json(a.record);
+            auto out = to_json(a.record);
+            if (a.held_unasked) out["held_unasked"] = true;
+            return out;
         });
     if (asked == "explain") return explain(with, from);
     if (asked == "flow") return flow(with, from);

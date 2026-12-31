@@ -55,6 +55,29 @@ UTest Terminal__APersonComesToARunAndLeavesIt{"Terminal.APersonComesToARunAndLea
     expect(ne(late.status, 0) && late.err.contains("has ended")) << late.err;
 }};
 
+// Its program is one luban knows by its name, whatever is in it.
+UTest Terminal__AnAgentThatIsHeldUnaskedIsToldOfOnce{"Terminal.AnAgentThatIsHeldUnaskedIsToldOfOnce", tag{"terminal"}, clause{"RUN-CONFINED"}, [] {
+    const AtATerminal me;
+    const auto        image = agent("exit", {"0"});
+    const auto        named = me.here / "omp.oke";
+    fs::copy_file(image.front(), named);
+    fs::permissions(named, fs::perms::owner_exec, fs::perm_options::add);
+    const auto runs = [&](Words options) {
+        options.insert_range(options.begin(), Words{"run"});
+        options.append_range(Words{"--", luban::plain(named.string())});
+        options.append_range(image | std::views::drop(1));
+        auto screen = me.at({160, 40}, options);
+        const auto said = screen.all();
+        expect(eq(screen.ends(), 0)) << said;
+        return said;
+    };
+    const bool held = luban::Json::parse(me({"run", "--explain", "--json", "--", luban::plain(named.string())}).out).at("environment").at("name") == "confined";
+    expect(!runs({"--in", "direct"}).contains("programs/omp.toml"));
+    const auto first = runs({});
+    expect(eq(first.contains("luban run --in branch -- omp"), held)) << first;
+    expect(!runs({}).contains("--in branch"));
+}};
+
 UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{"terminal"}, clause{"RUN-TERMINAL"}, [] {
     const AtATerminal me;
     const auto id = me.leaves(agent("exit", {"3"}));

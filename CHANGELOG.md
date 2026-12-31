@@ -36,6 +36,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
   before; whoever is asked is asked once, about all of it, and `--try` says what it would do
   ([14](docs/14-action-flows.md)).
+- **An agent luban knows says once that it is held**: the first time it runs `confined` at a terminal, with the way to run it otherwise. While the
+  size of a download is not known, no total is told.
 - **Homebrew's `/opt` is a person's own on macOS**: a `confined` run has it where the environment names it,
   `files = [{ at = "/opt/homebrew" }]`.
 - **Several runs started at the same moment all begin at once.** One in some sixty waited for five seconds, and could not reach luban afterwards.

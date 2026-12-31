@@ -61,6 +61,7 @@ agent 何时自己休眠，见 [agent](11-agents.md#它会休眠)。
 | `confined` | 项目的一个分支 | 只有写明的东西 |
 
 没有另外说明时，命令在 `direct` 里运行，agent 在 `branch` 上运行；luban 已知的那些 agent 在系统做得到时在 `confined` 里运行。
+每个这样的 agent 第一次在终端里受限运行时会说明一次，并给出换法：`luban run --in branch -- <agent>`，或在 `~/.luban/programs/<agent>.toml` 里写 `in = "branch"`。
 `--branch` 是 `--in branch` 的简写；在受限的运行里要求时，是 `confined` 里的一条分支，那里也不给更弱的环境。`luban run --in 3 -- git status`
 在运行 3 的程序旁边运行，用它的文件，并随它一起结束（状态 137）。对 luban 来说它是独立的一次运行，以它自己的身份提要求。它写下的内容和运行 3 一样保留，所以使用发出要求那次运行的环境的运行不接受 `--temp`。`luban run --explain` 说明将运行什么、每一项由什么决定，并不运行。
 

@@ -36,6 +36,7 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
 struct Admitted {
     Record record;
     bool   again { false };    // it was asked before, and the answer did not arrive: it is this one
+    bool   held_unasked { false };    // it finds what it is given alone by no person's word: luban knows its program, and holds it so
 };
 // The record of what is asked for, written down, or every reason against it. `by_luban`: it is luban that starts it, for
 // an agent that is always there, and nobody's word is needed.
@@ -306,6 +307,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     // Whose system it is acts for nobody.
     const auto owner = read_may(board.home).transform([](const May& m) { return m.owner; }).value_or(openas::Actor{openas::Kind::person, {}, {}});
     const bool itself = !from && choice->agent && owner.kind == openas::Kind::agent && owner.name == *choice->agent;
+    const bool held_unasked = choice->from.in.by == kKnown && choice->from.in.value == "confined";
     choice->record.actor  = itself ? openas::format(owner) : actor_of(*choice, request, asks);
     choice->record.asked  = now();
     choice->record.once   = request.once;
@@ -317,7 +319,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     board.held[number].begun = std::make_shared<std::atomic<bool>>(true);
     const auto record = *board.table.find(number);
     board.note(luban::journal::Kind::Lifecycle, "asked", record, {{"program", record.arguments}, {"in", record.environment.name}});
-    return Admitted{record};
+    return Admitted{record, false, held_unasked};
 }
 
 }  // namespace luban

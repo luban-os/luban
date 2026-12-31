@@ -311,6 +311,18 @@ void greet(const Home& home, const Record& record) {
                  record.environment.changes == subos::Changes::keep ? "" : ", for this time only");
 }
 
+// Of a program that finds less than whoever starts it, by no word of theirs, they are told the first time.
+void tell_it_is_held(const Home& home, const std::string& program) {
+    const auto      told = home.told(std::format("held-{}", program));
+    std::error_code none;
+    if (std::filesystem::exists(told, none)) return;
+    std::filesystem::create_directories(told.parent_path(), none);
+    if (!write_file(told, {})) return;
+    aside_text(std::format("{} finds this project, its own directories and nothing else of yours, as every agent luban knows; `in = \"branch\"` in {} lets it find all, each time", program,
+                           plain((home.programs() / (program + ".toml")).string())),
+               {{"what it finds", {"luban", "run", "--explain", "--", program}}, {"all of it, this once", {"luban", "run", "--in", "branch", "--", program}}});
+}
+
 // Whether a run is asked for in an environment and nothing else is said of it.
 bool only_in(const Typed& t) { return std::ranges::all_of(t.options, [](const auto& o) { return o.first == "--in" || is_for_a_program(o.first); }); }
 
@@ -335,7 +347,9 @@ int run(const Typed& t) {
     if (!begun) return not_started(begun.error(), *w, t.json());
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
-    if (w->request.arguments.empty() && os::terminal::interactive(os::terminal::stream::err)) greet(*home, *record);
+    const bool seen = os::terminal::interactive(os::terminal::stream::err);
+    if (w->request.arguments.empty() && seen) greet(*home, *record);
+    if (begun->value("held_unasked", false) && seen && !t.json()) tell_it_is_held(*home, called(record->path));
     return supervise(*home, *post, *record, variables(), voice());
 }
 
