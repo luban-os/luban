@@ -193,18 +193,19 @@ private:
         const auto way = way_over(side_of(to));
         std::shared_ptr<Program>        one;
         std::shared_ptr<osal::far::Way> before;
+        std::string                     by = with.value("by", std::string{}), where = with.value("where", std::string{});
         {
             const std::scoped_lock held{lock_};
             const auto it = std::ranges::find_if(programs_, [&](const auto& p) { return p->run == run && p->number == with.value("program", 0u); });
             if (it == programs_.end()) return refused("the program", "has gone");
             one    = *it;
             before = std::exchange(one->way, way);
-            one->by = with.value("by", std::string{}), one->where = with.value("where", std::string{});
+            std::swap(one->by, by), std::swap(one->where, where);
         }
         if (const auto shown = one->showing->upon(osal::far::away(way)); !shown) {
             way->shut();
             const std::scoped_lock held{lock_};
-            if (one->way == way) one->way = std::move(before);
+            if (one->way == way) one->way = std::move(before), one->by = std::move(by), one->where = std::move(where);
             return refused("its windows", std::format("cannot be shown there: {}", shown.error()));
         }
         return nothing();    // the stream before this one ends with the last who has it
