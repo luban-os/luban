@@ -9,7 +9,9 @@
 set -euo pipefail
 to=${1:?usage: linux.sh <directory> <processor>}
 arch=${2:?usage: linux.sh <directory> <processor>}
-xlings=2026.12.29.2 busybox=1.35.0
+xlings=2026.12.31.1 busybox=1.35.0
+# Of xlings' archive; empty while that version is not released: then it is the one its pull request packed, which takes a token.
+xlings_sum=
 
 export PATH="$PATH:/usr/sbin:/sbin"
 mkdir -p "$to"; to=$(cd "$to" && pwd)
@@ -35,8 +37,16 @@ install -m755 "$work/busybox" "$to/busybox"
 fetch certificates b6e66569cc3d438dd5abe514d0df50005d570bfc96c14dca8f768d020cb96171 https://curl.se/ca/cacert-2026-03-19.pem
 install -m644 "$work/certificates" "$to/ca-certificates.crt"
 
-fetch xlings.tar.gz bc3a8d9f7fda64d4cbe431da5c304514f3e33847a0584cfd2578792056ee6d8d \
-  "https://github.com/openxlings/xlings/releases/download/v$xlings/xlings-$xlings-openkal-bundle.tar.gz"
+if [ -n "$xlings_sum" ]; then
+  fetch xlings.tar.gz "$xlings_sum" "https://github.com/openxlings/xlings/releases/download/v$xlings/xlings-$xlings-openkal-bundle.tar.gz"
+else
+  branch=$(sed -n 's/^default_branch=\([^ ]*\).*/\1/p' "$(dirname "$0")/xlings_candidate.sh")
+  id=$(gh api "repos/openxlings/xlings/actions/artifacts?name=xlings-bundle-linux&per_page=50" --jq "[.artifacts[]|select(.workflow_run.head_branch==\"$branch\" and (.expired|not))][0].id")
+  gh api "repos/openxlings/xlings/actions/artifacts/$id/zip" > "$work/candidate.zip"
+  unzip -q -d "$work/candidate" "$work/candidate.zip"
+  (cd "$work/candidate" && sha256sum -c --quiet "xlings-$xlings-openkal-bundle.tar.gz.sha256")
+  mv "$work/candidate/xlings-$xlings-openkal-bundle.tar.gz" "$work/xlings.tar.gz"
+fi
 rm -rf "$to/xlings"; mkdir "$to/xlings"
 tar -xzf "$work/xlings.tar.gz" -C "$to/xlings" --strip-components=1
 find "$to/xlings/libexec/xlings" -mindepth 1 -maxdepth 1 ! -name "linux-$arch" -exec rm -r {} +
