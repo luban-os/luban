@@ -11,6 +11,11 @@ What a person who has luban finds changed, the newest first. A release has the s
   is written cannot be hidden there. A run that asks for that is refused with the part's name, and an agent luban knows works on a branch.
 - **`confined` on Windows**, where a person asks for it: `luban run --in confined`. The system holds a run in a container of its own. `git` and
   `node` do not work in one for a person who is no administrator, so agents work on a branch there as before.
+- **A Linux of the run's own is a Linux on macOS and Windows too** (`kernel = "linux"`). It had this system's `/usr` and `/bin`, whose
+  programs it cannot start: `cat` was a program for macOS, and a script found no `/bin/sh`. It has a shell, the common tools and a `luban`
+  of its own now, and says of a program for another system what it is. Your variables that name no path of this system are passed.
+- **On a Mac the machines were tried for the first time**, on Apple silicon with macOS 15.5: the first program starts after half a second.
+- **A program beside a run begins where the run did**, where you ask from a directory the run does not have. It was refused.
 - **`luban setup` asks for an administrator only where the kernel holds nothing without one**, and `luban setup --check --json` says of
   files, programs and the network whether each is held.
 - **A directory whose changes cannot be kept apart is only read**, as was said of it. The run was refused instead.

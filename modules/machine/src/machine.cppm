@@ -57,6 +57,7 @@ import luban.home.programs;
 import luban.ipc.terminal;
 import luban.ipc.wire;
 import luban.provision.zone;
+import luban.runner.format;
 import luban.subos.core.path;
 import luban.xbus.raw;
 import mcpplibs.os.channel;
@@ -89,6 +90,9 @@ constexpr std::string_view kInit       = "luban-init.oke";    // the machine's f
 constexpr std::string_view kCommandLine = "console=hvc0 reboot=k panic=-1 quiet";
 constexpr std::string_view kShared = "/.shares";    // where the outer environment has what the machine shares
 constexpr auto             kBoot = 60s;
+// Where a machine gets the least of a Linux, by luban-init, and held in memory: this system has none to share.
+constexpr std::string_view kLeastOf[] = {"/bin", "/etc", "/usr"};
+constexpr std::uint64_t    kLeastRoom = 64ull << 20;    // of each, at most
 
 // ── what is shared ───────────────────────────────────────────────────
 
@@ -163,15 +167,22 @@ void say_zone(std::vector<std::string>& variables, std::string_view as) {
     if (!rule.empty()) variables.push_back(std::format("{}={}", as, rule));
 }
 
-// What a program there is told where this system is no Linux: what the environment names, and what its terminal and its
-// language are. All else speaks of this system's programs and places.
+// Whether a variable speaks of this system: of its places, by a path it begins with, or of what it is and who is at it.
+bool of_this_system(std::string_view name, std::string_view value) {
+    constexpr std::string_view kNames[] = {"USER", "LOGNAME", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "HOSTNAME", "SHLVL", "OS", "PATHEXT", "NUMBER_OF_PROCESSORS", "PROMPT", "PS1"};
+    constexpr std::string_view kBeginnings[] = {"DYLD_", "XPC_", "__CF", "PROCESSOR_", "LC_"};
+    const bool a_drive = value.size() > 2 && value[1] == ':' && (value[2] == '/' || value[2] == '\\');
+    return a_drive || value.starts_with('/') || value.starts_with('\\') || std::ranges::contains(kNames, name) || std::ranges::any_of(kBeginnings, [&](auto b) { return name.starts_with(b); });
+}
+
+// What a program there is told where this system is no Linux: all it is told here, but for what speaks of this system.
 std::vector<std::string> meant_there(const Record& record, const Home& home, std::vector<std::string> variables) {
     std::erase_if(variables, [&](const std::string& v) {
         const auto name = v.substr(0, v.find('=', 1));
-        return name != "TZ" && !std::ranges::contains(kEverywhere, name) && !std::ranges::contains(record.keys, name);
+        return name != "TZ" && !std::ranges::contains(kEverywhere, name) && !std::ranges::contains(record.keys, name) && of_this_system(name, std::string_view{v}.substr(std::min(v.size(), name.size() + 1)));
     });
     say_zone(variables, "TZ");
-    variables.push_back(std::format("PATH={}/usr/local/bin:/usr/bin:/bin", record.tools.empty() ? std::string{} : in_a_machine(record.tools) + ":"));
+    variables.push_back(std::format("PATH={}{}:/usr/local/bin:/usr/bin:/bin", record.tools.empty() ? std::string{} : in_a_machine(record.tools) + ":", kWithinGiven));
     if (!home.person_home.empty()) variables.push_back("HOME=" + in_a_machine(home.person_home));
     return variables;
 }
@@ -186,7 +197,7 @@ std::vector<std::string> meant_everywhere(std::vector<std::string> variables) {
 // The file `first` (openkal-linux, src/first.cpp): what is mounted, who the program is, and its words. A path or a
 // word with a line's end cannot be said.
 std::expected<std::string, Problems> first_of(const Record& record, const Home& home, const std::vector<Shared>& shared,
-                                              const std::string& owner, const std::string& cache) {
+                                              const std::string& owner, const std::string& cache, bool least) {
     std::string out;
     const auto colon = owner.find(':');
     out += std::format("as {} {}\n", owner.substr(0, colon), owner.substr(colon + 1));
@@ -197,6 +208,10 @@ std::expected<std::string, Problems> first_of(const Record& record, const Home& 
     };
     // Its root before all that lies in it.
     if (record.disk) out += std::format("disk {} /\nplace {} rw {}\nplace {} ro {}\n", kDiskName, kGivenTag, kGivenWhileItRuns, kBeginTag, kGivenToBegin);
+    if (least) {
+        for (const auto at : kLeastOf) out += std::format("memory {} {}\n", kLeastRoom, at);
+        for (const auto& one : kElsewhere) out += std::format("begins {} {}\n", one.bytes, says_elsewhere(one.system));
+    }
     for (const auto& s : shared)
         if (const auto said = say(std::format("place {} {}", s.tag, s.write ? "rw" : "ro"), s.at); !said) return std::unexpected(said.error());
     std::vector<std::pair<std::string_view, std::string>> rest;
@@ -229,7 +244,7 @@ bool put(const std::string& from, const fs::path& to, bool run) {
     return e == kal_ok || e == kal_err_not_supported;
 }
 
-// What a Linux with a disk has of luban: its programs, their loader, and the name `luban` for a program there, which is the loader
+// What a Linux that is none of this system's has of luban: its programs, their loader, and the name `luban` for a program there, which is the loader
 // under another name and a record of what it starts (openkal-image, docs/names.md).
 std::expected<void, Problems> give_luban(const Kit& of, const fs::path& to) {
     const auto give = [&](const std::string& from, std::string_view name, bool run) -> std::expected<void, Problems> {
@@ -777,13 +792,20 @@ std::expected<std::unique_ptr<Machine>, Problems> Machine::start(const Home& hom
     std::error_code why;
     fs::create_directories(first, why);
     if (why) return refused(first.string(), "cannot be made");
-    const auto text = first_of(record, home, *shared, record.root ? "0:0" : owner, cache_there);
+    // Where this system is no Linux, neither its programs nor its directories are of any use there.
+    const bool other = !of.of_a_linux && !record.disk && system_in(record.environment).empty();
+    // One whose tools are its root has nothing else, there as here.
+    const bool least = other && std::ranges::none_of(*shared, [](const Shared& s) { return std::ranges::contains(kLeastOf, s.at); });
+    const auto text = first_of(record, home, *shared, record.root ? "0:0" : owner, cache_there, least);
     if (!text) return std::unexpected(text.error());
     if (const auto written = write_passing(first / "first", *text); !written) return refused(first.string(), written.error());
     if (!put(of.image, first / kInit, false)) return refused(of.image, "cannot be given to the machine");
     if (!of.terminal.empty() && !put(of.terminal, first / kWithinTerminal, true)) return refused(of.terminal, "cannot be given to the machine");
-    if (record.disk)
+    if (record.disk || other)
         if (auto given = give_luban(of, first); !given) return std::unexpected(std::move(given.error()));
+    if (least)
+        for (const auto name : {kBeginsBusybox, kBeginsCertificates})
+            if (const auto from = fs::path{of.begins} / name; !put(from.string(), first / name, false)) return refused(plain(from.string()), "cannot be given to the machine");
     if (const auto written = write_initial(of.loader, state->directory / "initrd"); !written) return std::unexpected(written.error());
 
     auto log = os::file::open(state->directory / "log", {.read = false, .write = true, .create = true, .truncate = true, .append = true});

@@ -278,11 +278,10 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     if (!record || !record->active() || record->environment.finds == subos::Finds::all) return std::nullopt;
     const auto direct = started_through(w.request.through, w.request.path, w.request.arguments);
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
-    // In a system a program is that system's, which is found by its name there; and a directory it does not have is none to start in.
-    if (!system_in(record->environment).empty()) {
-        if (!direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
-        if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = "";
-    }
+    // In a system a program is that system's, which is found by its name there.
+    if (!system_in(record->environment).empty() && !direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
+    // A directory it does not have is none to start in: it begins where the run did.
+    if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = "";
     return start_beside(manager, *record, std::move(with), json);
 }
 

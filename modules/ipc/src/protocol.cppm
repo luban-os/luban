@@ -51,6 +51,8 @@ inline constexpr std::string_view kWithinTerminal = "openhal-terminal";    // th
 // words of luban-init for its first program, which stays for as long as others are there, and for one it prepares the disk for.
 inline constexpr std::string_view kGivenWhileItRuns = "/given", kGivenToBegin = "/run/begin";
 inline constexpr std::string_view kStay = "stay", kPrepared = "prepared";
+// What a machine starts instead of a program that is for another system, and says so: a script luban-init writes there.
+std::string says_elsewhere(std::string_view system);
 
 }  // namespace luban
 
@@ -63,6 +65,8 @@ std::string in_a_machine(std::string_view path) {
     if (path.size() < 2 || path[1] != ':' || !letter(path[0]) || (path.size() > 2 && path[2] != '/')) return std::string{path};
     return std::format("/mnt/{}{}", static_cast<char>(path[0] | 0x20), path.size() == 3 ? std::string_view{} : path.substr(2));
 }
+
+std::string says_elsewhere(std::string_view system) { return std::format("/usr/lib/luban/for-{}", system); }
 
 std::string brought_word(const Record& r) {
     auto all = r.environment.devices;

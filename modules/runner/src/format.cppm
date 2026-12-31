@@ -29,12 +29,21 @@ Kind recognize(std::span<const std::byte> head);
 // The same of the file at a path; nothing where it cannot be read.
 std::optional<Kind> kind_of(const std::string& file);
 
+// The system whose programs run here, by its name in `Kind`: the loader of images is one of them. Empty where this program has none.
+const std::string& system_here();
+
+// How a program of a system that is no Linux begins, in hexadecimal: what its first bytes are, and which system's it is.
+struct Beginning { std::string_view bytes, system; };
+inline constexpr Beginning kElsewhere[] = {{"cffaedfe", "macOS"}, {"cafebabe00000001", "macOS"}, {"cafebabe00000002", "macOS"}, {"4d5a", "Windows"}};
+
 // What the file is, for a person: `a program for Windows (x86_64)`.
 std::string name_of(const Kind& kind);
 
 }  // namespace luban
 
 module :private;
+
+import mcpplibs.os.env;
 
 namespace luban {
 
@@ -140,6 +149,11 @@ Kind recognize(std::span<const std::byte> head) {
     if (const auto m = mach(h)) return *m;
     if (text(h)) return {Form::text, {}, {}, {}};
     return {};
+}
+
+const std::string& system_here() {
+    static const auto system = mcpplibs::os::env::loader().and_then([](const auto& loader) { return kind_of(loader.string()); }).value_or(Kind{}).system;
+    return system;
 }
 
 std::string name_of(const Kind& kind) {

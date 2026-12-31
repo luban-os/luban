@@ -194,7 +194,7 @@ private:
         if (t_.json()) return give(to_json(*made), next);
         did("{}  {}, {}, generation {}", made->name, plan->lineage.title(), count(made->packages.size(), "package"), made->generation);
         go_on(next);
-        if (made->shell.empty()) tell("it has no shell: xlings install <package> --subos {}", name());
+        if (made->shell.empty()) tell("it has no shell; what it is to have: luban enter {} -- xlings install <package>", name());
         return 0;
     }
 

@@ -38,11 +38,15 @@ private:
     mutable std::optional<Json> written_;
 };
 
+// The name a path of this system's has where the tools are used, which may be a Linux of its own. The loader is a file among them
+// there: no link leads to this system's.
+using NameThere = std::function<std::string(std::string_view)>;
+
 // Makes of packages, in the directory `to`, what a root has for its programs: `bin`, `include`, `lib` and the like, of
 // each package and of all it needs, as links. In `bin` each program of the packages is started by its name as it is
 // meant to be: one that wants words or variables, by a loader of images and the record beside the name (openkal-image,
 // docs/names.md). `root` is what this directory is to its programs, `/` where it stands in for the system's.
-void make_tools(const std::vector<Package>& packages, const std::filesystem::path& to, const std::string& loader, const std::string& root);
+void make_tools(const std::vector<Package>& packages, const std::filesystem::path& to, const std::string& loader, const std::string& root, const NameThere& there = {});
 
 // Whether version `a` comes after `b`: number by number, as people count them.
 bool newer(std::string_view a, std::string_view b);
@@ -198,8 +202,8 @@ std::string with_root(std::string text, const std::string& root) {
 }
 
 // The loader under the program's name, and what it is to start beside it.
-void by_record(const Program& p, const fs::path& bin, const std::string& loader, const std::string& root) {
-    std::string record = std::format("{} {}\n", p.image ? "image" : "program", p.file);
+void by_record(const Program& p, const fs::path& bin, const std::string& loader, const std::string& root, const NameThere& there) {
+    std::string record = std::format("{} {}\n", p.image ? "image" : "program", there ? there(p.file) : p.file);
     for (const auto& a : p.arguments) record += std::format("arg {}\n", with_root(a, root));
     for (const auto& [name, value] : p.variables) {
         const bool list = name.ends_with("PATH") || name.ends_with("DIRS");
@@ -208,8 +212,8 @@ void by_record(const Program& p, const fs::path& bin, const std::string& loader,
     if (!write_passing(bin / (p.name + ".okrun"), record)) return;
     const fs::path  from {loader}, at = bin / (p.name + from.extension().string());
     std::error_code ec;
-    fs::create_symlink(from, at, ec);
-    if (ec) fs::create_hard_link(from, at, ec);
+    if (!there) fs::create_symlink(from, at, ec);
+    if (there || ec) fs::create_hard_link(from, at, ec);
     if (ec) static_cast<void>(mcpplibs::os::fs::copy_file(from, at));
 }
 
@@ -273,7 +277,7 @@ std::expected<Package, subos::Problem> Installed::package(std::string_view name)
     return out;
 }
 
-void make_tools(const std::vector<Package>& packages, const fs::path& to, const std::string& loader, const std::string& root) {
+void make_tools(const std::vector<Package>& packages, const fs::path& to, const std::string& loader, const std::string& root, const NameThere& there) {
     std::error_code ignored;
     const auto bin = to / "bin";
     fs::create_directories(bin, ignored);
@@ -282,7 +286,7 @@ void make_tools(const std::vector<Package>& packages, const fs::path& to, const 
         const bool by_file = p.arguments.empty() && p.variables.empty() && !p.image;
         std::error_code ec;
         if (by_file) fs::create_symlink(p.file, bin / p.name, ec);
-        if (!by_file || ec) by_record(p, bin, loader, root);
+        if (!by_file || ec) by_record(p, bin, loader, root, there);
     }
     fs::create_directory_symlink(".", to / "usr", ignored);    // as a root it has all of it by this name as well
     for (const auto part : {"bin", "sbin", "include", "lib", "lib64", "libexec", "share"}) {

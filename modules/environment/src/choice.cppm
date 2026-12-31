@@ -102,6 +102,16 @@ std::size_t most_places() {
     return most - std::min<std::size_t>(most, 4);
 }
 
+// How many names a start gives for these: where this system shows no directory at another name, one that lies elsewhere, or within
+// one that does, has two of them (luban.provision.places).
+std::size_t names_of(const std::vector<subos::Place>& places) {
+    if (subos::abilities().names) return places.size();
+    const auto elsewhere = [](const subos::Place& p) { return p.from != std::string{kHost} + p.at; };
+    return places.size() + std::ranges::count_if(places, [&](const auto& p) {
+        return std::ranges::any_of(places, [&](const auto& q) { return elsewhere(q) && subos::below(p.at, q.at); });
+    });
+}
+
 // Who says how runs are in a system of which no environment is written.
 constexpr std::string_view kAsItWasMade = "luban new";
 
@@ -253,6 +263,9 @@ public:
             if (!system_in(owner->environment).empty()) out_.record.environment.places.push_back({.at = "/run/xlings", .from = std::string{kLubans} + "broker", .write = true});
             // What is started where a disk has all files is found there, and by whoever is there already.
             if (owner->disk) wrong_.push_back({"in", std::format("is run {}, whose machine has its own files: what is started there is started beside its program", owner->id), "without --detach, --branch, --agent and --as"});
+            // Whoever asks from a directory it does not have begins where it did.
+            const auto& places = owner->environment.places;
+            if (owner->environment.finds == subos::Finds::given && std::ranges::none_of(places, [&](const auto& p) { return subos::below(work_, p.at).has_value(); })) work_ = owner->work;
             out_.record.keys   = owner->keys;
             out_.record.proxy  = owner->proxy;
             if (from.link) wrong_.push_back({"link", std::format("is said by {}, and the run is in the environment of run {}", from.link->by, owner->id), "--in an environment of its own"});
@@ -271,6 +284,7 @@ public:
                 const auto in = home_.own(owner->shares.value_or(owner->id)) / kOfTools.substr(kOwn.size()) / "bin";
                 if (mcpplibs::os::env::find_executable(typed(), in.string())) path_ = std::format("{}/{}", owner->tools, typed());
             }
+            path_ = found_there(owner->environment, std::move(path_));
             if (path_.empty()) wrong_.push_back({typed(), "is not on the path", {}});
             from.files.value = owner->files;
         } else if (wrong_.empty()) {
@@ -347,6 +361,15 @@ private:
         if (!request_.otherwise.empty()) read(std::string{kOfThisAgent}, request_.otherwise);
         sources.append_range(of_program(called(request_.path.empty() ? typed() : request_.path)));
         return sources;
+    }
+
+    // Whether its programs are a Linux's, which this system is not.
+    static bool of_another_linux(const subos::Environment& e) { return e.kernel == subos::Kernel::own_linux && system_here() != "Linux"; }
+    // A program asked for by its name alone is one of that Linux's then, whatever this system has at the name.
+    std::string found_there(const subos::Environment& e, std::string path) const {
+        if (!of_another_linux(e) || typed().empty() || typed().contains('/')) return path;
+        const auto kind = path.empty() ? std::nullopt : kind_of(path);
+        return path.empty() || (kind && kind->form == Form::native && kind->system != "Linux") ? typed() : path;
     }
 
     // What a person has written of a program, and what is known of it.
@@ -469,7 +492,7 @@ private:
             .home    = home_.person_home,
             .xlings  = installed.directory(),
             .typed   = typed(),
-            .program = request_.path,
+            .program = found_there(e, request_.path),
             .finds   = request_.finds,
             .through = programs_ | std::views::transform([](const Through& t) { return t.command.front(); }) | std::ranges::to<std::vector<std::string>>(),
             .luban   = luban_files(),
@@ -495,7 +518,8 @@ private:
                 return by ? std::nullopt : std::optional{by.error()};
             },
             .tools   = (home_.own(before_.id) / kOfTools.substr(kOwn.size())).string(),
-            .system  = system ? &*system : nullptr};
+            .system  = system ? &*system : nullptr,
+            .of_a_linux = !of_another_linux(e)};
         auto outfit = complete(e, definition, from.needs, around, wrong_);
         path_ = std::move(outfit.program);
         if (outfit.systems) programs_.clear();
@@ -519,8 +543,8 @@ private:
             } else if (from.as)
                 wrong_.push_back({"as", std::format("agent {} has a home of its own, and the system {} has another", from.as->value, system->name()), "an environment without `base`"});
         }
-        if (const auto most = most_places(); e.places.size() > most)
-            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", e.places.size(), most),
+        if (const auto most = most_places(), many = names_of(e.places); many > most)
+            wrong_.push_back({"files", std::format("would be {} directories, those that cover something among them, and a run has room for {}", many, most),
                               "name one that holds several of them"});
         weaker_where_it_must(e);
         out_.record.proxy = definition.wants.proxy;
@@ -734,12 +758,10 @@ private:
         const auto plan  = subos::plan(e, subos::abilities());
         auto       parts = subos::parts_of_written(e);
         std::erase_if(parts, [&](const subos::Part& p) { return !holds_something(e, p); });
-        // The programs of this system are what the loader of images is one of.
-        static const auto here = mcpplibs::os::env::loader().and_then([](const auto& loader) { return kind_of(loader.string()); }).value_or(Kind{}).system;
-        const bool works = !std::ranges::contains(known().not_by_itself, here);
+        const bool works = !std::ranges::contains(known().not_by_itself, system_here());
         if (works && plan && (parts.empty() || subos::holds_parts())) return;
         // A directory it writes in which it is held off a part: its login, and the sessions of others beside it.
-        const auto why     = plan && !works ? std::format("git and node do not work for a person's programs on {} when they are held; `--in confined` holds one all the same", here)
+        const auto why     = plan && !works ? std::format("git and node do not work for a person's programs on {} when they are held; `--in confined` holds one all the same", system_here())
                            : plan ? std::format("{} is written, and nothing here holds a program off {} in it", parts.front().of, parts.front().at) : plan.error().front().what;
         const auto instead = by == kKnown ? "branch" : "direct";
         out_.from.in    = {instead, by};

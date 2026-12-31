@@ -15,8 +15,15 @@ inline constexpr std::string_view kBeginsBusybox = "busybox", kBeginsCertificate
 // The directory with what a Linux begins with: `LUBAN_MACHINE`, else `machine` beside luban's programs.
 std::string begins_in();
 
+// The loader of images for a Linux that is none of this system's: `LUBAN_LOADER`, else beside those files.
+std::string loader_there(const std::string& from = begins_in());
+
 // Its `/`, as a directory luban keeps, made of the files in `from` if there is none of them yet; where those are not there, one that is.
 std::expected<std::string, Problems> beginning(const Home& home, const std::string& from = begins_in());
+
+// What of it a script finds on every Linux, in a root that is there: `/bin`, `/usr/bin`, the certificates, and who `root` is where
+// nobody is known yet.
+std::expected<void, Problems> least_in(const std::filesystem::path& root, const std::string& from);
 
 }  // namespace luban
 
@@ -36,8 +43,10 @@ namespace fs = std::filesystem;
 namespace os = mcpplibs::os;
 
 // The names a program of a Linux is found by, and where packages are laid out.
-constexpr std::string_view kDirectories[] = {"bin", "carried", "dev", "etc/ssl/certs", "proc", "root", "run", "sys", "tmp", "usr", "var", "xlings"};
-constexpr std::pair<std::string_view, std::string_view> kLinks[] = {{"sbin", "bin"}, {"usr/bin", "../bin"}, {"usr/sbin", "../bin"}, {"var/tmp", "../tmp"}, {"etc/ssl/cert.pem", "certs/ca-certificates.crt"}};
+constexpr std::string_view kDirectories[] = {"carried", "dev", "proc", "root", "run", "sys", "tmp", "var", "xlings"};
+constexpr std::pair<std::string_view, std::string_view> kLinks[] = {{"sbin", "bin"}, {"var/tmp", "../tmp"}};
+constexpr std::string_view kLeast[] = {"bin", "etc/ssl/certs", "usr"};
+constexpr std::pair<std::string_view, std::string_view> kLeastLinks[] = {{"usr/bin", "../bin"}, {"usr/sbin", "../bin"}, {"etc/ssl/cert.pem", "certs/ca-certificates.crt"}};
 
 constexpr auto kPast = std::chrono::days{7};
 
@@ -47,11 +56,21 @@ struct Room {
     ~Room() { static_cast<void>(os::fs::remove_tree(at)); }
 };
 
-std::expected<void, Problems> make(const fs::path& at, const std::string& busybox, const std::string& certificates) {
+std::unexpected<Problems> no(const fs::path& what, std::string text) { return std::unexpected(Problems{{plain(what.string()), std::move(text), {}}}); }
+
+std::expected<void, Problems> directories_and_links(const fs::path& at, std::span<const std::string_view> directories, std::span<const std::pair<std::string_view, std::string_view>> links) {
     std::error_code why;
-    const auto no = [&](const fs::path& what, std::string text) { return std::unexpected(Problems{{plain(what.string()), std::move(text), {}}}); };
-    for (const auto name : kDirectories)
+    for (const auto name : directories)
         if (fs::create_directories(at / name, why); why) return no(at / name, why.message());
+    for (const auto& [name, to] : links)
+        if (!fs::exists(fs::symlink_status(at / name, why)))
+            if (const auto done = os::fs::create_link(std::string{to}, at / name, false); !done) return no(at / name, done.error().message());
+    return {};
+}
+
+std::expected<void, Problems> least(const fs::path& at, const std::string& busybox, const std::string& certificates) {
+    if (auto done = directories_and_links(at, kLeast, kLeastLinks); !done) return done;
+    std::error_code why;
     const auto program = at / "bin/busybox";
     if (const auto done = write_file(program, busybox); !done) return no(program, done.error());
     if (const auto can = os::fs::set_executable(program, true); !can) return no(program, can.error().message());
@@ -59,18 +78,34 @@ std::expected<void, Problems> make(const fs::path& at, const std::string& busybo
     const auto names = os::process::run({.program = program, .args = {"--list"}, .cwd = at}, os::process::bounds{.hard = std::chrono::seconds{20}});
     if (!names || !names->status.success()) return no(program, names ? std::format("ended with {}", names->status.shell_code()) : names.error().message());
     for (const auto part : names->out | std::views::split('\n'))
-        if (const std::string_view name {part}; !name.empty() && name != "busybox" && !name.contains('/'))
+        if (const std::string_view name {part}; !name.empty() && name != "busybox" && !name.contains('/') && !fs::exists(fs::symlink_status(at / "bin" / name, why)))
             if (const auto done = os::fs::create_link("busybox", at / "bin" / name, false); !done) return no(at / "bin" / name, done.error().message());
-    for (const auto& [name, to] : kLinks)
-        if (const auto done = os::fs::create_link(std::string{to}, at / name, false); !done) return no(at / name, done.error().message());
     for (const auto& [name, text] : {std::pair<std::string_view, std::string>{"etc/passwd", "root:x:0:0:root:/root:/bin/sh\n"}, {"etc/group", "root:x:0:\n"}, {"etc/ssl/certs/ca-certificates.crt", certificates}})
-        if (const auto done = write_file(at / name, text); !done) return no(at / name, done.error());
+        if (name.ends_with(".crt") || !fs::exists(at / name, why))
+            if (const auto done = write_file(at / name, text); !done) return no(at / name, done.error());
     return {};
+}
+
+std::expected<void, Problems> make(const fs::path& at, const std::string& busybox, const std::string& certificates) {
+    if (auto done = directories_and_links(at, kDirectories, kLinks); !done) return done;
+    return least(at, busybox, certificates);
+}
+
+std::unexpected<Problems> not_both(const std::string& from) {
+    return std::unexpected(Problems{{"a system", std::format("is made with a busybox and certificates, and {} has not both", from), "luban's package has them; or name a directory with them in LUBAN_MACHINE"}});
 }
 
 }  // namespace
 
+std::expected<void, Problems> least_in(const fs::path& root, const std::string& from) {
+    const auto busybox = read_file(fs::path{from} / kBeginsBusybox), certificates = read_file(fs::path{from} / kBeginsCertificates);
+    if (!busybox || !*busybox || !certificates || !*certificates) return not_both(from);
+    return least(root, **busybox, **certificates);
+}
+
 std::string begins_in() { return plain(os::env::get("LUBAN_MACHINE").value_or((fs::path{file_of(Part::init)}.parent_path() / "machine").string())); }
+
+std::string loader_there(const std::string& from) { return plain(os::env::get("LUBAN_LOADER").value_or((fs::path{from} / "okrun").string())); }
 
 std::expected<std::string, Problems> beginning(const Home& home, const std::string& from) {
     const auto      kept = home.root / "beginning";
@@ -79,7 +114,7 @@ std::expected<std::string, Problems> beginning(const Home& home, const std::stri
     if (!busybox || !*busybox || !certificates || !*certificates) {
         for (fs::directory_iterator it {kept, none}, end; !none && it != end; it.increment(none))
             if (!it->path().has_extension()) return plain(it->path().string());
-        return std::unexpected(Problems{{"a system", std::format("is made with a busybox and certificates, and {} has not both", from), "luban's package has them; or name a directory with them in LUBAN_MACHINE"}});
+        return not_both(from);
     }
     // Of its contents, so one that is there is never written again while something works in it.
     const auto at = kept / sha256::hex(sha256::hex(**busybox) + sha256::hex(**certificates)).substr(0, 16);

@@ -40,7 +40,7 @@ mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "b5cb8a41d1dcac6f18f7ee791dbfc1f481d7462b" }
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "322bafb2b5406cbff80a944e9a5bfa4daaccf430" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "c965af227a71c43b96e4375c35d8b3f44dd7703e" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ab5a465c87c3755edebf753b5b8e69920dee5741" }
 openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b5452ed1ed9e295489833b051bf6325163df4ff0" }

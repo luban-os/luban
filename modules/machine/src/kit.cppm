@@ -76,11 +76,7 @@ bool stands_alone(const std::string& program) {
 }  // namespace
 
 bool on_a_linux() {
-    static const bool is = [] {
-        const auto loader = os::env::loader();
-        return loader && kind_of(plain(loader->string())).value_or(Kind{}).system == "Linux";
-    }();
-    return is;
+    return system_here() == "Linux";
 }
 
 std::expected<void, Problems> can_begin(const Kit& kit) {
@@ -108,7 +104,7 @@ std::expected<Kit, Problems> kit(const std::vector<std::string>& said, const std
     const auto of_the_machine = fs::path{out.image}.parent_path() / "machine";
     out.begins = plain(find.set("LUBAN_MACHINE").value_or(of_the_machine.string()));
     if (!out.of_a_linux) {
-        out.loader = plain(find.set("LUBAN_LOADER").value_or((of_the_machine / "okrun").string()));
+        out.loader = plain(find.set("LUBAN_LOADER").value_or(loader_there(out.begins)));
         if (!there(out.loader))
             missing.push_back({"a machine", std::format("needs a loader of images for Linux, and {} is not there", out.loader), "name okrun for Linux in LUBAN_LOADER"});
     }

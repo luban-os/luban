@@ -15,6 +15,7 @@ sources = ["src/*.cppm"]
 luban.home                 = { path = "../home" }
 luban.run                  = { path = "../run" }
 luban.environment          = { path = "../environment" }
+luban.runner               = { path = "../runner" }
 luban.ipc                  = { path = "../ipc" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true

@@ -71,29 +71,14 @@ std::expected<void, Problems> does(std::vector<std::string> words, bool shown = 
 }
 
 std::expected<void, Problems> prepare(const std::string& home) {
-    std::error_code why;
-    const auto made = [&](const fs::path& what) -> std::expected<void, Problems> {
-        if (why) return refused(what.string(), std::format("cannot be made: {}", why.message()));
-        return {};
-    };
-    // The programs a script finds on every Linux.
-    const fs::path busybox {"/bin/busybox"};
-    fs::create_directories("/bin", why);
-    fs::create_directories("/usr", why);
-    if (const auto done = os::fs::copy_file(begins("busybox"), busybox); !done) return refused(busybox.string(), done.error().message());
-    if (const auto can = os::fs::set_executable(busybox, true); !can) return refused(busybox.string(), can.error().message());
-    if (auto done = does({busybox.string(), "--install", "-s", "/bin"}); !done) return done;
-    if (!fs::exists(fs::symlink_status("/usr/bin", why))) fs::create_symlink("../bin", "/usr/bin", why);
-    if (auto done = made("/usr/bin"); !done) return done;
-    const fs::path certificates {"/etc/ssl/certs/ca-certificates.crt"};
-    fs::create_directories(certificates.parent_path(), why);
-    if (const auto done = os::fs::copy_file(begins("ca-certificates.crt"), certificates); !done) return refused(certificates.string(), done.error().message());
+    if (auto done = least_in("/", std::string{kGivenToBegin}); !done) return done;
     // What packages are laid out in, which nobody has here later.
     if (const auto root = beginning(Home{.root = fs::path{home} / ".luban", .person_home = home}, std::string{kGivenToBegin}); !root) return std::unexpected(root.error());
     // xlings, by which systems are made, and what those that are not started yet need outside of them.
     // How a person goes on in their own shell, which the first of the two ends with, is not for this one.
     if (auto done = does({begins("xlings/bin/xlings").string(), "self", "install"}, false); !done) return done;
     if (auto done = does({home + "/.xlings/bin/xlings", "install", "-y", "busybox", "ca-certificates"}); !done) return done;
+    std::error_code why;
     fs::create_directories(marked(home).parent_path(), why);
     if (const auto written = write_file(marked(home), text_of(begins("xlings/.xlings.json"))); !written) return refused(marked(home).string(), written.error());
     return {};

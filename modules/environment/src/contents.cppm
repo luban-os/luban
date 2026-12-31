@@ -46,6 +46,7 @@ struct Around {
     std::function<std::optional<subos::Problem>(const std::string&)> no_device {};    // why a device cannot be given
     std::string              tools;      // the directory of the run's own that its tools are in, as the host has it
     const System*            system { nullptr };    // the one the environment is laid over
+    bool                     of_a_linux { true };   // or the kernel is a Linux of its own and this system none: its directories are of no use there
 };
 
 struct Outfit {
@@ -380,7 +381,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     for (const auto& one : environment.devices)
         if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
     if (definition.base == kBaseHost) {
-        now.known_places(known().system, kHost, false);
+        if (around.of_a_linux) now.known_places(known().system, kHost, false);
         now.known_places(known().tools, kHost, false);
         now.known_places(known().apart, kApart, true);
         now.only_as_meant();
@@ -390,7 +391,8 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     }
     if (!stand_in && !out.tools.empty()) now.add({.at = around.tools, .from = std::string{kOfTools}});
     now.own_places(known().own);
-    if (!one_of_them) now.file(out.program, "the program of the run");
+    const bool of_that_linux = !around.of_a_linux && (!out.program.contains('/') || std::ranges::any_of(known().system, [&](const auto& at) { return subos::below(out.program, at).has_value(); }));
+    if (!one_of_them && !of_that_linux) now.file(out.program, "the program of the run");
     for (const auto& f : around.through) now.file(f, "what starts the program of the run");
     for (const auto& f : around.luban) now.file(f, "a file of luban's");
     if (!around.cache.empty()) now.known_places({around.cache}, kHost, false);

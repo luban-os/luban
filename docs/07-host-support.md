@@ -10,7 +10,7 @@ What there is on each system, what has to be there, and what to do when somethin
 |---|---|---|---|
 | runs, `direct` and on a `branch` | yes | yes | yes |
 | `confined`: nothing but what is named | yes | yes ([where names are its own](#where-a-directory-has-one-name)) | where a person asks for it, with [limits](#where-a-container-holds-a-run) |
-| a kernel of its own (`kernel = "linux"`) | with KVM | Apple silicon, macOS 15; never tried on a real Mac yet | x86_64, with the Windows Hypervisor Platform |
+| a kernel of its own (`kernel = "linux"`) | with KVM | Apple silicon, macOS 15 | x86_64, with the Windows Hypervisor Platform |
 | a graphics card for a run (`devices = ["gpu"]`) | x86_64 | yes | yes |
 | sound for a run | yes | yes | yes |
 | windows, a screen and gamepads for a run | with glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39) | yes | yes |
@@ -28,7 +28,8 @@ Luban is for x86_64 and aarch64 on Linux, aarch64 on macOS, and x86_64 on Window
 
 Every change runs the cases on Linux (x86_64, aarch64), macOS and Windows, and the package as it is installed on each: a run, a
 branch, a day of work, an upgrade, leaving. On x86_64, Linux and Windows, a system is made and worked in as well, and machines are
-started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine. The cases run on a Linux
+started. The runners are GitHub's: Ubuntu 24.04, Windows Server 2025, macOS 15; that of macOS starts no machine,
+and the cases of machines were run on a Mac by hand (macOS 15.5). The cases run on a Linux
 without namespaces too, and a day of work in an application on the emulator of Android 10, 14 and 16 (x86_64). No phone was tried yet.
 
 ## What the host must have
@@ -60,8 +61,7 @@ programs and its network, and off the clipboard, the keys, and the services that
 - a branch is at another path, and `HOME`, `TMPDIR` and the `XDG_` variables of the run name the directories where they lie;
 - most programs find `~`, `/tmp` and the project at their usual names as well: luban's library answers for them. The programs in `/bin`
   and `/usr/bin` take no library, so a script writes to `$TMPDIR` and not to `/tmp`;
-- a directory given under two names is one directory, held to the narrower of the two, and what may be written under one name may be under both;
-- a directory that a person chooses while a program runs is of no use to it: files are.
+- a directory given under two names is one directory, held to the narrower of the two, and what may be written under one name may be under both.
 
 Tools are packages of xlings there as well. `git`, `clang`, `python3` and `make` in `/usr/bin` only start those of Xcode, which a run has
 where a person gives it to it: `files = [{ at = "/Applications/Xcode.app" }, { at = "/Library/Developer" }]` in the environment.
@@ -74,7 +74,7 @@ cannot look at the directories theirs lie in there, and do not work for a person
 `branch`, and luban says why.
 
 - What a run is given has an entry for it in its access list, taken back afterwards. Ten thousand files take about a second;
-- a file moved into a directory while the run is on is not read;
+- a file moved into a directory while the run is on is not read, and a directory a person chooses meanwhile is of no use: files are;
 - a run reaches no server on this computer at `127.0.0.1` but its own;
 - nothing is confined while a volume without access lists (FAT, exFAT) has a letter: a run is refused, with the reason;
 - no part of a directory that is written can be hidden, as on [Linux without a namespace](#where-linux-gives-no-namespace).

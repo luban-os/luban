@@ -33,10 +33,11 @@ struct Inside : Person {
     }
 };
 
-// Without what the loader of images keeps in the home of its own.
+// Without what the loader of images keeps in the home of its own,
 Words others(const std::string& text) {
     auto out = lines(text);
     std::erase(out, ".cache");
+    std::erase(out, "Library");    // and what a person's home has on this system
     return out;
 }
 
@@ -86,7 +87,9 @@ UTest Machine__SeesWhatARunHeldHereSees{"Machine.SeesWhatARunHeldHereSees", tag{
     const auto there = me.does({"--in", "plain-box"}, steps);
     const auto second = me.last();
     expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
-    expect(eq(others(there.out), others(here.out))) << there.out;
+    auto seen = others(here.out);
+    if (!can().names) seen.push_back("app");    // a directory it was given a part of is not listed where it is this system's own
+    expect(eq(others(there.out), seen)) << there.out;
     expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.itself / "left") && !fs::exists(me.here / "beside"));
     // What it changed waits on its branch as that of any run does.
     for (const auto id : {first, second}) {
@@ -116,7 +119,8 @@ UTest Machine__WhatAPersonNamesIsGivenThereAsHere{"Machine.WhatAPersonNamesIsGiv
     const auto there = me.does({"--in", "mine-box"}, steps);
     expect(eq(here.status, 0) && eq(there.status, 0)) << here.err << there.err;
     expect(eq(others(there.out), others(here.out))) << there.out << there.err;
-    expect(!fs::exists(me.itself / "notes/two") && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    // Without names of its own a directory given as two is one, and what may be written in it is what may be under either.
+    expect(eq(fs::exists(me.itself / "notes/two"), !can().names) && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
     expect(there.err.contains("OTHER_API_KEY") && !there.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << there.err;
 }};
 
@@ -145,17 +149,18 @@ UTest Machine__AnyNumberOfOtherEnvironmentsIsLeftOut{"Machine.AnyNumberOfOtherEn
 UTest Machine__HasRoomForWhatARunHereHas{"Machine.HasRoomForWhatARunHereHas", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-DEFINITION"}, [] {
     const Inside me;
     std::string  files;
-    for (int i = 0; i < 40; ++i) {
+    const int most = can().names ? 40 : 12;    // where a directory has one name, those that lie elsewhere are given at two
+    for (int i = 0; i < most; ++i) {
         const auto one = std::format("many/{}", i);
         write(me.itself / one / "file", std::format("the {}th\n", i));
         files += std::format("{{ at = \"~/{}\" }}, ", one);
     }
     me.both("many", std::format("files = [{}]\n", files));
-    const Words steps {"read", (me.itself / "many/0/file").string(), ";", "read", (me.itself / "many/39/file").string(), ";", "write", (me.itself / "many/39/new").string(), "x"};
+    const Words steps {"read", (me.itself / "many/0/file").string(), ";", "read", (me.itself / "many/11/file").string(), ";", "write", (me.itself / "many/11/new").string(), "x"};
     const auto here  = me.does({"--in", "many"}, steps);
     const auto there = me.does({"--in", "many-box"}, steps);
-    expect(eq(there.out, "the 0th\nthe 39th\n")) << there.out << there.err;
-    expect(eq(there.out, here.out) && eq(there.status, here.status) && !fs::exists(me.itself / "many/39/new")) << here.err << there.err;
+    expect(eq(there.out, "the 0th\nthe 11th\n")) << there.out << there.err;
+    expect(eq(there.out, here.out) && eq(there.status, here.status) && !fs::exists(me.itself / "many/11/new")) << here.out << here.status << there.status << here.err << there.err;
 }};
 
 UTest Machine__ItsToolsAreThereAsHere{"Machine.ItsToolsAreThereAsHere", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-TOOLS"}, [] {
@@ -221,7 +226,6 @@ UTest Machine__AShellStartsAnImage{"Machine.AShellStartsAnImage", tag{"machine"}
     const Anywhere me;
     auto           image = agent("exit", {"7"});
     if (!image.front().ends_with(".oke")) skip("these cases are no image here");
-    if (os::env::system().value_or("") != "linux") skip("a machine finds this system's shell where this system is a Linux");
     fs::copy_file(image.front(), me.project / "tool.oke");
     image.front() = "./tool.oke";
     Words words {"/bin/sh", "-c", "\"$@\"; echo it ended with $?", "sh"};
@@ -230,9 +234,28 @@ UTest Machine__AShellStartsAnImage{"Machine.AShellStartsAnImage", tag{"machine"}
     expect(eq(said.out, "it ended with 7\n")) << said.err;
 }};
 
+// Its programs are a Linux's whatever this system is, and one of another system says so instead of being read as a script.
+UTest Machine__ItsProgramsAreALinuxs{"Machine.ItsProgramsAreALinuxs", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
+    const Anywhere me;
+    const auto     by_name = me.there({"cat", "file"});
+    expect(eq(by_name.out, "original\n") && eq(by_name.status, 0)) << by_name.err;
+    write(me.project / "script", "#!/bin/sh\nhead -c 4 \"$(command -v cat)\" | tail -c 3; echo; id -un | wc -l\n");
+    write(me.project / "for-macos", std::string{"\xcf\xfa\xed\xfe\x0c\0\0\x01", 8});
+    write(me.project / "for-windows", "MZ and more");
+    const auto said = me.there({"sh", "-c", "chmod +x script for-*; ./script; ./for-macos; echo $?; ./for-windows; echo $?"});
+    const auto told = lines(said.out);
+    expect(fatal(eq(told.size(), 4uz))) << said.out << said.err;
+    expect(eq(told[0], "ELF") && eq(told[1], "1")) << said.out;
+    if (os::env::system().value_or("") == "linux") return;    // it has this system's programs, and what answers for others is this one's
+    expect(eq(told[2], "126") && eq(told[3], "126")) << said.out;
+    expect(said.err.contains("for-macos is a program for macOS") && said.err.contains("for-windows is a program for Windows")) << said.err;
+    const auto none = me.there({"no-such-program"});
+    expect(eq(none.status, 127)) << none.status << none.err;
+}};
+
 UTest Machine__ItsStreamsAndStatusAreItsOwn{"Machine.ItsStreamsAndStatusAreItsOwn", tag{"machine"}, clause{"RUN-MACHINE"}, [] {
     const Inside me;
-    me.both("plain", "");
+    me.both("plain", "variables = [\"MCPP_BIN_LUBAN\"]\n");    // a path of this system's, which a Linux of its own is told where it is named
     auto words = agent("tell", {"a b", ""});
     words.insert(words.begin(), {"run", "--in", "plain-box", "--"});
     const auto there = me(words, "one\ntwo\n");
@@ -386,6 +409,7 @@ UTest Machine__OneThatIsEndedOutrightIsOver{"Machine.OneThatIsEndedOutrightIsOve
 
 // The programs a person works with know no way but the network: git by its own protocol, curl, and ssh.
 UTest Machine__GitCurlAndSshReachAHostFromIt{"Machine.GitCurlAndSshReachAHostFromIt", tag{"machine"}, clause{"RUN-MACHINE"}, clause{"RUN-NETWORK"}, [] {
+    if (os::env::system().value_or("") != "linux") skip("a machine has these of this system's where it is a Linux");
     const auto sshd = os::env::find_executable("sshd").value_or("/usr/sbin/sshd");
     for (const auto name : {"git", "curl", "ssh", "ssh-keygen", "id"})
         if (!os::env::find_executable(name)) skip(std::format("there is no {} here", name));

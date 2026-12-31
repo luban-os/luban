@@ -11,6 +11,9 @@ kind = "lib"
 [build]
 sources = ["src/*.cppm"]
 
+[dependencies]
+mcpplibs.os.workspace = true
+
 [dev-dependencies]
 mcpplibs.mtest.workspace = true
 

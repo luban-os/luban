@@ -90,9 +90,11 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
 std::vector<std::string> as_it_lies(std::vector<std::string> variables, const std::function<std::string(std::string_view)>& where) {
     for (auto& v : variables) {
         const auto name = std::string_view{v}.substr(0, v.find('='));
-        if (std::ranges::contains(std::initializer_list<std::string_view>{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}, name) && name.size() + 1 < v.size())
+        if (std::ranges::contains(std::initializer_list<std::string_view>{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "PWD"}, name) && name.size() + 1 < v.size())
             v = std::format("{}={}", name, where(std::string_view{v}.substr(name.size() + 1)));
     }
+    // A shell's word of where it was before is of a place that may not be there.
+    std::erase_if(variables, [](const std::string& v) { return v.starts_with("OLDPWD="); });
     if (const auto lies = where("/tmp"); lies != "/tmp") variables.push_back("TMPDIR=" + lies);
     return variables;
 }

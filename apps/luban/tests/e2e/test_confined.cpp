@@ -105,13 +105,13 @@ UTest Confined__XlingsIsWhereThePersonHasIt{"Confined.XlingsIsWhereThePersonHasI
 UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDirectories", tag{"confined"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
     std::string  files;
-    for (int i = 0; i < 70; ++i) {
+    for (int i = 0; i < 140; ++i) {
         fs::create_directories(me.itself / std::format("many/{}", i));
         files += std::format("{{ at = \"~/many/{}\" }}, ", i);
     }
     me.defines("many", std::format("[has]\nfiles = [{}]\n", files));
     const auto said = me.does({"--in", "many"}, {"where"});
-    expect(eq(said.status, 125) && said.err.contains("a run has room for 60") && said.err.contains("name one that holds several of them")) << said.out << said.err;
+    expect(eq(said.status, 125) && said.err.contains("and a run has room for") && said.err.contains("name one that holds several of them")) << said.out << said.err;
 }};
 
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.

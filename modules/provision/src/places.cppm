@@ -101,8 +101,11 @@ import mcpplibs.os.fs;
 import luban.home.programs;
 import luban.ipc.wire;
 import luban.environment.project;
+import luban.environment.beginning;
 import luban.environment.catalog;
 import luban.environment.contents;
+import luban.ipc.protocol;
+import luban.runner.format;
 import luban.subos.core.path;
 import luban.xfs.files;
 import luban.xfs.names;
@@ -324,7 +327,8 @@ void begin_tools(const Home& home, const Record& record) {
     for (const auto& t : record.environment.tools)
         if (auto found = installed.package(t)) packages.push_back(std::move(*found));
     const bool stands_in = std::ranges::any_of(record.environment.places, [](const auto& p) { return p.at == "/usr" && p.from == kOfTools; });
-    make_tools(packages, to, command_of(Part::luban).front(), stands_in ? "/" : plain(to.string()));
+    const bool here = record.environment.kernel != subos::Kernel::own_linux || system_here() == "Linux";
+    make_tools(packages, to, here ? command_of(Part::luban).front() : loader_there(), stands_in ? "/" : here ? plain(to.string()) : in_a_machine(plain(to.string())), here ? NameThere{} : in_a_machine);
 }
 
 subos::Problem stands_in_the_way(const std::string& at, const fs::path& directory) {

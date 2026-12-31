@@ -183,7 +183,7 @@ luban 为查看一次运行的文件而启动的程序（例如比较提交内�
 |---|---|---|---|
 | 分支出现在项目自己的路径上 | 限制用户命名空间的系统上，在 `luban setup` 之后 | 在另一个路径上 | 在另一个路径上 |
 | `confined` | 同上；没有命名空间时要 Linux 6.2 起，并有[限制](07-host-support.md#linux-不给命名空间时) | 有，东西在它们原来的路径上（[差别](07-host-support.md#一个目录只有一个名字时)） | 人写明要它时有，并有[限制](07-host-support.md#由容器限制一次运行时)；agent 在 `branch` 上运行，admin 用 `direct` |
-| 另一个内核 | 有 `/dev/kvm` 时 | Apple 芯片、macOS 15；还没有在真实的 Mac 上试过 | x86_64，已打开 Windows Hypervisor Platform |
+| 另一个内核 | 有 `/dev/kvm` 时 | Apple 芯片、macOS 15 | x86_64，已打开 Windows Hypervisor Platform |
 | 程序离不开它的运行 | 服务管理器给出单元时 | 后台服务可能离开，`luban ps` 会标明 | 是 |
 
 ## luban 自己的服务
