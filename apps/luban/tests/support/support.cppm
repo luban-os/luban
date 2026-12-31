@@ -651,6 +651,7 @@ const child kDoes{"does", [](std::vector<std::string> a) {
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
+        else if (what == "sends-many") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), std::string(std::stoul(word(2)), 'm')));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
         else if (what == "holds") {
             for (int i = std::stoi(word(2)); i > 0; --i)
@@ -941,6 +942,20 @@ const Can& can() {
     }();
     return known;
 }
+
+// Whether this system starts a file whose first line says what reads it.
+bool starts_scripts() {
+    static const bool does = [] {
+        const Scratch here;
+        write(here.at / "script", "#!/bin/sh\nexit 3\n");
+        static_cast<void>(os::fs::set_executable(here.at / "script", true));
+        const auto ended = os::process::run({.program = (here.at / "script").string()}, os::process::bounds{.hard = 30s});
+        return ended && ended->status.shell_code() == 3;
+    }();
+    return does;
+}
+// A step of a held program's that makes a link, where the system lets it make none.
+bool no_link(const std::string& said) { return said.contains("was not done: link"); }
 
 // What a case is about: that a program finds what is given and nothing else, as in a system, or that it is held to that as well.
 enum class About { finding, holding };

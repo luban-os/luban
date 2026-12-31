@@ -13,12 +13,13 @@ export namespace luban {
 std::expected<void, std::string> serve_nodes(const Home& home, Over& over);
 // The second program. The settings it is to keep to come with its variables, and what holds it: the file is not there for it.
 std::expected<void, std::string> serve_nodes_apart(const Home& home, Over& over);
-inline constexpr std::string_view kApart = "nodes-apart", kSettings = "LUBAN_NODE_SETTINGS", kHeld = "LUBAN_NODE_HELD";
+inline constexpr std::string_view kNodesApart = "nodes-apart", kSettings = "LUBAN_NODE_SETTINGS", kHeld = "LUBAN_NODE_HELD";
 
 }  // namespace luban
 
 module :private;
 
+import luban.environment.catalog;
 import luban.home.programs;
 import luban.ipc.client;
 import luban.provision.places;
@@ -101,7 +102,9 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     int opened = met;
     if (const auto door = open(); !door) return std::unexpected(std::format("it has no way to the others of luban's: {}", door.error()));
     Problems notes;
-    auto running = open_in(found->environment, found->places, notes);
+    // Where luban holds nothing unless it is asked to, what is held has a loopback of its own, and nobody would come in by this one's.
+    const bool by_itself_held = !std::ranges::contains(known().not_by_itself, system_here());
+    auto running = by_itself_held ? open_in(found->environment, found->places, notes) : std::unexpected(Problems{});
     if (!running) {
         // Here nothing holds it: that is written down, and said where this node is shown.
         found->environment.finds     = subos::Finds::all;
@@ -115,7 +118,7 @@ std::expected<void, std::string> serve_nodes(const Home& home, Over& over) {
     for (const auto* name : {"HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMPDIR"})
         if (const auto value = mcpplibs::os::env::get(name)) variables.push_back(std::format("{}={}", name, *value));
     if (const auto cache = loaders_cache(home.person_home); !cache.empty()) variables.push_back(std::format("{}={}", kLoadersCache, cache));
-    const auto command = command_of(Part::service, {std::string{kApart}});
+    const auto command = command_of(Part::service, {std::string{kNodesApart}});
     auto unit = running->running.start({.path = command.front(), .arguments = command, .variables = std::move(variables), .work = plain(home.node().string())});
     if (!unit) return std::unexpected(std::format("it cannot be started apart: {}", unit.error().what));
     // It reads the same input as this one, and ends when that does. Of other settings it knows nothing, and is told.

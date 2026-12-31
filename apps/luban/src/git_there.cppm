@@ -100,7 +100,16 @@ int git_of_a_run(const std::vector<std::string>& words) {
     if (environment.finds == subos::Finds::given) variables = told(*home, of->record, std::move(variables), notes);
     for (const auto& [name, value] : kGitAsked) variables.push_back(std::format("{}={}", name, value));
     if (asked.stop_requested()) return kFailed;
-    auto unit = opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = std::move(variables), .work = words[2]});
+    const auto start = [&] { return opened->running.start({.path = plain(program->string()), .arguments = arguments, .variables = variables, .work = words[2]}); };
+    auto unit = start();
+    // Where a run finds everything there is, git has no network where that can be cut by itself. A system that cuts it only of what is held
+    // to its places cannot, and git looks as the run itself would.
+    if (!unit && unit.error().cause == subos::Cause::unsupported && environment.finds == subos::Finds::all && environment.network == subos::Network::none) {
+        environment.network = subos::Network::all;
+        opened = open_in(environment, *places, notes);
+        if (!opened) return say("git was not started", opened.error()), kFailed;
+        unit = start();
+    }
     if (!unit) return say("git was not started", {{"git", unit.error().what, {}}}), kNotStarted;
     // Asked to end, it ends the unit git runs in, with all that git started there.
     const std::stop_callback end {asked, [&] { static_cast<void>(unit->stop()); }};

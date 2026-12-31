@@ -68,6 +68,7 @@ struct Owner : Person {
     fs::path provider = itself / "openhal-gpu", there = itself / "there";
 
     Owner() {
+        if (!starts_scripts()) skip("a script is no program here, and the provider of these cases is one");
         std::string line = "#!/bin/sh\nexec";
         for (const auto& word : child_command("provides", Words{there.string()})) line += std::format(" '{}'", word);
         write(provider, line + "\n");
