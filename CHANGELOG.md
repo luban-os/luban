@@ -68,8 +68,7 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **The windows of a run on your desktop for a while, also from another of your devices**: `luban windows 12 attach`, `luban windows study:12 attach`.
   The program goes on where it runs and is not started again. A connection that breaks is taken up again, and until then the windows stay.
 - **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
-  before; whoever is asked is asked once, about all of it, and `--try` says what it would do
-  ([14](docs/14-action-flows.md)).
+  before; whoever is asked is asked once, about all of it, and `--try` says what it would do. They are gone in the release after this one.
 - **An agent luban knows says once that it is held**: the first time it runs `confined` at a terminal, with the way to run it otherwise. While the
   size of a download is not known, no total is told.
 - **Homebrew's `/opt` is a person's own on macOS**: a `confined` run has it where the environment names it,

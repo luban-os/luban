@@ -127,6 +127,9 @@ namespace luban {
 
 namespace {
 
+// Verbs of an earlier luban: a person's file that names one is read as if it did not.
+constexpr std::string_view kGone[] = {"aflow.run"};
+
 using std::chrono::sys_seconds;
 
 // A grant by a name alone is for whoever has that name, whoever started them; `person` is for any.
@@ -268,7 +271,7 @@ std::expected<May, Problems> read_may(std::string_view toml) {
             auto said = admin.words(name);
             if (!said) continue;
             for (const auto& one : *said)
-                if (std::ranges::none_of(kVerbs, [&](const Verb& v) { return among(std::span{&one, 1}, v.name); }))
+                if (!std::ranges::contains(kGone, one) && std::ranges::none_of(kVerbs, [&](const Verb& v) { return among(std::span{&one, 1}, v.name); }))
                     admin.say(name, std::format("holds `{}`, which is no verb", one), "a verb as `luban help --json` names it, or a word and `.*`, as in run.*");
             *into = std::move(*said);
         }

@@ -60,7 +60,8 @@ luban take $(luban ps --undecided --ids)    # the changes of every run that wait
 
 - Each is done by itself. One that cannot be done is told with why, the others are done, and the status is 1.
 - You are asked once, with all of them listed. Where the owner's word is needed it is one question: nothing is done before the answer, and the
-  answer lets each of them once, in one command or in several.
+  answer lets each of them once, in one command or in several. An agent that takes into files of its own is asked about run by run, for what
+  comes there is judged part by part.
 - `take` goes in the order given, and `take --undo` in the other one: what was taken last goes back first.
 
 What is done after what, and on which condition, is the shell's: `luban run -- make test && luban take 3`.
