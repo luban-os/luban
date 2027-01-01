@@ -230,6 +230,11 @@ Nodes::Nodes(const Home& home, std::shared_ptr<xbus::Node> node, Node_settings s
         if (door) door_ = std::move(*door);
         else no_door_ = door.error();
     }
+    // By datagrams two nodes come to reach one another directly where no connection can be made to either, as behind the routers of two homes
+    // (openferry 5.8): at the port others come in at, where there is one. Where no such socket is to be had what goes through another stays there.
+    auto by = oferry::Endpoint::parse(settings_.listen).value_or(oferry::Endpoint{});
+    by.port = door_ ? door_->port() : std::uint16_t{0};
+    if (auto sockets = oferry::udp(by)) ferry_->datagrams(std::move(*sockets), door_ != nullptr);
     if (!settings_.link) return;
     auto link = std::make_shared<oferry::Link>(door_ ? door_->port() : std::uint16_t{0}, [this] {
         const auto is = who();
@@ -764,6 +769,12 @@ Answer Nodes::shown() {
     out["kept"] = stands.kept, out["paths"] = stands.paths, out["inboxes"] = stands.inboxes;
     for (const auto& [node, ahead] : stands.clocks) out["clocks"].push_back({{"node", node}, {"ahead", std::chrono::round<std::chrono::seconds>(ahead).count()}});
     for (const auto& [to, why] : stands.why) out["held_up"].push_back({{"to", to}, {"node", why.node}, {"why", why.why}});
+    for (const auto& [node, how] : stands.reaches) {
+        using enum oferry::Ferry::By;
+        Json one {{"node", node}, {"by", how.by == direct ? "direct" : how.by == datagrams ? "datagrams" : "relay"}, {"round", std::chrono::round<std::chrono::milliseconds>(how.round).count()}};
+        if (!how.relay.empty()) one["relay"] = how.relay;
+        out["reached"].push_back(std::move(one));
+    }
     if (door_) out["listens"] = std::format("{}:{}", settings_.listen.substr(0, settings_.listen.rfind(':')), door_->port());
     else if (!no_door_.empty()) out["no_door"] = no_door_;
     out["link"] = link_ && link_->listening();

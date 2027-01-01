@@ -181,11 +181,14 @@ macOS, or `schtasks /create /tn luban /sc onlogon /tr "luban services start"` on
 
 **Where something does not come through.** `luban node` says of each letter that waits why it did not go. An address that only your
 house has (`--at 192.168.1.10:7411`) finds nobody from elsewhere, so such a node takes its letters where others can come to as well.
-A file goes from the node that has it to the one that wants it: where neither can be come to, a node both reach has to join them, which
-it does for the nodes of its owner; and for others where that one says so there, `luban node set --relays related` and `luban relation
-set <node>` for each of the two. Two whose clocks are more than ten minutes apart do not let each other in, since what proves who
-somebody is holds for a time: `luban node` says at either whose clock is how far ahead or behind, and they reach each other once the
-wrong one is set.
+A file goes from the node that has it to the one that wants it: where neither can be come to, a node both reach has to join them,
+which it does for the nodes of its owner; and for others where that one says so there, `luban node set --relays related` and `luban
+relation set <node>` for each of the two. Two nodes of yours that are joined so look for a direct way in the meantime, by datagrams
+through their routers, and what is under way goes on over it. The routers of most homes let them; where those on both sides give
+each destination a port of its own, they stay joined as they were. `luban node` says how each is reached now, and how long a word
+there and back takes. Two whose clocks are more than ten minutes apart do not let each other in, since what proves who somebody is
+holds for a time: `luban node` says at either whose clock is how far ahead or behind, and they reach each other once the wrong one
+is set.
 
 **How many are remembered.** 1,000 others, and none with whom nothing passed for 90 days in which this node was there: `luban node set
 --knows 5000 --forgets 30`. Never forgotten are your own nodes and whoever something is agreed on with.

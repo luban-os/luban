@@ -460,6 +460,13 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"tries", joined_words(words_of(n, "tries"))});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
+        for (std::string_view head = "reached now"; const auto& one : n.value("reached", Json::array())) {
+            const auto there = legible(which(word(one, "node"))), by = word(one, "by");
+            const auto round = std::max<std::int64_t>(one.value("round", std::int64_t{0}), 1);
+            rows.push_back({std::string{std::exchange(head, "")}, by == "relay"     ? std::format("{}: through {}, {} ms there and back", there, legible(which(word(one, "relay"))), round)
+                                                                  : by == "datagrams" ? std::format("{}: directly by datagrams, {} ms there and back", there, round)
+                                                                                      : std::format("{}: directly, {} ms there and back", there, round)});
+        }
         for (std::string_view head = "lent now"; const auto& one : n.value("lent", Json::array()))
             rows.push_back({std::string{std::exchange(head, "")}, std::format("{}: {}, for {}, {} ago; luban node end {}", legible(word(one, "node")), joined_words(words_of(one, "devices")), legible(word(one, "for")), since(one.value("since", std::int64_t{0}), now()), one.value("number", 0u))});
         for (std::string_view head = "clocks"; const auto& one : n.value("clocks", Json::array())) {

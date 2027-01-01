@@ -14,6 +14,9 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **One admin looks after all your computers**, where you choose so: `luban node set --admin study`. An agent of one may be a guest at another.
 - **A run goes on at another computer of yours**, an experiment: with its branch and the session of its agent, and at one of the two alone
   ([13](docs/13-others.md#a-run-goes-on-at-another-device)).
+- **Two computers behind routers come to reach one another directly**, by datagrams, where a third one joined them before; what is under way goes
+  on over it. `luban node` says how each is reached and how long a word there and back takes. Where something is lost on the way, a file no longer
+  holds up what is typed.
 - **`devices = ["codec"]`** gives a run video, encoded and decoded by the system's hardware where there is some.
 - **What a run is given beneath your home it finds beneath its own** (`HOME`), on every system.
 
