@@ -29,6 +29,10 @@ mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true
 openbus.openbus.workspace  = true
+openhal.link.workspace     = true
+openhal.display.workspace  = true
+openhal.audio.workspace    = true
+openhal.far.workspace      = true
 luban.xbus.workspace       = true
 luban.climodel.workspace   = true
 luban.i18n.workspace       = true
@@ -40,6 +44,7 @@ luban.subos-core.workspace = true
 luban.test-support       = { path = "tests/support" }
 luban.agentsys.workspace = true
 osal.client.workspace    = true
+openhal.client.workspace = true
 luban.secrets            = { path = "../../modules/secrets" }
 luban.runner             = { path = "../../modules/runner" }
 mcpplibs.mtest.workspace = true

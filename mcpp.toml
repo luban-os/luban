@@ -43,12 +43,17 @@ mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
 luban.xfs        = { path = "../xfs" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "2b9e9c8ed62f89b0216947610414702f54b218cb" }
-openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b08a49e358faeeeb12b2c2bd733d857f2a8989f2" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
-osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
+luban.mvm        = { path = "/tmp/lk-doc/rel/s2/mvm" }
+openhal.disk     = { path = "/tmp/lk-doc/rel/s2/ohal/modules/disk" }
+openhal.client   = { path = "/tmp/lk-doc/rel/s2/ohal/modules/client" }
+openhal.link     = { path = "/tmp/lk-doc/rel/s2/ohal/modules/link" }
+openhal.display  = { path = "/tmp/lk-doc/rel/s2/ohal/modules/display", default-features = false }
+openhal.audio    = { path = "/tmp/lk-doc/rel/s2/ohal/modules/audio", default-features = false }
+openhal.far      = { path = "/tmp/lk-doc/rel/s2/ohal/modules/far" }
+osal.headless    = { path = "/tmp/lk-doc/rel/s2/osal/modules/headless" }
+osal.server      = { path = "/tmp/lk-doc/rel/s2/osal/modules/server" }
+osal.client      = { path = "/tmp/lk-doc/rel/s2/osal/modules/client" }
+osal.far         = { path = "/tmp/lk-doc/rel/s2/osal/modules/far" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2c6e3ab84809bb02da9badfcae08751c8433d9ea" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }

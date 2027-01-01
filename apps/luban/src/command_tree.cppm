@@ -276,6 +276,7 @@ All made() {
                    {"meet", {"node.meet", {{"file", "The card they gave; `-` to type or pipe it", true}}}},
                    {"add", {"node.add", {{"file", "The card of that node: `luban node card`, there", true}}}},
                    {"join", {"node.join", {{"file", "The card of its owner: `luban node card --owner`, at a node of theirs", true}}, {yes}}},
+                   {"end", {"node.end", {{"number", "Of one of this computer's devices that another uses, as `luban node` lists it", true}}}},
                    {"rm", {"node.remove", {{"node", "How its name begins", true}}, {yes}}}}}},
         {"at", {"node.use", {{"node", "What it is called, or how its name begins; with a directory there after `:`, as in study:work/app", true}, {"command", "What luban is to do there, as in `ps`, `attach 3` or `run -- make`", true, true, true}}}},
         {"port", {"node.port", {{"port", "Of which node, as in study:3000", true}, {"here", "The port here; else the same, or a free one where it is taken"}}}},

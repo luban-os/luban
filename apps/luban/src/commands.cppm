@@ -17,6 +17,7 @@ import luban.ipc.client;
 import luban.cli.attach;
 import luban.cli.beside;
 import luban.environment.choice;
+import luban.environment.devices;
 import luban.environment.request;
 import luban.provision.explained;
 import luban.supervisor;
@@ -40,6 +41,7 @@ import luban.cli.git_there;
 import luban.cli.shared_linux;
 import luban.cli.packages;
 import luban.cli.setup;
+import luban.cli.sharing;
 import luban.cli.images;
 import luban.cli.systems;
 import luban.cli.windows;
@@ -768,6 +770,8 @@ int does(std::vector<std::string> words) {
     }
     if (words.size() > 3 && words.front() == kVisit) return visit_here(words[1] == "admin", words[2], {words.begin() + 3, words.end()});
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
+    if (!words.empty() && words.front() == kBorrow) return borrows(std::span{words}.subspan(1));
+    if (!words.empty() && words.front() == kLend) return lends(std::span{words}.subspan(1));
     if (words.size() == 1 && words.front() == kCome) return comes();
     if (!words.empty() && words.front() == kGive) return gives({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == kMoved) return became_of_a_move({words.begin() + 1, words.end()});

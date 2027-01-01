@@ -62,6 +62,7 @@ import luban.environment.contents;
 import luban.secrets.unsaid;
 import luban.sha.sha256;
 import luban.environment.launch;
+import luban.home.devices;
 import mcpplibs.os.env;
 
 namespace luban {
@@ -264,6 +265,12 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
         const auto* r = board.table.find(other);
         return r ? &seen.try_emplace(other, *r).first->second : nullptr;
     }});
+    // A device of another computer: which of the owner's that is, is known here; whether it is reached now is found when it is used.
+    std::error_code none;
+    if (choice)
+        for (const auto& one : choice->record.environment.devices | std::views::filter([](const auto& d) { return !node_of(d).empty(); }))
+            if (const auto known = std::filesystem::exists(board.home.stays("nodes"), none) ? board.ask_service("nodes", "node-meant", {{"node", node_of(one)}}) : refused("this computer", "has to do with no other"); !known)
+                return refused(std::format("devices[{}]", one), std::format("is of another computer, and {} {}", known.error().front().where, known.error().front().what), "luban node   which there are; luban node pair, at both, for one more");
     if (choice && !beside) {
         const std::scoped_lock held{board.lock};
         if (auto more = within_its_parents(board, *asks, *choice); !more.empty()) return std::unexpected(std::move(more));

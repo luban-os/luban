@@ -460,6 +460,8 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"tries", joined_words(words_of(n, "tries"))});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
+        for (std::string_view head = "uses of this one"; const auto& one : n.value("lent", Json::array()))
+            rows.push_back({std::string{std::exchange(head, "")}, std::format("{}: {}, for {}, since {}; luban node end {} takes it back", legible(word(one, "node")), joined_words(words_of(one, "devices")), legible(word(one, "for")), since(one.value("since", std::int64_t{0}), now()), one.value("number", 0u))});
         for (std::string_view head = "clocks"; const auto& one : n.value("clocks", Json::array())) {
             const auto node = word(one, "node"), called = word(n.value("names", Json::object()), node.c_str());
             rows.push_back({std::string{std::exchange(head, "")}, std::format("that of {} is {} this one's: the two do not reach each other until the wrong one is set", called.empty() ? short_of(node) : called, apart(one.value("ahead", std::int64_t{0})))});
@@ -507,7 +509,17 @@ int set_node(const Typed& t) {
 
 int node(const Typed& t) {
     const auto what = t.command.substr(t.command.rfind(' ') + 1);
-    if (t.command == "node") return asks(t, "node", Json::object(), "this node is not known", [&](Outside&, const Json& n) { return show_node(t, n); });
+    if (t.command == "node") return asks(t, "node", Json::object(), "this node is not known", [&](Outside& outside, const Json& n) {
+        const auto lent = n.value("on", false) && !outside.in_a_run() ? outside.ask("lent", Json::object()).transform([](const Json& said) { return said.value("lent", Json::array()); }).value_or(Json::array()) : Json::array();
+        auto with = n;
+        if (!lent.empty()) with["lent"] = lent;
+        return show_node(t, with);
+    });
+    if (what == "end") {
+        const auto number_ = number<std::uint32_t>(t.words.front());
+        if (!number_) return misunderstood("the number of one, as `luban node` lists it", t.command);
+        return asks(t, "lent-end", {{"number", *number_}}, "nothing was taken back", [&](Outside&, const Json& said) { return t.json() ? give(said) : (did("it is taken back"), 0); });
+    }
     if (what == "set") return set_node(t);
     if (what == "pair") return pair(t);
     if (what == "card") {

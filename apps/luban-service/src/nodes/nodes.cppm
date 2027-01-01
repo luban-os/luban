@@ -691,10 +691,10 @@ void Nodes::keep_unjoined(const std::string& cards, const Statement& said) {
 
 // What comes by it is not read here: it is passed on to the program beside this one, where whoever opened it proves the name again.
 std::function<void(oferry::Way)> Nodes::bus(std::string_view peer) {
-    // Whom it comes for is said to the program that is trusted, beyond this one: here it is seen whether anybody from there may.
+    // Whom it comes for is said to the program that is trusted, beyond this one: here it is seen whether anybody from there is heard. The
+    // owner at another of their nodes is, also where that node may do nothing by itself: a device of this one is asked for there.
     const auto is = who();
-    const openferry::Host here {.self = is.node, .nodes = is.nodes, .admin = is.admin, .lets = settings_.lets, .keeps = settings_.own};
-    if (seat(here, peer, {}) == openferry::Seat::none && seat(here, peer, openferry::as_admin) == openferry::Seat::none) return {};
+    if (peer == is.node || !std::ranges::contains(is.nodes, peer) || (settings_.own && !settings_.lets)) return {};
     return [this](oferry::Way way) { static_cast<void>(pass_on(home_, kCame, *way)); };
 }
 

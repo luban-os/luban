@@ -39,6 +39,10 @@ inline constexpr Verb kVerbs[] = {
     {"run.drop",        openas::Effect::irreversible, "Drop what a run changed on its branch"},
     {"connect",         openas::Effect::external,     "Reach a host the run's environment names"},
     {"device.use",      openas::Effect::external,     "Use a device the run's environment names"},
+    {"sound.lend",      openas::Effect::external,     "Have what runs at another node heard at this one"},
+    {"microphone.lend", openas::Effect::external,     "Have the microphone of this node heard by what runs at another"},
+    {"screen.lend",     openas::Effect::external,     "Have what runs at another node seen at this one, in a window"},
+    {"input.lend",      openas::Effect::external,     "Have what is typed and pointed with here used by what runs at another node"},
     {"host.show",       openas::Effect::read,         "What a run may have of the computer outside; and who says so"},
     {"host.run",        openas::Effect::external,     "Run a command on the computer outside"},
     {"host.open",       openas::Effect::external,     "Open a link or a file of the run outside"},
@@ -106,6 +110,7 @@ inline constexpr Verb kVerbs[] = {
     {"node.join",       openas::Effect::irreversible, "Make this node one of an owner who has others", true},
     {"node.pair",       openas::Effect::external,     "Make two computers one person's; with one command at each", true},
     {"node.remove",     openas::Effect::irreversible, "Let a node be yours no more", true},
+    {"node.end",        openas::Effect::reversible,   "Take back a device of this computer that another node uses", true},
     {"notify",          openas::Effect::reversible,   "Tell the owner something; no answer is waited for"},
     {"notices",         openas::Effect::read,         "What the owner was told; and what agents did that cannot be taken back"},
     {"service.list",    openas::Effect::read,         "Luban's own services; and since when each runs"},
@@ -180,7 +185,7 @@ constexpr Ask kAsks[] = {
     {"works", "work.list", kAgents},           {"work-did", "work.publish", kAgents},   {"work-attest", "work.attest", kAgents},   {"work-place", "work.place", kAgents},   {"place-read", "task.list", kNodes},
     {"work-redo", "work.redo", "plugins"},
     {"node", "node.show", kNodes},       {"card", "node.card", kNodes, true},     {"node-meet", "node.meet", kNodes, true},    {"node-set", "node.set", kRuns, true},
-    {"node-reach", "node.use", kNodes}, {"pair", "node.pair", kNodes, true},
+    {"node-reach", "node.use", kNodes}, {"lent", "node.show", kNodes, true}, {"lent-end", "node.end", kNodes, true}, {"pair", "node.pair", kNodes, true},
     {"node-add", "node.add", kRuns, true},     {"node-join", "node.join", kRuns, true}, {"node-rm", "node.remove", kRuns, true},
 };
 

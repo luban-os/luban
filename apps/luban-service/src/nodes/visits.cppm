@@ -45,7 +45,10 @@ import luban.ipc.signing;
 import luban.ipc.terminal;
 import luban.ipc.wire;
 import luban.journal;
+import luban.environment.devices;
 import luban.oferry;
+import luban.run.record;
+import luban.service.nodes.lending;
 import luban.xbus.router;
 import mcpplibs.os.env;
 import mcpplibs.os.ipc;
@@ -174,15 +177,37 @@ public:
             started = start_on_a_terminal({.bus = bus_, .work = work, .variables = variables}, "at/terminal",
                                           {.columns = size->value("columns", std::uint16_t{120}), .rows = size->value("rows", std::uint16_t{40})}, command);
         } else {
-            os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-            how.cwd = work;
-            how.in  = os::process::stdio::pipe;
-            how.env = std::move(variables);
-            how.own_unit = true;
-            auto made = os::process::process::spawn(how);
-            if (made) started = std::move(*made);
-            else started = std::unexpected(made.error().message());
+            started = spawned(command, work, std::move(variables), os::process::stdio::pipe);
         }
+        return begun(std::move(started)).transform([&] { return Json{{"terminal", terminal}}; });
+    }
+
+    // Or the one that stands between a device of this computer and whoever came: its streams are what the two say to each other.
+    Answer lend(std::vector<std::string> words, const std::vector<std::string>& desktop) {
+        std::vector<std::pair<std::string, std::optional<std::string>>> variables {{std::string{kHome}, home_.root.string()}};
+        for (const auto& one : desktop)
+            if (const auto equals = one.find('='); equals != one.npos) variables.emplace_back(one.substr(0, equals), one.substr(equals + 1));
+        words.insert(words.begin(), std::string{kLend});
+        const std::scoped_lock held{lock_};
+        if (began_) return refused("a visit", "has its program already");
+        return begun(spawned(command_of(Part::luban, words), home_.root.string(), std::move(variables), os::process::stdio::null)).transform([] { return Json::object(); });
+    }
+
+private:
+    using Started = std::expected<os::process::process, std::string>;
+    static Started spawned(const std::vector<std::string>& command, const std::string& work, std::vector<std::pair<std::string, std::optional<std::string>>> variables, os::process::stdio err) {
+        os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+        how.cwd = work;
+        how.in  = os::process::stdio::pipe;
+        how.err = err;
+        how.env = std::move(variables);
+        how.own_unit = true;
+        auto made = os::process::process::spawn(how);
+        if (!made) return std::unexpected(made.error().message());
+        return std::move(*made);
+    }
+    // What was started is the one of this visit, and how it ends is waited for. Under the lock.
+    std::expected<void, Problems> begun(Started started) {
         if (!started) return refused("luban", std::format("cannot be started here: {}", started.error()));
         program_ = std::make_shared<os::process::process>(std::move(*started));
         began_   = true;
@@ -195,8 +220,10 @@ public:
             status_ = ended ? ended->shell_code() : 125;
             changed_.notify_all();
         }).detach();
-        return Json{{"terminal", terminal}};
+        return {};
     }
+
+public:
 
     // One of its streams, which is there before it is: 0 is what it reads.
     void stream(xbus::Stream s) {
@@ -291,6 +318,7 @@ struct Visits::Impl {
     bool                        lets { false }, own { false };
     std::atomic<bool>           over { false };
     std::atomic<std::size_t>    now_there { 0 }, names { 0 };    // visits; names that are looked up
+    mutable Lending             lends;
     std::thread                 listens;
 
     Answer ask(std::string_view service, std::string_view what, const Json& with = Json::object()) const { return ask_service(*node, home, service, what, with); }
@@ -398,6 +426,22 @@ struct Visits::Impl {
                 relay(side_of(two->mine), side_of(s));
             }).detach();
         }));
+        // A device here for what runs there. Where the owner's other nodes do what the owner may, it is theirs as the rest is; where they
+        // do not, the owner is asked, once of each kind.
+        const auto lent = std::make_shared<std::shared_ptr<void>>();
+        offer("lend", [this, one, peer, from, owner, lent, whose = as.empty()](const Json& with) -> Answer {
+            if (!whose) return refused("a device", "is for the owner to have from another node");
+            auto devices = lent_together(with);
+            if (!devices) return std::unexpected(std::move(devices.error()));
+            const auto by = in_short(legible(with.value("by", std::string{})), 120);
+            const auto may = ask("runs", "lend", {{"node", from}, {"devices", *devices}, {"by", by}, {"let", owner}});
+            if (!may) return may;
+            const auto here = called(who().node).value_or(who().node.substr(0, 12));
+            const auto title = by.empty() ? from : std::format("{}: {}", from, by);
+            auto       begun = one->lend({*devices | std::views::join_with(',') | std::ranges::to<std::string>(), here, title}, may->value("desktop", std::vector<std::string>{}));
+            if (begun) *lent = lends.add({.node = from, .devices = std::move(*devices), .by = by, .since = luban::now(), .ends = [one] { one->ask_to_end(); }});
+            return begun;
+        });
         offer("wait", [one](const Json&) { return one->wait(); });
         offer("stop", [one](const Json&) { return one->ask_to_end(), nothing(); });
         offer("start", [one, this, peer, whom, out](const Json& with) -> Answer {
@@ -407,6 +451,7 @@ struct Visits::Impl {
             return one->start(with);
         });
         xbus::carry(bus.router, carrier_of(**path), {.offer = {}, .call = {"at/**"}, .open = {"at/**"}, .subscribe = {}, .publish = {}});
+        lent->reset();
         one->end();
         (*here)->close();
     }
@@ -489,6 +534,14 @@ Visits::Visits(const Home& home, std::shared_ptr<xbus::Node> node, bool lets, bo
     static_cast<void>(impl_->node->offer("nodes/node-reach", {}, [is = impl_](xbus::Call call) {
         std::thread([is, call = std::move(call)] { answer_call(call, answered(call.body(), [&](const Json& with) { return is->reach(with); })); }).detach();
     }));
+    const auto answers = [&](std::string name, std::function<Answer(const Json&)> answer) {
+        static_cast<void>(impl_->node->offer("nodes/" + name, {}, [is = impl_, answer = std::move(answer)](xbus::Call call) {
+            std::thread([is, call = std::move(call), answer] { answer_call(call, answered(call.body(), answer)); }).detach();
+        }));
+    };
+    answers("node-meant", [is = impl_.get()](const Json& with) -> Answer { return is->meant(with.value("node", std::string{})).transform([](const std::string& name) { return Json{{"node", name}}; }); });
+    answers("lent", [is = impl_.get()](const Json&) -> Answer { return Json{{"lent", is->lends.told()}}; });
+    answers("lent-end", [is = impl_.get()](const Json& with) { return is->lends.end(with.value("number", 0u)); });
     // What a name of the DNS is an address of: the system's own word for that is in files that the one that asks does not find.
     static_cast<void>(impl_->node->offer("nodes/node-address", {}, [is = impl_](xbus::Call call) {
         if (is->names >= kAtOnce) return answer_call(call, refused("a name", "is looked for later: there are many"));
@@ -527,8 +580,7 @@ Visits::Visits(const Home& home, std::shared_ptr<xbus::Node> node, bool lets, bo
 Visits::~Visits() {
     impl_->over = true;
     if (impl_->listens.joinable()) impl_->listens.join();
-    impl_->node->withdraw("nodes/node-reach");
-    impl_->node->withdraw("nodes/node-address");
+    for (const auto* name : {"node-reach", "node-address", "node-meant", "lent", "lent-end"}) impl_->node->withdraw(std::format("nodes/{}", name));
     for (const auto until = Clock::now() + kEnds; impl_->now_there != 0 && Clock::now() < until;) std::this_thread::sleep_for(5ms);
 }
 

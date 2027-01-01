@@ -199,6 +199,7 @@ private:
     std::multimap<std::uint32_t, std::shared_ptr<xbus::Call>> for_answers_;    // by the question
     std::map<RunId, std::vector<xbus::Call>>          attended_;    // persons at the terminals of runs
     std::set<RunId>                                   looking_;     // whose files a look is at; under the board's lock
+    std::vector<std::string>                          desktop_;     // where the person's desktop was found last; under the board's lock
     bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     int                     looked_ { 0 };                // and that the runs were looked at on it
@@ -825,7 +826,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
     if (unit) h.unit = std::move(unit);
     if (const auto p = with.find("proxies"); p != with.end())
         h.proxies = {p->value("https", std::string{}), p->value("http", std::string{}), p->value("all", std::string{}), p->value("none", std::string{})};
-    if (with.contains("desktop")) h.desktop = with.value("desktop", std::vector<std::string>{});
+    if (with.contains("desktop")) desktop_ = h.desktop = with.value("desktop", std::vector<std::string>{});
     if (first) board_.note(luban::journal::Kind::Lifecycle, term > 1 ? "woken" : "started", *board_.table.find(id));
     if (first) h.since = Clock::now();
     if (h.running || with.value("running", true)) runs_now(id);
@@ -1621,6 +1622,15 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "datagram") return from ? links_.datagram(*from, with) : refused("a datagram", "is a machine's to send");
     if (asked == "links") return from ? refused("the links", "are a person's to ask for, outside of every run") : links_.list();
     if (asked == "link-move") return from ? refused("the links", "are a person's to change, outside of every run") : links_.move(with.value("run", RunId{0}), with.value("link", std::string{}));
+    // Asked by the service of the nodes, for one of the owner's others (luban.service.nodes.lending).
+    if (asked == "lend") {
+        if (from) return refused("a device of this computer", "is lent to another by luban itself");
+        if (auto may = may_lend(board_, authority_, with); !may) return std::unexpected(std::move(may.error()));
+        const auto node = with.value("node", std::string{}), what = with.value("devices", std::vector<std::string>{}) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+        happened(what.contains("microphone") ? Weight::soon : Weight::later, "device lent", std::format("{}/{}", at::nodes, node), std::format("{} uses a device of this computer, {}, for {}: luban node", node, what, with.value("by", std::string{})));
+        const std::scoped_lock held{board_.lock};
+        return Json{{"desktop", desktop_}};
+    }
     if (asked == "device") {
         // Of a run that is held to nothing its supervisor asks: it has no luban of its own in it.
         const auto id = from ? *from : with.value("run", RunId{0});
@@ -1826,7 +1836,7 @@ void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
     static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
     constexpr std::string_view persons[]   = {"move-in", "move-was", "begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
-                                              "sees", "comes", "judge", "system", "attended", "told", "happened"};
+                                              "sees", "comes", "judge", "system", "attended", "told", "happened", "lend"};
     const auto of = [&] {
         const std::scoped_lock held{offering_};
         auto& there = offered_[from];

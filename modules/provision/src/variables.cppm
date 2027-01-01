@@ -108,7 +108,7 @@ std::vector<std::string> as_it_lies(std::vector<std::string> variables, const st
 std::vector<std::string> without_others(std::vector<std::string> variables, std::span<const std::string> has) {
     std::set<std::string_view> said;
     for (const auto& d : kDevices)
-        if (std::ranges::none_of(kDevices, [&](const Device& other) { return other.variable == d.variable && std::ranges::contains(has, other.name); }) && said.insert(d.variable).second)
+        if (std::ranges::none_of(kDevices, [&](const Device& other) { return other.variable == d.variable && given_as(has, other.name); }) && said.insert(d.variable).second)
             variables.push_back(std::format("{}=local:/not-given/{}", d.variable, d.name));
     return variables;
 }

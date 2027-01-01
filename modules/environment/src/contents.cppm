@@ -76,6 +76,7 @@ std::string door_of(const subos::Environment& environment);
 module :private;
 
 import luban.environment.catalog;
+import luban.home.devices;
 import luban.subos.core.path;
 
 namespace luban {
@@ -346,6 +347,9 @@ std::string door_of(const subos::Environment& environment) {
 }
 
 Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
+    const auto of_one_computer = [&] {
+        if (const auto of = of_several(environment.devices)) wrong.push_back({"devices", std::format("are to be of several computers, and {} gives all of its own from one", *of), "the same node behind each of them: devices = [\"display@study\", \"input@study\"]"});
+    };
     Completing now {environment, around, wrong};
     const bool only_named = environment.finds == subos::Finds::given;
     for (const auto& p : definition.wants.places) now.place(p, Completing::kOfTheDefinition);
@@ -359,6 +363,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     if (around.system) {
         for (const auto& one : environment.devices)
             if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
+        of_one_computer();
         return in_a_system(now, environment, definition, needs, around, wrong);
     }
     if (only_named)
@@ -390,6 +395,7 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     devices(needs.devices);
     for (const auto& one : environment.devices)
         if (auto why = around.no_device ? around.no_device(one) : std::nullopt) wrong.push_back(std::move(*why));
+    of_one_computer();
     if (definition.base == kBaseHost) {
         if (around.of_a_linux)
             now.known_places(known().system | std::views::filter([&](const auto& at) { return !std::ranges::contains(around.persons, at); }) | std::ranges::to<std::vector<std::string>>(), kHost, false);
