@@ -9,7 +9,7 @@
 luban --json ps                  # 写在命令前面，就不会被当成命令自己的一个词
 luban help --json                # 所有命令：参数、选项、对外界的后果
 luban help --types               # 同样的内容，写成 TypeScript，给动作流用（14）
-luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.31.1"}
+luban --version --json           # {"client":"luban","interface":1,"version":"2027.1.1.1"}
 ```
 
 ## 一个答复

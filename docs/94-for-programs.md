@@ -9,7 +9,7 @@ lines, which change; a program says `--json` and reads the same as one JSON answ
 luban --json ps                  # before the command it is never taken for a word of it
 luban help --json                # every command: its words, its options, its effect on the world
 luban help --types               # the same as TypeScript, for an action flow (14)
-luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.31.1"}
+luban --version --json           # {"client":"luban","interface":1,"version":"2027.1.1.1"}
 ```
 
 ## One answer

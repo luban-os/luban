@@ -441,12 +441,12 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         by_the_bus->never();
         return over({{How::refused, status, why}, now(), false, record.term});
     };
-    if (const auto may = manager.ask("try", which); !may) return refuse(kFailed, may.error());
-    std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "=") || v.starts_with(std::string{xbus::kHandoverVariable} + "="); });
-    // Where the desktop is that its devices are of. What a run says of it is no person's word.
+    // Where the desktop is that its devices are of, which a machine has before its program starts. What a run says of it is no person's word.
     std::vector<std::string> desktop;
     if (!record.environment.devices.empty() && !record.parent && !record.beside)
         std::ranges::copy_if(variables, std::back_inserter(desktop), [](const std::string& v) { return std::ranges::contains(kDesktop, v.substr(0, v.find('=', 1))); });
+    if (const auto may = manager.ask("try", Json{{"run", record.id}, {"term", record.term}, {"desktop", desktop}}); !may) return refuse(kFailed, may.error());
+    std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "=") || v.starts_with(std::string{xbus::kHandoverVariable} + "="); });
     const auto proxies = record.proxy.empty() ? proxies_of(variables) : Proxies{record.proxy, record.proxy, record.proxy, {}};
     const auto door = door_of(record.environment);
     const auto at_the_door = door.empty() ? plain(home.door(record.id).string()) : door;

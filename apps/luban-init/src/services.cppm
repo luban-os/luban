@@ -46,10 +46,10 @@ constexpr auto kIdle   = 1s;     // without one that has something to do, and wi
 constexpr auto kGoing  = 10s;    // what a service is given to end
 constexpr auto kStill  = 15s;    // a bus that has answered nobody for this long is ended, and another takes its place
 constexpr auto kStart  = 2s;     // one that does not answer after it is not starting any more, but ending
-constexpr auto kRecent = 15s;
-constexpr auto kRest   = 1s;     // of one that fails, before it is tried once more for somebody
+constexpr auto kWell   = 2500ms; // one that ran for so long did not fail at its start: what it did before is forgotten
+constexpr auto kRest   = 1s, kRests = 30s;    // of one that fails again and again, before it is tried once more: twice as long each time
 constexpr std::uintmax_t kLog = 1u << 20;    // a log that is longer is put aside at the next start, and the one before it goes
-constexpr std::size_t kFailures = 5;    // within kRecent, and it is not started again by itself
+constexpr int kFailures = 5;    // one after another, and it rests from then on
 
 class Keeper {
 public:
@@ -63,8 +63,10 @@ private:
         const Service*                      service;
         std::optional<os::process::process> program {};
         std::int64_t                        since { 0 };
+        Clock::time_point                   began {};         // the same, by a clock that nobody sets
         int                                 again { 0 };      // how often it was started after it failed
-        std::vector<Clock::time_point>      failed {};
+        int                                 failed { 0 };     // how often one after another
+        Clock::time_point                   last {};          // when it did last
         std::string                         why {};           // it did last
         std::uintmax_t                      log_from { 0 };   // where in its log this one began to write
         bool                                wanted { false }; // asked for at its end
@@ -75,7 +77,9 @@ private:
 
     os::file    log_of(Kept& one) const;
     std::string last_words(const Kept& one) const;
-    static bool fails(Kept& one);
+    void        failed(Kept& one, std::string why) const;
+    static bool fails(const Kept& one) { return one.failed >= kFailures; }
+    static bool rests(const Kept& one);
     std::expected<void, std::string> start(Kept& one);
     void end(Kept& one);
     void ended(Kept& one, int status);
@@ -129,10 +133,14 @@ std::string Keeper::last_words(const Kept& one) const {
     return last;
 }
 
-// Whether it ended as often as it was tried, and not long ago.
-bool Keeper::fails(Kept& one) {
-    std::erase_if(one.failed, [](auto at) { return Clock::now() - at > kRecent; });
-    return one.failed.size() >= kFailures;
+// It ended by itself, or could not be started at all: where there is no memory for it, trying at once would take what the others need.
+void Keeper::failed(Kept& one, std::string why) const {
+    one.why  = std::move(why);
+    one.last = Clock::now();
+    if (++one.failed == kFailures) note(one, "fails again and again: it is tried seldom from now on", {{"why", one.why}});
+}
+bool Keeper::rests(const Kept& one) {
+    return fails(one) && Clock::now() - one.last < std::min<std::chrono::seconds>(kRests, kRest * (1 << std::min(one.failed - kFailures, 8)));
 }
 
 std::expected<void, std::string> Keeper::start(Kept& one) {
@@ -150,11 +158,13 @@ std::expected<void, std::string> Keeper::start(Kept& one) {
     one.wanted = one.held_up = false;
     one.going.reset();
     if (!started) {
-        note(one, "was not started", {{"why", started.error().message()}});
+        if (!fails(one)) note(one, "was not started", {{"why", started.error().message()}});
+        failed(one, started.error().message());
         return std::unexpected(started.error().message());
     }
     one.program = std::move(*started);
     one.since   = now();
+    one.began   = Clock::now();
     return {};
 }
 
@@ -169,14 +179,12 @@ void Keeper::ended(Kept& one, int status) {
     one.program.reset();
     one.going.reset();
     if (!well) {
-        one.why = last_words(one);
-        if (one.why.empty()) one.why = std::format("it ended with {}", status);
-        note(one, "failed", {{"status", status}, {"why", one.why}, {"log", home_.log(one.service->name).string()}});
-        one.failed.push_back(Clock::now());
+        auto why = last_words(one);
+        if (why.empty()) why = std::format("it ended with {}", status);
+        if (!fails(one)) note(one, "failed", {{"status", status}, {"why", why}, {"log", home_.log(one.service->name).string()}});
+        failed(one, std::move(why));
     }
-    const bool rests = fails(one);
-    if (rests && one.failed.size() == kFailures) note(one, "is not started again: it failed too often");
-    if (!over_ && !rests && (!one.waiting.empty() || one.wanted || (!well && stays(one)))) {
+    if (!over_ && !rests(one) && (!one.waiting.empty() || one.wanted || (!well && stays(one)))) {
         if (!well) ++one.again;
         static_cast<void>(start(one));
     }
@@ -187,7 +195,11 @@ void Keeper::ended(Kept& one, int status) {
 // What has ended, and what was to and has not.
 void Keeper::look() {
     for (auto& one : kept_) {
-        if (!one.program) continue;
+        if (!one.program) {
+            if (fails(one) && !rests(one) && !over_ && stays(one)) ++one.again, static_cast<void>(start(one));
+            continue;
+        }
+        if (one.failed && Clock::now() - one.began > kWell) one.failed = 0;
         const auto status = one.program->try_wait();
         if (!status || *status) ended(one, status ? (*status)->shell_code() : -1);
         else if (one.going && Clock::now() - *one.going > kGoing) {
@@ -289,15 +301,20 @@ std::expected<void, std::string> Keeper::run() {
         look();    // it may have gone since
         if (one->program) one->wanted = one->wanted || now() - one->since > std::chrono::milliseconds{kStart}.count(), soon_ = asked_ + 1s;
         else if (over_) return refused("luban-init", "is ending");
-        else if (fails(*one) && Clock::now() - one->failed.back() < kRest) return Json{{"fails", one->why}};
+        else if (rests(*one)) return Json{{"fails", one->why}};
         else if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
         return nothing();
     });
     offer("restart", [&](xbus::Call& call, const Json& with) -> std::optional<Answer> {
         auto* one = named(with);
         if (!one) return unknown(with);
-        if (!one->program) return refused(std::string{one->service->called}, "does not run: it is started where it is needed");
         asked_ = Clock::now();
+        if (!one->program && fails(*one)) {    // whoever asks may have mended what kept it from starting
+            one->failed = 0;
+            if (const auto s = start(*one); !s) return refused(std::string{one->service->called}, s.error());
+            return nothing();
+        }
+        if (!one->program) return refused(std::string{one->service->called}, "does not run: it is started where it is needed");
         one->waiting.push_back(call);
         end(*one);
         return std::nullopt;

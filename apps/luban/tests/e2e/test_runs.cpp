@@ -641,6 +641,21 @@ UTest Run__WhyAServiceCannotServeIsSaid{"Run.WhyAServiceCannotServeIsSaid", tag{
     expect(eventually([&] { return luban({"ps"}).status == 0; }, 40s));
 }};
 
+// One that fails each time it is tried takes nothing from the others: it is tried seldom, and ever more seldom, and is there again once it can
+// be, at the latest when somebody asks for it by its name.
+UTest Run__AServiceThatFailsIsTriedSeldom{"Run.AServiceThatFailsIsTriedSeldom", tag{"run"}, clause{"RUN-SERVICES"}, [] {
+    const Luban luban;
+    const auto  place = luban.home.root / "runs";
+    write(place, "no directory\n");
+    for (const auto until = std::chrono::steady_clock::now() + 12s; std::chrono::steady_clock::now() < until;) static_cast<void>(luban({"ps"}));
+    const auto tried = [&] { return std::ranges::count_if(lines(read(luban.home.log("runs"))), [](const auto& l) { return l.contains("runs cannot be made"); }); };
+    const auto n = tried();
+    expect(n >= 6 && n <= 10) << n << read(luban.home.journal());
+    fs::remove(place);
+    expect(eq(luban({"services", "restart", "runs"}).status, 0));
+    expect(eq(luban({"ps"}).status, 0) && tried() <= n + 1);
+}};
+
 // Where none can be started at all, as in a home that is somebody else's or with half of luban there, that is said and not waited for.
 UTest Run__WhyNoServiceCanBeStartedIsSaid{"Run.WhyNoServiceCanBeStartedIsSaid", tag{"run"}, clause{"RUN-SERVICES"}, [] {
     const auto said_by = [](const Luban& luban, const std::vector<std::string>& command, std::string_view what) {

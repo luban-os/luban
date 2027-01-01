@@ -2,7 +2,7 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
-## Next
+## 2027.1.1.1
 
 - **`confined` on macOS.** A run has the files, the programs and the network it was given and nothing else, held by the system's sandbox:
   no other file, no list of what runs, no clipboard, no keys. Agents luban knows run so by themselves, as on Linux. Directories are at their
@@ -49,6 +49,9 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **Luban is one file for every system**: `luban.okb` has all its programs, for x86_64 and for arm64, and each plugin is one file as well. A
   release has it alone beside the packages, which hold the same with what belongs to one system.
 - **On Windows programs know your time zone.** Every ok image showed universal time.
+- **A Linux of a run's own that has the screen or sound begins at once.** It waited ten seconds for them.
+- **A service of luban's that cannot be started is tried seldom**, after 1 second, then 2, 4 and at most 30. Where there was no memory for it, it
+  was tried some sixteen times a second and took what the others needed.
 
 ## 2026.12.31.1
 
