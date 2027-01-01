@@ -70,14 +70,17 @@ UTest Host__ACommandIsAskedForOnceInARun{"Host.ACommandIsAskedForOnceInARun", ta
     id = me.last();
     const auto question = me({"may", "1"});
     expect(question.out.contains(std::format("whatever run {} asks for of this kind", id))) << question.out;
-    expect(eq(me({"allow", "1"}).status, 0));
+    const auto let = me({"allow", "1"});
+    expect(eq(let.status, 0) && let.out.contains(std::format("let as long as run {}", id))) << let.out << let.err;
     static_cast<void>(run->wait());
     const auto done = [&] { return std::ranges::count_if(me.runs(true) | std::views::values, [&](const auto& r) { return r.on_the_host && r.beside == id && r.ending && r.ending->status == 0; }); };
     expect(eventually([&] { return done() == 2; }, 60s)) << me.how_it_stands();
     expect(!me({"may", "2"}).out.contains("git")) << "nothing more is asked in that run";
+    expect(eventually([&] { return !me({"may"}).out.contains("git --version"); }, 30s)) << "what was let for a run is let no more once that is over: " << me({"may"}).out;
     // The next one has nothing of it.
     const auto next = me.says({"host", "--", "git", "--version"}, {"--in", "confined"});
     expect(next.err.contains("question 2 waits")) << next.out << next.err;
+    expect(me({"may"}).out.contains("luban allow 2 --always")) << me({"may"}).out;
 }};
 
 // Those that are named are let, and nothing else is, by whatever way; it works on the files of the host and not on the run's branch.

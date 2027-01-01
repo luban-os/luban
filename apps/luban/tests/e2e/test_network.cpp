@@ -428,7 +428,9 @@ UTest Network__TheAdminOfOneNodeLooksAfterTheOthers{"Network.TheAdminOfOneNodeLo
     expect(mine.there({"ps"}).err.contains("lets nobody do anything there"));
     expect(eq(mine.lap({"agent", "new", "dev"}).status, 0));
     const auto dev = asks_there(mine.lap, "dev", {"ps"});
-    expect(ne(dev.status, 0) && dev.err.contains("is not there for whoever asks")) << dev.err;
+    expect(ne(dev.status, 0) && dev.err.contains("is not there for whoever asks") && dev.err.contains("--may \"external@node.use#nodes/study\"")) << dev.err;
+    const auto attic = mine.lap(run("ask", {"at", "attic", "ps"}, {"--as", "dev"}));
+    expect(eq(attic.status, dev.status) && attic.err.contains("node attic is not there for whoever asks")) << "nor is it told which there are: " << attic.err;
     expect(mine.lap(run("ask", {"port", "study:80"}, {"--as", "admin"})).err.contains("is for the owner"));
 
     // One that keeps to itself, and an owner who thinks again.

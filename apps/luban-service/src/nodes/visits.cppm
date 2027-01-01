@@ -432,6 +432,10 @@ struct Visits::Impl {
         if (found.size() > 1) return refused(std::format("`{}`", word), "may be more than one of the owner's nodes", "say more of its name");
         return found.front();
     }
+    // To an agent that may not: one of the owner's and one that is none are answered alike, with what lets it either way.
+    static std::unexpected<Problems> not_there(const std::string& word) {
+        return refused(std::format("node {}", word), std::string{kNotThere}, std::format("whoever starts it lets it by `luban run --may \"external@node.use#{}/{}\"`", at::nodes, word));
+    }
     // As whom the other is asked: the owner says nothing of it, and who else may is judged here first.
     std::expected<std::string, Problems> as_whom(const Json& asks, const std::string& peer) const {
         if (asks.value("owns", false)) return std::string{};
@@ -441,13 +445,14 @@ struct Visits::Impl {
         const auto to = called(peer).value_or(peer.substr(0, 12));
         Json with {{"verb", "node.use"}, {"place", std::format("{}/{}", at::nodes, to)}, {"own", false}, {"named", std::format("node {}", to)}, {"what", std::format("do something at {}, another node of its owner", to)}};
         if (asks.contains("run")) with["for"] = asks["run"];
-        if (const auto may = ask("runs", "judge", with); !may) return std::unexpected(may.error());
+        if (const auto may = ask("runs", "judge", with); !may) return may.error().front().what == kNotThere ? not_there(to) : std::unexpected(may.error());
         return name == kAdmin ? std::string{openferry::as_admin} : std::format("{}{}", openferry::as_agent, name);
     }
     Answer reach(const Json& with) const {
-        const auto peer = meant(with.value("node", std::string{}));
-        if (!peer) return std::unexpected(peer.error());
+        const auto word = with.value("node", std::string{});
+        const auto peer = meant(word);
         const auto asks = with.value("asks", Json::object());
+        if (!peer) return asks.value("owns", false) ? std::unexpected(peer.error()) : not_there(word);
         const auto as   = as_whom(asks, *peer);
         if (!as) return std::unexpected(as.error());
         const auto name  = anew();
