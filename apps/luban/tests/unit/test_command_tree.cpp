@@ -43,7 +43,7 @@ UTest Tree__WhatDoesNotReadIsSaid{"Tree.WhatDoesNotReadIsSaid", tag{"run"}, clau
 }};
 
 UTest Tree__EveryVerbIsDescribed{"Tree.EveryVerbIsDescribed", tag{"run"}, clause{"RUN-HELP"}, [] {
-    list_with({"move", "aflow"});
+    list_with({"move"});
     const auto all = description();
     list_with({});
     std::map<std::string, Json> verbs;

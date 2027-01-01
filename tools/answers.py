@@ -16,7 +16,7 @@ STRING = r'"((?:[^"\\]|\\.)*)"'
 # What is part of a text that is found whole, as it comes out.
 PARTS = {"of what is not its own, asked first: ", "its check failed", "its check passed", "do {} without a word of yours", "goes on", "is at {} again", "not finished; ", "of one owner, whose key is there", "run {0} {1}: luban attach {0}",
          "the language of this system", "what {} {} changed", "{} and this computer are {}.", "{} is in {}: {}{}", "{} known, {} on their way, {} kept for others", "as every system's: luban config ",
-         "{} with what they need, {} of them {} not here yet: later systems use {}", "{} {}. With your yes {}{}.", "`--args` takes JSON, as in '{\"over\": 3600}'"}
+         "{} with what they need, {} of them {} not here yet: later systems use {}", "{} {}. With your yes {}{}."}
 # Built of parts that no line of the source has together: what is counted, and a state of a run.
 BUILT = re.compile(r"^(?:(?:file|package|commit|thing|other|letter|question)s?\b| ?(?:1 )?of them (?:are|is) not here yet|later systems use (?:it|them)|who is in it may be incomplete|and ending it may leave such|whose key is there|a program that makes itself a background service leaves the unit|is (?:asleep|preparing|stopping)$|there is none for that$|the help is in the language|changed \(\+| and this computer are )")
 # Not said to a person, or the same in both: commands, forms of nothing but places, and what is typed.

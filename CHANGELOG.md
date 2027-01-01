@@ -8,8 +8,12 @@ What a person who has luban finds changed, the newest first. A release has the s
   itself, and whoever has to agree is asked once, with all of them. `luban ps --ids` and `luban ps --undecided` give the numbers to a shell:
   `luban take $(luban ps --undecided --ids)` ([10](docs/10-runs.md#several-at-once)).
 - **`luban run -C <directory>`** begins in another directory.
-- **Experiments are off until they are turned on**, in one place: `luban setup --try aflow`, `--try move,aflow`, `--try none`. Until then they are in no
-  list. Action flows were on for everybody before, and `luban node set --try` is no more.
+- **Experiments are off until they are turned on**, in one place: `luban setup --try move`, `--try none`. Until then they are in no list, and
+  `luban node set --try` is no more.
+- **Action flows are gone**: `luban aflow`, `luban help --types` and the program `luban-aflow`. In two trials with a real model every task came out
+  right with them and without. With them a task took 15 to 30 % longer and cost 1.6 to 2.8 times as much, and in a task that asks several times they
+  saved about one question to the owner. What they were for is done by commands that take several runs at once, `luban ps --ids`, `luban run -C` and a
+  script of ordinary commands ([94](docs/94-for-programs.md#several-steps-at-once)).
 - **A run uses the devices of another computer of yours**: its sound, its microphone, its screen with what is typed and pointed with there.
   `devices = ["display@study", "audio@study"]` in an environment is all there is to write. The window there says whose it is, is listed by
   `luban node`, and is closed by whoever is there ([13](docs/13-others.md#a-device-of-one-used-from-another)). What changes as a whole again and again,

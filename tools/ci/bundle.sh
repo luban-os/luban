@@ -5,7 +5,7 @@
 #   tools/ci/bundle.sh <out-dir> <images> <processor>...
 #
 # <images>/<processor>/programs/ is what tools/ci/images.sh made. Gives <out-dir>/luban.okb, which is started as any of its programs by
-# that one's name (luban, luban-init, luban-service, luban-agent, luban-aflow, okplug, mvm, osal), <out-dir>/plugins/<interface>/<name>.okb, and
+# that one's name (luban, luban-init, luban-service, luban-agent, okplug, mvm, osal), <out-dir>/plugins/<interface>/<name>.okb, and
 # <out-dir>/licenses/. <images>/okld/ has what does it, which came with them.
 set -euo pipefail
 usage="usage: bundle.sh <out-dir> <images> <processor>..."
@@ -19,7 +19,7 @@ okld() { "$images"/okld/ld-linux-*.so.* --library-path "$images/okld" "$images/o
 
 programs=()
 for arch in "$@"; do
-  for program in luban luban-init luban-service luban-agent luban-aflow okplug mvm osal; do programs+=("$images/$arch/programs/$program.oke"); done
+  for program in luban luban-init luban-service luban-agent okplug mvm osal; do programs+=("$images/$arch/programs/$program.oke"); done
   cp -R "$images/$arch/programs/licenses/." "$out/licenses/"
 done
 okld bundle "$out/luban.okb" --name luban --version "$version" --entry luban.oke "${programs[@]}"

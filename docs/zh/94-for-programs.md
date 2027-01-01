@@ -8,7 +8,6 @@
 ```bash
 luban --json ps                  # 写在命令前面，就不会被当成命令自己的一个词
 luban help --json                # 所有命令：参数、选项、对外界的后果
-luban help --types               # 同样的内容，写成 TypeScript，给动作流用（14）
 luban --version --json           # {"client":"luban","interface":1,"version":"2027.1.1.1"}
 ```
 
@@ -49,6 +48,25 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 `run` 在什么都没启动时返回 125，找不到程序时返回 127。没有 `code` 的对象就是答复，不论状态码是多少：没有 `confined` 时 `setup --check` 返回 1，
 结果不成立时 `work redo` 返回 1。`where`、`what`、`help` 给人读；程序下一步做什么，由 `code` 和 `next` 决定，
 `next` 里的 `request` 可以原样执行。这些代码取自 [openas](https://github.com/openlifa/openas) 6.3。
+
+## 一次做几步
+
+有几步要做的 agent 或应用，把它们写成一个脚本，用的是 luban 自己的命令：
+
+```bash
+set -e                                          # 有命令返回的不是 0，脚本就以它的状态码结束
+luban run -C app --branch -- make check         # 在分支上运行：项目保持原样
+luban run -C lib --branch -- make check         # 前一步返回 0 才执行
+waiting=$(luban ps --undecided --ids)           # 改动还在等决定的运行
+[ -z "$waiting" ] || luban drop --yes $waiting  # 用一条命令把等决定的改动全部丢弃
+```
+
+- 一条命令写了几个运行、又要 owner 同意时，只问 owner 一次，问题里列出全部。`take` 要把改动放进提问者自己的文件时，逐个运行各问一次
+  （[11](11-agents.md#能做什么)）。
+- 命令做成返回 0，没做成返回 1，要先同意返回 2：`luban may <问题> --wait` 等到答复。`run` 返回它的程序的状态码；什么都没启动时返回
+  2、125 或 127。
+- 在命令前加 `--json`，答复是一个 JSON 值。
+- 在一次运行里，`ps` 列出这次运行和它里面发起的运行，所以在那里执行 `luban stop $(luban ps --ids)` 会把脚本自己所在的运行也结束。
 
 ## 每一步
 

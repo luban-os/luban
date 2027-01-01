@@ -31,7 +31,7 @@ std::string drawn(const Page& page, int width = 0) { return ui::help::draw(page,
 
 // Every command is listed, also the experiments.
 struct With_experiments {
-    With_experiments() { list_with({"move", "aflow"}); }
+    With_experiments() { list_with({"move"}); }
     ~With_experiments() { list_with({}); }
     With_experiments(const With_experiments&) = delete;
 };
@@ -72,7 +72,7 @@ void texts_of(const Page& page, std::set<std::string>& out) {
 }
 std::set<std::string> texts() {
     std::set<std::string> out;
-    texts_of(page_of_command("aflow", false), out);    // one that is off says how it is turned on
+    texts_of(page_of_command("move", false), out);    // one that is off says how it is turned on
     const With_experiments all;
     for (const auto& page : pages()) texts_of(page, out);
     // What the shell shows beside a name it completes.
@@ -221,10 +221,10 @@ UTest Help__AnExperimentIsListedOnceItIsOn{"Help.AnExperimentIsListedOnceItIsOn"
         const auto verbs = description()["verbs"];
         return drawn(*page_of_category("runs")).contains(std::format("   {}", name)) && std::ranges::any_of(verbs, [&](const Json& v) { return v["command"] == std::format("luban {}", name); });
     };
-    expect(!listed_in("aflow") && !listed_in("move") && is_command("aflow") && !read_line(Words{"script"}).error_or(Misread{}).near.size());
-    expect(drawn(page_of_command("aflow", false)).contains("luban setup --try aflow"));
+    expect(!listed_in("move") && is_command("move"));
+    expect(drawn(page_of_command("move", false)).contains("luban setup --try move"));
     list_with({"move"});
-    expect(!listed_in("aflow") && listed_in("move") && drawn(page_of_command("aflow", false)).contains("luban setup --try move,aflow") && !drawn(page_of_command("move", false)).contains("--try"));
+    expect(listed_in("move") && !drawn(page_of_command("move", false)).contains("--try"));
     list_with({});
 }};
 

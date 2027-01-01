@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds every package's test programs as ok images for each processor named, and the programs as they are released:
 # tools/ci/images.sh <out> <processor>... gives <out>/<processor>/<package>-<test>.oke and in <out>/<processor>/programs/ luban.oke,
-# luban-init.oke, luban-service.oke, luban-agent.oke, luban-aflow.oke, okplug.oke, which has a plugin in a program of its own, and the plugins luban
+# luban-init.oke, luban-service.oke, luban-agent.oke, okplug.oke, which has a plugin in a program of its own, and the plugins luban
 # comes with (tools/ci/plugins.sh), the mvm.oke and osal.oke a package of luban has with them (tools/ci/programs.sh),
 # what a machine starts with (tools/ci/machine.sh), and draws.oke and letter.oke, what a run's graphics card (tools/ci/draws.sh) and
 # windows are tried with. <out>/okld/ has the tool mcpp built for them, of the version of the platform, which puts them into one file
@@ -18,8 +18,8 @@ for arch in "$@"; do
     package=$(basename "$(dirname "$image")")
     cp "$image" "$out/$arch/$package-${image##*/}"
   done < <(find "target/$arch-openkal" -path '*/bin/*.oke' ! -name 'luban*.oke' ! -name okplug.oke)
-  for package in cli init service agent aflow; do mcpp build -p "$package" --profile dist --target "$arch-openkal"; done
-  for program in luban luban-init luban-service luban-agent luban-aflow okplug; do cp "$(newest "$arch" "$program.oke")" "$out/$arch/programs/"; done
+  for package in cli init service agent; do mcpp build -p "$package" --profile dist --target "$arch-openkal"; done
+  for program in luban luban-init luban-service luban-agent okplug; do cp "$(newest "$arch" "$program.oke")" "$out/$arch/programs/"; done
   bash "$(dirname "$0")/plugins.sh" "$out/$arch/programs" "$arch"
   ls -l "$out/$arch" "$out/$arch/programs"
 done

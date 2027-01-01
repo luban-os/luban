@@ -60,6 +60,15 @@ UTest Record__WhatIsWrittenIsRead{"Record.WhatIsWrittenIsRead", tag{"run"}, clau
 }};
 
 // What a second taking moved is added to what the first had: each name goes back to where it was before both.
+// A table of runs outlives the luban that wrote it: what this one has no field for is read over.
+UTest Record__AFieldThatIsNoneIsReadOver{"Record.AFieldThatIsNoneIsReadOver", tag{"run"}, clause{"RUN-RECORD"}, [] {
+    auto json = to_json(full());
+    json["flow"] = {{"name", "sha256:1"}, {"may", {"irreversible@run.stop"}}};
+    const auto back = read_record(Json::parse(json.dump()));
+    expect(fatal(back.has_value())) << (back ? "" : back.error());
+    expect(eq(to_json(*back), to_json(full())));
+}};
+
 UTest Record__WhatWasTakenGoesBackForAWhile{"Record.WhatWasTakenGoesBackForAWhile", tag{"run"}, clause{"RUN-TAKE-UNDONE"}, [] {
     Undo undo;
     undo.add({{"/a", "refs/heads/main", "1", "2"}, {"/a", "refs/stash", "", "s"}});

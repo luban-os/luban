@@ -472,8 +472,8 @@ void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell
 void facts(const std::vector<std::vector<std::string>>& rows) {
     std::vector<ui::Field> group;
     // How something stands is a word of luban's, and what somebody chose is as they wrote it; of the rest a sentence is known by its form.
-    constexpr std::string_view ours[]      = {"state", "held by", "asked for by", "on the files of", "changes", "output", "systems", "xlings", "makes systems", "does at most", "programs", "running", "network", "stays", "service"};
-    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "args", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
+    constexpr std::string_view ours[]      = {"state", "held by", "asked for by", "on the files of", "changes", "output", "systems", "xlings", "makes systems", "programs", "running", "network", "stays", "service"};
+    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
     for (const auto& row : rows) {
         const auto& [label, value] = std::pair{row.front(), row.back()};
         // What luban says beside a name stands behind it, and no system's name has a space.

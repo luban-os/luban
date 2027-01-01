@@ -337,7 +337,6 @@ std::expected<void, Problems> Moving::can_go(RunId id) const {
         return no(r->active() ? std::format("is {}", name_of(r->state)) : "has ended, and nothing of it waits for a word", r->state == State::paused ? std::format("luban resume {}", id) : std::string{});
     if (r->parent || r->beside) return no(std::format("belongs to run {}, which asked for it", r->parent.value_or(r->beside.value_or(0))));
     if (r->shares) return no(std::format("works on the files of run {}", *r->shares));
-    if (r->flow) return no("is an action flow, which is over soon");
     const auto& e = r->environment;
     if (e.kernel != subos::Kernel::outer) return no("is a machine, and a machine stays where it is");
     if (const auto name = system_in(e); !name.empty()) return no(std::format("is in the system {}, which stays here", name));

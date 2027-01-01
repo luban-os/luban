@@ -8,7 +8,7 @@ export import luban.home.terms;
 
 export namespace luban {
 
-inline constexpr std::string_view kMove = "move", kAflow = "aflow", kExperiments[] = {kMove, kAflow};
+inline constexpr std::string_view kMove = "move", kExperiments[] = {kMove};
 inline constexpr std::string_view kTry = "try";    // the word of settings.toml
 
 // Those that are on, by their names; none where the file does not read.

@@ -93,7 +93,7 @@ Candidates values(const Home& home, const completion::Request& asked) {
     if (asked.option == "--agent" || asked.option == "--as") return of(names_in(home.agents()), kAgent);
     if (asked.option == "--language") return of({"en", "zh", "auto"}, kLanguage);
     if (asked.option == "--spare") return of({"on", "off"}, kSpareCopy);
-    if (asked.command == "setup" && asked.option == "--try") return of({"none", std::string{kMove}, std::string{kAflow}}, kExperiment);
+    if (asked.command == "setup" && asked.option == "--try") return of({"none", std::string{kMove}}, kExperiment);
     if (asked.option == "--completion") return of(kShells | std::ranges::to<std::vector<std::string>>(), kShell);
     if (!asked.option.empty()) return {};
     if (asked.argument == "run") return runs(home, asked.command);

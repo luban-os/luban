@@ -47,9 +47,6 @@ std::optional<std::string> turned_on_by(std::string_view command);
 // Each command as openas describes a verb, and the object it has for all of them.
 std::vector<openas::Verb> described();
 Json                      description();
-// The words of the command that is this verb, `run --beside`; and all of them as an action flow finds them, in TypeScript.
-std::string command_of(std::string_view verb);
-std::string declared_for_flows();
 
 }  // namespace luban
 
@@ -57,7 +54,6 @@ module :private;
 
 import luban.authority.verbs;
 import luban.home.experiments;
-import openas.aflow;
 import luban.cli.examples;
 import luban.i18n;
 
@@ -83,7 +79,7 @@ struct Category {
 };
 const std::vector<Category>& categories() {
     static const std::vector<Category> all {
-        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "move", "windows", "aflow"}},
+        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "move", "windows"}},
         {{"changes", "Changes", "What a run changed on its branch: look at it, take it, or drop it"}, {"diff", "take", "drop"}, {}},
         {{"systems", "Systems", "Linux systems of your own: make one, go into it, upgrade it, go back"}, {"new", "enter", "ls", "status", "upgrade", "rm"}, {"search", "history", "rollback", "config", "export", "import", "write"}},
         {{"permissions", "Permissions", "What waits for your answer, and what was allowed"}, {"may", "allow", "deny"}, {}},
@@ -96,7 +92,7 @@ const std::vector<Category>& categories() {
 
 // The words others use for it, and what it is here.
 const std::vector<std::pair<std::string, std::string>> kSynonyms {
-    {"start", "run"}, {"exec", "run"}, {"script", "aflow"}, {"flow", "aflow"}, {"list", "ls"}, {"logs", "show"}, {"log", "show"}, {"kill", "stop"}, {"end", "stop"}, {"merge", "take"}, {"apply", "take"}, {"undo", "take --undo"}, {"discard", "drop"},
+    {"start", "run"}, {"exec", "run"}, {"list", "ls"}, {"logs", "show"}, {"log", "show"}, {"kill", "stop"}, {"end", "stop"}, {"merge", "take"}, {"apply", "take"}, {"undo", "take --undo"}, {"discard", "drop"},
     {"create", "new"}, {"shell", "enter"}, {"login", "enter"}, {"info", "status"}, {"update", "upgrade"}, {"remove", "rm"}, {"delete", "rm"}, {"find", "search"},
     {"approve", "allow"}, {"yes", "allow"}, {"grant", "allow"}, {"reject", "deny"}, {"no", "deny"}, {"revoke", "deny"}, {"questions", "may"}, {"agents", "agent"}, {"skills", "skill"}, {"pair", "node pair"},
     {"devices", "node"}, {"nodes", "node"}, {"ssh", "at"}, {"whoami", "me"}, {"doctor", "setup --check"}, {"check", "setup --check"}, {"uninstall", "setup --undo"}};
@@ -106,24 +102,6 @@ struct All {
     spec::CommandSpec                               tree;
     std::map<std::string, std::string, std::less<>> verbs;
 };
-
-// What the verbs that are asked for the most give an action flow, in TypeScript: the answers of `--json`. Of the others it is not said.
-constexpr std::string_view kTypes = R"ts(/** Milliseconds since 1970. */
-type Time = number
-/** A program that ran, as `run.start` and `run.beside` give it. `run`: its number, for what is asked of it afterwards. */
-interface Ran { run?: number; exitCode: number; out: string; err: string }
-interface Run {
-  run: number; actor: string; state: string; arguments: string[]; work: string
-  asked: Time; started?: Time; over?: Time; parent?: number; environment: { name: string }; ending?: { how: string; status: number }
-  /** `undecided`: what it changed waits for a word: `run.diff`, then `run.take` or `run.drop`. */
-  outcome?: string
-}
-interface Change { path: string; what: "added" | "changed" | "removed" | "attributes"; added?: number; removed?: number; text?: string }
-interface Diff { run: number; at: string; files: Change[]; commits: { at: string; commit: string }[] }
-interface System { name: string; [more: string]: unknown }
-)ts";
-constexpr std::pair<std::string_view, std::string_view> kGiven[] = {
-    {"run.start", "Ran"}, {"run.beside", "Ran"}, {"run.list", "Run[]"}, {"run.show", "Run"}, {"run.diff", "Diff"}, {"system.list", "{ systems: System[] }"}};
 
 spec::CommandSpec spec_of(All& all, const std::string& name, const Command& c, const std::string& above = {}) {
     const auto words = above.empty() ? name : std::format("{} {}", above, name);
@@ -194,12 +172,6 @@ All made() {
         {"move", {"run.move", {{"run", "Its number, as `luban ps` lists it; of one at another device that is to come here, as in study:12", true}, {"device", "Where it goes on; without it, here"}}}},
         {"windows", {"run.windows", {{"run", "Its number, as `luban ps` lists it; with `attach` also one at another device, as in study:12", true}, {"act", "attach, see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; without one they are listed. `attach` shows them on this desktop until it ends", false, true, true}},
                      {{"--window <NUMBER>", "Which of them; else the newest"}, {"--button <NAME>", "left (default), right or middle"}, {"--times <NUMBER>", "2 for a double click"}}}},
-        {"aflow", {"aflow.run", {{"file", "The code, TypeScript; `-` to type or pipe it", true}}, together({
-                   under("How far it goes", {{"--may <BOUND>", "What it does at most beside reading: <effect>[@<verb>,...][#<place>,...]; more than once"},
-                                             more("--requests <N>", "How many things it asks for at most: 100 where it is not said"), more("--time <TIME>", "The longest it may take, as in 5m; else a minute"),
-                                             more("--memory <SIZE>", "The most memory its code may use, as in 128M; else 64M")}),
-                   {{"--args <JSON>", "What the code finds as `args`"}, {"--try", "Read, and only say what else would be done"}},
-                   under("Whoever answers for the owner", {{"--ask", "Ask about the whole of it before it begins"}, {"--say <TEXT>", "What it is for, in a line; whoever is asked reads it"}})})}},
         // changes
         {"diff", {"run.diff", {run}, {{"--names", "The names of the files, without their text"}}}},
         {"take", {"run.take", {runs}, together({
@@ -324,7 +296,7 @@ All made() {
         {"link", {"link.list", {}, {}, {{"move", {"link.move", {run, {"link", "Another one; or `none`, as if its cable were out", true}}}}}}},
         {"setup", {"setup", {}, {{"--check", "Say what this system can do, and change nothing"}, {"--language <WORD>", "The language of the help and the answers: en, zh, or auto: the system's"},
                                  {"--spare <WORD>", "Keep a copy of each project there, so that the next branch is made at once: on or off"},
-                                 {"--try <WHAT>", "The experiments that are on: move, aflow, or both as in move,aflow; none (default)"},
+                                 {"--try <WHAT>", "The experiments that are on: move; none (default)"},
                                  {"--completion <SHELL>", "Print what that shell reads to complete the words of luban: bash, zsh, fish or powershell"},
                                  {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}}},
     };
@@ -371,6 +343,13 @@ std::vector<std::string> meant(std::string_view word) {
     for (auto& near : spec::suggest(listed(), listed(), word) | std::views::take(3))
         if (!std::ranges::contains(out, near)) out.push_back(std::move(near));
     return out;
+}
+
+// The words of the command that is this verb, `run --beside`.
+std::string command_of(std::string_view name) {
+    if (name == "run.beside") return "run --beside";
+    const auto it = std::ranges::find(all().verbs, name, &std::pair<const std::string, std::string>::second);
+    return it == all().verbs.end() ? std::string{} : it->first;
 }
 
 }  // namespace
@@ -513,22 +492,6 @@ std::vector<openas::Verb> described() {
     std::erase_if(beside.options, [](const openas::Param& p) { return p.name == "--beside"; });
     out.push_back(std::move(beside));
     return out;
-}
-
-std::string command_of(std::string_view name) {
-    if (name == "run.beside") return "run --beside";
-    const auto it = std::ranges::find(all().verbs, name, &std::pair<const std::string, std::string>::second);
-    return it == all().verbs.end() ? std::string{} : it->first;
-}
-
-std::string declared_for_flows() {
-    auto those = described();
-    std::erase_if(those, [](const openas::Verb& v) { return !for_a_flow(verb(v.name)); });
-    for (auto& v : those) {
-        const auto it = std::ranges::find(kGiven, std::string_view{v.name}, &std::pair<std::string_view, std::string_view>::first);
-        if (it != std::end(kGiven)) v.result = it->second;
-    }
-    return openas::aflow::declaration(those, kTypes);
 }
 
 Json description() {

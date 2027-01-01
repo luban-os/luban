@@ -8,7 +8,6 @@ lines, which change; a program says `--json` and reads the same as one JSON answ
 ```bash
 luban --json ps                  # before the command it is never taken for a word of it
 luban help --json                # every command: its words, its options, its effect on the world
-luban help --types               # the same as TypeScript, for an action flow (14)
 luban --version --json           # {"client":"luban","interface":1,"version":"2027.1.1.1"}
 ```
 
@@ -51,6 +50,25 @@ and where the owner has to say yes it is the refusal above, for all of them:
 whatever the status: `setup --check` ends with 1 where `confined` is not there, `work redo` where the work does not hold.
 `where`, `what` and `help` are for a person to read; what is done next by a program is decided by `code`, and by `next`, whose `request`
 can be given as it stands. The codes are those of [openas](https://github.com/openlifa/openas), 6.3.
+
+## Several steps at once
+
+An agent or an app that has several steps puts them in a script of luban's own commands:
+
+```bash
+set -e                                          # a command that does not end with 0 ends the script, with its status
+luban run -C app --branch -- make check         # on a branch: the project stays as it is
+luban run -C lib --branch -- make check         # only where the one before ended with 0
+waiting=$(luban ps --undecided --ids)           # the runs whose changes wait for a word
+[ -z "$waiting" ] || luban drop --yes $waiting  # all that waits is dropped, by one command about all of it
+```
+
+- Where one command names several runs and the owner's word is needed, the owner is asked once, with all of them. What `take` puts into the
+  asker's own files is asked run by run ([11](11-agents.md#what-one-may-do)).
+- A command ends with 0 where it is done, 1 where it is not, and 2 where a word is needed: `luban may <question> --wait` waits for the answer.
+  `run` ends as its program does, and with 2, 125 or 127 where it started nothing.
+- `--json` before a command gives its answer as one JSON value.
+- In a run `ps` lists that run and those asked for in it, so `luban stop $(luban ps --ids)` there ends the script's own run as well.
 
 ## Each step
 

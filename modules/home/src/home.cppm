@@ -40,7 +40,6 @@ struct Home {
     // programs of a run that has one: an empty directory.
     std::filesystem::path versions() const { return root / "versions"; }
     std::filesystem::path empty() const { return root / "empty"; }
-    std::filesystem::path flows() const { return root / "flows"; }    // where the engine of action flows starts: an empty directory
     std::filesystem::path told(std::string_view what) const { return root / "told" / what; }    // there, once a person was told of it
     // What a person writes: environments, programs, runners, agents, each a file or directory by its name.
     std::filesystem::path environments() const { return root / "environments"; }
@@ -64,7 +63,7 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 31> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "flows", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+inline constexpr std::array<std::string_view, 30> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
                                                           "programs", "relations.json", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "told", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
