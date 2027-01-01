@@ -239,6 +239,34 @@ UTest Move__NothingThatEndsMeanwhileMakesTwo{"Move.NothingThatEndsMeanwhileMakes
     }
 }};
 
+// It was settled that it goes on there, and that word was lost. It holds also where the run was stopped here since: whoever asks is told so.
+UTest Move__WhatWasSettledHoldsWhereTheWordWasLost{"Move.WhatWasSettledHoldsWhereTheWordWasLost", clause{"RUN-MOVE"}, [] {
+    const Two two;
+    two.begins(agent("onward", {luban::plain(two.log.string())}));
+    expect(fatal(two.goes_on())) << two.how();
+    expect(fatal(eq(two.at(two.lap, {"move", "1", "study"}).status, 0))) << two.how();
+    expect(fatal(two.goes_on())) << two.how();
+    // As the two stand where the study was to begin it and heard nothing: it sleeps there, and may not begin by itself.
+    expect(fatal(eq(two.study({"sleep", "1"}).status, 0))) << two.how();
+    const auto way = two.study.of(1).came->way;
+    expect(fatal(eq(two.lap({"stop", "1"}).status, 0))) << two.how();
+    const auto changed = [&](const Luban& node, const std::function<void(Json&)>& how) {
+        // Once nothing of it is looked at any more, and so nobody writes it but this.
+        expect(fatal(eventually([&] { return !node.of(1).uncounted; }, 30s))) << two.how();
+        node.end_services();
+        auto record = Json::parse(read(node.home.record(1)));
+        how(record);
+        write(node.home.record(1), record.dump());
+    };
+    changed(two.study, [](Json& r) { r["came"].erase("settled"); });
+    // Told from here it cannot be: the study has to ask.
+    changed(two.lap, [&](Json& r) { r["owed"] = Json::array({Json{{"node", "nobody"}, {"way", way}, {"goes", true}}}); });
+    for (const auto* one : {&two.lap, &two.study}) static_cast<void>((*one)({"ps"}));
+    expect(fatal(two.goes_on())) << two.how();
+    const auto is = two.study.of(1);
+    expect(is.came && is.came->settled && eq(counted(two.log).wrong, "")) << counted(two.log).wrong << two.how();
+}};
+
 // Again and again: no number is written twice or left out, and what is kept of all of it does not grow.
 UTest Move__ItMovesAgainAndAgain{"Move.ItMovesAgainAndAgain", clause{"RUN-MOVE"}, [] {
     const auto wanted = mcpplibs::os::env::get("LUBAN_E2E_MOVES");

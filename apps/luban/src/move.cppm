@@ -122,6 +122,12 @@ Answer takes_one(Outside& outside, Other& other) {
     std::error_code ec;
     fs::create_directories(here.at, ec);
     if (ec) return no({{here.at.string(), ec.message(), {}}});
+    // That there is room for it is known before any of it comes.
+    const auto    room   = fs::space(here.at, ec).available;
+    std::uint64_t needed = 0;
+    for (const auto& one : last->value("files", Json::array()))
+        if (const auto bytes = one.value("bytes", std::uint64_t{0}); ec || bytes > room - needed) return no({{"this node", "has no room for the files of the run", {}}});
+        else needed += bytes;
     std::size_t n = 0;
     for (const auto& one : last->value("files", Json::array()))
         if (const auto file = here.at / std::to_string(n++); !other.into(file, one.value("bytes", std::uint64_t{0}))) return no({{file.string(), "did not come as a whole", {}}});

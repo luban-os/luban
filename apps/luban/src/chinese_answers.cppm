@@ -770,6 +770,7 @@ constexpr i18n::Entry kAnswers[] = {
     {"has somebody at its terminal", "的终端上有人"},
     {"is here already", "已经在这里"},
     {"did not come as a whole", "没有完整收到"},
+    {"has no room for the files of the run", "放不下这个运行的文件"},
     {"is at {} already, as run {n} there", "已经在{}，在那里是运行{}"},
     {"goes on at {}, as run {n} there", "在{}继续，在那里是运行{}"},
     {"is at {}, with what it changed", "在{}，改动也在那里"},

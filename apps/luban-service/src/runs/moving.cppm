@@ -103,6 +103,7 @@ constexpr auto          kTold     = 60s;
 constexpr auto          kAgain    = 20s;     // between two questions of one that does not know whether it goes on
 constexpr std::uint32_t kWakes    = 3;       // one that goes on here, where whoever wakes it ends before it is there
 constexpr std::uint64_t kMost     = 64ull << 30;    // bytes of one move
+constexpr std::size_t   kLine     = 1u << 20;       // bytes of one line
 
 std::string of(RunId id) { return std::format("run {}", id); }
 
@@ -186,10 +187,10 @@ public:
                 if (line.contains("refused")) return std::unexpected(read_problems(line["refused"]));
                 return line;
             }
+            if (Clock::now() > until) return refused("the other node", "did not answer in time");
             const auto piece = read_(200ms);
-            if (piece && piece->empty()) return std::unexpected(lost());
+            if ((piece && piece->empty()) || came_.size() > kLine) return std::unexpected(lost());
             if (piece) came_ += *piece;
-            else if (Clock::now() > until) return refused("the other node", "did not answer in time");
         }
     }
 
@@ -565,7 +566,8 @@ Answer Moving::moved(const Json& with) {
         if (going_.contains(id)) return Json{{"busy", true}};
     }
     const auto r = find(id);
-    if (r && r->is_away() && r->away->way == way) return Json{{"gone", true}};
+    // Also where it was stopped here since: that it goes on there was settled, and is still to be told.
+    if (r && ((r->is_away() && r->away->way == way) || std::ranges::any_of(r->owed, [&](const Owed& one) { return one.goes && one.way == way; }))) return Json{{"gone", true}};
     // Whoever was in the middle of it is no more, and it is settled now that it stays.
     if (r && r->away && r->away->way == way) stays(id, way);
     return Json{{"gone", false}};
@@ -668,8 +670,8 @@ Answer Moving::ready(const Json& with) {
     const auto  way   = offer.value("way", std::string{});
     const Moved came {.node = offer.value("node", std::string{}), .called = offer.value("called", std::string{}), .run = offer.value("run", RunId{0}), .way = way, .settled = false, .woke = !offer.contains("ending")};
     const auto  known_as = offer.value("known_as", std::string{});
-    auto        id       = here_before(known_as);
     const Turns::Turn turn{turns_, known_as};
+    auto        id       = here_before(known_as);
     if (id) {
         const std::scoped_lock held{board_.lock};
         const auto* r = board_.table.find(*id);

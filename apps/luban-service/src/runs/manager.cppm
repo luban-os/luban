@@ -1914,7 +1914,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
     board_.node = std::move(*node);
     if (have_service(*board_.node, "bus", 10s)) open_doors();
     {
-        // Those that ended long ago are not told of any more, unless something of them waits for a decision.
+        // Those that ended long ago are not told of any more, unless something of them waits for a decision, or another node for a word.
         const std::scoped_lock held{board_.lock};
         for (const auto& [id, record] : board_.table.all())
             // Another manager did not come to it.
@@ -1922,7 +1922,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
             else if (record.uncounted && record.waits()) later([this, id] { look_at_its_changes(id); });
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
-            if (!record.active() && !record.undecided() && !record.undo && !record.going) ended.push_back(id);
+            if (!record.active() && !record.undecided() && !record.undo && !record.going && record.owed.empty()) ended.push_back(id);
         for (std::size_t i = 0; i + kEnded < ended.size(); ++i) board_.table.forget(ended[i]);
     }
     offer("runs/", std::nullopt);
