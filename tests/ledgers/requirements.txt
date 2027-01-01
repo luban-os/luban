@@ -112,6 +112,10 @@ RUN-SUB-AGENT
 # the program that keeps the versions may end at any time, and a taking that was ended is taken up
 RUN-VERSIONS
 
+# where a person wants it, a copy of each project is there before a run asks for a branch; the branch is as any other, and the
+# copies go when they are wanted no more
+RUN-SPARE
+
 # what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
 RUN-KNOWN
 

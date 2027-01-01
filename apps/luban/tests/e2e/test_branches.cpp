@@ -679,6 +679,41 @@ UTest Branch__TheProgramThatKeepsTheVersionsMayEnd{"Branch.TheProgramThatKeepsTh
     expect(eq(decide(luban, "take", 1).status, 0) && eq(p.text("made"), "before\nafter\n"));
 }};
 
+// A person may have a copy of each project there beforehand: the next branch begins with it, and is as any other.
+UTest Branch__ACopyIsThereBeforehandWhereAPersonWantsIt{"Branch.ACopyIsThereBeforehandWhereAPersonWantsIt", tag{"branch"}, clause{"RUN-SPARE"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto made = [&] {
+        std::error_code none;
+        for (fs::directory_iterator it {luban.home.versions() / "spare", none}, end; !none && it != end; it.increment(none))
+            if (fs::exists(it->path() / "state", none)) return true;
+        return false;
+    };
+    const auto run = [&](const std::string& word) { return works(luban, p.at, {"write", "made", word, ";", "where"}); };
+    expect(eq(changed(luban, run("without")), Words{"added made"}));
+    // Nothing is made that nobody asked for. What is looked for is there a second after the last question, where it is made.
+    std::this_thread::sleep_for(3s);
+    expect(!made());
+
+    expect(ne(luban({"setup", "--spare", "maybe"}).status, 0));
+    expect(eq(luban({"setup", "--spare", "on"}).status, 0));
+    expect(eq(changed(luban, run("first")), Words{"added made"}));
+    expect(fatal(eventually(made)));
+    const auto before = shape(p.at);
+    write(p.at / "src/lines", "changed by the person\n");
+    write(p.at / "more", "new\n");
+    const auto second = run("second");
+    expect(eq(changed(luban, second), Words{"added made"})) << luban({"diff", std::to_string(second)}).out;
+    expect(eq(decide(luban, "take", second).status, 0) && eq(p.text("made"), "second") && eq(p.text("src/lines"), "changed by the person\n"));
+    expect(shape(p.at).size() == before.size() + 2);
+
+    // And they go, once what keeps the versions has nothing to do.
+    expect(fatal(eventually(made)));
+    expect(eq(luban({"setup", "--spare", "off"}).status, 0));
+    expect(eq(decide(luban, "drop", 1).status, 0));    // something is dropped, and it looks
+    expect(eventually([&] { return !made(); }, 60s));
+}};
+
 // Whoever loses an answer with the bus asks again, and may be at it twice at once. A branch is made once, and what is decided
 // is decided once; each is told that it is so.
 UTest Branch__WhatIsAskedAgainIsSoOnce{"Branch.WhatIsAskedAgainIsSoOnce", tag{"branch"}, clause{"RUN-VERSIONS"}, clause{"RUN-DROP"}, [] {

@@ -28,6 +28,7 @@ import luban.service.versions.hidden_files;
 import luban.service.versions.shared_look;
 import luban.provision.places;
 import luban.environment.project;
+import luban.home.config;
 import luban.run.record;
 import luban.journal;
 import luban.subos.core.path;
@@ -52,7 +53,12 @@ constexpr auto kIdle = 30s;
 // And of each project the version laid out last stays, with what changed since, for the branch that is made tomorrow: where nobody
 // used it for a week, or all of them take more than that much, or more than a tenth of what the volume has free, the least lately
 // used goes.
-constexpr xfs::Keeping kKept {.age = std::chrono::days{7}, .bytes = 10ull << 30, .of_free_percent = 10};
+constexpr xfs::Keeping kKept {.age = std::chrono::days{7}, .bytes = 10ull << 30, .of_free_percent = 10, .spares = true};
+
+// A person can have a copy of each project there beforehand (`spare` in settings.toml), which the next branch begins with: where the
+// system keeps no changes apart, as on Windows, that is most of the wait for one. It is made when nothing was asked for a moment.
+constexpr std::string_view kSpare = "spare";
+constexpr auto             kQuiet = 1s;
 
 // A directory that somebody writes into at this moment, as an editor does and `git gc`, is waited for.
 constexpr auto kWritten = 10s;
@@ -206,6 +212,10 @@ private:
     xfs::Result<void> keep_what_undoes(xfs::Scope& scope, RunId run, const xfs::Version& ours, const xfs::Version& merged, const std::array<std::optional<xfs::Version>, 2>& last);
     void attend(xbus::Call call, Verb verb);
     void collect();
+    xfs::Keeping kept_now() const;    // as the person has it at this moment
+    // The next branch of a directory is to find a copy of it; and what makes one, while nobody asks for anything.
+    void spare_soon(const std::string& at, xfs::Scope scope, const xfs::Version& version, const Place& place);
+    void make_spares(std::stop_token stop);
     bool stale();    // something is laid out that is kept no longer
     void known_as(const std::string& at);    // a person's directory by the name of its history
     void read_directories();
@@ -227,6 +237,13 @@ private:
     std::map<std::pair<RunId, std::string>, std::map<std::string, xfs::Change, std::less<>>> last_;    // changes as they were told
     std::map<std::string, xfs::Directory>             laid_;
     std::map<std::string, std::string>                directories_;    // of persons, by the names of their histories
+    struct Spare {
+        xfs::Scope   scope;
+        xfs::Version version;
+        xfs::Hidden  hidden;
+    };
+    std::map<std::string, Spare> spares_;    // that are to be made, by the directory
+    std::atomic<bool> sparing_ { false };
     std::atomic<bool> dropped_ { false };
     std::atomic<int>  attending_ { 0 };
     std::atomic<Clock::rep> asked_ { Clock::now().time_since_epoch().count() };
@@ -472,6 +489,7 @@ Answer Versions::derive(const Question& q, Handles&, Handles& out) {
             if (!made) return wrong(p.at, made.error());
             work = std::make_shared<xfs::WorkingDirectory>(std::move(*made));
             made_now = true;
+            spare_soon(p.at, *scope, begin->version, p);
             const std::scoped_lock held{lock_};
             open_.insert_or_assign({q.run, p.at}, *work);
         }
@@ -1053,6 +1071,7 @@ Answer Versions::restore(const Question& q, Handles&, Handles&) {
         if (auto gone = scope->drop(branch_of(q.run)); !gone) return wrong(p.at, gone.error());
         auto made = scope->derive(**left, branch_of(q.run), {.unseen = p.hidden, .read_only = p.read_only, .only = {}}, from->get());
         if (!made) return wrong(p.at, made.error());
+        spare_soon(p.at, *scope, **left, p);
         const auto marks = hiding_.given(*scope, p.at, *made);
         if (!marks) return std::unexpected(marks.error());
         hiding_.keep(q.run, p.at, *marks);
@@ -1241,9 +1260,10 @@ void Versions::run(Over& over) {
         c.reply(body_of(Json{{"protocol", kProtocol}}));
         c.end();
     }));
+    std::jthread sparing {[this](std::stop_token stop) { make_spares(std::move(stop)); }};    // ends with this, and what it began is no more then
     const auto since = [&] { return Clock::now().time_since_epoch() - Clock::duration{asked_.load()}; };
     for (bool looked = false; !over.within(100ms);) {
-        if (attending_ > 0 || since() < kIdle) {
+        if (attending_ > 0 || sparing_ || since() < kIdle) {
             looked = false;
             continue;
         }
@@ -1258,9 +1278,44 @@ void Versions::run(Over& over) {
     node_->close();
 }
 
+xfs::Keeping Versions::kept_now() const {
+    auto out = kKept;
+    const auto text = read_file(home_.settings()).value_or(std::nullopt);
+    out.spares = text && Written{*text}.yes(kSpare).value_or(false);
+    return out;
+}
+
+void Versions::spare_soon(const std::string& at, xfs::Scope scope, const xfs::Version& version, const Place& place) {
+    if (!kept_now().spares) return;
+    // A branch of another run's holds what that one did: the next is more likely of the directory itself.
+    const auto last = scope.recorded();
+    const std::scoped_lock held{lock_};
+    sparing_ = true;
+    spares_.insert_or_assign(at, Spare{std::move(scope), last && *last ? **last : version, {.unseen = place.hidden, .read_only = place.read_only, .only = {}}});
+}
+
+void Versions::make_spares(std::stop_token stop) {
+    for (; !stop.stop_requested(); std::this_thread::sleep_for(100ms)) {
+        if (attending_ > 0 || Clock::now().time_since_epoch() - Clock::duration{asked_.load()} < kQuiet) continue;
+        std::optional<Spare> next;
+        {
+            const std::scoped_lock held{lock_};
+            if (spares_.empty()) continue;
+            next = std::move(spares_.extract(spares_.begin()).mapped());
+        }
+        {
+            const std::shared_lock use{using_};
+            if (const auto made = next->scope.prepare(next->version, next->hidden, stop); !made)
+                luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "no spare copy was made"}, {"why", made.error().what}}});
+        }
+        const std::scoped_lock held{lock_};
+        sparing_ = !spares_.empty();
+    }
+}
+
 bool Versions::stale() {
     const std::shared_lock held{using_};
-    const auto all = store_.laid_out(kKept);
+    const auto all = store_.laid_out(kept_now());
     return all && std::ranges::any_of(*all, [](const xfs::LaidOut& one) { return !one.stays; });
 }
 
@@ -1282,7 +1337,7 @@ void Versions::collect() {
         const auto gone = std::erase_if(directories_, [&](const auto& one) { return !std::filesystem::exists(one.second, none) && !none && !awaited(one.first) && store_.forget(one.first).value_or(false); });
         if (gone != 0) static_cast<void>(write_file(home_.versions() / kDirectories, Json(directories_).dump(1)));
     }
-    if (const auto done = store_.collect(kKept); !done)
+    if (const auto done = store_.collect(kept_now()); !done)
         luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {},
                                                  .fields = {{"what", "versions not collected"}, {"why", done.error().what}}});
 }

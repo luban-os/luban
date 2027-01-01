@@ -317,6 +317,7 @@ All made() {
                    {"port", {"host.ports", {{"port", "One that something there listens at", true}, {"here", "The port here; else the same"}}}}}}},
         {"link", {"link.list", {}, {}, {{"move", {"link.move", {run, {"link", "Another one; or `none`, as if its cable were out", true}}}}}}},
         {"setup", {"setup", {}, {{"--check", "Say what this system can do, and change nothing"}, {"--language <WORD>", "The language of the help and the answers: en, zh, or auto: the system's"},
+                                 {"--spare <WORD>", "Keep a copy of each project there, so that the next branch is made at once: on or off"},
                                  {"--completion <SHELL>", "Print what that shell reads to complete the words of luban: bash, zsh, fish or powershell"},
                                  {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}}},
     };

@@ -90,7 +90,7 @@ const std::vector<Of>& all() {
         {"events", {{"luban events --wait", "the next one"}}},
         {"services", {{"luban services", "which run"}, {"luban services restart runs", "a new one"}}},
         {"link", {{"luban run --link home --in vm -- sh", "a machine on the network home"}, {"luban link move 12 none", "its cable is out"}}},
-        {"setup", {{"luban setup", "prepare what an administrator does once"}, {"luban setup --check", "what this system can do"}, {"luban setup --language zh", "the help in Chinese"}, {"luban setup --undo", "remove what luban keeps"}}},
+        {"setup", {{"luban setup", "prepare what an administrator does once"}, {"luban setup --check", "what this system can do"}, {"luban setup --language zh", "the help in Chinese"}, {"luban setup --spare on", "the next branch is made at once"}, {"luban setup --undo", "remove what luban keeps"}}},
     };
     return those;
 }

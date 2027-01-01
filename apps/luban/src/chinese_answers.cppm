@@ -326,6 +326,9 @@ constexpr i18n::Entry kAnswers[] = {
     // ── set up, and removed ──
     {"the help is in {}", "帮助和回答使用 {}"},
     {"the help is in the language of this system", "帮助和回答使用系统的语言"},
+    {"a copy of each project is kept from its next branch on; it takes as much room as the project's files", "每个项目从下一次建分支起都预备一份副本；它和项目的文件占同样多的空间"},
+    {"no copy is kept beforehand; those that are there go when luban next has nothing to do with branches", "不再预备副本；已有的会在 luban 下一次处理完分支、空闲时清掉"},
+    {"`{}` is neither on nor off", "`{}` 既不是 on 也不是 off"},
     {"{} is removed; nothing in it is yours alone", "将删除{}；里面没有只属于你的内容"},
     {"{} is removed, and with it:", "将删除{}，一起删除的有："},
     {"What is left is luban itself: xlings remove luban, or the directory it was unpacked into", "剩下的是 luban 本身：用 xlings remove luban 删除，或删掉解压它的目录"},

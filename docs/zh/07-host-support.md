@@ -123,6 +123,7 @@ luban status box --check # 一个系统：由什么组成，里面能不能运�
 | 退出码 125 和一个列表 | 环境要求的东西，这个系统做不到 | 每一行写明是什么、怎样才行 |
 | 退出码 2 和一个问题的编号 | 需要有人同意 | `luban may`、`luban allow <编号>` |
 | 分支出现在另一个路径上 | 系统不能让一个目录以别的名字出现：macOS、Windows，以及还没有 `luban setup` 的 Linux | `luban setup --check` 会写明 |
+| Windows 上，大项目建一个分支要几秒 | 分支是每个文件的一份副本，而这个系统建文件慢 | `luban setup --spare on` |
 | `luban show` 里的 "one that made itself a background service may have left the run" | 系统没有给 luban 控制组 | 不用处理：写出来，是为了不高估 `luban stop` 的效果 |
 | 系统里的 `/etc/...` 被当成 `C:/Program Files/Git` 下的路径 | Windows 上的 Git Bash 会改写这样的参数 | 在命令前写 `MSYS_NO_PATHCONV=1`，或者用 PowerShell |
 | "nobody answers" 和一个文件名 | luban 的服务没有启动 | 看那个文件的末尾；`luban services` |

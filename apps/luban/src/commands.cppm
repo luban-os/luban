@@ -682,6 +682,21 @@ int choose_language(const Typed& t) {
     return 0;
 }
 
+// Whether a copy of each project is there before a run asks for a branch: it takes the room of the project once more, and is the
+// person's to choose. What keeps the versions reads it whenever it makes a branch, and lets the copies go where it is off.
+int choose_spare(const Typed& t) {
+    if (Outside::of_this_run()) return refuse("nothing was changed", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("nothing was changed", {{"luban's directory", home.error(), {}}}, t.json());
+    const auto word = *t.value("--spare");
+    if (word != "on" && word != "off") return refuse("nothing was changed", {{"--spare", std::format("`{}` is neither on nor off", word), {}}}, t.json());
+    if (const auto chosen = choose(*home, "spare", word == "on" ? "true" : "false"); !chosen) return refuse("nothing was changed", {{"--spare", chosen.error(), {}}}, t.json());
+    if (t.json()) return give(Json{{"spare", word == "on"}});
+    if (word == "on") did("a copy of each project is kept from its next branch on; it takes as much room as the project's files");
+    else did("no copy is kept beforehand; those that are there go when luban next has nothing to do with branches");
+    return 0;
+}
+
 // Of the commands both have, whether this is about a system: `luban stop <name>` ends what runs there, where
 // `luban stop <number>` ends a run, and `luban run <name> [options] -- <command>` runs one in a system. Where a program
 // has the name too, it is the system's if there is that system; `luban run -- <name>` always means the program.
@@ -844,7 +859,7 @@ int does(std::vector<std::string> words) {
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
     if (name == "move") return move(*t);
-    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_spare(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
         // `12`, or `study:12`: of another node.
