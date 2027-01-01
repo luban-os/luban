@@ -163,7 +163,7 @@ struct Two {
     }
     void lets() const { expect(fatal(eq(study({"node", "set", "--lets", "domain"}).status, 0))); }
     void in(std::string_view name, std::string_view devices) const { write(lap.home.environments() / std::format("{}.toml", name), std::format("like = \"confined\"\n[has]\ndevices = {}\n", devices)); }
-    Said runs(std::string in, Words program) const {
+    Said has(std::string in, Words program) const {
         Words words {"run", "--in", std::move(in), "--"};
         words.append_range(program);
         return lap(words);
@@ -186,12 +186,12 @@ private:
 UTest Sharing__SoundOfARunIsHeardAtAnotherNode{"Sharing.SoundOfARunIsHeardAtAnotherNode", tag{"confined"}, clause{"NET-LENT"}, [] {
     const Two two;
     two.lets();
-    const auto played = two.runs("plays", agent("plays", {}));
+    const auto played = two.has("plays", agent("plays", {}));
     expect(eq(played.status, 0) && played.out.contains("at study") && played.out.contains(std::format("played {}", kAll))) << played.out << played.err << two.study.how_it_stands();
     // Every frame, in its order; and of the device that alone which was named.
     expect(eventually([&] { return lines(read(two.heard)).size() == 2; }) && eq(lines(read(two.heard)), (Words{"has --parts=play", std::format("heard {}", kAll)}))) << read(two.heard);
     expect(eventually([&] { return two.lent().empty(); })) << two.lent().dump();
-    const auto recorded = two.runs("records", agent("records", {}));
+    const auto recorded = two.has("records", agent("records", {}));
     expect(recorded.out.contains("recorded whole")) << recorded.out << recorded.err;
     expect(eventually([&] { return read(two.heard).contains("has --parts=record"); })) << read(two.heard);
 }};
@@ -224,7 +224,7 @@ UTest Sharing__WhatIsLentIsSeenAndTakenBackWhereItIs{"Sharing.WhatIsLentIsSeenAn
 UTest Sharing__AWindowThereIsTheScreenOfARunHere{"Sharing.AWindowThereIsTheScreenOfARunHere", tag{"confined"}, clause{"NET-LENT"}, [] {
     const Two two;
     two.lets();
-    const auto drew = two.runs("shows", agent("paints", {}));
+    const auto drew = two.has("shows", agent("paints", {}));
     expect(eq(drew.status, 0) && drew.out.contains("a display at study") && drew.out.contains("typed")) << drew.out << drew.err << read(two.seen) << two.study.how_it_stands();
     // The window says whose it is.
     expect(eventually([&] { return read(two.seen).ends_with("over\n"); })) << read(two.seen);
@@ -235,17 +235,17 @@ UTest Sharing__AWindowThereIsTheScreenOfARunHere{"Sharing.AWindowThereIsTheScree
 // Where the owner's other nodes may not do what the owner may, the owner is asked where the device is, once of each kind.
 UTest Sharing__AnotherNodeAsksForEachKindOnce{"Sharing.AnotherNodeAsksForEachKindOnce", tag{"confined"}, clause{"NET-LENT"}, [] {
     const Two two;
-    const auto asked = two.runs("plays", agent("plays", {}));
+    const auto asked = two.has("plays", agent("plays", {}));
     expect(ne(asked.status, 0) && asked.out.contains("none: study: ") && asked.out.contains("question 1")) << asked.out << asked.err << two.study.how_it_stands();
     expect(!fs::exists(two.heard));
     auto waits = told(two.study, {"may"});
     const auto first = waits.dump();
     expect(fatal(first.contains("sound.lend") && first.contains("nodes/lap"))) << first;
     expect(eq(two.study({"allow", "1", "--always"}).status, 0)) << first;
-    expect(two.runs("plays", agent("plays", {})).out.contains(std::format("played {}", kAll)));
-    expect(two.runs("plays", agent("plays", {})).out.contains(std::format("played {}", kAll)));
+    expect(two.has("plays", agent("plays", {})).out.contains(std::format("played {}", kAll)));
+    expect(two.has("plays", agent("plays", {})).out.contains(std::format("played {}", kAll)));
     // Another kind is another question.
-    const auto another = two.runs("records", agent("records", {}));
+    const auto another = two.has("records", agent("records", {}));
     expect(another.out.contains("none: study: ") && another.out.contains("question 2")) << another.out;
     expect(told(two.study, {"may"}).dump().contains("microphone.lend"));
 }};
@@ -254,11 +254,25 @@ UTest Sharing__WhatCannotBeIsSaidBeforeAnythingStarts{"Sharing.WhatCannotBeIsSai
     const Two two;
     two.in("nobody", R"(["audio@nowhere"])"), two.in("both", R"(["display@study", "input"])"), two.in("card", R"(["gpu@study"])");
     for (const auto& [in, says] : {std::pair{"nobody", "devices[audio@nowhere]"}, {"both", "are to be of several computers"}, {"card", "is no device luban gives"}}) {
-        const auto none = two.runs(in, agent("exit", {"0"}));
+        const auto none = two.has(in, agent("exit", {"0"}));
         expect(ne(none.status, 0) && none.err.contains(says)) << none.out << none.err;
     }
     // A run without the device has it from no other computer, and neither does one beneath a run that has none.
     write(two.lap.where / "more.toml", "like = \"confined\"\n[has]\ndevices = [\"audio@study\"]\n");
-    const auto beneath = two.runs("confined", {"luban", "run", "--in", (two.lap.where / "more.toml").string(), "--", "true"});
+    const auto beneath = two.has("confined", {"luban", "run", "--in", (two.lap.where / "more.toml").string(), "--", "true"});
     expect(ne(beneath.status, 0)) << beneath.out << beneath.err;
+}};
+
+// For a Linux of a run's own the window there is a monitor, and it is there from the first: who the desktop is of is known before the machine is.
+UTest Sharing__ALinuxOfARunsOwnHasItsMonitorThere{"Sharing.ALinuxOfARunsOwnHasItsMonitorThere", tag{"machine"}, clause{"NET-LENT"}, clause{"RUN-MACHINE"}, [] {
+    have_machines();
+    const Two two;
+    two.lets();
+    write(two.lap.home.environments() / "linux.toml", "like = \"confined\"\n[has]\nkernel = \"linux\"\ndevices = [\"display@study\", \"input@study\"]\n");
+    const auto said = two.has("linux", {"sh", "-c", "cat /sys/class/drm/card0-Virtual-1/status /proc/uptime; ls /dev/input"});
+    expect(said.out.starts_with("connected\n") && said.out.contains("event0")) << said.out << said.err;
+    expect(eventually([&] { return read(two.seen).ends_with("over\n"); })) << read(two.seen);
+    // Its supervisor asked for it while the run was prepared, and nobody was waited for that could not come.
+    const auto run = two.lap.runs(true).rbegin()->second;
+    expect(run.started != 0 && run.started - run.asked < 8'000) << run.started - run.asked;
 }};
