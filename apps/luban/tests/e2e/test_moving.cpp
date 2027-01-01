@@ -283,6 +283,7 @@ UTest Move__ItMovesAgainAndAgain{"Move.ItMovesAgainAndAgain", clause{"RUN-MOVE"}
     }
     expect(eq(counted(two.log).wrong, "")) << counted(two.log).wrong;
     expect(eq(two.lap.runs(true).size(), 1uz) && eq(two.study.runs(true).size(), 1uz));
-    for (const auto* one : {&two.lap, &two.study}) expect(!fs::exists(one->home.run(1) / "moving") && one->of(1).owed.empty()) << two.how();
+    // The one it left hears that it goes on there a moment after whoever asked for it does.
+    for (const auto* one : {&two.lap, &two.study}) expect(eventually([&] { return !fs::exists(one->home.run(1) / "moving") && one->of(1).owed.empty(); }, 10s)) << two.how();
     std::println("{} moves, {:.2f} s each", times, std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() / times);
 }};
