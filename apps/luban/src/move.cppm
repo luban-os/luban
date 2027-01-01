@@ -163,6 +163,8 @@ Answer fetched(Outside& outside, const std::string& from, RunId id, const std::s
     other.writes = [&](std::string_view bytes) { return in->write(bytes, 60s); };
     auto done = takes_one(outside, other);
     in->close();
+    // What was said last is heard before the way ends: the program there ends by itself then.
+    for (const auto until = std::chrono::steady_clock::now() + 10s; !out->ended() && std::chrono::steady_clock::now() < until;) static_cast<void>(out->read(200ms));
     visit->node().close();
     return done;
 }

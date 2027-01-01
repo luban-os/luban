@@ -278,6 +278,8 @@ UTest Move__ItMovesAgainAndAgain{"Move.ItMovesAgainAndAgain", clause{"RUN-MOVE"}
     for (int i = 0; i < times; ++i) {
         const auto said = two.at(two.lap, i % 2 == 0 ? Words{"move", "1", "study"} : Words{"move", "study:1"});
         expect(fatal(eq(said.status, 0))) << "move " << i << ": " << said.err << two.how();
+        // Whoever fetches one goes when the other has heard that it goes on here.
+        if (i % 2 != 0) expect(two.study.of(1).owed.empty()) << "move " << i << two.how();
         expect(fatal(two.goes_on())) << "move " << i << two.how();
         if (i % 50 == 49) expect(fatal(eq(counted(two.log).wrong, ""))) << "move " << i << ": " << counted(two.log).wrong;
     }

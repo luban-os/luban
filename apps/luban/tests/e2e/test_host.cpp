@@ -29,6 +29,13 @@ struct Hosted : Person {
     }
 };
 
+// One beside the run, which is there on every system: git is on no path of a run that is held on Windows.
+Words beside() {
+    Words words {"run", "--beside", "--in", "direct", "--"};
+    words.append_range(agent("does", {"read", "file"}));
+    return words;
+}
+
 }  // namespace
 
 // Each level, of each kind; and what a file says otherwise.
@@ -95,7 +102,7 @@ UTest Host__OnlyTheNamedCommandsAreLet{"Host.OnlyTheNamedCommandsAreLet", tag{"h
     const auto status = me.does({"--in", "box"}, {"write", "file", "changed in the run\n", ";", "luban", "host", "--", "git", "status", "--short"});
     expect(eq(status.status, 0) && !status.out.contains("file")) << status.out << status.err;
     expect(eq(me.says({"host", "--", "git", "no-such-command"}).status, 1)) << "its status is the command's";
-    for (const Words& other : {Words{"host", "--", "sh", "-c", "true"}, Words{"host", "--", "./git"}, Words{"run", "--beside", "--in", "direct", "--", "git", "--version"}}) {
+    for (const Words& other : {Words{"host", "--", "sh", "-c", "true"}, Words{"host", "--", "./git"}, beside()}) {
         const auto said = me.says(other);
         expect(ne(said.status, 0) && (said.err.contains("is let for git alone") || said.err.contains("is not let here"))) << said.out << said.err;
     }
@@ -107,7 +114,7 @@ UTest Host__NothingWithinSaysItAnew{"Host.NothingWithinSaysItAnew", tag{"host"},
     const Hosted me;
     me.box("host = \"none\"");
     for (const Words& one : {Words{"host", "--", "git", "--version"}, Words{"host", "open", "https://example.org"}, Words{"host", "paste"}, Words{"host", "copy", "x"}, Words{"host", "port", "22"},
-                             Words{"run", "--beside", "--in", "direct", "--", "git", "--version"}, Words{"notify", "hello"}}) {
+                             beside(), Words{"notify", "hello"}}) {
         const auto said = me.says(one);
         expect(ne(said.status, 0) && !said.err.contains("waits") && said.err.contains("not let here")) << one.at(1) << said.out << said.err;
     }

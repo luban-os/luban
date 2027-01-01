@@ -936,6 +936,7 @@ public:
 
     // Its commands are given by a person whose home directory is that one.
     void lives_in(const fs::path& itself) {
+        fs::create_directories(itself);
         more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}, {"XLINGS_HOME", ""}};
         // The loader's cache is found by the home directory where nothing else says where it is.
         if (const auto cache = luban::loaders_cache(luban::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(luban::kLoadersCache, cache);

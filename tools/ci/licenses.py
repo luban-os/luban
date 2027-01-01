@@ -15,6 +15,13 @@ NONE = {"openkal-platform": "names a group of versions", "mcpp.plugins": "builds
 # Whose text is that of luban's own LICENSE, which the package has, where what an index gave holds a program and no text.
 STATED = {"compat.vulkan": "The Vulkan loader of The Khronos Group, which is not changed: https://github.com/KhronosGroup/Vulkan-Loader\n"
                            "Apache License, Version 2.0: its text is that of LICENSE in this package.\n"}
+# Whose notice is the first comment of each of these files, and nowhere else.
+IN_FILES = {"compat.nv-codec-headers": "**/ffnvcodec/*.h"}
+
+
+def notices(directory, files):
+    said = [re.match(r"/\*.*?\*/", file.read_text(encoding="utf-8"), re.S) for file in sorted(directory.glob(files))]
+    return "\n\n".join(dict.fromkeys(one[0] for one in said if one and "ermission" in one[0]))
 
 
 def found(directory):
@@ -63,9 +70,10 @@ def main(into, locks):
             else:
                 places = [store / "xpkgs" / f"{package['namespace']}-x-{name}" / version for store in stores]
             files = next((f for place in places if (f := found(place) or stated(place))), {})
-            if not files and key in STATED:
+            text = STATED.get(key) or next((t for place in places if key in IN_FILES and (t := notices(place, IN_FILES[key]))), "")
+            if not files and text:
                 (into / key).mkdir(parents=True, exist_ok=True)
-                (into / key / "NOTICE").write_text(STATED[key], encoding="utf-8")
+                (into / key / "NOTICE").write_text(text, encoding="utf-8")
                 count += 1
             elif not files and key not in NONE:
                 missing.append(f"{key} {version}: {', '.join(map(str, places))}")
