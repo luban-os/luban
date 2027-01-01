@@ -9,7 +9,7 @@
 luban --json ps                  # 写在命令前面，就不会被当成命令自己的一个词
 luban help --json                # 所有命令：参数、选项、对外界的后果
 luban help --types               # 同样的内容，写成 TypeScript，给动作流用（14）
-luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.31.1"}
+luban --version --json           # {"client":"luban","interface":1,"version":"2027.1.1.1"}
 ```
 
 ## 一个答复
@@ -36,7 +36,7 @@ luban --version --json           # {"client":"luban","interface":1,"version":"20
 | `refused` | 不许做：规则不许，或终端前的人没有同意 | 1 |
 | `failed` | 试过或查过，不成立 | 1 |
 
-`run` 在什么都没启动时返回 125，找不到程序时返回 127。没有 `code` 的对象就是答复，不论状态码是多少：没有 `names` 或 `confined` 时 `setup --check` 返回 1，
+`run` 在什么都没启动时返回 125，找不到程序时返回 127。没有 `code` 的对象就是答复，不论状态码是多少：没有 `confined` 时 `setup --check` 返回 1，
 结果不成立时 `work redo` 返回 1。`where`、`what`、`help` 给人读；程序下一步做什么，由 `code` 和 `next` 决定，
 `next` 里的 `request` 可以原样执行。这些代码取自 [openas](https://github.com/openlifa/openas) 6.3。
 

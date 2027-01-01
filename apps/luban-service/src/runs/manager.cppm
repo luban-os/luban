@@ -139,7 +139,7 @@ private:
     Answer over(RunId id, const Json& with);
     // What a supervisor asks for the program it is about to start, and whether it may; `term`: which one of the run's it is.
     Answer take(RunId id, std::uint64_t term);
-    Answer try_to(RunId id, std::uint64_t term);
+    Answer try_to(RunId id, std::uint64_t term, std::vector<std::string> desktop);
     Answer carry(std::string_view asked, RunId id, const Json& with, bool beneath);    // `sleep`, `wake`, `renew`
     Answer list(const Json& with, From from);
     std::vector<Json> uses(std::span<const Record> records, bool soon);
@@ -821,12 +821,13 @@ Answer Manager::take(RunId id, std::uint64_t term) {
     return out;
 }
 
-Answer Manager::try_to(RunId id, std::uint64_t term) {
+Answer Manager::try_to(RunId id, std::uint64_t term, std::vector<std::string> desktop) {
     const std::scoped_lock held{board_.lock};
     const auto* r = board_.table.find(id);
     if (r->next == term && r->carried() && board_.held[id].next) return nothing();
     if (r->state != State::preparing || r->term != term) return refused(std::format("run {}", id), "was stopped before it started");
     board_.change(id, [](Record& r) { r.tried = true; });
+    if (!desktop.empty()) board_.held[id].desktop = std::move(desktop);
     return nothing();
 }
 
@@ -1545,7 +1546,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     const auto id = of->id;
     // Between luban's own programs, which hold the run.
     if (asked == "take") return take(id, with.value("term", std::uint64_t{1}));
-    if (asked == "try") return try_to(id, with.value("term", std::uint64_t{1}));
+    if (asked == "try") return try_to(id, with.value("term", std::uint64_t{1}), with.value("desktop", std::vector<std::string>{}));
     if (asked == "over") return over(id, with);
     if (asked == "left") return carriers_.left(id, with.value("term", std::uint64_t{1})), nothing();
     if (asked == "refused") {
