@@ -152,8 +152,7 @@ the English it stands for); a case asks for every text in both, and has luban re
 The answers are in Chinese too (`luban.cli.chinese_answers`). Commands and services write English alone, and `luban.cli.output` finds the
 Chinese of a sentence by its form before a person reads it: so nothing changes where something is said, and a service's reason is among them.
 A name, a command and what somebody else wrote stay as they are, and a sentence without Chinese is English. `tools/answers.py` holds the two
-against each other: whatever a command says has its Chinese, and nothing is in the table that nobody says; `--reasons` lists the reasons that
-have none yet.
+against each other: whatever a command says and every reason a service gives has its Chinese, and nothing is in the table that nobody says.
 
 What is said is content, and [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui) draws it (`luban.cli.output`): at a person's terminal
 with signs, colour and rows broken to the window; in a pipe, in a file and for a coding agent as plain lines of the same words. A number, a
