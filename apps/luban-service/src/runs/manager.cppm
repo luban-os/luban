@@ -1436,7 +1436,9 @@ Answer Manager::together(const Json& with, From from) {
     constexpr std::string_view those[] = {"stop", "pause", "resume", "sleep", "wake", "renew", "bring", "decide"};
     constexpr std::size_t      kMost   = 100;
     const auto asked = with.value("asked", std::string{});
-    const auto runs  = with.value("runs", std::vector<RunId>{});
+    auto       runs  = with.value("runs", std::vector<RunId>{});
+    std::ranges::sort(runs);
+    runs.erase(std::ranges::unique(runs).begin(), runs.end());    // one that is named twice is let once
     const auto* does = asked == "decide" ? &verb("run.drop") : verb_of(asked);
     if (!does || !std::ranges::contains(those, asked)) return refused("the question", std::format("`{}` is not asked of several runs", asked));
     if (runs.size() > kMost) return refused("the question", std::format("names {} runs: {} at most are asked about together", runs.size(), kMost));

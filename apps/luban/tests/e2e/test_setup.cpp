@@ -50,6 +50,16 @@ UTest Setup__UndoLeavesNothingOfLubans{"Setup.UndoLeavesNothingOfLubans", tag{"r
     expect(eq(read(luban.here / "app/file"), "original\n"));
 }};
 
+// What a person chooses may be the first thing luban keeps of theirs.
+UTest Setup__ItIsChosenBeforeAnythingElseIsThere{"Setup.ItIsChosenBeforeAnythingElseIsThere", tag{"run"}, clause{"RUN-EXPERIMENTS"}, [] {
+    for (const auto& [option, word] : {std::pair{"--try", "aflow"}, {"--language", "zh"}, {"--spare", "off"}}) {
+        const Luban luban;
+        fs::remove_all(luban.home.root);
+        const auto said = luban({"setup", option, word});
+        expect(eq(said.status, 0) && fs::exists(luban.home.root / "settings.toml")) << option << said.err;
+    }
+}};
+
 // What is no more than tried is off, and in no list, until the person turns it on; no program in a run does.
 UTest Setup__AnExperimentIsOffUntilItIsTurnedOn{"Setup.AnExperimentIsOffUntilItIsTurnedOn", tag{"run"}, clause{"RUN-EXPERIMENTS"}, [] {
     const Luban luban;
