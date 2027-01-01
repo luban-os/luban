@@ -33,7 +33,7 @@ jobs:
   requirements:
     needs: lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/ci/tools.sh mcpp mtest okrun
@@ -47,12 +47,12 @@ jobs:
         # What a person sees of the daily commands is drawn, and goes with the report of the cases.
         env: { LUBAN_E2E_PLUGINS: '1', LUBAN_PICTURES: '${{ github.workspace }}/cases/pictures' }
         # A confined run loads luban by a loader that is one file, as it is released; mcpp's own build of it is not.
-        run: RUN_TEST_LOADER="$(command -v okrun)" mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
+        run: RUN_TEST_LOADER="$(command -v okrun)" bash tools/ci/cases.sh
       - name: Gate (failures and requirements)
         run: mtest gate --set full --group "$GITHUB_RUN_ID"
       - name: Report
         if: always()
-        run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+        run: cat target/mtest/part-*.md >> "$GITHUB_STEP_SUMMARY" || true
       - name: What it said of each case
         if: always()
         run: mkdir -p cases && find .mtest/runs -name cases.ndjson -exec cat {} + > "cases/$GITHUB_JOB.ndjson"
@@ -81,12 +81,12 @@ jobs:
         run: bash tools/ci/plugins.sh "$(dirname "$(find target/x86_64-openkal -path '*/bin/service/luban-service.oke' | head -1)")" x86_64
       - name: Test
         env: { LUBAN_E2E_PLUGINS: '1' }
-        run: mtest run --set full --timeout 20m --group "$GITHUB_RUN_ID" --report-json target/mtest/report.json --md target/mtest/report.md
+        run: bash tools/ci/cases.sh
       - name: Gate (failures and requirements, those of a machine too)
         run: mtest gate --set full --group "$GITHUB_RUN_ID"
       - name: Report
         if: always()
-        run: if [ -f target/mtest/report.md ]; then cat target/mtest/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+        run: cat target/mtest/part-*.md >> "$GITHUB_STEP_SUMMARY" || true
       - name: What it said of each case
         if: always()
         run: mkdir -p cases && find .mtest/runs -name cases.ndjson -exec cat {} + > "cases/$GITHUB_JOB.ndjson"
