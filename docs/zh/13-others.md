@@ -110,6 +110,24 @@ luban may                                             # 等你答复的问题，
 luban allow study:4                                   # 在这里答复 study 的第 4 个问题
 ```
 
+### 在一台上使用另一台的设备
+
+运行的[环境](03-environments.md#设备)写了哪个节点的哪种设备，这里的运行就使用那个节点的声音、麦克风、屏幕、键盘和指针：
+
+```toml
+# ~/.luban/environments/player.toml
+like = "confined"
+[has]
+devices = ["display@study", "input@study", "audio@study"]
+```
+
+- 窗口在 `study` 打开，标题写明是谁的：`lap: run 12 (player)`。程序画的内容以图像送过去，在那里打的字像本机键盘那样送回来。只送变化的部分，并压缩。
+- **在设备所在的那台看到，也在那台收回。** 那里的 `luban node` 列出正在借出什么、给哪个节点、用于什么；`luban node end 3` 收回，关掉窗口也一样。每次借出都写入日志。
+- **由那台电脑的主人决定。** 那台允许你的其他节点做你能做的事时（`--lets domain`），不再询问。没有允许时，每种设备第一次使用要在那里问一次：
+  `sound.lend`、`microphone.lend`、`screen.lend`、`input.lend`；`luban allow 4 --always` 之后一直允许。程序会得知原因，重新启动后才有这个设备。
+- 连接断开，对程序来说就是设备被拔掉：按住的键松开，声音停止。重新启动程序即可再用。
+- 运行只有它的环境写明的设备，也不能给里面的运行更多；agent 想要设备更多的环境，要来问你。
+
 ### 全部节点共用一个 admin
 
 每个节点有自己的 [admin](11-agents.md#admin)，只照看那一个节点。也可以选一个，让它兼管其余的：

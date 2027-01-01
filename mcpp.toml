@@ -20,7 +20,7 @@
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
-    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows", "modules/lending",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent", "apps/luban-aflow",
 ]
 

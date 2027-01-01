@@ -191,6 +191,13 @@ with it. The providers come with luban; where one is missing nothing is started,
 none: [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that reaches them, in an ok image as in a program of the system.
 The memory of a card, and what its provider uses, are not counted against `[bounds]`.
 
+#### Of another computer of yours
+
+With `@` and the name of [a node of yours](13-others.md#a-device-of-one-used-from-another) behind it a device is that computer's: `devices = ["audio@study"]`. The
+sound is heard at `study`, `microphone@study` records there, and `display@study` with `input@study` is a window there with what is typed and pointed
+with in it. The program finds it as it finds one of this computer. All that is heard and recorded is of one computer, and so are the
+screen, the input and the gamepads. A card is used where it is: the run goes there (`luban at study run`).
+
 #### In a Linux of the run's own
 
 There (below) a run has its devices as a machine has them. The screen is a window here and a monitor there, with `/dev/dri` and

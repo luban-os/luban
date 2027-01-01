@@ -460,8 +460,8 @@ int show_node(const Typed& t, const Json& n) {
         rows.push_back({"lets do here what you may", word(n, "lets")});
         rows.push_back({"tries", joined_words(words_of(n, "tries"))});
         rows.push_back({"now", std::format("{} known, {} on their way, {} kept for others", count(n.value("contacts", 0u), "other"), count(n.value("waiting", 0u), "letter"), n.value("kept", 0u))});
-        for (std::string_view head = "uses of this one"; const auto& one : n.value("lent", Json::array()))
-            rows.push_back({std::string{std::exchange(head, "")}, std::format("{}: {}, for {}, since {}; luban node end {} takes it back", legible(word(one, "node")), joined_words(words_of(one, "devices")), legible(word(one, "for")), since(one.value("since", std::int64_t{0}), now()), one.value("number", 0u))});
+        for (std::string_view head = "lent now"; const auto& one : n.value("lent", Json::array()))
+            rows.push_back({std::string{std::exchange(head, "")}, std::format("{}: {}, for {}, {} ago; luban node end {}", legible(word(one, "node")), joined_words(words_of(one, "devices")), legible(word(one, "for")), since(one.value("since", std::int64_t{0}), now()), one.value("number", 0u))});
         for (std::string_view head = "clocks"; const auto& one : n.value("clocks", Json::array())) {
             const auto node = word(one, "node"), called = word(n.value("names", Json::object()), node.c_str());
             rows.push_back({std::string{std::exchange(head, "")}, std::format("that of {} is {} this one's: the two do not reach each other until the wrong one is set", called.empty() ? short_of(node) : called, apart(one.value("ahead", std::int64_t{0})))});

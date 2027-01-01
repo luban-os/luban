@@ -208,7 +208,7 @@ UTest Sharing__WhatIsLentIsSeenAndTakenBackWhereItIs{"Sharing.WhatIsLentIsSeenAn
     const auto one = two.lent()[0];
     expect(eq(one["devices"], Json::array({"audio"})) && eq(one["node"], Json("lap")) && one["for"].get<std::string>().starts_with("run ")) << one.dump();
     const auto shown = two.study({"node"});
-    expect(shown.out.contains("uses of this one") && shown.out.contains("lap: audio")) << shown.out;
+    expect(shown.out.contains("lent now") && shown.out.contains("lap: audio")) << shown.out;
     expect(ne(two.study({"node", "end", "77"}).status, 0));
     expect(eq(two.study({"node", "end", std::to_string(one["number"].get<int>())}).status, 0));
     std::string said;

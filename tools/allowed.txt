@@ -57,6 +57,12 @@ depend luban.xfs
 in modules/windows
 import osal.far*
 depend osal.far
+# Devices of another computer, as openhal has them over a stream.
+in modules/lending
+import openhal.far*
+import openhal.link
+import openhal.*.provider
+depend openhal.*
 in apps/luban-service
 import luban.xfs*
 depend luban.xfs
@@ -76,20 +82,21 @@ depend osal.*
 in mcpp.toml
 depend luban.xfs-merging
 depend openlifa.openanet-criterion
-depend openhal.disk
+depend openhal.*
 depend osal.*
 depend luban.mvm
 depend luban.agentsys
 depend luban.oanet
 depend luban.oferry
 depend luban.xfs
-# The cases read what the agents' service answers, and one of them is a program with windows.
+# The cases read what the agents' service answers, and some of them are programs with windows, or with devices that lie in memory.
 in apps/luban/tests
 depend osal.*
-import openhal.link
+import openhal.*
 import luban.agentsys*
 import osal.*
 import opensal*
 in apps/luban/mcpp.toml
 depend luban.agentsys
 depend osal.client
+depend openhal.*

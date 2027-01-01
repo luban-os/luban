@@ -125,6 +125,29 @@ luban may                                             # what waits for your word
 luban allow study:4                                   # question 4 of study, answered from here
 ```
 
+### A device of one used from another
+
+A run here uses the sound, the microphone, the screen, the keyboard and the pointer of another node where its
+[environment](03-environments.md#devices) names them with that node:
+
+```toml
+# ~/.luban/environments/player.toml
+like = "confined"
+[has]
+devices = ["display@study", "input@study", "audio@study"]
+```
+
+- The window is opened at `study` and says whose it is: `lap: run 12 (player)`. What a program draws goes there as pictures, and what is typed there
+  comes as a keyboard here would say it. Only what changed is sent, packed.
+- **It is seen and taken back where the device is.** `luban node` there lists what is lent, to which node and for what; `luban node end 3` takes it
+  back, and so does closing the window. Each is in the journal.
+- **Whoever is at that computer decides.** Where it lets your other nodes do what you may (`--lets domain`), nobody is asked. Where it does not,
+  the first use of each kind is a question there: `sound.lend`, `microphone.lend`, `screen.lend` and `input.lend`, and `luban allow 4 --always`
+  lets it from then on. The program is told so and has no device until it is started again.
+- For the program, the end of the way is a device that is unplugged: the keys that were held are let go, and the sound stops. Started again it
+  has it again.
+- A run has what its environment names, and can give a run within it no more; an agent asks you for an environment that has more.
+
 ### One admin for all your nodes
 
 Each node has its own [admin](11-agents.md#the-admin), which looks after that one alone. You may have one of them look after the others as well:

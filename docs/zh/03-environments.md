@@ -163,6 +163,12 @@ ports = ["5432"]
 `devices = ["gpu"]` 让这次运行能用这个系统的显卡。它的程序看不到系统驱动的文件，也不需要：[mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的
 Vulkan，在 ok 镜像里和在本机程序里都一样。显存和提供者占用的内存不计入 `[bounds]`。
 
+#### 你的另一台电脑上的设备
+
+设备名后面写 `@` 和[你的一个节点](13-others.md#在一台上使用另一台的设备)的名字，用的就是那台电脑的：`devices = ["audio@study"]`。声音在 `study` 放出，
+`microphone@study` 在那里录音，`display@study` 加 `input@study` 是那里的一个窗口，以及在它里面打的字和指针。程序找到它的方式与本机的设备一样。
+放音和录音必须来自同一台电脑，屏幕、输入和手柄也是。显卡在它所在的地方使用：把运行放到那里去（`luban at study run`）。
+
 #### 在自己的 Linux 里
 
 自己有一个 Linux 的运行（见下一节）得到的是机器的设备。屏幕在这里是一个窗口，在里面是一台显示器，有 `/dev/dri` 和 `/dev/input`，Linux 的桌面可以在上面运行；
