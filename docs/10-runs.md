@@ -76,7 +76,8 @@ rights and its variables anew, as they are then, and keeps no picture of memory.
 | `confined` | a branch of the project | nothing but what is named |
 
 A command runs `direct` and an agent on a `branch`, unless something says otherwise; the agents luban knows run
-`confined` where the system can hold them to it. `--branch` is short for `--in branch`; asked for in a run that is
+`confined` where the system can hold them to it. That is said once for each of them, at a terminal, with the way to have it run
+otherwise: `luban run --in branch -- <agent>`, or `in = "branch"` in `~/.luban/programs/<agent>.toml`. `--branch` is short for `--in branch`; asked for in a run that is
 confined it is a branch in `confined`, and no weaker environment is given there. `luban run --in 3 -- git status` runs
 beside the programs of run 3, on its files, and is ended with it (137). To luban it is a run of its own: it asks as who it
 is. What it writes stays as it does for run 3, so `--temp` is refused for a run that has the environment of the one it is
@@ -200,6 +201,20 @@ method, in any script; keys are those of a common keyboard. The clipboard is the
 drawn for a moment, so `see` after `click` shows what that changed. The windows are held outside of the run's own memory: 16 programs of
 a run have some at a time, of up to 64 MiB for each.
 
+A person has them on their desktop for as long as this command goes on:
+
+```bash
+luban windows 12 attach                     # until Ctrl-C, or until the run has ended
+luban windows study:12 attach               # of a run on another of your devices
+```
+
+The program is not started again and is not told where it is seen. It goes on when the command ends, and its windows are in memory as
+before. Whoever attaches last has them; `see`, `click` and the rest are refused meanwhile, and `luban windows` says at which device they
+are. Their titles say which run or device they are of, and what is copied in them is on your clipboard as from any confined program
+([environments](03-environments.md)). Where the way to the other device breaks, the windows stay as they were for five minutes, grey, and are
+the program's again as soon as it is reached; what was typed meanwhile is not sent. The other device has to let yours do things there, as for
+`luban at` ([others](13-others.md)).
+
 ## Agents
 
 `--agent` says that the program acts for itself: a new agent, named after the program. `--as <name>` says that it is
@@ -224,8 +239,8 @@ xlings is installed it has that prepare what it makes the systems of `luban new`
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | a branch at the project's own path | after `luban setup` on systems that restrict user namespaces | at another path | at another path |
-| `confined` | the same | refused where a person asks for it; agents run on a `branch`, the admin `direct` | the same as on macOS |
-| another kernel | with `/dev/kvm` | with Apple silicon and macOS 15; not tried on a real Mac yet | on x86_64, with the Windows Hypervisor Platform switched on |
+| `confined` | the same; without it from Linux 6.2 on, with [limits](07-host-support.md#where-linux-gives-no-namespace) | yes, at the paths where things lie ([what differs](07-host-support.md#where-a-directory-has-one-name)) | where a person asks for it, with [limits](07-host-support.md#where-a-container-holds-a-run); agents run on a `branch`, the admin `direct` |
+| another kernel | with `/dev/kvm` | with Apple silicon and macOS 15 | on x86_64, with the Windows Hypervisor Platform switched on |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 
 ## Luban's own services

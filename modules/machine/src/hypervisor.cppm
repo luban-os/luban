@@ -88,6 +88,7 @@ private:
 
 module :private;
 
+import mcpplibs.os.error;
 import openbus;
 import openkal.conn;
 
@@ -115,6 +116,8 @@ Frame frame(Kind kind, std::uint32_t channel, std::string payload, openbus::Code
     return f;
 }
 
+std::string not_passed_on(int error) { return mcpplibs::os::from_kal(error, "what is given to the machine's program did not reach it").message(); }
+
 }  // namespace
 
 struct Hypervisor::State : std::enable_shared_from_this<State> {
@@ -137,7 +140,8 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
     int                                                 asked { 0 };    // that the machine asks for, and is not answered yet
     std::string                       reason;
 
-    bool send(Frame f, std::span<const kal_handle> handles = {}) {
+    // What the system answered: kal_ok, where all of it went.
+    int send(Frame f, std::span<const kal_handle> handles = {}) {
         if (!handles.empty()) f.flags = openbus::flag::descriptors;
         std::string bytes = openbus::encode(f);
         const std::size_t pieces = std::max((bytes.size() + kPiece - 1) / kPiece, (handles.size() + kBeside - 1) / kBeside);
@@ -150,10 +154,10 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
             for (std::size_t k = 0; k < beside; ++k) carried[k] = handles[i * kBeside + k];
             const kal_message out {sizeof(kal_message), bytes.data() + at, length, beside ? carried.data() : nullptr, beside};
             kal_uintptr sent = 0;
-            if (kal_conn_send(connection, &out, &sent) != kal_ok) return false;
+            if (const int e = kal_conn_send(connection, &out, &sent); e != kal_ok) return e;
             at += length;
         }
-        return true;
+        return kal_ok;
     }
 
     void grant(std::uint32_t channel, std::size_t bytes) {
@@ -238,9 +242,10 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
             --asked;
         }
         if (!one) return refuse(channel, one.error());
-        static_cast<void>(send(frame(Kind::reply, channel, {}), std::span{&*one, 1}));
-        static_cast<void>(send(frame(Kind::reply_end, channel, {})));
+        const int sent = send(frame(Kind::reply, channel, {}), std::span{&*one, 1});
         kal_close(*one);
+        if (sent != kal_ok) return refuse(channel, not_passed_on(sent));
+        static_cast<void>(send(frame(Kind::reply_end, channel, {})));
     }
     void refuse(std::uint32_t channel, std::string why) {
         Fields fields;
@@ -280,7 +285,8 @@ struct Hypervisor::State : std::enable_shared_from_this<State> {
         }
         Fields envelope;
         envelope.add("path", std::string{path});
-        if (!send(frame(Kind::call, channel, openbus::address(envelope, body.encode())), handles)) return std::unexpected("the machine's program has gone");
+        if (const int e = send(frame(Kind::call, channel, openbus::address(envelope, body.encode())), handles); e != kal_ok)
+            return std::unexpected(e == kal_err_closed ? std::string{"the machine's program has gone"} : not_passed_on(e));
         std::unique_lock held{lock};
         if (!changed.wait_for(held, kAnswer, [&] { return over || (answers.contains(channel) && answers[channel]); }))
             return std::unexpected("the machine's program does not answer");
@@ -386,7 +392,7 @@ bool Hypervisor::tell(std::string_view bytes) {
             n = static_cast<std::size_t>(std::min<std::uint64_t>({s.window, bytes.size(), kPiece - openbus::kHeaderSize}));
             s.window -= n;
         }
-        if (!s.send(frame(Kind::stream_data, kControl, std::string{bytes.substr(0, n)}, openbus::Codec::raw))) return false;
+        if (s.send(frame(Kind::stream_data, kControl, std::string{bytes.substr(0, n)}, openbus::Codec::raw)) != kal_ok) return false;
         bytes.remove_prefix(n);
     }
     return true;

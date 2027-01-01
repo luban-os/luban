@@ -75,13 +75,16 @@ std::vector<std::string> luban_command() {
     return out;
 }
 
+// Whether that is one file with every program luban consists of, as a package has it.
+bool in_one_file() { return luban_command().back().ends_with(".okb"); }
+
 // The directories of the programs luban consists of: one where they lie beside one another, and one of each package
 // where a build keeps them apart. The last has luban-init.
 std::vector<fs::path> directories() {
     const auto here = fs::path{luban_command().back()}.parent_path();
     std::error_code none;
-    if (fs::exists(here / "luban-init.oke", none)) return {here};
-    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "init"};
+    if (in_one_file() || fs::exists(here / "luban-init.oke", none)) return {here};
+    return {here, here.parent_path() / "service", here.parent_path() / "agent", here.parent_path() / "aflow", here.parent_path() / "init"};
 }
 std::string programs() { return os::env::join_list(directories()); }
 
@@ -461,19 +464,22 @@ private:
 };
 
 // A luban as the person who has this home starts it there, with the streams of whoever starts this:
-// `person <home> <directory> <words>`.
+// `person <home> <directory> <language> [<NAME>=<value>...] <words>`.
 const child kPerson{"person", [](std::vector<std::string> a) {
     std::error_code why;
     fs::current_path(a.at(1), why);
     auto command = luban_command();
     spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
-    how.args.append_range(a | std::views::drop(3));
+    const auto variable = [](const std::string& word) { return word.find('=') != 0 && word.find('=') == word.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_"); };
+    const auto words    = std::find_if_not(a.begin() + 3, a.end(), variable);
+    how.args.append_range(std::ranges::subrange(words, a.end()));
     static_cast<void>(os::interrupt::requested());    // what is typed to interrupt is not for this one
     // Their terminal obeys sequences where it is asked to, on a system that has to ask.
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
     how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
     read_by_a_person(how.env, a.at(2));
+    for (auto it = a.begin() + 3; it != words; ++it) how.env.emplace_back(it->substr(0, it->find('=')), it->substr(it->find('=') + 1));
     how.in = how.out = how.err = stdio::inherit;
     auto started = process::spawn(how);
     if (why || !started) return 99;
@@ -568,7 +574,9 @@ const child kOnward{"onward", [](std::vector<std::string> a) {
 
 // Writes down each time how it was started, and how it was told to end; and works until then.
 const child kSession{"session", [](std::vector<std::string> a) {
-    std::ofstream{a.at(0), std::ios::app} << (a.size() > 1 ? a.at(1) : "anew") << '\n';
+    // With the variable a case looks for, where it was given one.
+    const auto given = os::env::get("SAYS");
+    std::ofstream{a.at(0), std::ios::app} << (a.size() > 1 ? a.at(1) : "anew") << (given ? " " + *given : "") << '\n';
     while (!os::interrupt::requested()) {
         if (fs::exists(a.at(0) + std::string{kEnough})) return 0;
         std::this_thread::sleep_for(5ms);
@@ -623,17 +631,32 @@ const child kDoes{"does", [](std::vector<std::string> a) {
                 if (const std::string_view line{part}; !line.empty() && !line.contains(word(2))) left += std::format("{}\n", line);
             std::ofstream{word(1), std::ios::binary} << left;
         } else if (what == "remove") done = fs::remove_all(word(1)) > 0;
-        else if (what == "read") std::print("{}", fs::exists(word(1)) ? read(word(1)) : "nothing\n");
+        else if (what == "read") {    // what it is refused is as little to be had as what is not there
+            std::error_code why;
+            std::print("{}", fs::exists(word(1), why) && std::ifstream{word(1)} ? read(word(1)) : "nothing\n");
+        }
         else if (what == "list") {
             std::vector<std::string> names;
             std::error_code why;
             for (fs::directory_iterator it {word(1), why}, end; !why && it != end; it.increment(why)) names.push_back(it->path().filename().string());
             std::ranges::sort(names);
             for (const auto& n : names) std::println("{}", n);
+        } else if (what == "deep") {    // so many directories, each in the one before it: deeper than a name says
+            const auto here = std::string{luban::plain(fs::current_path().string())};
+            const auto at   = kal::fs::locate(here.data(), here.size());
+            const auto rest = at.rest < here.size() ? std::string_view{here}.substr(at.rest) : std::string_view{"."};
+            kal_dir    in {}, next {};
+            done = kal_fs_open_dir(at.base, rest.data(), rest.size(), &in) == kal_ok;
+            for (int i = 0; done && i < std::stoi(word(1)); ++i) {
+                done = kal_fs_mkdir(in, "d", 1) == kal_ok && kal_fs_open_dir(in, "d", 1, &next) == kal_ok;
+                kal::fs::close(std::exchange(in, next));
+            }
+            kal::fs::close(in);
         } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         else if (what == "variable") std::println("{}", os::env::get(word(1)).value_or("unset"));
+        else if (what == "sends-many") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), std::string(std::stoul(word(2)), 'm')));
         else if (what == "sends") std::println("{}", sent_through(os::env::get("https_proxy").value_or(""), word(1), word(2)));
         else if (what == "holds") {
             for (int i = std::stoi(word(2)); i > 0; --i)
@@ -767,6 +790,11 @@ public:
     }
     ~Luban() {
         for (const auto& [id, r] : runs(false)) static_cast<void>((*this)({"stop", "--now", std::to_string(id)}));
+        // Whatever a case did: what luban made there is what `setup --remove` takes away. A file may be the case's own.
+        std::error_code none;
+        for (const auto& one : fs::directory_iterator{home.root, none})
+            if (const auto name = one.path().filename().string(); one.is_directory(none) || name.ends_with(".json"))
+                expect(std::ranges::contains(luban::kInHome, name)) << name << "is no name of luban's";
     }
 
     spawn_options how(std::vector<std::string> words, std::vector<std::string> command = luban_command()) const {
@@ -910,7 +938,8 @@ void have_machines() {
 // What luban can do here, as it says itself: the loader it is started by may be another than that of this program. It is asked once, in a home
 // that is no case's.
 struct Can {
-    bool names { false }, held { false }, images { false }, memory { false };    // `held`: to the names it has
+    bool names { false }, held { false }, images { false }, memory { false };    // `held`: to what it is given
+    bool apart { false };                                                       // what is written to a directory can stay beside it
 };
 const Can& can() {
     static const Can known = [] {
@@ -919,10 +948,24 @@ const Can& can() {
         const auto  all  = Json::parse(said.out, nullptr, false);
         expect(fatal(all.is_object() && all.contains("abilities"))) << said.out << said.err;
         const auto there = [&](std::string_view name) { return std::ranges::any_of(all["abilities"], [&](const Json& a) { return a.value("name", std::string{}) == name && a.value("there", false); }); };
-        return Can{.names = there("names"), .held = there("confined"), .images = there("images"), .memory = there("memory")};
+        return Can{.names = there("names"), .held = there("confined"), .images = there("images"), .memory = there("memory"), .apart = (volume_says(me.home.root) & kal::fs::apart.bits) != 0};
     }();
     return known;
 }
+
+// Whether this system starts a file whose first line says what reads it.
+bool starts_scripts() {
+    static const bool does = [] {
+        const Scratch here;
+        write(here.at / "script", "#!/bin/sh\nexit 3\n");
+        static_cast<void>(os::fs::set_executable(here.at / "script", true));
+        const auto ended = os::process::run({.program = (here.at / "script").string()}, os::process::bounds{.hard = 30s});
+        return ended && ended->status.shell_code() == 3;
+    }();
+    return does;
+}
+// A step of a held program's that makes a link, where the system lets it make none.
+bool no_link(const std::string& said) { return said.contains("was not done: link"); }
 
 // What a case is about: that a program finds what is given and nothing else, as in a system, or that it is held to that as well.
 enum class About { finding, holding };
@@ -931,12 +974,14 @@ enum class About { finding, holding };
 struct Person : Luban {
     fs::path itself  = scratch->at / "person";
     fs::path project = here / "app";
-    bool     held { false };    // whether a program is held to what it finds
+    bool     held { false };       // whether a program is held to what it finds
+    bool     by_name { false };    // whether it finds each directory at the name it was given under, and not only where that lies
 
     explicit Person(About about = About::holding) {
-        held = can().held;
+        held    = can().held;
+        by_name = can().names;
         if (!held && about == About::holding) skip("nothing here holds a program to what it is given");
-        if (!can().names) skip("nothing here gives a program a root of its own");
+        if (!held && !by_name) skip("nothing here gives a program a root of its own");
         write(itself / "notes/one", "a note\n");
         write(itself / ".ssh/id", "a key\n");
         write(itself / ".gitconfig", "[user]\n\tname = me\n");
@@ -957,6 +1002,14 @@ struct Person : Luban {
         const auto done = os::process::run(o, os::process::bounds{.hard = 60s});
         expect(fatal(done.has_value()));
         return {done->status.shell_code(), done->out, done->err};
+    }
+    // An agent's own beside a login that is written, and what is only read in a project.
+    void needs_parts() const {
+        if (!luban::subos::holds_parts()) skip("a directory that is written is held here with all that is in it");
+    }
+    // The git of this computer may be one that only starts another, which lies outside of what a run is given.
+    void needs_git() const {
+        if (does({"--in", "confined"}, {"git", "--version"}).status != 0) skip("the git here does not run in a system's own directories");
     }
     RunId last() const { return runs(true).rbegin()->first; }
 };

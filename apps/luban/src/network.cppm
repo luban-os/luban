@@ -95,7 +95,7 @@ int show_matter(const Typed& t, const Json& m) {
         for (const auto* name : {"what", "text", "why", "state", "for", "outcome"})
             if (body.contains(name) && body[name].is_string()) {
                 const auto text = text_in(body, name);
-                tell("{}{}", std::string_view{name} == "what" || std::string_view{name} == "text" ? "" : std::format("{}: ", name), text);
+                quote(std::format("{}{}", std::string_view{name} == "what" || std::string_view{name} == "text" ? "" : std::format("{}: ", name), text));
             }
         for (const auto& p : s.value("parts", Json::array())) tell("[{} {}, {}]", word(p, "kind"), bytes(p.value("size", std::uint64_t{0})), short_of(word(p, "digest")));
     }

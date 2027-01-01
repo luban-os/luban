@@ -8,13 +8,14 @@ lines, which change; a program says `--json` and reads the same as one JSON answ
 ```bash
 luban --json ps                  # before the command it is never taken for a word of it
 luban help --json                # every command: its words, its options, its effect on the world
+luban help --types               # the same as TypeScript, for an action flow (14)
 luban --version --json           # {"client":"luban","interface":1,"version":"2026.12.31.1"}
 ```
 
 ## One answer
 
 Standard output has one JSON value: the answer, or why there is none. What a person would be told beside it goes to standard error, is not
-to be parsed, and is left out by whoever does not show it. The words are English, whatever language the person's help is in.
+to be parsed, and is left out by whoever does not show it. The words are English, whatever language a person is answered in.
 
 `run`, `enter`, `attach` and `at` give their output to the program or the terminal they start. Of these only the refusal is luban's, and
 `run --detach`, which answers with the run. What luban is to do at another node has its own word: `luban at study --json ps`. `port` answers

@@ -13,6 +13,7 @@ luban agent tell dev 构建红了    # 在它的终端上写一行，并说明�
 luban may                # 什么在等一句话
 luban allow 4            # 准许一次；--for 2h，--always
 luban help --json        # 每个命令、它的参数，以及它对外界的后果
+luban aflow tidy.ts      # 一个请求里的代码，提出多个请求（14）
 ```
 
 ## agent 是一个名字
@@ -68,7 +69,7 @@ agent 占用时，用 `--as <名字>`。带入的东西不会自己动起来：�
 
 `agent/admin` 一开始就有，但没有程序；第一次 `luban admin` 时由人从已安装的里面选一个。此后 luban 在它就在：它结束了会再
 启动；有人停止它，就不再启动；每次一启动就结束的，也不会无限重试。它和别的 agent 是同一种东西，不同的只是得到的授权。
-定义里没有写环境时它在 `confined` 里运行；系统还没有办法这样限制程序时（macOS 和 Windows），用 `direct`，并在这次运行里说明。
+定义里没有写环境时它在 `confined` 里运行；受限的程序不能工作时（Windows），用 `direct`，并在这次运行里说明。
 
 ## 能做什么
 
@@ -110,11 +111,17 @@ agent 占用时，用 `--as <名字>`。带入的东西不会自己动起来：�
 | `by` | 谁给的 | 怎样收回 |
 |---|---|---|
 | `answer` | 带 `--for` 或 `--always` 的答复 | `luban deny 4`，即问题的编号 |
+| `admin` | admin，在你交给它的那几类里 | `luban deny 4`；admin 也可以收回 |
 | `may.toml` | 人写进这个文件的 | `luban deny g3fa9c1`，文件里的那一行随之删去 |
 | `whoever started it` | `luban run --may`，那次运行期间有效 | 那次运行结束 |
 | `luban` | admin 身份自带的 | `may.toml` 的 `[admin]`，由它规定范围 |
 
-只有 owner 能收回。上次使用的时间在一分钟内写入磁盘。
+除了 admin 给出的，只有 owner 能收回。上次使用的时间在一分钟内写入磁盘。
+
+**交给 admin 的那几类，由它给出长期的准许。** 准许过一次同类的问题以后，再问时多一个选择：`luban allow 4 --admin`。这一次准许，
+以后同类的由 admin 决定给多久。一类是一个命令加一种地方，如 `reversible@agent.set#agents`。`luban may` 列出有哪几类，
+`luban deny c1a2b3` 收回一类。admin 给出的都有期限：7 天没有使用就结束，最长 90 天。它不能给自己、自己启动的和启动自己的，
+也不能给它自己要先问的。不在这几类里，或者它读过[外面来的内容](13-others.md)，问题仍由你答复，并写明 admin 打算准许多久。
 
 `luban run --beside` 要一次不在自己环境里的运行，按 `run.beside` 判定。它得到的是系统的环境变量，不是提问那次运行的。
 
@@ -165,6 +172,9 @@ never  = []                                           # 这些不许
 | `may` | `none`、`read`、`reversible`、`irreversible` 或 `external`：不问就能做到的最高一级。`read` 时它只能查看和停止；`none` 时除了自己的什么也不告诉它 | `external` |
 | `asks` | `luban help --json` 里的命令名，或 `<词>.*`。写了就代替那三个 | `run.beside`、`agent.remove`、`run.drop` |
 | `never` | 同上。不是先问而是拒绝，自己的也一样；停止对谁都不禁 | 无 |
+| `gives` | 它可以给别人长期准许的几类，写作 `<effect>[@<命令>,...][#<地方>,...]`。不能挽回的和影响别人的，要写出命令的全名才算 | 你用 `--admin` 交给它的 |
+| `asks_to_give` | `false`：提问时不再给出 `--admin` 这个选择 | `true` |
+| `unused`、`most` | 它给出的何时结束：多久没有使用，或 `"never"`；以及最长多久 | `"7d"`、`"90d"` |
 
 `[admin]` 对 owner 不起作用：`owner` 是 `agent:admin` 时，只有 `cap` 限制它。
 

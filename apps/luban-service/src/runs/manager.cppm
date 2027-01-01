@@ -27,6 +27,8 @@ import luban.ipc.client;
 import luban.service.runs.links;
 import luban.service.runs.live_runs;
 import luban.environment.choice;
+import luban.environment.launch;
+import luban.service.runs.flows;
 import luban.service.runs.system;
 import luban.service.runs.systems;
 import luban.provision.explained;
@@ -50,6 +52,7 @@ import luban.subos.core;
 import luban.subos.core.path;
 import luban.xbus.node;
 import openas;
+import openas.aflow;
 import openbus;
 import openkal.types;
 import openkal.process;
@@ -75,12 +78,13 @@ constexpr std::size_t kEnded = 200;    // runs that have ended and are still tol
 constexpr std::size_t kLast  = 4000;    // bytes of what one wrote on a terminal of its own last
 constexpr std::size_t kHosts = 1000;    // that one run asked for and are written down; of more it is said that there are
 
-// What can be said of a taking, as `luban take` names it.
-constexpr std::array<std::string_view, 6> kHow = {"files", "ignored", "mine", "theirs", "marks", "undo"};
 
-// The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
-// is a place of its own beneath the run, like the ways `kHow` names.
-constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
+// One beside whoever asks is started as its owner would: with what programs are found in here, and not with what whoever asks says.
+std::expected<Request, std::string> asked_for(const Json& with, From from) {
+    auto request = read_request(with);
+    if (request && from && request->beside) request->finds = finds_in(os::env::variables());
+    return request;
+}
 
 // By which what a run changed is taken, never one's own: the parts of it one by one, for whoever puts them where it
 // belongs with hands of its own, and all of it done here.
@@ -112,12 +116,13 @@ private:
     void theirs_to_start(RunId id);
     void runs_now(RunId id);
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
+    Answer flow(const Json& with, From from);
     bool   held_to_nothing(RunId id);    // it finds all that the person does, luban's own files with it
     void        watch_the_room();
     void        over_is(const Json& question, std::string_view why);
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
     // `within`: it is within what is allowed to whoever it is with, which somebody said or which was earned.
-    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from, bool within = false);
+    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from, bool within = false, const Is_it& is_it = {});
     Answer of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later);
     // What another service answers, with who asks.
     Answer explain(const Json& with, From from);
@@ -135,7 +140,7 @@ private:
     // What a supervisor asks for the program it is about to start, and whether it may; `term`: which one of the run's it is.
     Answer take(RunId id, std::uint64_t term);
     Answer try_to(RunId id, std::uint64_t term);
-    Answer carry(std::string_view asked, RunId id, const Json& with);    // `sleep`, `wake`, `renew`
+    Answer carry(std::string_view asked, RunId id, const Json& with, bool beneath);    // `sleep`, `wake`, `renew`
     Answer list(const Json& with, From from);
     std::vector<Json> uses(std::span<const Record> records, bool soon);
     Answer since(const std::string& mark, RunId after, From from);
@@ -194,6 +199,7 @@ private:
     int                     looked_ { 0 };                // and that the runs were looked at on it
     Gate gate_ { std::clamp(std::thread::hardware_concurrency(), 4u, 64u) };    // of those that are started
     Carriers                carriers_;
+    Flows                   flows_;
     Subjects                subjects_;
     On_links                links_;
     // The names by which something is asked, by whom they are for: a run, or whoever is in none. Each name is an answer of
@@ -220,6 +226,10 @@ Manager::Manager(Home home, Table table)
     authority_.handed     = [this] {
         const std::scoped_lock held{board_.lock};
         return board_.table.all() | std::views::values | std::views::transform(handed_to) | std::views::join | std::ranges::to<std::vector>();
+    };
+    authority_.in_flow = [this](std::optional<RunId> by, const Act& act, const Is_it& is_it) {
+        const auto word = in_a_flow();
+        return word.empty() ? std::nullopt : flows_.of(word, by, act, is_it);
     };
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
@@ -279,6 +289,7 @@ void Manager::finish(RunId id, const Ending& ending) {
         }
         else to_decide = std::format("; what it changed waits for a decision: luban diff {}", id);
     }
+    later([this, id, how = *r.ending, stopped = r.stopped] { flows_.over(id, how, stopped); });
     const bool well = r.ending->how == How::returned && r.ending->status == 0;
     if (!well && !r.stopped) {
         std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
@@ -508,7 +519,7 @@ bool Manager::idle() {
 // ── the questions ────────────────────────────────────────────────────
 
 std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bool by_luban) {
-    const auto request = read_request(with);
+    const auto request = asked_for(with, from);
     if (!request) return refused("the question", request.error());
     const Turns::Turn turn{turns_, request->once};
     auto admitted = luban::admitted(board_, authority_, *request, from, by_luban);
@@ -526,6 +537,10 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
             return refused("limits.memory", shared.error());
         }
     open_door(record.id);
+    if (const auto word = in_a_flow(); !word.empty() && flows_.began(word, from, record.id)) {
+        const std::scoped_lock held{board_.lock};
+        board_.note(luban::journal::Kind::Lifecycle, "for an action flow", record, {{"request", word}});
+    }
     return admitted;
 }
 
@@ -552,7 +567,7 @@ void Manager::theirs_to_start(RunId id) {
 }
 
 Answer Manager::explain(const Json& with, From from) {
-    const auto request = read_request(with);
+    const auto request = asked_for(with, from);
     if (!request) return refused("the question", request.error());
     RunId number = 0;
     {
@@ -615,6 +630,65 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
     auto started = carriers_.start(id, begun->record.term, size_in(with), streams);
     const std::scoped_lock held{board_.lock};
     if (started) return to_json(*board_.table.find(id));
+    if (!board_.table.find(id)->tried) finish(id, {How::refused, 0, started.error()});
+    return std::unexpected(std::move(started.error()));
+}
+
+// Its engine is a run beneath the one that asks, which has nothing: the code as it was judged is there for it to ask for, and what that asks
+// for is done by whoever asked for the flow.
+Answer Manager::flow(const Json& with, From from) {
+    auto wanted = read_flow(with);
+    if (!wanted) return std::unexpected(wanted.error());
+    if (from) {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(*from)) wanted->work = at_its_name(*r, std::move(wanted->work));
+    }
+    const auto by       = whoever(board_, from);
+    bool       answered = !from;
+    if (openas::aflow::asks_before(wanted->flow, wanted->wanted, [&](const auto& bound) { return authority_.would_ask(bound, by); })) {
+        const Act act {.verb = verb("aflow.run"), .place = place_of(*wanted), .own = false, .known = true, .by_an_answer = true};
+        if (auto yes = authority_.judge(act, by, line_of(*wanted), from, [&] { return whole(*wanted); }); !yes) return std::unexpected(yes.error());
+        answered = true;
+    }
+    const auto engine  = file_of(Part::aflow);
+    auto       through = through_here(engine, board_.home);
+    if (!through) return std::unexpected(through.error());
+    // In a file of several programs it is entered by its name.
+    if (!in_one_file().empty() && !through->empty()) through->front().command.append_range(started_from(name_of(Part::aflow), engine) | std::views::take(2));
+    // It works on nothing: a directory with nothing in it stands for the project of a run.
+    // By its own name, as a run's directory is: a home may be named through a link, or by a short name.
+    std::error_code made;
+    std::filesystem::create_directories(board_.home.flows(), made);
+    const auto empty = std::filesystem::weakly_canonical(board_.home.flows(), made);
+    // What its programs have besides what the code may, in MiB: some systems count what a program has asked for, used or not.
+    constexpr std::uint64_t kBesideItsCode = 256;
+    // It asks for nothing but its own: where nothing holds a program here, it is held by having no word for anything else.
+    const auto held = [&](std::string_view like) {
+        Request request {.path = engine, .arguments = {std::string{name_of(Part::aflow)}}, .through = *through, .work = plain(empty.string()), .finds = {}, .person = with.value("person", std::string{}), .line = {}, .file = {}, .environment = {}};
+        request.line.in     = "aflow.toml";
+        request.environment = Text{"aflow.toml", std::format("like = \"{}\"\n{}[bounds]\ntime = \"{}s\"\nmemory = \"{}M\"\n", like, like == "confined" ? "[has]\nbase = \"none\"\n" : "", wanted->flow.limits.seconds, (wanted->flow.limits.bytes >> 20) + kBesideItsCode)};
+        request.line.files  = "original";
+        return to_json(request);
+    };
+    auto       begun     = begin(held("confined"), from, true);
+    const auto unbounded = begun ? Problems{} : begun.error();
+    if (!begun) begun = begin(held("direct"), from, true);
+    if (!begun) return std::unexpected(begun.error());
+    const auto id = begun->record.id;
+    {
+        const std::scoped_lock lock{board_.lock};
+        board_.change(id, [&](Record& r) { r.flow = Flow_of_a_run{wanted->flow.name, whole(*wanted)["may"].get<std::vector<std::string>>()};
+            for (const auto& p : unbounded) r.notes.push_back({"the engine", std::format("is held by having no word for anything else, and by no boundary: {} {}", p.where, p.what), p.help});
+        });
+        board_.note(luban::journal::Kind::Lifecycle, "flow", *board_.table.find(id), {{"flow", wanted->flow.name}});
+    }
+    // With what is kept of it, for as long.
+    static_cast<void>(write_file(board_.home.run(id) / "flow.ts", wanted->text));
+    flows_.begin(id, from, std::move(*wanted), answered);
+    const auto streams = flows_.listens(id);
+    auto       started = carriers_.start(id, begun->record.term, {}, streams.given);
+    if (started) return Json{{"run", id}};
+    const std::scoped_lock lock{board_.lock};
     if (!board_.table.find(id)->tried) finish(id, {How::refused, 0, started.error()});
     return std::unexpected(std::move(started.error()));
 }
@@ -756,9 +830,12 @@ Answer Manager::try_to(RunId id, std::uint64_t term) {
     return nothing();
 }
 
-Answer Manager::carry(std::string_view asked, RunId id, const Json& with) {
-    const auto variables = with.value("variables", std::vector<std::string>{});
-    const auto done = asked == "sleep" ? carriers_.sleep(id) : asked == "wake" ? carriers_.wake(id, with.value("arguments", std::vector<std::string>{}), variables, size_in(with)) : carriers_.renew(id, variables, size_in(with));
+Answer Manager::carry(std::string_view asked, RunId id, const Json& with, bool beneath) {
+    // One that is not beneath whoever asks goes on with what its owner would give it: a variable can be a program, and the words of one are
+    // its own.
+    const auto variables = beneath ? with.value("variables", std::vector<std::string>{}) : os::env::variables();
+    const auto arguments = beneath ? with.value("arguments", std::vector<std::string>{}) : std::vector<std::string>{};
+    const auto done = asked == "sleep" ? carriers_.sleep(id) : asked == "wake" ? carriers_.wake(id, arguments, variables, size_in(with)) : carriers_.renew(id, variables, size_in(with));
     if (!done) return std::unexpected(done.error());
     const std::scoped_lock held{board_.lock};
     return to_json(*board_.table.find(id));
@@ -1117,9 +1194,9 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     return board_.ask_service("network", "connect", asked, {}, &out);
 }
 
-std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from, bool within) {
+std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from, bool within, const Is_it& is_it) {
     const auto by  = whoever(board_, from);
-    auto       may = authority_.judge({.verb = verb(name), .place = place, .own = own, .within = within}, by, std::move(what), from);
+    auto       may = authority_.judge({.verb = verb(name), .place = place, .own = own, .within = within}, by, std::move(what), from, {}, is_it);
     if (!may) {
         if (may.error().front().what == kNotThere) may.error().front().where = std::move(named);
         return may;
@@ -1184,9 +1261,10 @@ Answer Manager::answered_by(const Json& with, bool let, From from) {
         if (said) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "taken back"}, {"grant", (*said)["grant"]}, {"actor", openas::format(by.who)}, {"for", (*said)["who"]}}});
         return said;
     }
-    Let how {.lasts = with.contains("lasts") ? std::optional{std::chrono::seconds{with["lasts"].get<std::int64_t>()}} : std::nullopt, .always = with.value("always", false)};
+    Let how {.lasts = with.contains("lasts") ? std::optional{std::chrono::seconds{with["lasts"].get<std::int64_t>()}} : std::nullopt, .always = with.value("always", false), .and_the_like = with.value("admin", false)};
     auto said = let ? authority_.let(id, how, by) : authority_.deny(id, by);
     if (!said) return said;
+    if (how.and_the_like) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "the admin may let the like"}, {"question", id}, {"actor", openas::format(by.who)}}});
     luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {},
                                                     .fields = {{"what", let ? "let" : "denied"}, {"question", id}, {"actor", openas::format(by.who)}, {"for", (*said)["who"]}, {"asked", (*said)["what"]}}});
     happened(Weight::soon, "answer", std::format("{}/{}", at::questions, id), std::format("question {} was {}: {}", id, let ? "let" : "denied", (*said)["what"].get<std::string>()));
@@ -1383,9 +1461,24 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "begin")
         return begin(with, from).transform([this](const Admitted& a) {
             if (!a.again) theirs_to_start(a.record.id);
-            return to_json(a.record);
+            auto out = to_json(a.record);
+            if (a.held_unasked) out["held_unasked"] = true;
+            return out;
         });
     if (asked == "explain") return explain(with, from);
+    if (asked == "flow") return flow(with, from);
+    if (asked == "flow-next") return flows_.next(with.at("run").get<RunId>(), from, call, later);
+    if (asked == "flow-did") {
+        const auto id   = with.at("run").get<RunId>();
+        auto       done = flows_.did(id, from, with);
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = done ? board_.table.find(id) : nullptr) board_.note(luban::journal::Kind::Lifecycle, "flow did", *r, {{"n", with["n"]}, {"request", with.value("request", Json::array())}, {"status", with.value("status", 1)}});
+        return done;
+    }
+    if (from && asked == "flow-text") return flows_.text(*from);
+    if (from && asked == "flow-ask") return flows_.ask(*from, with, call, later);
+    if (from && asked == "flow-print") return flows_.print(*from, with);
+    if (from && asked == "flow-end") return flows_.end(*from, with);
     if (asked == "start") return start(with, from, call.take_handles(), !from && with.value("by_itself", false));
     if (asked == "connect") {
         if (!from) return refused("the network", "is a person's own to use");
@@ -1418,6 +1511,9 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!std::ranges::contains(environment.devices, device))
             return refused("a file", std::format("is chosen in windows, which run {} has none of", *from), "windows = true, or \"virtual\", in the environment");
         if (const auto yes = judge("device.use", std::format("device/{}", device), true, std::string{device}, "have a person choose a file for it", from); !yes) return std::unexpected(yes.error());
+        if (with.value("what", std::string{}) == "directory" && environment.isolation == subos::Isolation::kernel && subos::holds_by_place())
+            return refused("a directory", "that is chosen later cannot be used by a program that is held here, where the system looks at the place of each file",
+                           "let files be chosen, or name the directory in the environment");
         auto question = with;
         question["run"] = *from, question["environment"] = environment.name, question["virtual"] = in_memory;
         return board_.ask_service("windows", "pick", question, {}, &out);
@@ -1508,7 +1604,8 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
     if (!goes_on) {
-        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from); !yes)
+        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from, false,
+                                   [&](const Json& said) { return !part && is_said_of_a_run(said, asked, id, with); }); !yes)
             return std::unexpected(yes.error());
         if (from && part) {
             const std::scoped_lock held{board_.lock};
@@ -1536,9 +1633,14 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "windows") {
         if (const std::scoped_lock held{board_.lock}; !std::ranges::contains(board_.table.find(id)->environment.devices, kVirtualWindows))
             return refused(called, "has no windows in memory", "windows = \"virtual\" in its environment");
-        return board_.ask_service("windows", "use", with, call.take_handles());
+        auto said = board_.ask_service("windows", "use", with, call.take_handles());
+        if (said && with.value("do", std::string{}) == "programs") {
+            const std::scoped_lock held{board_.lock};
+            (*said)["active"] = board_.table.find(id)->active();
+        }
+        return said;
     }
-    if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with);
+    if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, is_beneath(board_, id, from));
     if (asked == "pause") return pause(id, true);
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);
@@ -1588,7 +1690,7 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
-    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram"};
+    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
     constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened"};
     const auto of = [&] {
@@ -1610,8 +1712,12 @@ void Manager::offer(const std::string& prefix, From from) {
     }
     auto& names = of->all;
     names.clear();
+    // What asks by a name that is not there finds no luban, and cannot say so to anybody.
+    const auto said_not = [&](const std::string& name, const auto& offered) {
+        if (!offered) luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "a name is not offered"}, {"name", name}, {"why", offered.error().message}}});
+    };
     const auto put = [&](std::string name, xbus::CallHandler answers) {
-        static_cast<void>(board_.node->offer(name, {}, std::move(answers)));
+        said_not(name, board_.node->offer(name, {}, std::move(answers)));
         names.push_back(std::move(name));
     };
     // Of a run it is all at once: many runs with a name for each question of each would be tens of thousands on the bus.
@@ -1632,7 +1738,7 @@ void Manager::offer(const std::string& prefix, From from) {
         // What it is and does is told on the bus with it.
         xbus::OfferOptions options;
         if (const auto* does = verb_of(asked)) options.verb = does->name, options.effect = openas::name(does->effect);
-        static_cast<void>(board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
+        said_not(name, board_.node->offer(name, std::move(options), [this, asked, from](xbus::Call c) { attend(std::move(c), asked, from); }));
         names.push_back(name);
     };
     for (const auto& ask : asks()) add(ask.asked);

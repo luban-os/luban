@@ -21,6 +21,9 @@ std::vector<Handed> handed_to(const Record& r);
 // Whether a run is the asker's own: itself, one beneath it, or one it asked for beside itself; for a person, all that
 // act for them.
 bool is_own(const Board& board, RunId id, From from);
+// Whether it is that one, or beneath it: what it has, the asker gave it. One that was asked for beside has its owner's, though it is the asker's
+// own. All are beneath a person.
+bool is_beneath(const Board& board, RunId id, From from);
 
 // The run a question is about, and whether it is the asker's own.
 struct Meant {
@@ -36,10 +39,14 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
 struct Admitted {
     Record record;
     bool   again { false };    // it was asked before, and the answer did not arrive: it is this one
+    bool   held_unasked { false };    // it finds what it is given alone by no person's word: luban knows its program, and holds it so
 };
 // The record of what is asked for, written down, or every reason against it. `by_luban`: it is luban that starts it, for
 // an agent that is always there, and nobody's word is needed.
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban = false);
+
+// Whether a run, with its places said by their own names, is the one that code asked for (openas 10.5). `asks`: the run the code is asked for in.
+bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks);
 
 // A run that is there, in a line.
 std::string line_of(const Record& record);
@@ -54,6 +61,8 @@ import luban.run.shown;
 import luban.environment.contents;
 import luban.secrets.unsaid;
 import luban.sha.sha256;
+import luban.environment.launch;
+import mcpplibs.os.env;
 
 namespace luban {
 
@@ -189,6 +198,11 @@ bool is_own(const Board& board, RunId id, From from) {
     return false;
 }
 
+bool is_beneath(const Board& board, RunId id, From from) {
+    const std::scoped_lock held{board.lock};
+    return !from || std::ranges::contains(board.table.family(*from), id);
+}
+
 std::vector<Handed> handed_to(const Record& r) {
     std::vector<Handed> out;
     const auto who = r.active() ? openas::parse(r.actor) : std::nullopt;
@@ -257,13 +271,56 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
     return choice;
 }
 
+bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks) {
+    if (request.file || request.environment || request.definition || !request.otherwise.empty() || !request.again.empty() || request.arguments.empty()) return false;
+    // Beneath whoever asks a program has the variables they give it, and is the one they find: what they may passed on with it is no more
+    // the program's the code named than theirs.
+    if (!request.beside && !request.may.empty()) return false;
+    if (request.work != said.value("work", std::string{})) return false;
+    // Which file its program is, and what starts that. By a name alone it is the one that is found here where it is given what is its
+    // owner's; and beneath whoever asks, the one of that name they find: those are their own programs, in their own environment.
+    const auto& name  = request.arguments.front();
+    const auto  found = name.contains('/')  ? std::optional{at_its_name(asks, beneath(plain(name), request.work))}
+                      : request.beside      ? mcpplibs::os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); })
+                      : called(request.path) == called(name) ? std::optional{request.path} : std::nullopt;
+    if (!found || request.path != *found) return false;
+    if (request.beside || !request.through.empty())
+        if (const auto by = through_here(*found, home); !by || request.through != *by) return false;
+    const auto texts = [](const Json& of) {
+        std::vector<std::string> out;
+        for (const auto& one : of.is_array() ? of : Json::array({of})) out.push_back(one.is_string() ? one.get<std::string>() : one.dump());
+        return out;
+    };
+    Asked                    line;
+    std::vector<std::string> may;
+    for (const auto& option : said.value("options", Json::object()).items()) {
+        const auto& name = option.key();
+        const auto& with = option.value();
+        if (with.is_null() || with == false) continue;
+        const auto text = with.is_string() ? with.get<std::string>() : with.dump();
+        if (name == "in") line.in = text;
+        else if (name == "branch") line.files = "branch";
+        else if (name == "agent") line.agent = true;
+        else if (name == "temp") line.temp = true;
+        else if (name == "detach") line.detached = true;
+        else if (name == "link") line.link = text;
+        else if (name == "memory") line.memory = read_bytes(text);
+        else if (name == "time") line.time = read_time(text);
+        else if (name == "may") may = texts(with);
+        else if (name == "hideSecretsIn" || name == "hide-secrets-in") line.hide_secrets_in = texts(with);
+        else return false;
+    }
+    return request.arguments == texts(said.value("args", Json::array())) && request.line == line && request.may == may;
+}
+
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban) {
     const auto by     = whoever(board, from);
     const bool beside = !from || request.beside;
     for (const auto& text : request.may)
         if (!openas::parse_grant("agent:it=" + text)) return refused("may", std::format("`{}` does not read", text), "<effect>[@<verb>,...][#<place>,...], as in reversible@run.*#runs");
     // Its one number: it is chosen, let and written under it, so that the way to luban it is given is its own.
-    RunId number = 0;
+    RunId  number = 0;
+    Record asking;
     {
         const std::scoped_lock held{board.lock};
         if (!request.once.empty())
@@ -274,6 +331,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
         const auto taken = board.table.take();
         if (!taken) return refused("the table of runs", taken.error());
         number = *taken;
+        if (asks) asking = *asks;
     }
 
     auto choice = chosen(board, request, from, number);
@@ -288,7 +346,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     const bool beside_it = from && request.beside;
     const Act  act {.verb = verb(beside_it ? "run.beside" : "run.start"), .place = std::format("{}/new/{}", at::runs, print_of(*choice)), .own = !beside_it, .known = true};
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = by_luban ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return is_said_of_a_start(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;
@@ -306,6 +364,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     // Whose system it is acts for nobody.
     const auto owner = read_may(board.home).transform([](const May& m) { return m.owner; }).value_or(openas::Actor{openas::Kind::person, {}, {}});
     const bool itself = !from && choice->agent && owner.kind == openas::Kind::agent && owner.name == *choice->agent;
+    const bool held_unasked = choice->from.in.by == kKnown && choice->from.in.value == "confined";
     choice->record.actor  = itself ? openas::format(owner) : actor_of(*choice, request, asks);
     choice->record.asked  = now();
     choice->record.once   = request.once;
@@ -317,7 +376,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
     board.held[number].begun = std::make_shared<std::atomic<bool>>(true);
     const auto record = *board.table.find(number);
     board.note(luban::journal::Kind::Lifecycle, "asked", record, {{"program", record.arguments}, {"in", record.environment.name}});
-    return Admitted{record};
+    return Admitted{record, false, held_unasked};
 }
 
 }  // namespace luban

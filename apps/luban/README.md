@@ -10,7 +10,7 @@ luban take 1
 | In `src/` | What it holds |
 |---|---|
 | `command_tree.cppm`, `examples.cppm` | every command once: its category, its words and options, examples; the description for programs, and what a command line may hold |
-| `help.cppm`, `chinese.cppm`, `language.cppm` | the pages of help, their Chinese, and which language is the person's |
+| `help.cppm`, `chinese.cppm`, `chinese_answers.cppm`, `language.cppm` | the pages of help, their Chinese and that of the answers, and which language is the person's |
 | `commands.cppm` | the commands of runs |
 | `changes.cppm` | `diff`, `take` and `drop` |
 | `system.cppm` | the commands about the system: who one is, what waits, what may be done, the agents, what happened |

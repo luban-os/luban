@@ -6,6 +6,7 @@ import luban.test.terminal;
 import mcpplibs.cliui.testing;
 import mcpplibs.os.env;
 import mcpplibs.mtest;
+import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -53,6 +54,29 @@ UTest Terminal__APersonComesToARunAndLeavesIt{"Terminal.APersonComesToARunAndLea
     expect(eq(me.of(id).ending->status, 7));
     const auto late = me({"attach", std::to_string(id)});
     expect(ne(late.status, 0) && late.err.contains("has ended")) << late.err;
+}};
+
+// Its program is one luban knows by its name, whatever is in it.
+UTest Terminal__AnAgentThatIsHeldUnaskedIsToldOfOnce{"Terminal.AnAgentThatIsHeldUnaskedIsToldOfOnce", tag{"terminal"}, clause{"RUN-CONFINED"}, [] {
+    const AtATerminal me;
+    const auto        image = agent("exit", {"0"});
+    const auto        named = me.here / "omp.oke";
+    fs::copy_file(image.front(), named);
+    static_cast<void>(os::fs::set_executable(named, true));
+    const auto runs = [&](Words options) {
+        options.insert_range(options.begin(), Words{"run"});
+        options.append_range(Words{"--", luban::plain(named.string())});
+        options.append_range(image | std::views::drop(1));
+        auto screen = me.at({160, 40}, options);
+        const auto said = screen.all();
+        expect(eq(screen.ends(), 0)) << said;
+        return said;
+    };
+    const bool held = luban::Json::parse(me({"run", "--explain", "--json", "--", luban::plain(named.string())}).out).at("environment").at("name") == "confined";
+    expect(!runs({"--in", "direct"}).contains("programs/omp.toml"));
+    const auto first = runs({});
+    expect(eq(first.contains("luban run --in branch -- omp"), held)) << first;
+    expect(!runs({}).contains("--in branch"));
 }};
 
 UTest Terminal__OneThatEndsUnseenIsTold{"Terminal.OneThatEndsUnseenIsTold", tag{"terminal"}, clause{"RUN-TERMINAL"}, [] {
@@ -274,5 +298,7 @@ UTest Terminal__WhatIsSaidKeepsToTheWindow{"Terminal.WhatIsSaidKeepsToTheWindow"
     }
     me.reads = "zh";
     for (const auto columns : {40, 80})
-        for (const Words& words : {Words{}, {"help"}, {"help", "runs"}, {"help", "--all"}, {"run", "--help"}}) look(words, static_cast<std::uint16_t>(columns));
+        for (const Words& words : {Words{}, {"help"}, {"help", "runs"}, {"help", "--all"}, {"run", "--help"}, {"ps"}, {"ps", "--all"}, {"show", "1"}, {"show", "2"}, {"diff", "1", "--names"}, {"me"}, {"may"},
+                                   {"agent"}, {"services"}, {"ls"}, {"take", "99"}, {"nothing"}, {"run", "--explain", "--", "nothing"}})
+            look(words, static_cast<std::uint16_t>(columns));
 }};

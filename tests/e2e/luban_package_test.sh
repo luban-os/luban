@@ -42,7 +42,7 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/openhal-terminal$exe"; do
+for file in "bin/luban$exe" "bin/okrun$exe" bin/luban.okrun "bin/osal$exe" bin/osal.okrun "bin/openhal-terminal$exe"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
 # The loader goes by its own name, and `luban` is a link to it that holds wherever the package is put.
@@ -50,22 +50,27 @@ if [[ -z "$windows" ]]; then
     [[ -f "$top/bin/okrun" && ! -L "$top/bin/okrun" ]] || fail "the package has no bin/okrun"
     [[ -L "$top/bin/luban" && "$(readlink "$top/bin/luban")" == okrun ]] || fail "bin/luban is no link to okrun beside it"
 fi
-image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
-[[ -n "$image" && -f "$top/lib/$image/luban.oke" ]] || fail "the launch record names no image of the package"
-for file in luban-init.oke luban-service.oke luban-agent.oke okplug.oke plugins/luban.xfs.merging.Merging/xfs-data.okso plugins/openanet.Criterion/oanet-files.okso; do
-    [[ -f "$top/lib/$image/$file" ]] || fail "the package has no $file beside luban.oke"
+grep -qx 'image ../lib/luban.okb' "$top/bin/luban.okrun" || fail "the launch record names no file of the package"
+for file in luban.okb plugins/luban.xfs.merging.Merging/xfs-data.okb plugins/openanet.Criterion/oanet-files.okb; do
+    [[ -f "$top/lib/$file" ]] || fail "the package has no lib/$file"
+done
+# Every program luban consists of is in the one file, for every processor.
+for file in luban luban-init luban-service luban-agent okplug mvm osal; do
+    for arch in x86_64 aarch64; do
+        "$python" -I -m zipfile -l "$(if [[ -n "$windows" ]]; then cygpath -w "$top/lib/luban.okb"; else echo "$top/lib/luban.okb"; fi)" | grep -q "^$arch/$file.oke " || fail "luban.okb has no $file for $arch"
+    done
 done
 # What makes a system, and what makes a machine: where the system is no Linux, the machine's own programs as well, and what a Linux with
 # a disk of its own begins with.
-parts=("bin/openhal-cpu$exe" "lib/$image/machine/busybox" "lib/$image/machine/ca-certificates.crt")
+parts=("bin/openhal-cpu$exe" lib/machine/busybox lib/machine/ca-certificates.crt)
 if [[ "$name" != *-linux-* ]]; then
-    for file in okrun openhal-terminal linux.qcow2 xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/$image/machine/$file"); done
+    for file in okrun openhal-terminal linux.qcow2 xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/machine/$file"); done
 fi
 # What gives a run its windows, a screen and sound.
-parts+=(bin/osal.oke "bin/openhal-display$exe" "bin/openhal-audio$exe")
+parts+=("bin/openhal-display$exe" "bin/openhal-audio$exe")
 # What gives a run the graphics cards; Linux on arm64 has none yet.
 [[ "$name" == *-linux-aarch64 ]] || parts+=("bin/openhal-gpu$exe")
-for file in bin/mvm.oke "${parts[@]}"; do
+for file in "${parts[@]}"; do
     [[ -f "$top/$file" ]] || fail "the package has no $file: $(cd "$root/install" && find . -type f)"
 done
 
@@ -85,6 +90,10 @@ log "luban --version"
 out=$(as_person "$luban" --version 2>&1) || fail "luban --version: $out"
 echo "$out"
 grep -qF "$version" <<<"$out" || fail "luban --version does not say $version: $out"
+
+# The programs are one file, and each name of the package starts its own: osal, which a person has no use for, says what it is.
+out=$(as_person "$top/bin/osal$exe" 2>&1 < /dev/null) && fail "bin/osal does as if a program had started it: $out"
+[[ "$out" == "osal: "* ]] || fail "bin/osal is another program: $out"
 
 log "luban run -- true"
 out=$(as_person "$luban" run -- true 2>&1) || fail "luban run -- true (exit $?): $out"
@@ -165,7 +174,7 @@ fi
 mkdir -p "$root/home/.luban/environments"
 printf '[has]\nkernel = "linux"\n' > "$root/home/.luban/environments/box.toml"
 log "with no kernel, a machine says that alone is missing"
-out=$(unset LUBAN_KERNEL; as_person "$luban" run --in box -- "$top/bin/mvm.oke" --version 2>&1) && fail "a machine was made with no kernel: $out"
+out=$(unset LUBAN_KERNEL; as_person "$luban" run --in box -- "$top/lib/luban.okb" --version 2>&1) && fail "a machine was made with no kernel: $out"
 echo "$out"
 grep -q "has no Linux kernel" <<<"$out" || fail "luban does not say that a kernel is missing: $out"
 ! grep -qE "needs mvm|needs a processors|needs a loader|cannot be given the loader" <<<"$out" || fail "what the package holds is not found: $out"

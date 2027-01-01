@@ -29,10 +29,11 @@ std::expected<void, Problems> tried(const Home& home, const std::string& name);
 module :private;
 
 import luban.home.programs;
-import luban.subos.core;
+import luban.provision.places;
 import luban.ipc.client;
 import luban.cli.output;
 import mcpplibs.os.process;
+import openkal.fs;
 
 namespace luban {
 
@@ -70,8 +71,8 @@ std::expected<void, Problems> tried(const Home& home, const std::string& name) {
     std::error_code none;
     fs::create_directories(home.systems(), none);
     // Without a trace. Where nothing is kept apart it is tried in the system as it is, and what is asked writes nothing.
-    const auto             can  = subos::abilities();
-    const std::string_view kept = can.confines && can.holds_off_programs ? "[keeps]\nchanges = \"discard\"\n" : "";
+    const auto             at   = open_directory(plain(home.systems().string()));
+    const std::string_view kept = at.valid() && kal::fs::has(kal_dir{static_cast<std::uintptr_t>(at.value())}, kal::fs::apart) ? "[keeps]\nchanges = \"discard\"\n" : "";
     if (const auto done = write_file(file, std::format("like = \"system\"\n[has]\nbase = \"{}\"\n{}", name, kept)); !done) return no(done.error());
     const auto command = command_of(Part::luban, {"run", "--in", file.string(), "--", "/bin/sh", "-c", "test -r /etc/passwd && test -d /usr/bin"});
     os::process::spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};

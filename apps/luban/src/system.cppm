@@ -52,7 +52,10 @@ Steps next_of_question(const Json& q, bool mine) {
     if (state == "let") return mine ? Steps{} : Steps{{"take it back", {"luban", "deny", id}}};
     if (state != "waits") return {};
     if (mine) return {{"wait for the answer", {"luban", "may", id, "--wait"}}, {"take the question back", {"luban", "deny", id}}};
-    return {{"let it be done once", {"luban", "allow", id}}, {"say no to it", {"luban", "deny", id}}};
+    Steps next {{"let it be done once", {"luban", "allow", id}}, {"say no to it", {"luban", "deny", id}}};
+    if (q.contains("proposed")) next.insert(next.begin() + 1, {"let it for as long as the admin would", {"luban", "allow", id, "--for", std::format("{}h", std::max<std::int64_t>(1, q["proposed"].get<std::int64_t>() / 3600))}});
+    if (q.contains("like")) next.insert(next.end() - 1, {"let it, and leave the like to the admin from now on", {"luban", "allow", id, "--admin"}});
+    return next;
 }
 
 std::string until(const Json& q) {
@@ -62,17 +65,31 @@ std::string until(const Json& q) {
     return grant->runs ? "once" : "always";
 }
 
+void show_flow(const Json& flow) {
+    std::vector<std::vector<std::string>> rows;
+    const auto may = flow.value("may", std::vector<std::string>{});
+    for (std::string_view head = "does at most"; const auto& one : may) rows.push_back({std::string{std::exchange(head, "")}, one});
+    if (may.empty()) rows.push_back({"does at most", "nothing: it only reads"});
+    rows.push_back({"requests", std::to_string(flow.value("requests", 0u))});
+    rows.push_back({"takes at most", std::format("{}s", flow.value("seconds", 0ull))});
+    if (flow.contains("args")) rows.push_back({"args", flow["args"].dump()});
+    facts(rows);
+    put("{}", legible(flow.value("text", std::string{}), true));
+}
+
 std::string line_of_question(const Json& q) {
     const auto state = word(q, "state");
     auto line = std::format("question {} of {}: {}", q.value("question", 0u), who_of(word(q, "who")), word(q, "what"));
     if (state == "let") line += std::format("; let {}", until(q));
     else if (state != "waits") line += std::format("; {}", state);
     if (const auto before = q.value("before", 0); before != 0 && state == "waits") line += std::format("; the like was let {} before", before == 1 ? "once" : std::format("{} times", before));
+    if (q.contains("proposed")) line += "; the admin would let it for longer";
     return line;
 }
 
 // A grant that lasts, as a row a person reads: by what word it is taken back, whose it is, what it lets, and for how long.
 std::string what_it_lets(const Json& g) {
+    if (g.contains("class")) return std::format("lets others for longer: {}", word(g, "class"));
     if (g.contains("what")) return word(g, "what");
     auto out = g.contains("answers") ? std::format("answers for the owner what {} asks, up to {}", word(g, "answers") == "*" ? "anybody" : who_of(word(g, "answers")), word(g, "effect")) : word(g, "effect");
     for (const auto& [name, says] : {std::pair{"verbs", ": "}, {"places", ", at "}, {"asks_first", "; asks first: "}, {"never", "; never: "}})
@@ -105,8 +122,8 @@ int show_lasting(const Typed& t, const Json& g, bool can_take_back) {
     return 0;
 }
 
-// One that is no answer to a question has a word for a number: `g` and six digits.
-bool is_a_permission(std::string_view word) { return word.size() == 7 && word.starts_with('g'); }
+// One that is no answer to a question has a word for a number: `g` and six digits, and `c` where it is what the admin may let others do.
+bool is_a_permission(std::string_view word) { return word.size() == 7 && (word.starts_with('g') || word.starts_with('c')); }
 
 // A question at another node of the owner's, `study:12`, is that node's to show and to answer.
 std::optional<int> at_its_node(const Typed& t) {
@@ -151,8 +168,9 @@ int may(const Typed& t) {
         const auto id = number<std::uint32_t>(t.words.front());
         if (is_a_permission(t.words.front()))
             return asks(t, "may", Json::object(), "the permission is not known", [&](Outside& outside, const Json& said) {
-                for (const auto& g : said.value("lasting", Json::array()))
-                    if (word(g, "word") == t.words.front()) return show_lasting(t, g, !outside.in_a_run());
+                for (const auto* those : {"lasting", "gives"})
+                    for (const auto& g : said.value(those, Json::array()))
+                        if (word(g, "word") == t.words.front()) return show_lasting(t, g, !outside.in_a_run());
                 return refuse("the permission is not known", {{t.words.front(), std::string{kNotThere}, "luban may"}}, t.json());
             });
         if (!id) return misunderstood(std::format("`{}` is no question's number, and no permission's word", t.words.front()), t.command);
@@ -162,6 +180,8 @@ int may(const Typed& t) {
                 tell("{}", line_of_question(q));
                 // Of a program all that it would have, as `luban run --explain` says it.
                 if (const auto record = q.contains("would") ? read_record(q["would"]) : std::unexpected(std::string{})) static_cast<void>(show_explained(*record, q["would"]));
+                // Of an action flow its bounds, and its code whole: that is what a yes is to.
+                else if (q.contains("would") && q["would"].contains("text")) show_flow(q["would"]);
             }
             // Whoever waited goes on by the status.
             const auto state = word(q, "state");
@@ -189,7 +209,8 @@ int may(const Typed& t) {
             for (const auto& q : questions)
                 if ((word(q, "state") == "waits") == waits && !lasts(q)) {
                     tell("{}", line_of_question(q));
-                    go_on(next_of_question(q, outside.in_a_run()), 1);
+                    // The first, and what is there for this one alone.
+                    go_on(next_of_question(q, outside.in_a_run()), 1 + (q.contains("proposed") ? 1 : 0) + (q.contains("like") ? 1 : 0));
                     ++shown;
                 }
         if (shown == 0) tell("nothing waits for a word");
@@ -203,7 +224,8 @@ int may(const Typed& t) {
                     go_on({{"let it be done", {"luban", "allow", std::format("{}:{}", name_to_type(one.called, one.node), q.value("question", 0u))}}});
                 }
         }
-        const auto lasting = said.value("lasting", Json::array());
+        auto lasting = said.value("lasting", Json::array());
+        for (const auto& one : said.value("gives", Json::array())) lasting.push_back(one);
         if (!lasting.empty()) {
             heading("what may be done without a word");
             list_lasting(lasting);
@@ -226,7 +248,7 @@ int answer(const Typed& t) {
         });
     if (!id) return misunderstood(std::format("`{}` is no question's number{}: `luban may` lists them", t.words.front(), let ? "" : ", and no grant's word"), t.command);
     if (t.has("--for") && t.has("--always")) return misunderstood("--for and --always are two answers to one question", t.command);
-    Json with {{"question", *id}, {"always", t.has("--always")}};
+    Json with {{"question", *id}, {"always", t.has("--always")}, {"admin", t.has("--admin")}};
     if (const auto time = t.value("--for")) {
         const auto lasts = read_time(*time);
         if (!lasts) return misunderstood(std::format("`{}` is no time, as in 30m or 2h", *time), t.command);
@@ -577,7 +599,7 @@ int events(const Typed& t) {
         Things rows;
         for (const auto& e : said.value("events", Json::array()))
             rows.push_back({std::to_string(e.value("id", std::uint64_t{0})), std::format("{} ago", since(e.value("when", std::int64_t{0}), now())), e.value("times", 1) > 1 ? std::to_string(e["times"].get<int>()) : "",
-                            {word(e, "what"), word(e, "weight") == "now" ? Tone::waits : Tone::plain}});
+                            {theirs(word(e, "what")), word(e, "weight") == "now" ? Tone::waits : Tone::plain}});
         if (rows.empty()) tell("nothing happened that you may see");
         else list({{"EVENT", 1, Holds::number}, {"WHEN"}, {"TIMES", 2, Holds::number}, {"WHAT", 0, Holds::text}}, rows);
         return 0;
@@ -607,8 +629,8 @@ int recall(const Typed& t) {
         return asks(t, "cases", of_an_agent(t, Json::object()), "what was met is not known", [&](Outside&, const Json& all) {
             if (t.json()) return give(all);
             for (const auto& c : all) {
-                tell("{:>4}  {}  {}  {}", c.value("id", 0u), word(c, "state"), word(c, "print"), word(c, "what"));
-                for (const auto& did : words_of(c, "did")) tell("{}", did);
+                quote(std::format("{:>4}  {}  {}  {}", c.value("id", 0u), word(c, "state"), word(c, "print"), word(c, "what")));
+                for (const auto& did : words_of(c, "did")) quote(did);
             }
             if (all.empty()) tell("nothing was met yet");
             return 0;
@@ -625,7 +647,7 @@ int recall(const Typed& t) {
     with["words"] = words;
     return asks(t, "recall", with, "what is known cannot be told", [&](Outside&, const Json& all) {
         if (t.json()) return give(all);
-        for (const auto& l : all) tell("{}", line_of_lesson(l));
+        for (const auto& l : all) quote(line_of_lesson(l));
         if (all.empty()) tell("nothing is known of it");
         return 0;
     });
@@ -792,7 +814,7 @@ int list_services(const Json& listed) {
     for (const auto& one : listed) {
         const bool runs = one.value("running", false);
         rows.push_back({word(one, "name"), runs ? Cell{"running", Tone::good} : one.contains("fails") ? Cell{"fails", Tone::bad} : Cell{"not needed", Tone::quiet}, runs ? since(one.value("since", std::int64_t{0}), now()) : "",
-                        runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", one.value("again", 0) == 0 ? "" : std::to_string(one["again"].get<int>()), word(one, "called")});
+                        runs ? std::to_string(one.value("program", std::uint64_t{0})) : "", one.value("again", 0) == 0 ? "" : std::to_string(one["again"].get<int>()), theirs(word(one, "called"))});
     }
     list({{"SERVICE"}, {"STATE"}, {"FOR", 1}, {"PROGRAM", 2, Holds::number}, {"STARTED AGAIN", 3, Holds::number}, {"WHAT", 0, Holds::words}}, rows);
     for (const auto& one : listed)

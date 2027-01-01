@@ -1,5 +1,6 @@
 // The places in which luban looks at what a run left, as data.
 import std;
+import luban.environment.catalog;
 import luban.provision.places;
 import mcpplibs.mtest;
 
@@ -30,6 +31,9 @@ UTest Places__WhatLooksAtARunFindsWhatItFinds{"Places.WhatLooksAtARunFindsWhatIt
         expect(!p.write) << p.at;
         found[p.at] = p.from;
     }
+    // Whoever looks has a git that may lie where a person of this system keeps programs, which no run finds by itself.
+    for (const auto& at : persons_here())
+        if (std::filesystem::is_directory(at)) expect(eq(found[at], "host:" + at)), found.erase(at);
     // Every cover in a place that stays is there, and what stood in the way of one covers it.
     const std::map<std::string, std::string> wanted {{"/p", "xfs:/p"}, {"/usr", "host:/usr"}, {"/usr/private", "empty:/usr/private"},
                                                      {"/usr/cache", "host:/usr/cache"}, {"/usr/mine", "empty:/usr/mine"}, {"/usr/share/data", "host:/srv/data"}};
@@ -39,6 +43,18 @@ UTest Places__WhatLooksAtARunFindsWhatItFinds{"Places.WhatLooksAtARunFindsWhatIt
     expect(eq(read.limits.memory_bytes.value_or(0), 1u << 30) && eq(read.limits.time->count(), 600));
     e.limits.time = std::chrono::seconds{5};
     expect(eq(to_read(r).limits.time->count(), 5));
+}};
+
+// Where this system shows no directory at another name, the run's own home lies in luban's, which most often lies in the person's:
+// what a run has at its own name is there, also within the name of that home.
+UTest Places__WhatIsAtItsNameIsNotElsewhere{"Places.WhatIsAtItsNameIsNotElsewhere", tag{"run"}, clause{"RUN-CONFINED"}, [] {
+    Places places;
+    for (const auto& [at, lies] : std::map<std::string, std::string>{{"/home/me", "/home/me/.luban/runs/1/own/home"}, {"/home/me/.luban/runs/1/door", ""}, {"/home/me/work", "/home/me/.luban/versions/run-1"}})
+        places.held.push_back({at, Handle{}, lies});
+    for (const auto& [name, lies] : std::map<std::string, std::string>{{"/home/me", "/home/me/.luban/runs/1/own/home"}, {"/home/me/x", "/home/me/.luban/runs/1/own/home/x"},
+                                                                      {"/home/me/.luban/runs/1/door", "/home/me/.luban/runs/1/door"}, {"/home/me/.luban/runs/1/door/bus", "/home/me/.luban/runs/1/door/bus"},
+                                                                      {"/home/me/work/a", "/home/me/.luban/versions/run-1/a"}, {"/srv", "/srv"}})
+        expect(eq(places.where(name), lies)) << name;
 }};
 
 // What this program was given is at its own name, with nothing beneath it named: `/`, or where the system has none, what

@@ -3,19 +3,26 @@
 export module luban.provision.variables;
 
 import std;
+export import luban.home;
 export import luban.run.record;
 
 export namespace luban {
 
 // No key it was not said to need, no name of a place that is not there; what was kept back is noted.
-std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes);
+std::vector<std::string> told(const Home& home, const Record& record, std::vector<std::string> variables, Problems& notes);
+// Where no directory is shown at another name: what names the person's home and the place for temporary files says where those of
+// the run lie. `where`: of a name of the run's, the path there.
+std::vector<std::string> as_it_lies(std::vector<std::string> variables, const std::function<std::string(std::string_view)>& where);
+// There, too, a program finds beside its loader what gives each device, as anybody does: it is led to nobody for one that is not among
+// those the run `has`.
+std::vector<std::string> without_others(std::vector<std::string> variables, std::span<const std::string> has);
 
 }  // namespace luban
 
 module :private;
 
 import luban.environment.contents;
-import luban.home;
+import luban.environment.systems;
 import luban.home.devices;
 import luban.home.finding;
 import luban.provision.proxy;
@@ -36,7 +43,7 @@ bool holds_a_key(std::string_view variable) {
 
 // A system has names and words of its own: of the person's variables those are passed that say what terminal they are at, how the
 // network is reached, and what is named.
-std::vector<std::string> as_in(const std::string& system, const Record& record, std::vector<std::string> variables) {
+std::vector<std::string> as_in(const Home& home, const std::string& system, const Record& record, std::vector<std::string> variables) {
     static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", kOutside, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
     const auto tz   = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with("TZ="); });
     const auto zone = zone_rule(tz == variables.end() ? std::string_view{} : std::string_view{*tz}.substr(3));
@@ -45,10 +52,11 @@ std::vector<std::string> as_in(const std::string& system, const Record& record, 
         return !std::ranges::contains(passed, name) && !std::ranges::contains(record.keys, name);
     });
     // A package that is installed while the run goes on is of a generation that comes after the one it has at `/usr`: its programs
-    // are found where the system itself says which that is.
+    // are found where the system itself says which that is. A run in a generation that is not in effect has that one alone.
     auto       finds  = kFindsInSystem | std::views::join_with(':') | std::ranges::to<std::string>();
     const auto itself = std::ranges::find_if(record.environment.places, [&](const auto& p) { return p.from == std::format("{}{}{}", kOfSystem, system, p.at) && p.at.ends_with("/subos/" + system); });
-    if (itself != record.environment.places.end()) finds += std::format(":{}/root/usr/bin", itself->at);
+    const auto newest = System::named(Installed::of(home.person_home).directory(), system);
+    if (itself != record.environment.places.end() && newest && newest->generation() == record.generation) finds += std::format(":{}/root/usr/bin", itself->at);
     // The system's own luban is found first, where it has one.
     const auto loader = mcpplibs::os::env::loader();
     if (const auto at = loader ? name_in(record.environment, plain(loader->parent_path().string())) : ""; at.starts_with(kLubansFiles)) finds += ":" + at;
@@ -66,8 +74,8 @@ std::vector<std::string> as_in(const std::string& system, const Record& record, 
 
 }  // namespace
 
-std::vector<std::string> told(const Record& record, std::vector<std::string> variables, Problems& notes) {
-    if (const auto system = system_in(record.environment); !system.empty()) variables = as_in(system, record, std::move(variables));
+std::vector<std::string> told(const Home& home, const Record& record, std::vector<std::string> variables, Problems& notes) {
+    if (const auto system = system_in(record.environment); !system.empty()) variables = as_in(home, system, record, std::move(variables));
     std::vector<std::string> kept_back;
     if (record.environment.network != subos::Network::all || asks_for_hosts(record.environment)) variables = without_proxies(std::move(variables));
     std::erase_if(variables, [&](const std::string& v) {
@@ -81,6 +89,26 @@ std::vector<std::string> told(const Record& record, std::vector<std::string> var
     if (!kept_back.empty())
         notes.push_back({kept_back | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(),
                          "not passed: a variable of such a name holds a key", "what needs it names it in `variables`"});
+    return variables;
+}
+
+std::vector<std::string> as_it_lies(std::vector<std::string> variables, const std::function<std::string(std::string_view)>& where) {
+    for (auto& v : variables) {
+        const auto name = std::string_view{v}.substr(0, v.find('='));
+        if (std::ranges::contains(std::initializer_list<std::string_view>{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "PWD"}, name) && name.size() + 1 < v.size())
+            v = std::format("{}={}", name, where(std::string_view{v}.substr(name.size() + 1)));
+    }
+    // A shell's word of where it was before is of a place that may not be there.
+    std::erase_if(variables, [](const std::string& v) { return v.starts_with("OLDPWD="); });
+    if (const auto lies = where("/tmp"); lies != "/tmp") variables.push_back("TMPDIR=" + lies);
+    return variables;
+}
+
+std::vector<std::string> without_others(std::vector<std::string> variables, std::span<const std::string> has) {
+    std::set<std::string_view> said;
+    for (const auto& d : kDevices)
+        if (std::ranges::none_of(kDevices, [&](const Device& other) { return other.variable == d.variable && std::ranges::contains(has, other.name); }) && said.insert(d.variable).second)
+            variables.push_back(std::format("{}=local:/not-given/{}", d.variable, d.name));
     return variables;
 }
 

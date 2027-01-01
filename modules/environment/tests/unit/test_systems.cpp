@@ -113,6 +113,14 @@ UTest Systems__WhatCannotBeWorkedInIsSaid{"Systems.WhatCannotBeWorkedInIsSaid", 
     expect(System::there(made.xlings, "box") && System::there(made.xlings, "other"));
     for (const auto* name : {"none", "", "..", "../private/subos/box", ".box", "box/rootfs"}) expect(!System::there(made.xlings, name) && System::named(made.xlings, name).error().what.contains("none of yours")) << name;
     expect(eq(System::named(made.xlings, "other").error().what, "has no generation in effect"));
+    // By the number of a generation, one that waits to be in effect among them.
+    fs::create_directories(made.box + "/root.gen/.3-prepared/usr/bin");
+    write(made.box + "/root.gen/.3-prepared/usr/bin/new", "a program");
+    const auto waits = System::named(made.xlings, "box@3");
+    expect(fatal(waits.has_value()));
+    expect(eq(waits->name(), "box") && eq(waits->generation(), 3) && waits->program("new").has_value() && !waits->program("sh") && eq(waits->places().front().from, "system:box"));
+    expect(eq(made.system().generation(), 2) && eq(System::named(made.xlings, "box@2")->generation(), 2) && eq(System::named(made.xlings, "box@4").error().what, "has no generation 4"));
+    for (const auto* name : {"box@", "box@0", "box@x", "@2", "box@2@"}) expect(!System::there(made.xlings, name)) << name;
     // One of before domains lies among the person's own environments.
     fs::create_directories(made.xlings + "/subos/old/rootfs");
     expect(System::named(made.xlings, "old").error().help.contains("luban new old-2"));

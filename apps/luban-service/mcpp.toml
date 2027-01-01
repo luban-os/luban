@@ -38,10 +38,13 @@ openkal-plugin.workspace     = true
 openlifa.openanet-criterion.workspace = true
 luban.oanet.workspace        = true
 marzer.tomlplusplus.workspace = true
+luban.windows                = { path = "../../modules/windows" }
+osal.far.workspace           = true
 osal.headless.workspace      = true
 osal.server.workspace        = true
 
 [dev-dependencies]
+luban.test-support       = { path = "../luban/tests/support" }
 mcpplibs.mtest.workspace = true
 
 [test]

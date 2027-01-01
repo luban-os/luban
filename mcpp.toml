@@ -20,8 +20,8 @@
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
-    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby",
-    "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows",
+    "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent", "apps/luban-aflow",
 ]
 
 [workspace.package]
@@ -35,36 +35,38 @@ default = "llvm@23.1.3"
 mcpplibs.openkal    = ">=0.27.4, <0.28.0"
 mcpplibs.os         = "0.4.27"
 nlohmann.json       = "3.12.0"
-marzer.tomlplusplus = "3.4.0"
+# 3.4.0 ends the program at a text like `[}`, and another program may have written what is read.
+marzer.tomlplusplus = { version = "3.5.3", override = true }
 mcpplibs.tinyhttps  = "0.3.10"
 mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
-luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "47a2fe0b1ec619822ccb484790a825fc114454f7" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "c965af227a71c43b96e4375c35d8b3f44dd7703e" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ab5a465c87c3755edebf753b5b8e69920dee5741" }
-openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b5452ed1ed9e295489833b051bf6325163df4ff0" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "5e07cff80fe85ccf4f36b7fc3e1b17b52c2e7afe" }
+luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "2b9e9c8ed62f89b0216947610414702f54b218cb" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b08a49e358faeeeb12b2c2bd733d857f2a8989f2" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
+osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2c6e3ab84809bb02da9badfcae08751c8433d9ea" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
-luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "0334d9d237f9c5747c38320b452c6e97b298fdcb" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
+luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
-openlifa.openas   = "0.4.0"
+openlifa.openas   = { version = "0.5.0", features = ["aflow"], override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
 luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
-openkal-plugin              = "0.10.2"
-luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "c965af227a71c43b96e4375c35d8b3f44dd7703e" }
+openkal-plugin              = "0.10.8"
+luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }
 openlifa.openanet-criterion = "0.1.0"
 
-# The images' C library, runner and implementations: the group that holds openkal 0.27.7.
+# The images' C library, runner and implementations: the group that holds openkal 0.27.8.
 [workspace.target.'cfg(os = "openkal")']
-platform = "openkal-platform@0.34.7"
+platform = "openkal-platform@0.34.8"

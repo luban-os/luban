@@ -17,8 +17,11 @@ int within(std::vector<std::string> words);
 
 module :private;
 
+import luban.home.programs;
 import luban.ipc.client;
 import luban.ipc.protocol;
+import luban.environment.beginning;
+import luban.home;
 import luban.init.disk;
 import luban.init.system;
 import luban.runner.format;
@@ -26,6 +29,7 @@ import luban.ipc.wire;
 import luban.xbus.router;
 import mcpplibs.os.channel;
 import mcpplibs.os.env;
+import mcpplibs.os.fs;
 import mcpplibs.os.ipc;
 import mcpplibs.os.process;
 
@@ -116,6 +120,36 @@ void set_variables(os::process::spawn_options& how, const std::vector<std::strin
         if (const auto equals = v.find('=', 1); equals != v.npos) how.env.emplace_back(v.substr(0, equals), v.substr(equals + 1));
 }
 
+// The file at a name, where a program with these variables finds one; else the name.
+std::string found_by(const std::vector<std::string>& variables, const std::string& name) {
+    const auto it = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with("PATH="); });
+    const auto found = it == variables.end() ? std::nullopt : os::env::find_executable(name, it->substr(5));
+    return found ? found->string() : name;
+}
+
+// ── the least of a Linux ─────────────────────────────────────────────
+
+// Where the system outside is no Linux, the machine is given what one begins with, and it is laid out here: programs, who somebody
+// is, and what answers for a program of that system.
+std::expected<void, Problems> have_the_least() {
+    std::error_code none;
+    if (!fs::exists(fs::path{kWithinGiven} / kBeginsBusybox, none)) return {};
+    if (auto done = least_in("/", std::string{kWithinGiven}); !done) return done;
+    static_cast<void>(user_here(os::env::get("HOME").value_or("")));
+    for (const auto& one : kElsewhere) {
+        const fs::path file {says_elsewhere(one.system)};
+        if (fs::exists(file, none)) continue;
+        fs::create_directories(file.parent_path(), none);
+        const auto text = std::format("#!/bin/sh\n"
+                                      "echo \"luban: $1 is a program for {}, and this run has a Linux of its own\" >&2\n"
+                                      "echo \"       with \\`disk = true\\` in its environment that Linux has programs of its own: xlings install <package>\" >&2\n"
+                                      "exit {}\n", one.system, kNotStarted);
+        if (const auto done = write_file(file, text); !done) return refused(file.string(), done.error());
+        if (const auto can = os::fs::set_executable(file, true); !can) return refused(file.string(), can.error().message());
+    }
+    return {};
+}
+
 // Those the supervisor asks for: how each ended is told to whoever waits, also when they ask later.
 class Programs {
 public:
@@ -151,6 +185,7 @@ public:
             variables = told_;
         }
         if (disk_) std::tie(path, words) = on_the_disk(*user_, path, std::move(words));
+        else if (!path.contains('/')) path = found_by(variables, path);
         auto one = std::make_shared<One>();
         if (const auto terminal = with.find("terminal"); terminal != with.end())
             return on_a_terminal(number, one, path, words, work, variables, terminal->value("columns", 80), terminal->value("rows", 24));
@@ -244,8 +279,10 @@ private:
                                         .args    = {"--bus", (dir_ / "luban.sock").string(), "--as", one->terminal, "--size", std::format("{}x{}", columns, rows)}};
         if (!work.empty()) how.args.append_range(std::vector<std::string>{"--cwd", work});
         how.args.push_back("--");
-        if (const auto loader = os::env::loader(); loader && kind_of(path).value_or(Kind{}).form == Form::image) how.args.push_back(loader->string());
-        how.args.push_back(path);
+        if (const auto loader = os::env::loader(); loader && kind_of(path).value_or(Kind{}).form == Form::image) {
+            how.args.push_back(loader->string());
+            how.args.append_range(started_from(words.empty() ? path : words.front(), path));
+        } else how.args.push_back(path);
         if (!words.empty()) how.args.append_range(words | std::views::drop(1));
         how.cwd = work;
         how.in  = os::process::stdio::null;
@@ -338,6 +375,8 @@ int within(std::vector<std::string> words) {
         std::println(std::cerr, "luban: {}", why);
         return kFailed;
     };
+    if (!disk && !system)
+        if (const auto done = have_the_least(); !done) return lost(std::format("{} {}", done.error().front().where, done.error().front().what));
     if (const auto carried = carry_port(dir); !carried) return lost(std::format("there is no way out of this machine: {}", carried.error()));
 
     // Kept until this program has gone.

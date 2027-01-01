@@ -103,7 +103,8 @@ UTest Programs__WhatLubanIsAndWhatItCanDoHere{"Programs.WhatLubanIsAndWhatItCanD
     const auto can  = Json::parse(said.out, nullptr, false).value("abilities", Json::array());
     expect(eq(can.size(), 7uz) && eq(can[0]["name"], "names") && eq(can[6]["name"], "systems")) << said.out;
     for (const auto& c : can) expect(!c["what"].get<std::string>().empty() && (c["there"].get<bool>() ? !c.contains("missing") : !c.value("missing", std::string{}).empty())) << c.dump();
-    expect(eq(can[1]["name"], "confined") && eq(said.status == 0, can[0]["there"].get<bool>() && can[1]["there"].get<bool>())) << said.status;
+    expect(eq(can[1]["name"], "confined") && eq(said.status == 0, can[1]["there"].get<bool>())) << said.status;
+    expect(eq(can[1]["holds"].size(), 3uz)) << can[1].dump();
 }};
 
 // A run that goes on by itself is one answer as well, whether it began or not.
@@ -126,4 +127,34 @@ UTest Programs__ARunIsOneAnswer{"Programs.ARunIsOneAnswer", tag{"programs"}, cla
     Words says {"--json", "run", "--"};
     says.append_range(agent("does", {"write", "file", "text"}));
     expect(eq(luban(says).status, 0) && luban(says).out.empty()) << luban(says).out;
+}};
+
+// The shell asks at every press of a key: what is said is on the disk, and no service is started to say it.
+UTest Programs__AShellIsToldWhatMayStandThere{"Programs.AShellIsToldWhatMayStandThere", tag{"programs"}, clause{"RUN-COMPLETES"}, [] {
+    Luban luban;
+    const auto first = [&](Words words) {
+        words.insert(words.begin(), "__complete");
+        const auto r = luban(words);
+        expect(eq(r.status, 0)) << r.err;
+        Words out;
+        for (const auto line : r.out | std::views::split('\n'))
+            if (const std::string_view l {line}; !l.empty()) out.emplace_back(l.substr(0, l.find('\t')));
+        return out;
+    };
+    expect(std::ranges::contains(first({"ru"}), "run") && !std::ranges::contains(first({"ru"}), "ps"));
+    expect(std::ranges::contains(first({"setup", "--comp"}), "--completion"));
+    expect(std::ranges::contains(first({"run", "--in", ""}), "confined"));
+    // As PowerShell on Windows says an empty word.
+    expect(eq(first({"run", "--in", R"("")"}), first({"run", "--in", ""})));
+    expect(fs::is_empty(luban.home.root)) << "something was started, or written";
+    const auto counter = luban.here / "counter";
+    auto       program = agent("count", {counter.string()});
+    program.insert(program.begin(), {"run", "--detach", "--"});
+    expect(fatal(eq(luban(program).status, 0) && counts(counter)));
+    expect(std::ranges::contains(first({"stop", ""}), "1"));
+    std::ofstream{counter.string() + std::string{kEnough}} << ".";
+    expect(fatal(ended(luban, 1)));
+    expect(!std::ranges::contains(first({"stop", ""}), "1") && std::ranges::contains(first({"show", ""}), "1")) << "what is over is looked at, and not ended again";
+    for (const auto shell : {"bash", "zsh", "fish", "powershell"}) expect(luban({"setup", "--completion", shell}).out.contains("luban __complete")) << shell;
+    expect(ne(luban({"setup", "--completion", "ksh"}).status, 0));
 }};

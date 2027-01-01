@@ -131,6 +131,36 @@ UTest Carrier__AProgramGoesOnByItsWords{"Carrier.AProgramGoesOnByItsWords", tag{
     expect(ended(luban, 2) && eq(luban.of(2).ending->status, 0));
 }};
 
+// What was let beside an agent has what its owner has, and is the agent's to put to sleep and to wake: with what its owner would give it, and
+// with nothing of the agent's, or whoever may wake it would say what it does.
+UTest Carrier__OneBesideGoesOnWithNothingOfWhoeverWakesIt{"Carrier.OneBesideGoesOnWithNothingOfWhoeverWakesIt", tag{"run"}, tag{"authority"}, clause{"RUN-SLEEP"}, [] {
+    const Luban luban;
+    const auto  log = luban::plain((luban.here.parent_path() / "log").string());
+    auto        program = agent("session", {log});
+    write(luban.home.programs() / (luban::called(program.front()) + ".toml"), "again = [\"--again\"]\n");
+    expect(fatal(eq(luban({"agent", "new", "dev"}).status, 0)));
+    Words beside {"luban", "run", "--beside", "--detach", "--"};
+    beside.append_range(program);
+    const auto dev = [&](const Words& steps) {
+        Words words {"run", "--as", "dev", "--"};
+        words.append_range(agent("does", steps));
+        return luban(words);
+    };
+    static_cast<void>(dev(beside));
+    expect(fatal(eq(luban({"allow", "1"}).status, 0)));
+    // The run of the agent, and the one it asks for, each time: 1 and 2, then 3 and 4.
+    auto all = beside;
+    all.append_range(Words{";", "await", log, ";", "set", "SAYS", "theirs", ";", "luban", "sleep", "4", ";", "luban", "wake", "4"});
+    const auto said = dev(all);
+    const auto is   = luban.of(4);
+    expect(fatal(is.beside.has_value())) << said.out << said.err;
+    if (!is.terminal) skip(is.notes.front().what);
+    expect(eq(said.status, 0)) << said.out << said.err;
+    expect(eventually([&] { return read(log).ends_with("--again\n"); }) && !read(log).contains("theirs")) << read(log);
+    write(log + std::string{kEnough}, ".");
+    expect(ended(luban, 4));
+}};
+
 UTest Carrier__OneTakesThePlaceOfAnother{"Carrier.OneTakesThePlaceOfAnother", tag{"run"}, clause{"RUN-RENEW"}, [] {
     const Onward luban;
     for (int term = 2; term < 5; ++term) {

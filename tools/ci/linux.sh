@@ -9,7 +9,9 @@
 set -euo pipefail
 to=${1:?usage: linux.sh <directory> <processor>}
 arch=${2:?usage: linux.sh <directory> <processor>}
-xlings=2026.12.29.2 busybox=1.35.0
+xlings=2026.12.31.1 busybox=1.37.0
+# Of xlings' archive; empty while that version is not released: then it is the one its pull request packed, which takes a token.
+xlings_sum=f88632ef386cf346fbdcbeffe6056d9393292a7ec03021657f8462639b590cd2
 
 export PATH="$PATH:/usr/sbin:/sbin"
 mkdir -p "$to"; to=$(cd "$to" && pwd)
@@ -27,16 +29,28 @@ E2FSPROGS_FAKE_TIME=1 mke2fs -q -t ext4 -m 0 -L luban -U 6c756261-6e00-4000-8000
 qemu-img convert -O qcow2 "$work/disk" "$to/linux.qcow2"
 
 case "$arch" in
-  x86_64)  fetch busybox 6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348 "https://busybox.net/downloads/binaries/$busybox-x86_64-linux-musl/busybox" ;;
-  aarch64) fetch busybox 5e219079f7326bf8baa2e912b623f692223b52c85d9367383c76a438d74c007e "https://github.com/xlings-res/busybox/releases/download/$busybox/busybox-$busybox-linux-aarch64" ;;
+  x86_64)  sum=0369ecd3ef5f0bca0d485115eb9a7bae3b39ee7252ff3fc0ef86d7faf686cc2f ;;
+  aarch64) sum=8817a6d76de460b7f170822dbd1d78bda8f2b8de630242293c83c30212b9c79f ;;
   *) echo "::error::nothing is known for the processor $arch" >&2; exit 2 ;;
 esac
+fetch busybox "$sum" "https://github.com/xlings-res/busybox/releases/download/$busybox/busybox-$busybox-linux-$arch"
 install -m755 "$work/busybox" "$to/busybox"
 fetch certificates b6e66569cc3d438dd5abe514d0df50005d570bfc96c14dca8f768d020cb96171 https://curl.se/ca/cacert-2026-03-19.pem
 install -m644 "$work/certificates" "$to/ca-certificates.crt"
 
-fetch xlings.tar.gz bc3a8d9f7fda64d4cbe431da5c304514f3e33847a0584cfd2578792056ee6d8d \
-  "https://github.com/openxlings/xlings/releases/download/v$xlings/xlings-$xlings-openkal-bundle.tar.gz"
+if [ -n "$xlings_sum" ]; then
+  fetch xlings.tar.gz "$xlings_sum" "https://github.com/openxlings/xlings/releases/download/v$xlings/xlings-$xlings-openkal-bundle.tar.gz"
+else
+  branch=$(sed -n 's/^default_branch=\([^ ]*\).*/\1/p' "$(dirname "$0")/xlings_candidate.sh")
+  # Of a branch of that repository, and not of one with the same name that somebody asks to have merged from elsewhere.
+  id=$(gh api "repos/openxlings/xlings/actions/artifacts?name=xlings-bundle-linux&per_page=50" \
+    --jq "[.artifacts[]|select(.workflow_run.head_branch==\"$branch\" and .workflow_run.head_repository_id==.workflow_run.repository_id and (.expired|not))][0].id // empty")
+  [ -n "$id" ] || { echo "::error::no build of xlings' branch $branch" >&2; exit 1; }
+  gh api "repos/openxlings/xlings/actions/artifacts/$id/zip" > "$work/candidate.zip"
+  unzip -q -d "$work/candidate" "$work/candidate.zip"
+  (cd "$work/candidate" && sha256sum -c --quiet "xlings-$xlings-openkal-bundle.tar.gz.sha256")
+  mv "$work/candidate/xlings-$xlings-openkal-bundle.tar.gz" "$work/xlings.tar.gz"
+fi
 rm -rf "$to/xlings"; mkdir "$to/xlings"
 tar -xzf "$work/xlings.tar.gz" -C "$to/xlings" --strip-components=1
 find "$to/xlings/libexec/xlings" -mindepth 1 -maxdepth 1 ! -name "linux-$arch" -exec rm -r {} +
@@ -46,7 +60,7 @@ rm -f "$to/xlings/bin/xlings.exe"
 # Of its index what a package is installed by, and not what the index is worked on with.
 for part in .agents .github docs tests; do rm -rf "$to/xlings/data/xim-pkgindex/$part"; done
 
-fetch source.tar.bz2 faeeb244c35a348a334f4a59e44626ee870fb07b6884d68c10ae8bc19f83a694 "https://busybox.net/downloads/busybox-$busybox.tar.bz2"
+fetch source.tar.bz2 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4 "https://busybox.net/downloads/busybox-$busybox.tar.bz2"
 mkdir -p "$to/licenses"
 {
   echo "BusyBox $busybox, which is not changed. Its source: https://busybox.net/downloads/busybox-$busybox.tar.bz2"

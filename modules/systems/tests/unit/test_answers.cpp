@@ -15,6 +15,9 @@ UTest Answers__ALineIsToldKeptOrLeftOut{"Answers.ALineIsToldKeptOrLeftOut", tag{
     const auto fetches = heard.line(R"({"kind":"data","dataKind":"download_progress","payload":{"files":[{"name":"xim:a@1","downloadedBytes":5000000.0,"totalBytes":10000000.0,"started":true,"finished":false},{"name":"b","finished":true,"started":true}]}})");
     expect(fatal(fetches.has_value()));
     expect(eq(fetches->text, "5 of 10 MB  fetching a") && eq(fetches->part, 0.5) && fetches->counted);
+    // While the size of one is not known there is no total, and no share of it.
+    const auto unknown = heard.line(R"({"kind":"data","dataKind":"download_progress","payload":{"sizesReady":false,"files":[{"name":"xim:a@1","downloadedBytes":5000000.0,"totalBytes":10000000.0,"started":true},{"name":"b","totalBytes":0.0}]}})");
+    expect(unknown && eq(unknown->text, "5 MB  fetching a") && unknown->part < 0 && unknown->counted);
     // One share is told at a time, that of all of it.
     const auto unpacks = heard.line(R"({"kind":"progress","message":"xim:c@3 extracting 41%","percent":0.5,"phase":"extract"})");
     expect(unpacks && eq(unpacks->text, "extracting c") && eq(unpacks->part, 0.5) && !unpacks->counted);

@@ -96,6 +96,13 @@ struct On_a_link {
     bool operator==(const On_a_link&) const = default;
 };
 
+// Of a run that is the engine of an action flow (openas 10): the flow's name, the SHA-256 of its code, and how far it goes at most.
+struct Flow_of_a_run {
+    std::string              name;
+    std::vector<std::string> may;
+    bool operator==(const Flow_of_a_run&) const = default;
+};
+
 struct Record {
     RunId                    id { 0 };
     std::optional<RunId>     parent;       // the run whose program asked for this one
@@ -117,6 +124,7 @@ struct Record {
     subos::Isolation         boundary { subos::Isolation::agreed };    // the one its programs are held by: at least what the environment asks for
     Problems                 notes;        // what of the environment is held otherwise than it reads
     std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
+    int                      generation { 0 };    // of the packages of the system it is in, which it has until it ends; 0: it is in none
     std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
     std::vector<std::string> copies;       // files its own home begins with
     std::vector<std::string> keys;         // variables that hold a key and are passed all the same
@@ -130,6 +138,7 @@ struct Record {
     std::map<std::string, std::string> elsewhere;
     bool                     still { false };    // its programs are held for a moment, and go on whoever ends meanwhile
     bool                     outside { false };  // it has what came from outside of this system, which may lead it: more is asked for (may.toml)
+    std::optional<Flow_of_a_run> flow;
     Outcome                  outcome { Outcome::undecided };
     std::optional<Undo>      undo;                  // of what was taken into a person's directory
     bool                     going { false };       // they were decided about, and are still to go
@@ -553,6 +562,8 @@ Json to_json(const Record& r) {
     if (!r.belonging.empty()) out["belonging"] = r.belonging;
     if (r.started) out["started"] = r.started;
     if (r.over) out["over"] = r.over;
+    if (r.generation) out["generation"] = r.generation;
+    if (r.flow) out["flow"] = {{"name", r.flow->name}, {"may", r.flow->may}};
     if (r.shares) out["shares"] = *r.shares;
     if (!r.copies.empty()) out["copies"] = r.copies;
     if (!r.keys.empty()) out["keys"] = r.keys;
@@ -639,6 +650,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("started", out.started);
     r.take("over", out.over);
     r.take("terminal", out.terminal);
+    r.take("generation", out.generation);
     r.take("shares", out.shares);
     r.take("copies", out.copies);
     r.take("keys", out.keys);
@@ -646,6 +658,13 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("root", out.root);
     r.take("disk", out.disk);
     r.take("ahead", out.ahead);
+    if (const auto* flow = r.at("flow")) {
+        Reading of {*flow};
+        auto&   is = out.flow.emplace();
+        of.take("name", is.name);
+        of.take("may", is.may);
+        if (!of.wrong().empty()) r.wrong("flow");
+    }
     if (const auto* linked = r.at("linked")) {
         Reading of {*linked};
         auto&   is = out.linked.emplace();

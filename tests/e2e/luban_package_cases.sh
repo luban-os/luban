@@ -22,7 +22,9 @@ name=$(basename "$archive"); name=${name%.tar.gz}; name=${name%.zip}
 
 windows=; exe=
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1; exe=.exe ;; esac
-if [[ -z "$windows" ]]; then root=$(mktemp -d /tmp/lpc.XXXXXX); else root=$(mktemp -d); fi
+# By its own path: `/tmp` is a link on macOS, and to a program that is held there it is a directory of its own.
+# And by its whole one: the directory of temporary files may be named in the short form on Windows, which a program that is held there cannot make whole.
+if [[ -z "$windows" ]]; then root=$(cd "$(mktemp -d /tmp/lpc.XXXXXX)" && pwd -P); else root=$(cygpath -u "$(cygpath -l -w "$(mktemp -d)")"); fi
 cleanup() {
     if [[ -z "$windows" ]]; then pkill -f "$root" 2>/dev/null || true; fi
     rm -rf "$root" 2>/dev/null || true
@@ -36,13 +38,11 @@ else
     tar -xzf "$archive" -C "$root/install"
 fi
 top="$root/install/$name"
-image=$(sed -n 's/^image \.\.\/lib\/\([a-z0-9_]*\)\/luban\.oke$/\1/p' "$top/bin/luban.okrun")
-image="$top/lib/$image/luban.oke"
-[[ -f "$image" ]] || fail "the launch record names no image of the package"
+image="$top/lib/luban.okb"
+[[ -f "$image" ]] || fail "the package has no lib/luban.okb"
 
 # The loader for a machine's Linux, which is a program for Linux as any other: the package's own on a Linux.
-arch=$(basename "$(dirname "$image")")
-linux="$top/lib/$arch/machine/okrun"; [[ -f "$linux" ]] || linux="$top/bin/okrun"
+linux="$top/lib/machine/okrun"; [[ -f "$linux" ]] || linux="$top/bin/okrun"
 
 # What carried the test image here keeps no permissions.
 chmod +x "$cases"

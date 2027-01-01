@@ -1,0 +1,33 @@
+name: hostile
+
+# What luban reads that somebody else wrote, changed at random for a long while (test_hostile.cpp of luban, and test_hostile_letters.cpp of its services). Every change runs
+# the same cases for two seconds each. What ended a case is an artifact, with the seed it came of in the log.
+
+on:
+  schedule:
+    - cron: '41 3 * * 6'
+  workflow_dispatch:
+    inputs:
+      seconds: { description: For how long each case is at work, default: '600' }
+  pull_request:
+    paths: ['apps/*/tests/unit/test_hostile*.cpp', apps/luban/tests/support/hostile.cppm, .github/workflows/hostile.yml]
+
+concurrency: { group: 'hostile-${{ github.ref }}', cancel-in-progress: true }
+
+jobs:
+  hostile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      XLINGS_NON_INTERACTIVE: '1'
+      GITHUB_TOKEN: ${{ github.token }}
+      LUBAN_HOSTILE_SECONDS: ${{ inputs.seconds || (github.event_name == 'schedule' && '600') || '60' }}
+      LUBAN_HOSTILE_KEEP: ${{ github.workspace }}/ended-by
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/ci/tools.sh mcpp okrun
+      - run: mcpp test -p apps/luban --target x86_64-openkal --timeout 7200 test_hostile
+      - run: mcpp test -p apps/luban-service --target x86_64-openkal --timeout 1800 test_hostile_letters
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: ended-by, path: ended-by, retention-days: 30, if-no-files-found: ignore }

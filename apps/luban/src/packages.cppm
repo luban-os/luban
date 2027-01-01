@@ -24,6 +24,7 @@ import luban.ipc.terminal;
 import luban.run.record;
 import luban.systems;
 import luban.cli.became;
+import luban.cli.systems;
 import luban.cli.output;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.process;
@@ -110,6 +111,7 @@ int change_packages(std::vector<std::string> words) {
     }
     // What xlings did there is another generation of it.
     const int now = generation();
+    if (now != before) remove_old_generations(*home, system);
     if (now != before) tell(Stream::Err, "{} is on generation {} now. This run goes on with the one it began with: what is new is found in it, and another version of what it had in the next run", system, now);
     return told(*home, {words.front(), system, now == before ? Became::nothing : Became::changed}, *status);
 }

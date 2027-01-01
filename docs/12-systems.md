@@ -116,8 +116,15 @@ luban rollback box            # to the one before: cmake is gone again
 luban rollback box --to 3     # to that one
 ```
 
-A generation is the packages and what the system is made from: both go back. What
-you wrote in it stays. A run that is there already goes on as it was.
+A generation is the packages and what the system is made from: both go back, in
+one step. What you and its programs wrote in `/etc`, `/var` and `/home` stays, also
+where a newer program wrote it in a form of its own.
+
+A run has the generation it began with until it ends. `luban run --in box@3 -- …`
+is a run with the packages of another one, and nothing goes back.
+
+The newest five stay, and each that a run has; `luban history` lists them. Making
+and changing systems takes xlings 2026.12.31.1 or later: `xlings self update`.
 
 ## 4. How runs are in it
 
@@ -161,9 +168,11 @@ luban upgrade box --to 2026.10.18.1
 ```
 
 Each package the edition brought moves with it; one you installed or moved
-yourself stays yours, and what the edition no longer has stays installed. Then
-something is started in it: where that does not work, the system is on the
-generation it had, and says why. Nothing is upgraded for you.
+yourself stays yours, and what the edition no longer has stays installed. The new
+generation is made whole beside the one in effect, and something is started in it;
+then it takes its place in one step. Until then whatever begins in the system has the
+one it had, and so it stays where the new one does not work or the upgrade is
+interrupted. Nothing is upgraded for you.
 
 A system from before systems had packages of their own is not worked in any more:
 export it with the luban that made it, or make another.

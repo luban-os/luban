@@ -25,9 +25,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: 'luban-package-*', path: release, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'luban-parts-*', path: release, merge-multiple: true }
       - run: bash tools/ci/release.sh release "$GITHUB_REF_NAME"
       - name: The draft
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cd release
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --prerelease --title "Luban OS ${GITHUB_REF_NAME#v}" --notes-file notes.md luban-* SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --prerelease --title "Luban OS ${GITHUB_REF_NAME#v}" --notes-file notes.md luban-* openhal-* SHA256SUMS

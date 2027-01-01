@@ -19,11 +19,10 @@ module :private;
 
 import luban.ipc.client;
 import luban.provision.proxy;
-import luban.ipc.relay;
+import luban.ipc.ends;
 import luban.xbus.node;
 import mcpplibs.os.ipc;
 import mcpplibs.tinyhttps;
-import openkal.conn;
 import openkal.datagram;
 import openkal.stream;
 import openkal.types;
@@ -139,20 +138,6 @@ private:
     std::mutex                                lock_;
     std::multimap<RunId, std::weak_ptr<Wire>> of_;
 };
-
-// Two ends within this computer: one is carried here, and the other is the run's alone once it has been sent: its end there is then the
-// end of the connection.
-struct Ends {
-    std::shared_ptr<os::ipc::connection> mine;
-    Handle                               theirs;
-};
-std::optional<Ends> ends() {
-    kal_conn mine {}, theirs {};
-    if (kal_conn_pair(0, &mine, &theirs) != kal_ok) return std::nullopt;
-    const kal_stream stream = kal_stream_of(kal_handle{kal::kind::conn, theirs.h});
-    return Ends{std::make_shared<os::ipc::connection>(os::ipc::connection::adopt(mine.h)),
-                Handle::part_of(Handle(static_cast<std::intptr_t>(theirs.h), kal::kind::conn), static_cast<std::intptr_t>(stream.h), kal::kind::stream)};
-}
 
 struct Counting {
     std::atomic<int>&        n;

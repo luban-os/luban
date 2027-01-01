@@ -63,8 +63,13 @@ bool a_person_looks_on();
 // What is said from here on is read at a terminal that whoever asked holds raw, where a line feed alone does not return.
 void lines_return();
 
+// In the language of the person who reads it (luban.cli.language): all below but `put` and what a program reads says it so by itself, and is
+// given English.
+std::string theirs(std::string_view text);
 // As it is, with nothing before or behind it.
 void put_text(Stream to, std::string_view text);
+// What somebody else wrote, whatever it says.
+void quote(std::string_view text);
 // It was done; it is so; something to know about it; what follows is about this.
 void did_text(std::string_view text);
 void tell_text(Stream to, std::string_view text);
@@ -142,6 +147,7 @@ module :private;
 
 import luban.authority.verbs;
 import luban.i18n;
+import luban.cli.chinese_answers;
 import luban.cli.command_tree;
 import mcpplibs.cliui.block;
 import mcpplibs.os.env;
@@ -176,20 +182,24 @@ void step_ends(bool well) {
 // Where a person is told something.
 Stream to_a_person() { return a_program_reads() ? Stream::Err : Stream::Out; }
 
-// Lines behind one mark.
-void said(Stream to, Kind kind, Mark mark, std::string_view text, Role role = Role::Plain) {
+bool in_chinese_here() { return !a_program_reads() && i18n::language().starts_with("zh"); }
+
+std::string named(std::string_view text) { return in_chinese_here() ? name_in_chinese(text) : std::string{text}; }
+
+// Lines behind one mark. What is not luban's own words is made legible with them: a name can be anything.
+void said(Stream to, Kind kind, Mark mark, std::string_view text, bool lines = false, Role role = Role::Plain) {
     if (to == Stream::Out) to = to_a_person();
-    ui::screen::write(to, kind, ui::draw_lines(mark, text, ui::screen::room(to), role));
+    ui::screen::write(to, kind, ui::draw_lines(mark, legible(theirs(text), lines), ui::screen::room(to), role));
 }
 
 std::string drawn(const Steps& next, const ui::screen::Room& room) {
-    const auto those = next | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), s.why}; }) | std::ranges::to<std::vector>();
+    const auto those = next | std::views::transform([](const Step& s) { return ui::Command{legible(line_of(s)), theirs(s.why)}; }) | std::ranges::to<std::vector>();
     return ui::draw(std::span<const ui::Command>(those), room);
 }
 
 // openas's word for why (6.3), so far as it can be told from the reasons.
 std::string_view code_of(const Problems& why) {
-    if (question_in(why)) return "needs-answer";
+    if (question_in(why) || std::ranges::any_of(why, [](const auto& p) { return p.what.starts_with("needs the owner's word, and nobody was asked"); })) return "needs-answer";
     if (std::ranges::any_of(why, [](const auto& p) { return p.what == kNotThere || p.what == "is not there"; })) return "not-found";
     if (why.size() == 1 && is_verb(why.front().where)) return "refused";
     return "failed";
@@ -208,9 +218,13 @@ Steps steps_in(const subos::Problem& problem) {
 
 }  // namespace
 
+std::string theirs(std::string_view text) { return in_chinese_here() ? in_chinese(text) : std::string{text}; }
+
 std::string line_of(const Step& step) { return step.words | std::views::join_with(' ') | std::ranges::to<std::string>(); }
 
-std::string line_of(const subos::Problem& p) { return legible(std::format("{} {}{}{}", p.where, p.what, p.help.empty() ? "" : ": ", p.help)); }
+std::string line_of(const subos::Problem& p) {
+    if (in_chinese_here()) return legible(std::format("{}{}{}", in_chinese(p.where, p.what), p.help.empty() ? "" : "：", steps_in(p).empty() ? in_chinese(p.help) : p.help));
+    return legible(std::format("{} {}{}{}", p.where, p.what, p.help.empty() ? "" : ": ", p.help)); }
 
 Json to_json(const Steps& steps) {
     Json out = Json::array();
@@ -242,7 +256,7 @@ int misunderstood(std::string_view what, std::string_view command, const std::ve
         next.push_back({"every command, and what each does to the world", {"luban", "help", "--json"}});
         return give({{"why", to_json(Problems{{command.empty() ? "luban" : std::format("luban {}", command), std::string{what}, {}}})}, {"code", "invalid-argument"}}, next), kNo;
     }
-    ui::Message said {.mark = Mark::Failed, .summary = legible(what)};
+    ui::Message said {.mark = Mark::Failed, .summary = legible(theirs(what))};
     for (const auto& one : near) {
         const auto* is = found(one.substr(0, one.find(" --")));
         said.next.push_back({std::format("luban {}", one), is ? std::string{i18n::tr(is->description)} : std::string{}});
@@ -343,28 +357,29 @@ bool hand_over() {
 bool a_person_looks_on() { return ui::screen::room(Stream::Out).terminal; }
 
 void put_text(Stream to, std::string_view text) { ui::screen::write(to, Kind::Text, text); }
-void did_text(std::string_view text) { said(Stream::Out, Kind::Result, Mark::Done, legible(text, true)); }
-void tell_text(Stream to, std::string_view text) { said(to, Kind::Step, Mark::None, legible(text, true)); }
-void warned_text(Stream to, std::string_view text) { said(to, Kind::Result, Mark::Warn, legible(text, true)); }
+void quote(std::string_view text) { ui::screen::write(to_a_person(), Kind::Step, ui::draw_lines(Mark::None, legible(text, true), ui::screen::room(to_a_person()))); }
+void did_text(std::string_view text) { said(Stream::Out, Kind::Result, Mark::Done, text, true); }
+void tell_text(Stream to, std::string_view text) { said(to, Kind::Step, Mark::None, text, true); }
+void warned_text(Stream to, std::string_view text) { said(to, Kind::Result, Mark::Warn, text, true); }
 void aside_text(std::string_view text, const Steps& next) {
     const auto room = ui::screen::room(Stream::Err);
-    if (room.terminal && !next.empty()) return ui::screen::write(Stream::Err, Kind::Message, ui::draw_lines(Mark::Done, legible(text), room) + drawn(next, room));
+    if (room.terminal && !next.empty()) return ui::screen::write(Stream::Err, Kind::Message, ui::draw_lines(Mark::Done, legible(theirs(text)), room) + drawn(next, room));
     const auto commands = next | std::views::transform([](const Step& s) { return line_of(s); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
-    ui::screen::write(Stream::Err, Kind::Step, std::format("luban: {}{}{}\n", legible(text), next.empty() ? "" : ": ", legible(commands)));
+    ui::screen::write(Stream::Err, Kind::Step, std::format("luban: {}{}{}\n", legible(theirs(text)), next.empty() ? "" : ": ", legible(commands)));
 }
 void noted(std::string_view text, bool with_the_answer) {
     if (each_step_is_read()) return say_line({{"kind", "notice"}, {"text", text}});
     warned_text(with_the_answer ? Stream::Out : Stream::Err, text);
 }
-void answered(bool yes, std::string_view text) { said(Stream::Out, Kind::Step, yes ? Mark::Done : Mark::Warn, legible(text)); }
+void answered(bool yes, std::string_view text) { said(Stream::Out, Kind::Step, yes ? Mark::Done : Mark::Warn, text); }
 void step(std::string_view text) {
-    if (!each_step_is_read()) return said(Stream::Err, Kind::Step, Mark::None, legible(text));
+    if (!each_step_is_read()) return said(Stream::Err, Kind::Step, Mark::None, text);
     step_ends(true);
     ++steps.count, steps.goes_on = true;
     say_line({{"kind", "phase"}, {"phase", std::to_string(steps.count)}, {"state", "begin"}, {"text", text}});
 }
 void waits(std::string_view text, double part, bool counted) {
-    if (!each_step_is_read()) return ui::screen::status(std::format("{}{}", part >= 0 && !counted ? std::format("{:3.0f}%  ", part * 100) : std::string{}, legible(text)));
+    if (!each_step_is_read()) return ui::screen::status(std::format("{}{}", part >= 0 && !counted ? std::format("{:3.0f}%  ", part * 100) : std::string{}, legible(theirs(text))));
     Json line {{"kind", "progress"}, {"phase", std::to_string(steps.count)}, {"text", text}};
     if (part >= 0) line["percent"] = std::min(part, 1.0);
     say_line(line);
@@ -375,20 +390,20 @@ void waited() {
 
 void heading_text(std::string_view text) {
     const auto room = ui::screen::room(to_a_person());
-    ui::screen::write(to_a_person(), Kind::Message, ui::line(ui::lead(Mark::None, room), {{legible(text), Role::Plain, true}}, room));
+    ui::screen::write(to_a_person(), Kind::Message, ui::line(ui::lead(Mark::None, room), {{legible(theirs(text)), Role::Plain, true}}, room));
 }
 
 void tell_why(std::string_view what, const Problems& problems) {
     if (a_program_reads()) return static_cast<void>(refuse(what, problems, true));
     const auto to   = Stream::Err;
     const auto room = ui::screen::room(to);
-    std::string            out = ui::draw_lines(question_in(problems) ? Mark::Warn : Mark::Failed, legible(what), room);
+    std::string            out = ui::draw_lines(question_in(problems) ? Mark::Warn : Mark::Failed, legible(theirs(what)), room);
     std::vector<ui::Command> next;
     for (const auto& p : problems) {
-        out += ui::draw_lines(Mark::None, std::format("{} {}", legible(p.where), legible(p.what, true)), room);
+        out += ui::draw_lines(Mark::None, legible(in_chinese_here() ? in_chinese(p.where, p.what) : std::format("{} {}", p.where, p.what), true), room);
         if (p.help.empty()) continue;
         const auto those = steps_in(p);
-        if (those.empty()) out += ui::draw_lines(Mark::None, legible(p.help, true), room, Role::Muted);
+        if (those.empty()) out += ui::draw_lines(Mark::None, legible(theirs(p.help), true), room, Role::Muted);
         for (const auto& one : those)
             if (const auto command = line_of(one); !std::ranges::contains(next, command, &ui::Command::command)) next.push_back({command, {}});
     }
@@ -406,12 +421,16 @@ void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell
     for (const auto& c : columns) {
         const bool goes_on = c.holds == Holds::words || c.holds == Holds::text;
         out.columns.push_back({.overflow = c.holds == Holds::words ? ui::Overflow::Cut : c.holds == Holds::text ? ui::Overflow::Wrap : ui::Overflow::Keep, .right = c.holds == Holds::number, .rank = c.seldom, .least = goes_on ? kOfWords : 0});
-        out.header.push_back(c.name);
+        // Two of the names say one thing of a word, and another of what goes on.
+        out.header.push_back(goes_on && c.name == "FOR" ? (in_chinese_here() ? named("FOR WHAT") : c.name) : goes_on && c.name == "WHEN" && in_chinese_here() ? named("WHEN TO USE") : named(c.name));
     }
+    // What stands in these is luban's word; in every other it is somebody's.
+    constexpr std::string_view ours[] = {"STATE", "WHAT IT IS", "STANDS", "NOW", "OUTCOME", "WHEN", "FOR HOW LONG", "LAST USED", "BY ITSELF", "WITHOUT ASKING", "MADE"};
     if (std::ranges::all_of(out.header, &std::string::empty)) out.header.clear();
     for (const auto& row : rows) {
         ui::Row one;
-        for (const auto& cell : row) one.cells.push_back({{legible(cell.text), role(cell.tone)}});
+        for (const auto& [cell, column] : std::views::zip(row, columns))
+            one.cells.push_back({{legible(std::ranges::contains(ours, column.name) || (column.name == "FOR" && column.holds == Holds::word) ? named(cell.text) : cell.text), role(cell.tone)}});
         out.rows.push_back(std::move(one));
     }
     ui::show(out, Kind::Rows, to_a_person());
@@ -419,13 +438,21 @@ void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell
 
 void facts(const std::vector<std::vector<std::string>>& rows) {
     std::vector<ui::Field> group;
-    for (const auto& row : rows) group.push_back({.label = legible(row.front()), .value = {{legible(row.back())}}});
+    // How something stands is a word of luban's, and what somebody chose is as they wrote it; of the rest a sentence is known by its form.
+    constexpr std::string_view ours[]      = {"state", "held by", "asked for by", "on the files of", "changes", "output", "systems", "xlings", "makes systems", "does at most", "programs", "running", "network", "stays", "service"};
+    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "args", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
+    for (const auto& row : rows) {
+        const auto& [label, value] = std::pair{row.front(), row.back()};
+        // What luban says beside a name stands behind it, and no system's name has a space.
+        const bool chosen = std::ranges::contains(somebodys, label) && !value.ends_with(')') && !(label == "system" && value.contains(' '));
+        group.push_back({.label = legible(named(label)), .value = {{legible(std::ranges::contains(ours, label) ? named(value) : chosen ? value : theirs(value))}}});
+    }
     ui::show(ui::Fields{.groups = {std::move(group)}}, Kind::Fields, to_a_person());
 }
 
 void ask(std::string_view question) {
     const auto room = ui::screen::room(Stream::Err);
-    auto       text = ui::draw_lines(Mark::Next, question, room);
+    auto       text = ui::draw_lines(Mark::Next, theirs(question), room);
     while (text.ends_with('\n')) text.pop_back();
     ui::screen::ask(Stream::Err, text + " ");
 }

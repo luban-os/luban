@@ -61,6 +61,7 @@ agent 何时自己休眠，见 [agent](11-agents.md#它会休眠)。
 | `confined` | 项目的一个分支 | 只有写明的东西 |
 
 没有另外说明时，命令在 `direct` 里运行，agent 在 `branch` 上运行；luban 已知的那些 agent 在系统做得到时在 `confined` 里运行。
+每个这样的 agent 第一次在终端里受限运行时会说明一次，并给出换法：`luban run --in branch -- <agent>`，或在 `~/.luban/programs/<agent>.toml` 里写 `in = "branch"`。
 `--branch` 是 `--in branch` 的简写；在受限的运行里要求时，是 `confined` 里的一条分支，那里也不给更弱的环境。`luban run --in 3 -- git status`
 在运行 3 的程序旁边运行，用它的文件，并随它一起结束（状态 137）。对 luban 来说它是独立的一次运行，以它自己的身份提要求。它写下的内容和运行 3 一样保留，所以使用发出要求那次运行的环境的运行不接受 `--temp`。`luban run --explain` 说明将运行什么、每一项由什么决定，并不运行。
 
@@ -163,6 +164,17 @@ luban windows 12 choose letter.txt          # 它要的文件
 `luban windows` 显示的大小相同。文字像从输入法来的一样，可以是任何文字；按键是普通键盘上的。剪贴板是这次运行自己的。画面在程序一小会儿没有再画之后才取，所以
 `click` 之后的 `see` 看到的是它引起的变化。这些窗口不计入运行自己的内存：一次运行同时有 16 个程序能有这样的窗口，每个最多 64 MiB。
 
+人可以把它们显示在自己的桌面上，时间与这条命令一样长：
+
+```bash
+luban windows 12 attach                     # 到 Ctrl-C 或这次运行结束为止
+luban windows study:12 attach               # 你另一台设备上的一次运行
+```
+
+程序没有重新启动，也不知道窗口显示在哪里。命令结束后它继续运行，窗口回到内存里。后接上的一方得到窗口；在此期间 `see`、`click` 等操作被拒绝，`luban windows` 写明窗口在哪台设备上。
+标题写明窗口属于哪次运行或哪台设备；从里面复制的内容进入你的剪贴板，规则与其他受限程序相同（见[环境](03-environments.md)）。与另一台设备的连接中断时，窗口变灰并保持原样，最多五分钟；
+重新连上后立即恢复，中断期间输入的内容不会发送。另一台设备要先允许你的设备操作，与 `luban at` 一样（见[其他人和设备](13-others.md)）。
+
 ## Agent
 
 `--agent` 表示这个程序替自己行动：一个新的 agent，以程序命名。`--as <名字>` 表示它就是那个名字的 agent。agent 和人用同一个命令
@@ -182,8 +194,8 @@ luban 为查看一次运行的文件而启动的程序（例如比较提交内�
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | 分支出现在项目自己的路径上 | 限制用户命名空间的系统上，在 `luban setup` 之后 | 在另一个路径上 | 在另一个路径上 |
-| `confined` | 同上 | 人写明要它时拒绝；agent 在 `branch` 上运行，admin 用 `direct` | 与 macOS 相同 |
-| 另一个内核 | 有 `/dev/kvm` 时 | Apple 芯片、macOS 15；还没有在真实的 Mac 上试过 | x86_64，已打开 Windows Hypervisor Platform |
+| `confined` | 同上；没有命名空间时要 Linux 6.2 起，并有[限制](07-host-support.md#linux-不给命名空间时) | 有，东西在它们原来的路径上（[差别](07-host-support.md#一个目录只有一个名字时)） | 人写明要它时有，并有[限制](07-host-support.md#由容器限制一次运行时)；agent 在 `branch` 上运行，admin 用 `direct` |
+| 另一个内核 | 有 `/dev/kvm` 时 | Apple 芯片、macOS 15 | x86_64，已打开 Windows Hypervisor Platform |
 | 程序离不开它的运行 | 服务管理器给出单元时 | 后台服务可能离开，`luban ps` 会标明 | 是 |
 
 ## luban 自己的服务

@@ -234,8 +234,7 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     if (!offer.anything && !offer.behind.empty())
         return clear(), no(kNothing, {{std::format("run {}", run), std::format("changed only what git ignores: {}", some_of(offer.behind)), std::format("luban take --ignored {0}, or luban drop {0}", run)}});
     // Of what is taken: what git ignores stays as it is here.
-    for (const auto& n : met->value("notes", Json::array()))
-        if (const auto path = n.value("path", std::string{}); !among(path, ignored)) offer.notes.push_back(std::format("{} {}", path, n.value("what", std::string{})));
+    offer.notes.append_range(told_of(met->value("notes", Json::array()), ignored));
     offer.notes.append_range(told_of_links(come, ignored));
     for (const auto& name : spelled) offer.notes.push_back(std::format("{} is a repository's directory on some systems, and does not come", name));
     // By repository: whether another branch is checked out in it than the run began on, and what was in no commit here.

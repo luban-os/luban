@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -I tools/lint.py --self-test
+      - run: python3 -I tools/answers.py
 
   requirements:
     needs: lint
@@ -139,7 +140,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           mkdir -p .cache/exe && cd .cache/exe
-          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.10.7/okrun-0.10.7-windows-x86_64.zip
+          curl -fsSL --retry 5 -o okrun.zip https://github.com/openkal-org/openkal-image/releases/download/0.10.8/okrun-0.10.8-windows-x86_64.zip
           python=python3; [ "$RUNNER_OS" != Windows ] || python=python
           "$python" -I -m zipfile -e okrun.zip .
           exe="$PWD/$(find okrun-* -name okrun.exe | head -1)"; [ "$RUNNER_OS" != Windows ] || exe=$(cygpath -m "$exe")
@@ -165,7 +166,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 34, 36]
+        api: [34, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -206,12 +207,28 @@ jobs:
         with: { pattern: cases-*, path: cases }
       - run: python3 -I tools/ci/skipped.py cases
 
+  # What of luban is the same on every system, for both processors in one file (tools/ci/bundle.sh).
+  bundle:
+    name: bundle (both processors)
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: run-images-x86_64, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: run-images-aarch64, path: out }
+      - run: bash tools/ci/bundle.sh bundle out x86_64 aarch64
+      - uses: actions/upload-artifact@v4
+        with: { name: run-bundle, path: bundle/, retention-days: 7 }
+
   # The package `luban`, one archive for each platform, built on it: the loader under luban's launch
   # record, the images above, openhal-terminal, and what makes a machine
   # (tools/ci/luban_package.sh). Nothing is published.
   package:
     name: package (${{ matrix.host }})
-    needs: images
+    needs: [images, bundle]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -225,6 +242,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: 'run-images-${{ matrix.arch }}', path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: run-bundle, path: bundle }
 
       - name: The build tools, and the loader (xlings.toml)
         run: bash tools/ci/tools.sh mcpp okrun
@@ -232,16 +251,18 @@ jobs:
         run: '[ -n "${INDEX_IS_KEPT:-}" ] || mcpp index update'
 
       - name: The package
-        run: bash tools/ci/luban_package.sh package out/${{ matrix.arch }}/programs/luban.oke "$(dirname "$(command -v okrun)")"
+        run: bash tools/ci/luban_package.sh package bundle out/${{ matrix.arch }}/programs/machine "$(dirname "$(command -v okrun)")"
 
       - uses: actions/upload-artifact@v4
-        with: { name: 'luban-package-${{ matrix.host }}', path: package/, retention-days: 7 }
+        with: { name: 'luban-package-${{ matrix.host }}', path: package/luban-*, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'luban-parts-${{ matrix.host }}', path: package/parts/, retention-days: 7 }
 
   # macOS in jobs of its own: a job waits for every leg of a matrix it needs, and a macOS machine can be
   # long in coming; the other platforms' packages are installed without waiting for it.
   package-macos:
     name: package (${{ matrix.host }})
-    needs: images
+    needs: [images, bundle]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

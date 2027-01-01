@@ -33,6 +33,7 @@ import luban.run.record;
 import luban.run.table;
 import luban.cli.network;
 import luban.cli.system;
+import luban.cli.aflow;
 import luban.cli.changes;
 import luban.cli.git_there;
 import luban.cli.shared_linux;
@@ -41,10 +42,12 @@ import luban.cli.setup;
 import luban.cli.images;
 import luban.cli.systems;
 import luban.cli.windows;
+import luban.cli.attaching;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
 import luban.cli.command_tree;
+import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.language;
 import luban.i18n;
@@ -278,11 +281,10 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
     if (!record || !record->active() || record->environment.finds == subos::Finds::all) return std::nullopt;
     const auto direct = started_through(w.request.through, w.request.path, w.request.arguments);
     Json with {{"path", direct.path}, {"arguments", direct.arguments}, {"work", w.request.work}};
-    // In a system a program is that system's, which is found by its name there; and a directory it does not have is none to start in.
-    if (!system_in(record->environment).empty()) {
-        if (!direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
-        if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = "";
-    }
+    // In a system a program is that system's, which is found by its name there.
+    if (!system_in(record->environment).empty() && !direct.arguments.front().contains('/')) with["path"] = direct.arguments.front();
+    // A directory it does not have is none to start in: it begins where the run did.
+    if (std::ranges::none_of(record->environment.places, [&](const auto& p) { return !p.from.starts_with(kOfSystem) && subos::below(w.request.work, p.at); })) with["work"] = record->work;
     return start_beside(manager, *record, std::move(with), json);
 }
 
@@ -310,6 +312,18 @@ void greet(const Home& home, const Record& record) {
                  record.environment.changes == subos::Changes::keep ? "" : ", for this time only");
 }
 
+// Of a program that finds less than whoever starts it, by no word of theirs, they are told the first time.
+void tell_it_is_held(const Home& home, const std::string& program) {
+    const auto      told = home.told(std::format("held-{}", program));
+    std::error_code none;
+    if (std::filesystem::exists(told, none)) return;
+    std::filesystem::create_directories(told.parent_path(), none);
+    if (!write_file(told, {})) return;
+    aside_text(std::format("{} finds this project, its own directories and nothing else of yours, as every agent luban knows; `in = \"branch\"` in {} lets it find all, each time", program,
+                           plain((home.programs() / (program + ".toml")).string())),
+               {{"what it finds", {"luban", "run", "--explain", "--", program}}, {"all of it, this once", {"luban", "run", "--in", "branch", "--", program}}});
+}
+
 // Whether a run is asked for in an environment and nothing else is said of it.
 bool only_in(const Typed& t) { return std::ranges::all_of(t.options, [](const auto& o) { return o.first == "--in" || is_for_a_program(o.first); }); }
 
@@ -334,7 +348,9 @@ int run(const Typed& t) {
     if (!begun) return not_started(begun.error(), *w, t.json());
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
-    if (w->request.arguments.empty() && os::terminal::interactive(os::terminal::stream::err)) greet(*home, *record);
+    const bool seen = os::terminal::interactive(os::terminal::stream::err);
+    if (w->request.arguments.empty() && seen) greet(*home, *record);
+    if (begun->value("held_unasked", false) && seen && !t.json()) tell_it_is_held(*home, called(record->path));
     return supervise(*home, *post, *record, variables(), voice());
 }
 
@@ -477,7 +493,7 @@ int show(const Typed& t) {
     // Of the unit all is said above, where it matters.
     for (const auto& n : r->notes)
         if (n.where != "unit") noted(line_of(n), true);
-    if (shown->contains("wrote_last")) put("--- what it wrote last; nothing in it is said by luban\n{}", legible(shown->value("wrote_last", std::string{}), true));
+    if (shown->contains("wrote_last")) put("{}\n{}", theirs("--- what it wrote last; nothing in it is said by luban"), legible(shown->value("wrote_last", std::string{}), true));
     if (r->state == State::lost)
         tell("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
@@ -593,8 +609,10 @@ int show_page(const Page& page) {
     return 0;
 }
 
-// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once.
-int help(std::span<const std::string> words, bool whole, bool json) {
+// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once, and to who writes an
+// action flow as TypeScript.
+int help(std::span<const std::string> words, bool whole, bool json, bool types) {
+    if (types) return put_text(Stream::Out, declared_for_flows()), 0;
     if (json) return give(description());
     if (words.empty()) return show_page(overview(whole));
     const auto together = words | std::views::join_with(' ') | std::ranges::to<std::string>();
@@ -602,6 +620,15 @@ int help(std::span<const std::string> words, bool whole, bool json) {
     if (found(together)) return show_page(page_of_command(together, whole));
     const auto t = read_line(words);
     return misunderstood(t ? i18n::trf("there is no `luban {}`", together) : t.error().what, {}, t ? std::vector<std::string>{} : t.error().near);
+}
+
+// What a shell reads once, as it is: it stands on standard output alone.
+int completes(const Typed& t) {
+    const auto shell = *t.value("--completion");
+    const auto it    = completion_for(shell);
+    if (!it) return misunderstood(std::format("`{}` is none of the shells luban completes in: {}", shell, kShells | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>()), t.command);
+    std::print("{}", *it);
+    return 0;
 }
 
 // The language of the help is the person's to choose, and nothing else is changed by it.
@@ -695,7 +722,12 @@ int stop_in(std::span<const std::string> rest) {
 
 // All of a command but its last line.
 int does(std::vector<std::string> words) {
+    if (words.size() > 1 && words.front() == kFlow) {
+        works_for_a_flow(std::move(words[1]));
+        words.erase(words.begin(), words.begin() + 2);
+    }
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
+    if (!words.empty() && words.front() == "__complete") return complete({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__systems") return systems_asked_for({words.begin() + 1, words.end()});
@@ -720,7 +752,7 @@ int does(std::vector<std::string> words) {
         if (!of.empty() && of.front() == "help") of.erase(of.begin());
         // Behind the words of a command may be others that are none: `luban diff 12 --help`.
         while (of.size() > 1 && !found(of | std::views::join_with(' ') | std::ranges::to<std::string>()) && is_command(of.front())) of.pop_back();
-        return help(of, said("--all"), json);
+        return help(of, said("--all"), json, said("--types"));
     }
     if (at >= words.size()) {
         if (said("--version")) return json ? give(Json{{"client", "luban"}, {"version", kVersion}, {"interface", kInterface}}) : (put("luban {}", kVersion), 0);
@@ -757,14 +789,23 @@ int does(std::vector<std::string> words) {
     if (const auto status = of_the_images(*t)) return *status;
     if (const auto status = of_the_systems(*t)) return *status;
     if (t->command == "run") return run(*t);
+    if (name == "aflow") return aflow(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "setup") return t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
-        const auto run = number(t->words.front());
-        return run ? windows(*t, *run) : (misunderstood("`luban windows <run>`: its number, as `luban ps` lists it", "windows"), kNo);
+        // `12`, or `study:12`: of another node.
+        const auto& of     = t->words.front();
+        const auto  colon  = of.find(':');
+        const auto  node   = colon == of.npos ? std::string{} : of.substr(0, colon);
+        const auto  run    = number(colon == of.npos ? of : of.substr(colon + 1));
+        const bool  attach = t->words.size() == 2 && t->words[1] == "attach";
+        if (!run || (colon == 0)) return misunderstood("`luban windows <run>`: its number, as `luban ps` lists it, or that of one at another device, as in study:12", "windows"), kNo;
+        if (attach) return attach_windows(*t, node, *run);
+        if (!node.empty()) return misunderstood(std::format("`{}` is a run of another device: `luban windows {} attach` shows its windows here, and `luban at {} windows {}` does the rest there", of, of, node, *run), "windows"), kNo;
+        return windows(*t, *run);
     }
     return act(*t);
 }

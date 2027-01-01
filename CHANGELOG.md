@@ -2,6 +2,54 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **`confined` on macOS.** A run has the files, the programs and the network it was given and nothing else, held by the system's sandbox:
+  no other file, no list of what runs, no clipboard, no keys. Agents luban knows run so by themselves, as on Linux. Directories are at their
+  own paths there, and Xcode is given where an environment names it. Plugins that did not come with luban run as well.
+- **`confined` without an administrator on Linux 6.2 and later**, where programs get no namespace. Known of it: a part of a directory that
+  is written cannot be hidden there. A run that asks for that is refused with the part's name, and an agent luban knows works on a branch.
+- **`confined` on Windows**, where a person asks for it: `luban run --in confined`. The system holds a run in a container of its own. `git` and
+  `node` do not work in one for a person who is no administrator, so agents work on a branch there as before.
+- **A Linux of the run's own is a Linux on macOS and Windows too** (`kernel = "linux"`). It had this system's `/usr` and `/bin`, whose
+  programs it cannot start: `cat` was a program for macOS, and a script found no `/bin/sh`. It has a shell, the common tools and a `luban`
+  of its own now, and says of a program for another system what it is. Your variables that name no path of this system are passed.
+- **On a Mac the machines were tried for the first time**, on Apple silicon with macOS 15.5: the first program starts after half a second.
+- **A program beside a run begins where the run did**, where you ask from a directory the run does not have. It was refused.
+- **`luban setup` asks for an administrator only where the kernel holds nothing without one**, and `luban setup --check --json` says of
+  files, programs and the network whether each is held.
+- **A directory whose changes cannot be kept apart is only read**, as was said of it. The run was refused instead, and so was a run that
+  one started.
+- **`luban diff` says what a run left that is not recorded**: a socket, a file that may not be read, and directories more than 1,024 levels
+  deep. Before, only `luban take` said it, and a directory of some thousand levels kept both busy for minutes.
+- **`codex` works in a `confined` run on macOS**, and on Linux where programs get no namespace: it is started without the sandbox it makes
+  itself, for none can be made within the run's. `own_sandbox` in `programs/<name>.toml` says the same of another program.
+- **The admin can give permissions that last**, in the kinds of things you left to it: `luban allow 4 --admin`, offered once you let the
+  like before. They end after 7 days without use and after 90 days at most. `luban may` lists them, and `luban deny` takes them back.
+- **Machines on a link find each other** also where one of them has sent nothing yet.
+- **An upgrade of a system is one step.** The new generation is made whole beside the one in effect and tried there; until it takes its
+  place nothing begins in it, and an upgrade that fails or is interrupted leaves the system as it was. A run keeps the generation it
+  began with, `luban run --in box@3` has the packages of another, and `luban rollback` leads to what the present one was made from.
+  Takes xlings 2026.12.31.1: `xlings self update`.
+- **The Tab key completes luban's commands** in bash, zsh, fish and PowerShell, with the numbers of runs and questions and the names of
+  agents and environments: `luban setup --completion <shell>`.
+- **What luban answers is in Chinese as well**, where the help is: what a command did, how a run stands, why something was refused, and
+  what can be done next. Names, commands and what others wrote stay as they are, some of the rarer reasons are still in English, and a program
+  (`--json`) is told the same as before.
+- **The windows of a run on your desktop for a while, also from another of your devices**: `luban windows 12 attach`, `luban windows study:12 attach`.
+  The program goes on where it runs and is not started again. A connection that breaks is taken up again, and until then the windows stay.
+- **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
+  before; whoever is asked is asked once, about all of it, and `--try` says what it would do
+  ([14](docs/14-action-flows.md)).
+- **An agent luban knows says once that it is held**: the first time it runs `confined` at a terminal, with the way to run it otherwise. While the
+  size of a download is not known, no total is told.
+- **Homebrew's `/opt` is a person's own on macOS**: a `confined` run has it where the environment names it,
+  `files = [{ at = "/opt/homebrew" }]`.
+- **Several runs started at the same moment all begin at once.** One in some sixty waited for five seconds, and could not reach luban afterwards.
+- **Luban is one file for every system**: `luban.okb` has all its programs, for x86_64 and for arm64, and each plugin is one file as well. A
+  release has it alone beside the packages, which hold the same with what belongs to one system.
+- **On Windows programs know your time zone.** Every ok image showed universal time.
+
 ## 2026.12.31.1
 
 - **Luban works where Linux gives no namespace**: on a computer no administrator has set up, and in a container. A branch is at the project's

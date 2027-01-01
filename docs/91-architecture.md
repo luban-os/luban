@@ -29,13 +29,13 @@ for somebody, and there is one place that knows all runs and decides who may wha
 ## Parts
 
 ```
- apps/        luban             luban-init          luban-service <name>        luban-agent
+ apps/        luban             luban-init          luban-service <name>        luban-agent        luban-aflow
               command, and      first program;      bus, runs, versions,        the service agents
               supervisor        starts services     network, windows,
                                                     nodes, plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision              do something
-              secrets  ipc  standby
+              secrets  ipc  standby  windows
               environment  authority  run  runner  home                            data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
  joined       subos    xfs    mvm with ohal's devices    agentsys    osal    oself, oanet, oferry
@@ -53,6 +53,7 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | `authority` | what can be asked of luban (a verb on a place), and who may ask it |
 | `environment` | what environment a run is to have: from what is asked, defined and known |
 | `ipc` | how the programs speak: questions, the handles beside them, streams, terminals |
+| `windows` | the windows of a run upon a person's desktop, here or on another device |
 | `secrets` | keys and passwords taken out of text, and put back |
 | `standby` | an agent that another node of its owner's can go on with |
 | `provision` | that environment as a run is given it: its directories, its network, its variables |
@@ -75,9 +76,10 @@ in one place, which `tools/allowed.txt` names and the lint holds to:
 | [oanet](https://github.com/luban-os/oanet), [oferry](https://github.com/luban-os/oferry) | what was agreed on and done; how a letter gets to a name | the service `nodes` |
 | [osal](https://github.com/luban-os/osal) | windows, in memory | the service `windows`; on a desktop its program `osal` gives them, a provider like those of devices |
 | [ohal](https://github.com/luban-os/ohal)'s `disk` | how a disk lies in a file | `image` |
+| [mlibs.ts](https://github.com/meng-engine/mlibs) | the language of an action flow | `luban-aflow`, a run that has nothing ([14](14-action-flows.md)) |
 
 `docs/` is for who uses luban, `tests/` holds the checks of the installed package and the requirements every case answers for,
-`tools/` the lint and what CI makes a release with. The cases that run luban for real lie with the program they start,
+`tools/` the lint, what CI makes a release with, and `tools/real/`, which tries a package on a real Mac over SSH and drafts a preview of it. The cases that run luban for real lie with the program they start,
 `apps/luban/tests/e2e`.
 
 ### The services
@@ -147,6 +149,12 @@ Each command is declared once (`luban.cli.command_tree`): its category, its word
 effect are its verb's, and its examples are in `luban.cli.examples`. The help (`luban.cli.help`), `luban help --json`, what a command line
 may hold and the words that were meant by one that is none come from there. The help is in English and in Chinese (`luban.cli.chinese`, by
 the English it stands for); a case asks for every text in both, and has luban read every example.
+
+The answers are in Chinese too (`luban.cli.chinese_answers`). Commands and services write English alone, and `luban.cli.output` finds the
+Chinese of a sentence by its form before a person reads it: so nothing changes where something is said, and a service's reason is among them.
+A name, a command and what somebody else wrote stay as they are, and a sentence without Chinese is English. `tools/answers.py` holds the two
+against each other: whatever a command says has its Chinese, and nothing is in the table that nobody says; `--reasons` lists the reasons that
+have none yet.
 
 What is said is content, and [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui) draws it (`luban.cli.output`): at a person's terminal
 with signs, colour and rows broken to the window; in a pipe, in a file and for a coding agent as plain lines of the same words. A number, a
@@ -239,7 +247,7 @@ make, enter and upgrade a system.
 - Who a program is, is held only where the environment is (`confined`, a machine). In `direct` and `branch` it has all the
   person has.
 - What a run did outside of its branch is not seen: a file elsewhere, a message to a host.
-- On macOS and Windows nothing is confined yet, and a branch is found at another path
+- On Windows luban confines a run only where a person asks for it. There and on macOS a branch is found at another path
   ([this system](10-runs.md#this-system)).
 - A large project is looked through as a whole at the start of a run on a branch, and at its end where the system does not tell what
   was changed.

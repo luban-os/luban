@@ -19,6 +19,7 @@ struct Kind {
     std::string system;         // of a native one: `Linux`, `macOS`, `Windows`, ...
     std::string processor;      // as it is usually called: `x86_64`, `aarch64`; empty: not told, or several
     std::string interpreter;    // of a script
+    std::vector<std::string> also {};    // the other processors one file is for
     bool operator==(const Kind&) const = default;
 };
 
@@ -28,12 +29,21 @@ Kind recognize(std::span<const std::byte> head);
 // The same of the file at a path; nothing where it cannot be read.
 std::optional<Kind> kind_of(const std::string& file);
 
+// The system whose programs run here, by its name in `Kind`: the loader of images is one of them. Empty where this program has none.
+const std::string& system_here();
+
+// How a program of a system that is no Linux begins, in hexadecimal: what its first bytes are, and which system's it is.
+struct Beginning { std::string_view bytes, system; };
+inline constexpr Beginning kElsewhere[] = {{"cffaedfe", "macOS"}, {"cafebabe00000001", "macOS"}, {"cafebabe00000002", "macOS"}, {"4d5a", "Windows"}};
+
 // What the file is, for a person: `a program for Windows (x86_64)`.
 std::string name_of(const Kind& kind);
 
 }  // namespace luban
 
 module :private;
+
+import mcpplibs.os.env;
 
 namespace luban {
 
@@ -88,7 +98,15 @@ std::optional<Kind> mach(const Head& h) {
     for (const auto& [magic, big] : {std::pair{0xfeedfacfu, false}, {0xfeedfaceu, false}, {0xfeedfacfu, true}, {0xfeedfaceu, true}})
         if (h.number(0, 4, big) == magic) return Kind{Form::native, "macOS", named(kMachMachine, h.number(4, 4, big)), {}};
     // Several in one file. A compiled Java class begins with the same four bytes and has a large number next.
-    if (h.number(0, 4, true) == 0xcafebabeu && h.number(4, 4, true) < 20) return Kind{Form::native, "macOS", {}, {}};
+    // Each has a row in a table: the processor first, in 20 bytes, or in 32 where a part may lie further than 4 GB.
+    for (const auto& [magic, row] : {std::pair{0xcafebabeu, 20uz}, {0xcafebabfu, 32uz}}) {
+        const auto many = h.number(4, 4, true);
+        if (h.number(0, 4, true) != magic || many >= 20) continue;
+        Kind out {Form::native, "macOS", {}, {}};
+        for (std::size_t i = 0; i < many; ++i)
+            if (auto one = named(kMachMachine, h.number(8 + i * row, 4, true)); !one.empty()) (out.processor.empty() ? out.processor : out.also.emplace_back()) = std::move(one);
+        return out;
+    }
     return std::nullopt;
 }
 
@@ -133,8 +151,15 @@ Kind recognize(std::span<const std::byte> head) {
     return {};
 }
 
+const std::string& system_here() {
+    static const auto system = mcpplibs::os::env::loader().and_then([](const auto& loader) { return kind_of(loader.string()); }).value_or(Kind{}).system;
+    return system;
+}
+
 std::string name_of(const Kind& kind) {
-    const auto on = kind.processor.empty() ? std::string{} : std::format(" ({})", kind.processor);
+    auto on = kind.processor.empty() ? std::string{} : std::format(" ({}", kind.processor);
+    for (const auto& one : kind.also) on += ", " + one;
+    if (!on.empty()) on += ")";
     switch (kind.form) {
         case Form::image:  return "an ok image" + on;
         case Form::native: return std::format("a program for {}{}", kind.system, on);

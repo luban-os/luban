@@ -120,6 +120,7 @@ luban at study ps                                     # any command of luban's, 
 luban at study attach 12                              # an agent that works at home, from a train
 luban at study:work/app run --detach -- make test     # in a directory there; it goes on when you are gone, without --detach it ends with you
 luban port study:3000                                 # what is at port 3000 there is at 127.0.0.1:3000 here, until Ctrl-C
+luban windows study:12 attach                         # the windows run 12 has in memory there, on this desktop, until Ctrl-C
 luban may                                             # what waits for your word, here and there
 luban allow study:4                                   # question 4 of study, answered from here
 ```

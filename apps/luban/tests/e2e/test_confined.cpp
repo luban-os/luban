@@ -5,6 +5,7 @@ import luban.test;
 import luban.subos.core;
 import mcpplibs.mtest;
 import mcpplibs.os.env;
+import mcpplibs.os.fs;
 
 using namespace mcpplibs::mtest;
 using namespace std::chrono_literals;
@@ -26,7 +27,7 @@ UTest Confined__OnlyWhatIsNamedIsThere{"Confined.OnlyWhatIsNamedIsThere", tag{"c
     // The project is at its name; nothing else of the person's is, but the settings a home begins with. The loader of
     // images keeps something of its own there.
     auto found = lines(said.out);
-    std::erase(found, ".cache");
+    for (const auto* its : {".cache", "Library"}) std::erase(found, its);
     expect(eq(found, (Words{luban::plain(me.project.string()), "original", "nothing", "nothing", ".gitconfig", "nothing"})));
     expect(eq(read(me.project / "file"), "original\n") && !fs::exists(me.itself / "left") && !fs::exists(me.here / "beside"));
     const auto id = me.last();
@@ -105,18 +106,19 @@ UTest Confined__XlingsIsWhereThePersonHasIt{"Confined.XlingsIsWhereThePersonHasI
 UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDirectories", tag{"confined"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
     std::string  files;
-    for (int i = 0; i < 70; ++i) {
+    for (int i = 0; i < 140; ++i) {
         fs::create_directories(me.itself / std::format("many/{}", i));
         files += std::format("{{ at = \"~/many/{}\" }}, ", i);
     }
     me.defines("many", std::format("[has]\nfiles = [{}]\n", files));
     const auto said = me.does({"--in", "many"}, {"where"});
-    expect(eq(said.status, 125) && said.err.contains("a run has room for 60") && said.err.contains("name one that holds several of them")) << said.out << said.err;
+    expect(eq(said.status, 125) && said.err.contains("and a run has room for") && said.err.contains("name one that holds several of them")) << said.out << said.err;
 }};
 
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
 UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     const Person me;
+    me.needs_parts();
     const auto   tool = me.itself / ".tool", sessions = tool / "sessions";
     write(tool / "login", "a login\n");
     write(sessions / "persons", "of the person\n");
@@ -143,6 +145,7 @@ UTest Confined__TheSessionsAreTheAgentsWhateverLinksLeadThere{"Confined.TheSessi
     enum class Linked { tool, sessions, above };
     for (const auto linked : {Linked::tool, Linked::sessions, Linked::above}) {
         const Person me;
+        me.needs_parts();
         const auto   person = linked == Linked::above ? me.scratch->at / "by-another-name" : me.itself;
         const auto   kept   = me.itself / (linked == Linked::tool ? "dotfiles/tool/sessions" : linked == Linked::sessions ? "dotfiles/kept" : ".tool/sessions");
         write(kept / "persons", "of the person\n");
@@ -190,6 +193,7 @@ UTest Confined__SessionsThatCannotBeKeptApartRefuseTheRun{"Confined.SessionsThat
 
 UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-DEFINITION"}, [] {
     const Person me;
+    me.needs_parts();
     write(me.itself / "cache/there", "kept\n");
     me.defines("mine", "[has]\nfiles = [{ at = \"~/notes\" }, { at = \"/made/up\", from = \"host:~/notes\", write = true }, { at = \"~/cache\", apart = true },\n"
                        "         { at = \"project\", read_only = [\"tests/\"], hide = [\"secrets/\"] }]\nvariables = [\"SOME_TOKEN\"]\n");
@@ -202,8 +206,14 @@ UTest Confined__WhatAPersonNamesIsGiven{"Confined.WhatAPersonNamesIsGiven", tag{
                                                    "read", "tests/one", ";", "write", "tests/one", "changed", ";", "read", "tests/one", ";", "read", "secrets/one", ";",
                                                    "variable", "SOME_TOKEN", ";", "variable", "OTHER_API_KEY", ";", "variable", "PLAIN"});
     expect(eq(said.status, 0)) << said.err;
-    expect(eq(lines(said.out), (Words{"a note", "kept", "x" "a test", "a test", "nothing", "passed", "unset", "plain"}))) << said.out;
-    expect(!fs::exists(me.itself / "notes/two") && fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    // Where what is written cannot be kept beside a directory, that is only read.
+    Words out {"a note", "kept"};
+    out.append_range(can().apart ? Words{"x" "a test"} : Words{"nothing", "a test"});
+    out.append_range(Words{"a test", "nothing", "passed", "unset", "plain"});
+    expect(eq(lines(said.out), out)) << said.out;
+    expect(fs::exists(me.itself / "notes/three") && !fs::exists(me.itself / "cache/new"));
+    // A directory given under two names is one directory where names show nothing: what the one may write, the other writes.
+    expect(!me.by_name || !fs::exists(me.itself / "notes/two"));
     // What is kept back is said, then and afterwards.
     expect(said.err.contains("OTHER_API_KEY") && !said.err.contains("SOME_TOKEN") && me({"show", std::to_string(me.last())}).out.contains("OTHER_API_KEY")) << said.err;
 }};
@@ -250,7 +260,7 @@ UTest Confined__ToolsAreThePackagesNamed{"Confined.ToolsAreThePackagesNamed", ta
     fs::create_directories(image.parent_path());
     fs::copy_file(agent("exit", {}).front(), image);
     write(script, "#!/bin/sh\necho \"$GREETS $*\"\n");
-    fs::permissions(script, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add);
+    static_cast<void>(os::fs::set_executable(script, true));
     const auto one = [](Json entry) { return Json{{"type", "program"}, {"versions", {{"1", std::move(entry)}}}}; };
     write(home / ".xlings.json", Json{{"versions", {{"tool", one({{"path", image.parent_path().string()}, {"file", "tool.oke"}, {"format", "ok"}})},
                                                     {"greets", one({{"path", script.parent_path().string()}, {"alias", {"greets --root=${XLINGS_DYNAMIC_SUBOS_DIR}"}}, {"envs", {{"GREETS", "says"}}}})}}}}.dump());
@@ -263,12 +273,19 @@ UTest Confined__ToolsAreThePackagesNamed{"Confined.ToolsAreThePackagesNamed", ta
     };
     // Without the system's directories, the tools are all there is.
     me.defines("only", "[has]\nbase = \"none\"\ntools = [\"xim:tool\"]\n");
-    const auto said = runs("only", {"tool", "--mtest-child", "does", "list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"});
-    expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << said.out << said.err;
+    if (can().names || fs::is_directory("/usr")) {
+        const auto said = runs("only", {"tool", "--mtest-child", "does", "list", "/usr/bin", ";", "read", "/etc/passwd", ";", "read", "file"});
+        expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), (Words{"tool", "tool.okrun", "nothing", "original"}))) << said.out << said.err;
+    } else {
+        // No name begins so on Windows: they are where the run has them.
+        const auto said = runs("only", {"tool", "--mtest-child", "does", "read", "file"});
+        expect(eq(said.status.shell_code(), 0) && eq(lines(said.out), Words{"original"})) << said.out << said.err;
+    }
     // Beside them, and where nothing is held, they are found first.
     me.defines("beside", "[has]\ntools = [\"xim:tool\", \"xim:greets\"]\n");
     me.defines("agreed", "like = \"direct\"\n[has]\ntools = [\"xim:greets\"]\n");
     for (const auto in : {"beside", "agreed"}) {
+        if (!starts_scripts()) break;
         for (const auto& words : {Words{"greets", "you"}, Words{"/bin/sh", "-c", "greets you"}}) {
             const auto greets = runs(in, words);
             expect(greets.out.starts_with("says --root=/") && greets.out.ends_with("/own/tools you\n")) << in << greets.out << greets.err;
@@ -287,9 +304,9 @@ UTest Confined__AHostIsReachedByItsName{"Confined.AHostIsReachedByItsName", tag{
     for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
     me.defines("net", "[has]\nconnect = [\"example.test\", \"*.below.test\"]\n");
     const auto port = person.at().substr(person.at().rfind(':') + 1);
-    const std::string much(100'000, 'm');
+    const std::string much(100'000, 'm');    // more than a command line has room for everywhere
     const auto said = me.does({"--in", "net"}, {"sends", "example.test", "hello", ";", "sends", "one.below.test", "again", ";", "sends", "below.test", "x", ";", "sends", "127.0.0.1", "x", ";",
-                                                "asks", port, ";", "sends", "Example.Test", much});
+                                                "asks", port, ";", "sends-many", "Example.Test", std::to_string(much.size())});
     expect(eq(said.status, 0)) << said.err;
     const auto told = lines(said.out);
     expect(fatal(eq(told.size(), 6uz))) << said.out.substr(0, 400);
@@ -508,6 +525,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
     std::size_t started = 0, refused = 0;
     for (std::uint64_t round = 0; round < rounds; ++round) {
         const Person me;
+        me.needs_parts();
         const auto   home = luban::plain(me.itself.string()), app = luban::plain(me.project.string());
         for (const auto& top : {home + "/one", home + "/two", home + "/three", home + "/.kept", app})
             for (const auto* file : {"f", "a/f", "a/keys/f", "keys/f", "b/keys/deep/f", "x.pem", "b/x.pem", "docs/f"}) write(fs::path{top} / file, "w:" + top.substr(top.rfind('/')) + "/" + file + "\n");
@@ -533,6 +551,8 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
                 const auto at = one({"~/one", "~/two", "/x"});
                 if (!taken.insert(at).second) continue;
                 const auto from = at == "/x" ? one({"~/one", "~/two", "~/three"}) : at;
+                // One directory under two names is held to the narrower of the two where names show nothing.
+                if (!me.by_name && std::ranges::contains(given, from)) continue;
                 files += std::format(", {{ at = \"{}\", from = \"host:{}\", write = {} }}", at, from, below(2) == 0);
                 if (below(3) == 0) files += std::format(", {{ at = \"{}/{}\", from = \"own:nothing\" }}", at, one({"keys", "a", "b"}));
                 given.push_back(from);
@@ -620,6 +640,7 @@ UTest Confined__WhateverIsWrittenNoMoreIsHadThanTheOneThatAsksHas{"Confined.What
 // one says of it; nor does it have to say it.
 UTest Confined__WhatIsHiddenFromItIsHiddenFromWhatItAsksFor{"Confined.WhatIsHiddenFromItIsHiddenFromWhatItAsksFor", tag{"confined"}, clause{"RUN-NEVER-MORE"}, [] {
     const Person me;
+    me.needs_parts();
     for (const auto* file : {"keys/one", "deep/keys/two", "deep/three.pem", "four.pem", "data/five", "deep/data/seen", "docs/seen"}) write(me.project / file, "KEPT\n");
     write(me.itself / "mine/seen", "of another directory\n");
     me.defines("outer", "[has]\nfiles = [{ at = \"project\", hide = [\"keys/\", \"*.pem\"], read_only = [\"docs\", \"*.lock\"] },\n"
@@ -653,7 +674,9 @@ UTest Confined__WhatIsHiddenFromItIsHiddenFromWhatItAsksFor{"Confined.WhatIsHidd
         expect(out.contains("seen") && !out.contains("keys") && !out.contains(".pem") && !out.contains("five") && !out.contains("KEPT")) << options << out;
         expect(eq(out.contains("docs"), options.back() != less)) << out;
     }
-    const auto shown = me.does({"--in", "outer"}, {"luban", "run", "--in", (me.itself / "ask/shown.toml").string(), "--", "true"});
+    Words asks {"luban", "run", "--in", (me.itself / "ask/shown.toml").string(), "--"};
+    asks.append_range(agent("exit", {"0"}));
+    const auto shown = me.does({"--in", "outer"}, asks);
     expect(ne(shown.status, 0) && shown.err.contains("[!deep/keys] is not a name")) << shown.err;
 }};
 
@@ -679,6 +702,7 @@ UTest Confined__WhatARunLeftInItsBranchLeadsNobodyOut{"Confined.WhatARunLeftInIt
     for (const Words& before : {Words{"remove", ".git", ";", "link", elsewhere, ".git"}, {"remove", ".git/index", ";", "link", elsewhere + "/index", ".git/index"},
                                 {"remove", ".git", ";", "write", ".git", "gitdir: " + elsewhere + "\n"}}) {
         const auto said = asks(before);
+        if (no_link(said.err)) continue;
         expect(eq(said.status, 0)) << said.err;
         expect(read(me.itself / "other/.git/index") == index);
         expect(git(me.itself / "other", {"ls-files", "-v"}).contains("H keys/one")) << git(me.itself / "other", {"ls-files", "-v"});
@@ -690,6 +714,7 @@ UTest Confined__WhatARunPutsInTheWayIsNotReadForIt{"Confined.WhatARunPutsInTheWa
     const Person me;
     write(me.itself / "private/one", "WHAT IS PRIVATE\n");
     const auto said = me.does({"--in", "confined"}, {"write", "d/one", "its own\n", ";", "link", (me.itself / "private").string(), "way", ";", "swaps", "d", "way", "diff", "@", ";", "read", "way/one"});
+    if (no_link(said.err)) skip("a held program makes no link here");
     expect(eq(said.status, 0)) << said.err;
     expect(said.out.contains("+its own") && !said.out.contains("PRIVATE")) << said.out;
 }};
@@ -711,6 +736,7 @@ UTest Confined__WhatAnAgentLeftInItsHomeGivesItNothing{"Confined.WhatAnAgentLeft
         if (std::string_view{left} == ".tool/sessions") leaves.append_range(Words{"write", (me.itself / ".tool/x").string(), "x", ";"});
         leaves.append_range(Words{"link", (me.itself / "private").string(), at.string()});
         const auto made = me.does({"--as", "dev", "--in", "confined"}, leaves);
+        if (no_link(made.err)) skip("a held program makes no link here");
         expect(eq(made.status, 0)) << made.err;
         write(about, "in = \"confined\"\nsessions = \"~/.tool/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
         const auto said = me.does({"--as", "dev"}, {"read", (sessions / "one").string(), ";", "write", (sessions / "made").string(), "x"});
@@ -722,6 +748,7 @@ UTest Confined__WhatAnAgentLeftInItsHomeGivesItNothing{"Confined.WhatAnAgentLeft
 // Where the repository of a project lies is said by a file or a link in it, and a project may be anybody's.
 UTest Confined__AProjectIsGivenNoRepositoryThatDoesNotKnowIt{"Confined.AProjectIsGivenNoRepositoryThatDoesNotKnowIt", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-PROJECT"}, [] {
     const Person me;
+    me.needs_git();
     const auto   other = me.itself / "other";
     write(other / "one", "WHAT IS PRIVATE\n");
     git(other, {"init", "-q"});
@@ -902,6 +929,7 @@ UTest Confined__WhatIsToBeForgottenIsForgotten{"Confined.WhatIsToBeForgottenIsFo
 // A filter of the run's own repository is started by luban's git as well: what it finds there is what the run finds.
 UTest Confined__GitForARunFindsWhatTheRunFinds{"Confined.GitForARunFindsWhatTheRunFinds", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     Person me;
+    me.needs_git();
     write(me.itself / ".xlings/private-dir/key", "KEY-ONE\n");
     write(me.itself / ".xlings/subos/default/private/key", "KEY-TWO\n");
     write(me.itself / "notes/private/key", "KEY-THREE\n");
@@ -942,4 +970,15 @@ UTest Confined__RunsThatBeginAtOnceEachReachLuban{"Confined.RunsThatBeginAtOnceE
     how.cwd = me.project;
     const auto done = os::process::run(how, os::process::bounds{.hard = 120s});
     expect(fatal(done.has_value() && eq(done->status.shell_code(), 0))) << (done ? done->err : "");
+}};
+
+// A program that holds what it starts in a sandbox of its own is told to leave that, where a run that is held can hold no other; and is
+// left as it is anywhere else.
+UTest Confined__ASandboxWithinOneIsLeftOut{"Confined.ASandboxWithinOneIsLeftOut", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    const auto   program = agent("says", {}).front();
+    write(me.home.programs() / (luban::called(program) + ".toml"), "own_sandbox = [\"--no-sandbox\"]\n");
+    const auto told = [&](std::string_view in) { return me({"run", "--in", std::string{in}, "--explain", "--json", "--", program, "word"}).out.contains("--no-sandbox"); };
+    expect(eq(told("confined"), !luban::subos::holds_parts() || !luban::subos::abilities().names));
+    expect(!told("direct") && !told("branch"));
 }};

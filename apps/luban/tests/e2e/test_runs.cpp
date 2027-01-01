@@ -659,6 +659,8 @@ UTest Run__WhyNoServiceCanBeStartedIsSaid{"Run.WhyNoServiceCanBeStartedIsSaid", 
     fs::remove(held);
     expect(eq(luban({"ps"}).status, 0));
 
+    // One file has all of luban or is none.
+    if (in_one_file()) return;
     // By the loader of this test: a package's may be made for luban alone.
     const Luban half;
     const auto  whole = luban_command().back(), alone = (half.here / fs::path{whole}.filename()).string();
@@ -735,7 +737,8 @@ UTest Run__NoServiceIsLeftWhereNothingRuns{"Run.NoServiceIsLeftWhereNothingRuns"
     expect(!init.empty() && ne(luban.service("bus"), std::uint64_t{0}) && ne(luban.service("runs"), std::uint64_t{0}));
     // A second one at the same home goes at once; the first goes on.
     // By the loader of this test: a package's may be made for luban alone.
-    const std::vector<std::string> another {luban::plain(os::env::loader().value().string()), luban::plain((directories().back() / "luban-init.oke").string())};
+    std::vector<std::string> another {luban::plain(os::env::loader().value().string())};
+    another.append_range(luban::started_from("luban-init", in_one_file() ? luban_command().back() : luban::plain((directories().back() / "luban-init.oke").string())));
     const auto two = os::process::run(luban.how({"services"}, another), os::process::bounds{.hard = 60s});
     expect(fatal(two.has_value()));
     expect(eq(two->status.shell_code(), 0) && eq(read(luban.home.bus() / "init"), init)) << two->err;

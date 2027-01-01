@@ -25,7 +25,7 @@
 ## 组成
 
 ```
- apps/        luban             luban-init          luban-service <名字>       luban-agent
+ apps/        luban             luban-init          luban-service <名字>       luban-agent        luban-aflow
               命令，也是         第一个程序；         bus、runs、versions、      服务 agents
               运行的守护者       启动各个服务         network、windows、
                                                       nodes、plugins
@@ -70,8 +70,9 @@
 | [oanet](https://github.com/luban-os/oanet)、[oferry](https://github.com/luban-os/oferry) | 约定过什么、做过什么；信怎样送到一个名字 | 服务 `nodes` |
 | [osal](https://github.com/luban-os/osal) | 内存里的窗口 | 服务 `windows`；在桌面上由它的程序 `osal` 给出窗口，它与设备的提供者一样 |
 | [ohal](https://github.com/luban-os/ohal) 的 `disk` | 磁盘怎样放在文件里 | `image` |
+| [mlibs.ts](https://github.com/meng-engine/mlibs) | 动作流的语言 | `luban-aflow`，环境里什么也没有的一次运行（[14](14-action-flows.md)） |
 
-`docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本。真正启动 luban
+`docs/` 写给使用 luban 的人；`tests/` 是对安装包的检查，以及每个用例要回答的条款；`tools/` 是 lint 和 CI 发布用的脚本，其中 `tools/real/` 经 SSH 在真的 Mac 上检验安装包，并据此起草预览版。真正启动 luban
 的用例放在它们启动的程序旁边：`apps/luban/tests/e2e`。
 
 ### 服务
@@ -131,6 +132,10 @@
 每条命令只声明一次（`luban.cli.command_tree`）：它的类别、参数、选项和选项的标题；说明和后果取自它的动作，例子在 `luban.cli.examples`。帮助（`luban.cli.help`）、
 `luban help --json`、一行命令可以写什么、输错时本来想写哪一条，都由此得出。帮助有英文和中文（`luban.cli.chinese`，以英文原文为键）；有一个用例逐句核对两种语言，
 另一个让 luban 读一遍每个例子。
+
+回答也有中文（`luban.cli.chinese_answers`）。命令和服务只写英文，`luban.cli.output` 在给人看之前按句子的形状找到中文，所以说话的地方不用改，服务给出的原因也在内；
+名字、命令和别人写的话保持原样，没有中文的句子就是英文。`tools/answers.py` 检查两件事：命令说的每一句都有中文，表里没有谁也不说的话；`--reasons` 列出还
+没有中文的原因。
 
 要说的是内容，画法归 [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui)（`luban.cli.output`）：人的终端上有图标、颜色，按窗口宽度折行；管道、文件和编码 agent
 得到同样文字的纯文本。编号、密钥和文件内容按原样给出。列表在任何宽度下都是一行一项：每一列写明多常用，
@@ -208,5 +213,5 @@ owner、节点和 agent 的密钥归运行管理（`luban.service.runs.keys`）�
 
 - 一个程序是谁，只有环境有保证时（`confined`、机器）才有保证。在 `direct` 和 `branch` 里，它有人所有的一切。
 - 运行在分支之外做的事看不到：别处的文件，发给某个主机的消息。
-- macOS 和 Windows 上还不能限制住任何程序，分支也出现在另一个路径上（[这个系统](10-runs.md#这个系统)）。
+- Windows 上只有人要求时才限制一次运行；它和 macOS 上，分支出现在另一个路径上（[这个系统](10-runs.md#这个系统)）。
 - 在分支上的运行，开始时要把整个项目看一遍；系统不能告诉哪些文件变了时，结束时也要。大项目需要时间。

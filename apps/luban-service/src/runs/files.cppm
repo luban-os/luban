@@ -232,6 +232,7 @@ Problems Files::from_what_is_held(const Record& above, const Record& r, Json& to
             if (!directory.valid()) continue;
             out.push_back(std::move(directory));
             told.push_back({{"at", p.at}});
+            if ((*names)[i].value("only_read", false)) told.back()["only_read"] = true;    // it cannot be written through here either
             given = true;
         }
         if (!given) wrong.push_back({p.at, std::format("is not beneath a directory run {} has: {}", above.id, *path), {}});

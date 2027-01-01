@@ -34,6 +34,11 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     std::vector<std::string>                  desktop;
     const auto* const                         one = device(name);
     if (!one) return refused(name, "is no device luban gives");
+    // Its supervisor says that it has begun, and where its desktop is, right after its program was started, which may ask before.
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10}; std::chrono::steady_clock::now() < until; std::this_thread::sleep_for(std::chrono::milliseconds{5})) {
+        const std::scoped_lock held{board.lock};
+        if (board.table.find(id)->state != State::preparing) break;
+    }
     {
         const std::scoped_lock held{board.lock};
         const auto& r   = *board.table.find(id);
@@ -58,16 +63,10 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
         --*users;
         return given;
     }
-    const auto program = provider_of(name, board.home.person_home);
-    if (!program) return done(program.error().what);
-    os::process::spawn_options how {.program = *program};
-    if (const auto parts = parts_of(*one, environment.devices); !parts.empty()) how.args.push_back("--parts=" + parts);
-    // Windows are told whose they are, and have their screen from its provider.
-    if (one->name == kWindows) {
-        if (boundary != subos::Isolation::agreed) how.args.push_back("--confined=" + environment.name);
-        if (const auto screen = provider_of("display", board.home.person_home)) how.env.emplace_back("OPENHAL_DISPLAY", *screen);
-        else return done(screen.error().what);
-    }
+    const auto by = providing(name, environment.devices, boundary == subos::Isolation::agreed ? std::string{} : environment.name, board.home.person_home);
+    if (!by) return done(by.error().what);
+    os::process::spawn_options how {.program = by->program, .args = by->arguments, .env = by->variables};
+    if (!by->named.empty()) how.argv0 = by->named;
     for (const auto& v : desktop)
         if (const auto equals = v.find('=', 1); equals != v.npos && std::ranges::contains(kDesktop, v.substr(0, equals))) how.env.emplace_back(v.substr(0, equals), v.substr(equals + 1));
     const auto given = os::channel::endpoint::adopt(static_cast<std::uintptr_t>(connection.front().release()));

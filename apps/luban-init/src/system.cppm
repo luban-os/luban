@@ -12,8 +12,8 @@ struct User {
     std::string name, home, shell;
 };
 // This program's user, as the system has it. One it does not know is written into it as `user`, with a home there, for `ssh` and `git`
-// ask it who they work for: what a person is called outside is nothing for a system that may be given away.
-User user_here();
+// ask it who they work for: what a person is called outside is nothing for a system that may be given away. `home`: where they have it.
+User user_here(const std::string& home = {});
 
 // A program's variables with what they say of its user, and of where it starts.
 std::vector<std::string> as_user(const User& user, const std::string& work, std::vector<std::string> variables);
@@ -71,7 +71,7 @@ std::pair<std::string, std::string> numbers() {
 
 }  // namespace
 
-User user_here() {
+User user_here(const std::string& home) {
     const auto [user, group] = numbers();
     const auto text = text_of(kUsers);
     std::vector<std::vector<std::string>> all;
@@ -83,7 +83,7 @@ User user_here() {
     const auto root  = std::ranges::find(all, std::string{"0"}, [](const auto& e) { return e[2]; });
     User       out {.name = "user", .home = {}, .shell = root == all.end() || (*root)[6].empty() ? "/bin/sh" : (*root)[6]};
     while (std::ranges::contains(all, out.name, [](const auto& e) { return e[0]; })) out.name += '-';
-    out.home = "/home/" + out.name;
+    out.home = home.empty() ? "/home/" + out.name : home;
     if (user.empty()) return out;
     // Two runs that begin at once find each other's line, or write the same.
     const auto entry = std::format("{}:x:{}:{}::{}:{}\n", out.name, user, group, out.home, out.shell);

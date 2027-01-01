@@ -45,12 +45,14 @@ const child kProvides{"provides", [](Words a) {
 // A third is the variable by which it finds that.
 const child kDraws{"draws", [](Words a) {
     const auto at = os::env::get(a.size() > 2 ? a.at(2) : "OPENHAL_GPU").value_or("");
-    if (!at.starts_with("local:")) return std::println("no card: {}", at.empty() ? "unset" : at), 1;
+    if (at.empty()) return std::println("no card"), 1;
+    if (!at.starts_with("local:")) return std::println("somebody's own: {}", at), 1;
     const auto path = at.substr(6);
     const auto cut  = path.rfind('/');
     const auto base = kal::fs::locate(path.data(), cut + 1);
+    const auto rest = base.rest > cut ? std::string{"."} : path.substr(base.rest, cut - base.rest);    // that directory itself may be what it was given
     kal_dir    in {};
-    if (kal_fs_open_dir(base.base, path.data() + base.rest, cut - base.rest, &in) != kal_ok) return 2;
+    if (kal_fs_open_dir(base.base, rest.data(), rest.size(), &in) != kal_ok) return std::println("no card"), 1;    // it is led to nobody
     const auto place = kal::conn::at(in, path.data() + cut + 1, path.size() - cut - 1);
     kal_conn   provider {};
     if (kal_conn_open(kal::conn::messages_with_handles.bits, &place, &provider) != kal_ok) return 3;
@@ -67,6 +69,7 @@ struct Owner : Person {
     fs::path provider = itself / "openhal-gpu", there = itself / "there";
 
     Owner() {
+        if (!starts_scripts()) skip("a script is no program here, and the provider of these cases is one");
         std::string line = "#!/bin/sh\nexec";
         for (const auto& word : child_command("provides", Words{there.string()})) line += std::format(" '{}'", word);
         write(provider, line + "\n");
@@ -107,7 +110,7 @@ UTest Devices__EachProgramOfARunHasItsOwnProviderOfTheCard{"Devices.EachProgramO
 UTest Devices__WhatIsNotNamedIsNotGiven{"Devices.WhatIsNotNamedIsNotGiven", tag{"confined"}, clause{"RUN-DEVICES"}, [] {
     const Owner me;
     // Neither the person's own variable, nor by asking for it.
-    expect(eq(lines(me.runs_({"--in", "confined"}, agent("draws", {"x"})).out), Words{"no card: unset"}));
+    expect(eq(lines(me.runs_({"--in", "confined"}, agent("draws", {"x"})).out), Words{"no card"}));
     const auto asked = me.runs_({"--in", "confined"}, agent("raw", {"device", R"({"device":"gpu"})"}));
     expect(ne(asked.status, 0) && asked.out.contains("is not a device run")) << asked.out << asked.err;
     // Nor by a run beneath, whose environment says so.
@@ -133,7 +136,8 @@ UTest Devices__WhatNobodyGivesIsSaidBeforeAnythingStarts{"Devices.WhatNobodyGive
     me.defines("far", "like = \"confined\"\n[has]\ndevices = [\"gpu\"]\nkernel = \"linux\"\n");
     for (const std::string in : {"draws", "far"}) {
         const auto none = me.runs_({"--in", in}, agent("exit", {"0"}));
-        expect(ne(none.status, 0) && none.err.contains("devices[gpu]") && none.err.contains("openhal-gpu")) << none.err;
+        const bool never = in == "far" && none.err.contains("whose pages of memory are larger");
+        expect(ne(none.status, 0) && none.err.contains("devices[gpu]") && (never || none.err.contains("openhal-gpu"))) << none.err;
     }
 }};
 

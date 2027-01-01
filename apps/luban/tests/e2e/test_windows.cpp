@@ -2,6 +2,9 @@
 // anybody's screen. The program is this test program, which has a window of opensal's.
 import std;
 import luban.test;
+import luban.test.desktop;
+import luban.test.terminal;
+import luban.subos.core;
 import mcpplibs.mtest;
 import openkal.fs;
 import openkal.stream;
@@ -159,6 +162,59 @@ UTest Windows__SayWhereAProgramIsHeld{"Windows.SayWhereAProgramIsHeld", tag{"con
     me.uses("branch-windows", "one colour");
 }};
 
+// A person has them on a desktop for a while, and they are in memory again: the program is the same one all the time.
+UTest Windows__AreOnADesktopForAWhile{"Windows.AreOnADesktopForAWhile", clause{"RUN-WINDOWS"}, [] {
+    AtWork<Luban> me;
+    me.starts("direct-windows");
+    const auto    before = me.sees();
+    const Desktop desk{me.scratch->at / "d1"}, other{me.scratch->at / "d2"};
+    const Words   attach {"windows", std::to_string(me.id), "attach"};
+    auto          viewer = shows(me, desk, attach);
+    auto          at     = desk.window();
+    expect(eq(at.is.title, std::string{"one colour"}) && at.is.width == 200u);
+    const auto listed = me({"windows", std::to_string(me.id)});
+    expect((listed.out + listed.err).contains("a person has them on a desktop")) << listed.out << listed.err;
+    // One who uses them by words is told so, and not that it was done.
+    const auto pressed = me.does({"click", "1", "1"});
+    expect(ne(pressed.status, 0) && pressed.err.contains("are on a person's desktop")) << pressed.out << pressed.err;
+    // What a person does there is done to it.
+    const auto was = at.sees();
+    expect(at.at->clicks(at.is.surface, 100, 50));
+    expect(eventually([&] { return desk.window().sees() != was; })) << "pressing it changed nothing";
+
+    // Whoever comes last has them, and the one before gives up.
+    auto second = shows(me, other, attach);
+    expect(eq(other.window().is.title, std::string{"one colour"}));
+    const auto over = viewer.wait();
+    expect(over && eq(over->shell_code(), 0)) << "it has none to show any more";
+    expect(desk.empty() && eq(other.windows().size(), 1uz)) << "they are on two desktops";
+
+    // Without anybody they are in memory, as the program has them now.
+    second.kill();
+    expect(eventually([&] { return me.windows_now().size() == 1 && me.windows_now()[0].value("frames", 0) != 0; }, 20s)) << me.how_it_stands();
+    expect(!(me.sees() == before));
+    expect(eq(me.does({"close"}).status, 0));
+    const auto ended = me.program.wait();
+    expect(ended && eq(ended->shell_code(), 5));
+}};
+
+// At a terminal it says what is so, and Ctrl-C ends it and nothing else.
+UTest Windows__GoBackAtCtrlC{"Windows.GoBackAtCtrlC", tag{"terminal"}, clause{"RUN-WINDOWS"}, [] {
+    AtWork<AtATerminal> me;
+    me.starts("direct-windows");
+    const Desktop desk{me.scratch->at / "desk"};
+    auto screen = me.at({100, 20}, {"OPENSAL=" + desk.named, "windows", std::to_string(me.id), "attach"});
+    expect(fatal(screen.shows("until this ends (Ctrl-C)", 20s))) << screen.shown();
+    expect(eq(desk.window().is.title, std::string{"one colour"}));
+    screen.types("\x03");
+    expect(eq(screen.ends(), 0));
+    expect(desk.empty());
+    expect(eventually([&] { return me.windows_now().size() == 1; }, 20s)) << me.how_it_stands();
+    expect(eq(me.does({"close"}).status, 0));
+    const auto ended = me.program.wait();
+    expect(ended && eq(ended->shell_code(), 5));
+}};
+
 UTest Windows__AreNobodyElses{"Windows.AreNobodyElses", tag{"confined"}, clause{"RUN-WINDOWS"}, [] {
     AtWork<Person> me;
     me.starts("confined-windows");
@@ -199,7 +255,11 @@ UTest Windows__AFileIsChosenForAProgramThatAsks{"Windows.AFileIsChosenForAProgra
     };
     expect(eq(picks("file", {(letters / "one.txt").string()}), "1 chosen\none.txt: dear reader\n"));
     expect(eq(picks("file", {}), "0 chosen\n"));
-    expect(eq(picks("directory", {letters.string()}), "1 chosen\nletters: dear reader\n")) << "to be read, and no more";
+    if (!luban::subos::holds_by_place()) expect(eq(picks("directory", {letters.string()}), "1 chosen\nletters: dear reader\n")) << "to be read, and no more";
+    else {    // a program is held by where a file lies: a directory that comes later is none it was given
+        const auto none = me.runs_in("confined-windows", agent("picks", {"x", "directory"}));
+        expect(ne(none.status, 0) && none.out.contains("cannot be used by a program that is held")) << none.out;
+    }
     expect(eq(picks("save", {(letters / "new.txt").string()}), "1 chosen\n") && eq(read(letters / "new.txt"), "written by it"));
     // Where there are no windows nobody is asked.
     const auto none = me.runs_in("confined", agent("picks", {"x", "file"}));

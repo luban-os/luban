@@ -40,6 +40,8 @@ struct Home {
     // programs of a run that has one: an empty directory.
     std::filesystem::path versions() const { return root / "versions"; }
     std::filesystem::path empty() const { return root / "empty"; }
+    std::filesystem::path flows() const { return root / "flows"; }    // where the engine of action flows starts: an empty directory
+    std::filesystem::path told(std::string_view what) const { return root / "told" / what; }    // there, once a person was told of it
     // What a person writes: environments, programs, runners, agents, each a file or directory by its name.
     std::filesystem::path environments() const { return root / "environments"; }
     std::filesystem::path programs() const { return root / "programs"; }
@@ -62,8 +64,8 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 28> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
-                                                          "programs", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "versions"};
+inline constexpr std::array<std::string_view, 31> kInHome {"agents", "authority.json", "beginning", "bus", "disks", "empty", "environments", "flows", "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+                                                          "programs", "relations.json", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "told", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
 // that looks after the system is there without one. Small letters, digits, `-` and `_`.
@@ -71,14 +73,19 @@ inline constexpr std::string_view kAdmin = "admin";
 bool is_agents_name(std::string_view name);
 bool is_agent(const Home& home, std::string_view name);
 
-// The name a system gave this program, with `/` between its parts: beneath a volume (`C:\work`) it is given
-// with the other separator.
+// The name a system gave this program, with `/` between its parts: beneath a volume (`C:\work`) it is given with the other
+// separator, and may be a short one (`C:\Users\RUNNER~1`), which is made whole: what a run is given is known by its name.
 std::string plain(std::string name);
 // `name` from a root, taken to be beneath `directory` where it is not.
 std::string beneath(std::string name, std::string_view directory);
 
 // A file whole, or what kept it from being read; nothing where there is none.
 std::expected<std::optional<std::string>, std::string> read_file(const std::filesystem::path& file);
+// What a system says of itself: a file by a name that begins at `/`; nothing where there is none, or more than such a file holds. On Windows
+// openkal has some of them, and only the C library, which is asked here, knows them by such a name.
+std::optional<std::string> of_the_system(const std::filesystem::path& file);
+// One of its `/etc`; an application of Android names a directory of its own for that (KAL_ETC).
+std::optional<std::string> of_etc(std::string_view name);
 // Replaces it as a whole: a reader finds the old text or the new, whenever the writer ends or the power goes, and it is on the disk when
 // this returns.
 std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text);
@@ -130,8 +137,14 @@ bool is_agent(const Home& home, std::string_view name) {
 }
 
 std::string plain(std::string name) {
-    if (name.size() > 1 && name[1] == ':') std::ranges::replace(name, '\\', '/');
-    return name;
+    if (name.size() < 2 || name[1] != ':') return name;
+    std::ranges::replace(name, '\\', '/');
+    const auto mark = name.find('~');
+    if (mark + 1 >= name.size() || name[mark + 1] < '0' || name[mark + 1] > '9') return name;
+    std::error_code none;
+    auto whole = std::filesystem::weakly_canonical(name, none).string();
+    std::ranges::replace(whole, '\\', '/');
+    return none || whole.empty() ? name : whole;
 }
 
 std::string beneath(std::string name, std::string_view directory) {
@@ -153,6 +166,19 @@ std::expected<std::optional<std::string>, std::string> read_file(const std::file
     if (text) return std::move(*text);
     if (text.error().code == os::errc::not_found || text.error().code == os::errc::not_directory) return std::nullopt;
     return std::unexpected(text.error().message());
+}
+
+std::optional<std::string> of_etc(std::string_view name) { return of_the_system(std::filesystem::path{os::env::get("KAL_ETC").value_or("/etc")} / name); }
+
+std::optional<std::string> of_the_system(const std::filesystem::path& file) {
+    constexpr std::size_t kMost = 64 * 1024;
+    std::error_code       none;
+    if (!std::filesystem::is_regular_file(file, none)) return std::nullopt;
+    std::ifstream in {file, std::ios::binary};
+    std::string   text(kMost + 1, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    return text.size() <= kMost ? std::optional{std::move(text)} : std::nullopt;
 }
 
 std::expected<void, std::string> write_file(const std::filesystem::path& file, std::string_view text) {
@@ -187,11 +213,7 @@ std::string persons_name() {
     return {};
 }
 
-std::optional<std::string> asks_names() {
-    constexpr std::size_t kMost = 64 * 1024;
-    auto text = read_file(std::filesystem::path{os::env::get("KAL_ETC").value_or("/etc")} / "resolv.conf");
-    return text && *text && (*text)->size() <= kMost ? std::move(*text) : std::nullopt;
-}
+std::optional<std::string> asks_names() { return of_etc("resolv.conf"); }
 
 std::int64_t now() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();

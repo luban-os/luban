@@ -160,7 +160,7 @@ into it. What the run finds, changes and answers is the same; it is kept from th
 goes wrong in the program that runs the machine is held to those places as well. The kernel is a package,
 `xlings install linux-kernel-virt`; the rest comes with luban. A machine has 2 GB and at most 4 processors where
 `[bounds]` states nothing. Its first program starts about 0.6 seconds after it was asked for on Linux with KVM, and
-two seconds after on Windows. It ends with that program, and starts no runs of its own yet.
+two seconds after on Windows, half a second on a Mac. It ends with that program, and starts no runs of its own yet.
 
 It has a network card, and any program in it connects as it does anywhere, `ssh` and `git` among them. Each connection comes to
 luban by the name of its host, and is made here where the environment names that host, or says `connect = "all"`; a host that is
@@ -179,9 +179,11 @@ happens after some days can be seen now: a certificate that has run out, or what
 time of its Linux is brought back to that clock within ten seconds where the two are apart, as after this computer slept. The time of
 day there, and in a [system](12-systems.md), is that of this computer's zone, unless the system says one itself (`/etc/localtime`).
 
-On macOS and Windows the same definition gives the same Linux. This system's own programs are none of that Linux's: it
-runs images (`.oke`) and programs for Linux that need no other file, with the variables the environment names and no
-others. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.
+On macOS and Windows the same definition gives the same Linux. This system's programs are none of that Linux's, so neither they
+nor the directories they are in are there: it has a shell and the common tools of its own (busybox) at `/bin` and `/usr/bin`, and a
+`luban`. It runs images (`.oke`) and programs for Linux; one for macOS or Windows says that it is for that system. More comes from
+packages, on [a disk](#a-linux-with-a-disk-of-its-own). Its programs are told the variables of yours that name no path of this
+system, and those the environment names. A path that begins with a drive has a name beneath `/mnt` there: `C:/work` is `/mnt/c/work`.
 
 ### A Linux with a disk of its own
 
@@ -261,6 +263,11 @@ memory = "16G"
 files   = [{ at = "~/.config/tool", write = true }]
 connect = ["models"]
 ```
+
+`own_sandbox = ["--no-sandbox"]` says by which words the program makes no sandbox of its own for the commands it starts. On macOS, on
+Windows, and on Linux where programs get no namespace, a program in a `confined` run can make none: it is started with these words then, and
+the run says so. Its commands are held as the run is, and can read what the program was given, its login too. Luban knows the words of
+`codex`; the other agents make a sandbox only where you turn it on.
 
 What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
 and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also

@@ -121,10 +121,14 @@ bool leaves(const Home& home) {
 
 bool say_abilities() {
     const auto a = subos::abilities();
-    const bool confined = a.names && a.confines && a.holds_off_programs && a.own_network;
+    // A boundary is of these three, each held by the kernel; at which name a directory is found is none of it.
+    const std::pair<std::string_view, bool> parts[] {{"files", a.confines}, {"programs", a.holds_off_programs}, {"network", a.own_network}};
+    const bool confined = std::ranges::all_of(parts, &std::pair<std::string_view, bool>::second);
+    const auto not_held = parts | std::views::filter([](const auto& p) { return !p.second; }) | std::views::keys | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+    const auto lacks    = std::format("the system lets no program of luban's hold another off from: {}", not_held);
     const Can all[] = {
         {"names", "a branch is found at the project's own path", a.names, "a run works on it at another path", "the system lets no program of luban's show a directory at another name"},
-        {"confined", "a run has nothing but what it is given", confined, a.roots ? "a system's programs find its files, and nothing holds them to that; a run that asks to be held is refused" : "a run that asks for it is refused; agents work on a branch", "the system lets no program of luban's hold another off from files, programs and the network"},
+        {"confined", "a run has nothing but what it is given", confined, a.roots ? "a system's programs find its files, and nothing holds them to that; a run that asks to be held is refused" : "a run that asks for it is refused; agents work on a branch", lacks},
         {"images", "images are started like the system's own programs", a.images, "luban run starts them", "the system does not know an image as a program"},
         {"kept", "all that a run starts stays with it", a.kept_units, "a program that makes itself a background service leaves it", "the system gives luban no group that a program cannot leave"},
         {"pauses", "a run can be paused", a.pauses, {}, "the system gives luban no group that can be paused"},
@@ -133,6 +137,7 @@ bool say_abilities() {
         Json abilities = Json::array();
         const auto add = [&](const Can& c, std::string_view brings) {
             Json one {{"name", c.name}, {"what", c.what}, {"there", c.yes}};
+            if (c.name == "confined") for (const auto& [part, held] : parts) one["holds"][part] = held;
             if (!c.yes) {
                 one["missing"] = c.missing;
                 if (!c.otherwise.empty()) one["otherwise"] = c.otherwise;
@@ -158,8 +163,8 @@ bool say_abilities() {
 int say_them_anew() { return at_this_terminal(command_of(Part::luban, !a_program_reads() ? std::vector<std::string>{"setup", "--check"} : std::vector<std::string>{"setup", "--check", each_step_is_read() ? "--steps" : "--json"})); }
 
 int prepare_for_runs() {
-    // Names alone may be there without an administrator, and a boundary not.
-    if (const auto a = subos::abilities(); in_an_application() || (a.names && a.confines && a.holds_off_programs)) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
+    // An administrator is asked where the kernel lets no program of luban's hold another, and for nothing else.
+    if (const auto a = subos::abilities(); in_an_application() || (a.confines && a.holds_off_programs && a.own_network)) return a_program_reads() ? 0 : (static_cast<void>(say_abilities()), 0);
     const int status = ask_the_loader("--prepare", "An administrator does this once: it installs the program that starts others with the names luban gives them, "
                                                    "and a rule that lets it. Nothing else of the system changes.", "nothing was prepared");
     if (status == 0 && !a_program_reads()) static_cast<void>(say_them_anew());

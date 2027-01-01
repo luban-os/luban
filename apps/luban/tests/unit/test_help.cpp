@@ -3,6 +3,8 @@
 import std;
 import luban.i18n;
 import luban.cli.chinese;
+import luban.cli.chinese_answers;
+import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.language;
 import mcpplibs.cliui.help;
@@ -63,6 +65,8 @@ void texts_of(const Page& page, std::set<std::string>& out) {
 std::set<std::string> texts() {
     std::set<std::string> out;
     for (const auto& page : pages()) texts_of(page, out);
+    // What the shell shows beside a name it completes.
+    for (const auto of : {kOfLuban, kOfYours, kSystem, kAgent, kShell, kLanguage}) out.emplace(i18n::tr(of));
     // And of each way a line does not read.
     for (const Words& wrong : std::vector<Words>{{"entr"}, {"--al"}, {"node", "x"}, {"run", "--agnet"}, {"ps", "--all=x"}, {"run", "--memory"}, {"allow"}, {"show", "1", "2"}}) out.insert(read_line(wrong).error_or(Misread{"it reads"}).what);
     return out;
@@ -110,11 +114,37 @@ UTest Help__NoTranslationIsLeftBehind{"Help.NoTranslationIsLeftBehind", tag{"run
 UTest Help__TheChineseIsPlain{"Help.TheChineseIsPlain", tag{"run"}, clause{"RUN-HELP"}, [] {
     constexpr std::string_view marks[] = {"——", "！", "不仅", "而且", "进行", "实现", "提供", "旨在", "致力", "赋能", "高效", "轻松", "强大", "无缝", "一站式", "便捷", "确保", "相关", "对于", "基于", "您", "从而", "以便", "能够", "进一步", "值得注意", "总之", "帮助您", "全面", "灵活", "丰富"};
     const In chinese {"zh"};
-    for (const auto& [key, text] : i18n::catalogue("luban", "zh"))
+    std::vector<i18n::Entry> all {std::from_range, i18n::catalogue("luban", "zh")};
+    all.append_range(answers_in_chinese());
+    for (const auto& [key, text] : all)
         for (const auto mark : marks) expect(!text.contains(mark)) << text << "has" << mark;
     // Between Chinese and what is typed stands a space, and the marks of a sentence are Chinese ones.
-    for (const auto& [key, text] : i18n::catalogue("luban", "zh"))
+    for (const auto& [key, text] : all)
         for (const std::string_view wrong : {"，,", " ，", " 。", "， ", "。 ", "； ", " ；", " 、", "、 ", "： ", " ："}) expect(!text.contains(wrong)) << text;
+}};
+
+// What is said is known by its form, whoever made it up; what somebody chose, a name or a command, is as they wrote it.
+UTest Help__AnAnswerIsInChineseByItsForm{"Help.AnAnswerIsInChineseByItsForm", tag{"run"}, clause{"RUN-HELP"}, [] {
+    expect(eq(in_chinese("run 12 is taken back: 3 files in /work"), "撤回运行 12 的改动：3 个文件，在 /work"));
+    expect(eq(in_chinese("returned 0, after 5m"), "返回 0，用时 5 分钟") && eq(in_chinese("running, for 1h"), "运行中，已 1 小时"));
+    expect(eq(in_chinese("2 runs, changes of 1 run undecided, 19G of 1T left on the disk"), "2 次运行，1 次运行的改动等你决定，磁盘共 1T，剩余 19G"));
+    expect(eq(in_chinese("run 7", "is asleep"), "运行 7 在休眠") && eq(in_chinese("the system box", "is none of yours"), "系统 box 不是你的"));
+    // A command or a name that reads like a word of luban's.
+    expect(eq(in_chinese("question 3 of agent this: start none; the network, for 5m"), "问题 3，来自 agent this：start none; the network, for 5m"));
+    expect(eq(name_in_chinese("STATE"), "状态") && eq(in_chinese("STATE"), "STATE") && eq(in_chinese("yes"), "yes"));
+    // What happened, and how long ago; the command of a run stays whole, whatever is in it.
+    expect(eq(in_chinese("run 3 (sh -c 'exit 1; echo (a) failed') failed: returned 1; what it changed waits for a decision: luban diff 3 (5m ago)"),
+              "运行 3（sh -c 'exit 1; echo (a) failed'）失败：返回 1；它的改动等你决定：luban diff 3（5 分钟前）"));
+    expect(eq(in_chinese("question 4 is over, as the run that asked has ended: delete: all of it"), "问题 4 不用答复了，提问的运行已经结束：delete: all of it"));
+    // What has no form here is what it was, whole.
+    for (const std::string_view as_it_is : {"", "a sentence nobody knows", "files, of nobody", "{}", "one: two; three", "programs"}) expect(eq(in_chinese(as_it_is), std::string{as_it_is}));
+    // As many places as the English has, and none that it has not.
+    for (const auto& [key, text] : answers_in_chinese()) {
+        const auto places = std::ranges::count(key, '{');
+        expect(eq(std::ranges::count(text, '{'), places)) << key;
+        for (auto at = text.find('{'); at != text.npos; at = text.find('{', at + 1))
+            if (text[at + 1] != '}' && text[at + 1] != '"') expect(text[at + 1] >= '0' && text[at + 1] < '0' + places) << text;
+    }
 }};
 
 UTest Help__EveryExampleCanBeGiven{"Help.EveryExampleCanBeGiven", tag{"run"}, clause{"RUN-HELP"}, [] {
@@ -167,6 +197,6 @@ UTest Help__EveryCommandHasItsCategory{"Help.EveryCommandHasItsCategory", tag{"r
 }};
 
 UTest Language__IsReadFromWhatTheSystemSays{"Language.IsReadFromWhatTheSystemSays", tag{"run"}, clause{"RUN-HELP"}, [] {
-    expect(eq(language_in("\r\nHKEY_CURRENT_USER\\Control Panel\\International\r\n    LocaleName    REG_SZ    zh-CN\r\n\r\n"), std::string{"zh-CN"}));
-    expect(language_in("ERROR: The system was unable to find the specified registry key or value.").empty() && language_in("LocaleName REG_SZ").empty());
+    expect(eq(language_in("# of this system\nLC_TIME=C\nLANG=zh_CN.UTF-8\n"), std::string{"zh_CN.UTF-8"}) && eq(language_in("LANG=\"de_DE.UTF-8\"\n"), std::string{"de_DE.UTF-8"}));
+    expect(language_in("").empty() && language_in("LC_ALL=zh_CN.UTF-8\n").empty());
 }};

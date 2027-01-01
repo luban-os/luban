@@ -14,6 +14,7 @@ luban agent tell dev the build is red    # a line on its terminal, with who says
 luban may                # what waits for a word
 luban allow 4            # let it be done once; --for 2h, --always
 luban help --json        # every command, its words, and what it does to the world
+luban aflow tidy.ts      # code that asks for many of them in one request (14)
 ```
 
 ## An agent is a name
@@ -77,7 +78,7 @@ to, and then as long as its program takes to start.
 `agent/admin` is there from the start and has no program until a person chooses one of those installed, on the first
 `luban admin`. It then runs whenever luban does: it is started again when it ends, but not when somebody stopped it, and
 not for ever when it ends at once each time. It is an agent like any other but for what it was given. It runs `confined`
-unless its definition says another environment; where the system can hold no program to that (macOS and Windows), it runs
+unless its definition says another environment; where what is held cannot work (Windows), it runs
 `direct`, and its run says so.
 
 ## What one may do
@@ -127,11 +128,19 @@ was used last, and by what word it is taken back:
 | `by` | It was let by | Taken back with |
 |---|---|---|
 | `answer` | an answer with `--for` or `--always` | `luban deny 4`, the question's number |
+| `admin` | the admin, in a kind of things you left to it | `luban deny 4`; the admin may as well |
 | `may.toml` | what a person wrote into that file | `luban deny g3fa9c1`; the line goes out of the file |
 | `whoever started it` | `luban run --may`, for as long as that runs | the end of that run |
 | `luban` | what goes with being the admin | `[admin]` in `may.toml`, which says how far that goes |
 
-Only the owner takes back. When one was used last is written down within a minute.
+Only the owner takes back, but for what the admin gave. When one was used last is written down within a minute.
+
+**The admin gives what lasts where you left it to it.** A question whose like you let before offers `luban allow 4 --admin`: it is
+let once, and from then on the admin may let others do such a thing for longer. A kind is one command at one kind of place, as in
+`reversible@agent.set#agents`. `luban may` lists the kinds, and `luban deny c1a2b3` takes one back. What the admin gives always
+ends: after 7 days without use, and after 90 days in any case. It never gives to itself, to whom it started or was started by, nor
+what it has to ask for itself. Where it would give what was not left to it, or has read
+[what came from outside](13-others.md#what-came-from-outside), the question stays yours and says for how long the admin would let it.
 
 `luban run --beside` asks for a run outside of one's own environment, and is judged as `run.beside`. It has the variables
 of the system and not those of the run that asks.
@@ -185,6 +194,9 @@ With a `cap` or `grants` in it, what a run does to its own is judged as well.
 | `may` | `none`, `read`, `reversible`, `irreversible` or `external`: the highest effect it has without asking. With `read` it only looks and stops; with `none` it is told of nothing but its own | `external` |
 | `asks` | commands as `luban help --json` names them, or `<word>.*`. What is written replaces the three | `run.beside`, `agent.remove`, `run.drop` |
 | `never` | the same. Not asked but refused, its own included; stopping is kept from nobody | nothing |
+| `gives` | the kinds of things it may let others do for longer than once, as `<effect>[@<command>,...][#<place>,...]`. What cannot be had back, or reaches others, counts only where the command is named in full | the kinds you left to it with `--admin` |
+| `asks_to_give` | `false`: no question offers `--admin` | `true` |
+| `unused`, `most` | when what it gave ends: after so long without use, or `"never"`; and in any case | `"7d"`, `"90d"` |
 
 `[admin]` does not hold for an owner: where `owner` is `agent:admin`, only `cap` bounds it.
 

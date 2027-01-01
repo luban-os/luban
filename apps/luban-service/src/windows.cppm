@@ -1,5 +1,6 @@
 // luban.service.windows: the windows of runs that have them in memory (`windows = "virtual"`), and who is at them: whoever started the
-// run, or an agent it was given to. Nothing of it is on anybody's screen, and nobody's keyboard, pointer or clipboard is in it.
+// run, or an agent it was given to. Nothing of it is on anybody's screen, and nobody's keyboard, pointer or clipboard is in it, but for as
+// long as a person has them upon a desktop of theirs (`attach`): they are in memory again when that ends, and the program goes on.
 // It answers a program that asks for a file as well (`desktop/pick`): by whoever is at such windows, or by this system's own
 // chooser, which a person sees. It is asked by the manager alone, which has judged by then, and ends when no program has one.
 export module luban.service.windows;
@@ -16,12 +17,14 @@ std::expected<void, std::string> serve_windows(const Home& home, Over& over);
 
 module :private;
 
-import luban.ipc.client;
+import luban.ipc.ends;
 import luban.environment.devices;
+import luban.windows;
 import luban.xbus.node;
 import openhal.client.displays;
 import openkal.stream;
 import openkal.types;
+import osal.far.away;
 import osal.headless;
 import osal.server;
 
@@ -44,8 +47,14 @@ constexpr std::uint64_t kMostPixels = 1u << 24;
 // The windows of one program, until it has gone.
 struct Program {
     RunId                                  run { 0 };
+    std::uint32_t                          number { 0 };    // among all that came
+    std::string                            confined;        // the environment that holds it; empty: none does
     osal::Headless                         at { { .most_pixels = kMostPixels } };
     std::map<std::uint32_t, std::uint32_t> numbers;    // of its surfaces, as they are told: each window of a run has one of its own
+    std::shared_ptr<osal::Showing>         showing;
+    // The person who has them upon a desktop, and where: one at a time, whoever came last.
+    std::shared_ptr<osal::far::Way>        way;
+    std::string                            by, where;
 };
 
 // A program asks for a file, and waits.
@@ -85,16 +94,22 @@ public:
     Answer give(const Json& with, Handles connection) {
         if (connection.size() != 1) return refused("windows", "are given over one connection, which did not come");
         auto one = std::make_shared<Program>();
-        one->run = with.value("run", RunId{0});
+        one->run      = with.value("run", RunId{0});
+        one->confined = with.value("confined", std::string{});
+        one->showing  = std::make_shared<osal::Showing>([this, is = std::weak_ptr{one}](std::string_view) {
+            if (const auto it = is.lock()) back_in_memory(*it);
+        });
         {
             const std::scoped_lock held{lock_};
             if (std::ranges::count(programs_, one->run, &Program::run) >= std::ptrdiff_t{kPrograms})
                 return refused("windows", std::format("are had by {} programs of run {}, which is the most", kPrograms, one->run));
+            one->number = ++came_;
             programs_.push_back(one);
         }
-        std::thread([this, one, confined = with.value("confined", std::string{}), end = std::make_shared<link::End>(static_cast<std::uintptr_t>(connection.front().release()))] {
-            static_cast<void>(osal::serve(end, one->at.stage(), {.confined = confined}));
+        std::thread([this, one, end = std::make_shared<link::End>(static_cast<std::uintptr_t>(connection.front().release()))] {
+            static_cast<void>(osal::serve(end, one->at.stage(), {.confined = one->confined, .showing = one->showing}));
             const std::scoped_lock held{lock_};
+            one->way.reset();
             std::erase(programs_, one);
         }).detach();
         return nothing();
@@ -106,9 +121,12 @@ public:
         const auto does = with.value("do", std::string{"list"});
         if (does == "list") return list(run);
         if (does == "choose") return choose(run, with, std::move(handles));
+        if (does == "programs") return programs(run);
+        if (does == "attach") return attach(run, with, std::move(handles));
         const auto all = windows(run);
         const auto one = std::ranges::find(all, with.value("window", all.empty() ? 0u : all.back().number), &Window::number);
         const auto of  = std::format("run {}", run);
+        if (all.empty() && attached(run)) return refused("its windows", "are on a person's desktop now, and nobody else is at them", std::format("luban windows {}", run));
         if (one == all.end()) return refused(of, all.empty() ? "has no window now" : std::format("has no window {}", with.value("window", 0u)), std::format("luban windows {}", run));
         auto&      at = one->program->at;
         const auto s  = one->surface;
@@ -138,12 +156,12 @@ public:
     }
 
 private:
-    // Those of a run, in the order they came.
+    // Those of a run that are in memory, in the order they came: nothing here sees or uses one that a person has upon a desktop.
     std::vector<Window> windows(RunId run) {
         const std::scoped_lock held{lock_};
         std::vector<Window> out;
         for (const auto& p : programs_)
-            if (p->run == run)
+            if (p->run == run && !p->way)
                 for (auto& w : p->at.windows()) {
                     const auto [it, fresh] = p->numbers.try_emplace(w.surface, 0);
                     if (fresh) it->second = ++last_[run];
@@ -153,10 +171,62 @@ private:
         return out;
     }
 
+    bool attached(RunId run) {
+        const std::scoped_lock held{lock_};
+        return std::ranges::any_of(programs_, [&](const auto& p) { return p->run == run && p->way; });
+    }
+
+    // Whose windows can be attached to, and who has them now.
+    Answer programs(RunId run) {
+        Json out {{"programs", Json::array()}};
+        const std::scoped_lock held{lock_};
+        for (const auto& p : programs_)
+            if (p->run == run) out["programs"].push_back({{"program", p->number}, {"confined", p->confined}, {"by", p->by}, {"where", p->where}});
+        return out;
+    }
+
+    // The windows of a program go to whoever has the other end of this connection, until that ends, somebody else comes or the program has
+    // gone. Whoever had them before has them no more: their connection ends, and who has them now is said (`programs`).
+    Answer attach(RunId run, const Json& with, Handles connection) {
+        const auto to = given_end(std::move(connection));
+        if (!to) return refused("windows", "are attached to over one connection, which did not come");
+        const auto way = way_over(side_of(to));
+        std::shared_ptr<Program>        one;
+        std::shared_ptr<osal::far::Way> before;
+        std::string                     by = with.value("by", std::string{}), where = with.value("where", std::string{});
+        {
+            const std::scoped_lock held{lock_};
+            const auto it = std::ranges::find_if(programs_, [&](const auto& p) { return p->run == run && p->number == with.value("program", 0u); });
+            if (it == programs_.end()) return refused("the program", "has gone");
+            one    = *it;
+            before = std::exchange(one->way, way);
+            std::swap(one->by, by), std::swap(one->where, where);
+        }
+        if (const auto shown = one->showing->upon(osal::far::away(way)); !shown) {
+            way->shut();
+            const std::scoped_lock held{lock_};
+            if (one->way == way) one->way = std::move(before), one->by = std::move(by), one->where = std::move(where);
+            return refused("its windows", std::format("cannot be shown there: {}", shown.error()));
+        }
+        return nothing();    // the stream before this one ends with the last who has it
+    }
+
+    // Whoever had them is gone. On the thread that serves the program.
+    void back_in_memory(Program& one) {
+        if (one.showing->is()) return;    // somebody else has them already
+        {
+            const std::scoped_lock held{lock_};
+            one.way.reset(), one.by.clear(), one.where.clear();
+        }
+        static_cast<void>(one.showing->upon(one.at.stage()));
+    }
+
     Answer list(RunId run) {
         Json out {{"windows", Json::array()}, {"asks", Json::array()}};
         for (const auto& w : windows(run)) out["windows"].push_back({{"window", w.number}, {"title", w.is.title}, {"width", w.is.width}, {"height", w.is.height}, {"frames", w.is.frames}});
         const std::scoped_lock held{lock_};
+        for (const auto& p : programs_)
+            if (p->run == run && p->way) out["attached"].push_back(p->where);
         for (const auto& [number, one] : asking_)
             if (one->run == run) out["asks"].push_back({{"ask", number}, {"what", one->asked.value("what", std::string{"file"})}, {"title", one->asked.value("title", std::string{})}, {"name", one->asked.value("name", std::string{})}});
         return out;
@@ -251,7 +321,7 @@ private:
     std::map<RunId, std::uint32_t>                   last_;
     std::map<std::uint32_t, std::shared_ptr<Asking>> asking_;
     std::multiset<RunId>                             choosers_;    // this system's own that a person sees now
-    std::uint32_t                                    asks_ { 0 };
+    std::uint32_t                                    asks_ { 0 }, came_ { 0 };
 };
 
 }  // namespace

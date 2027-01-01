@@ -13,6 +13,6 @@ import luban.service.windows;
 int main() {
     using namespace luban;
     static constexpr Serves all[] = {{"bus", serve_bus}, {"runs", manage}, {"versions", keep_versions}, {"network", serve_network}, {"windows", serve_windows}, {"nodes", serve_nodes}, {"plugins", serve_plugins},
-                                     {kApart, serve_nodes_apart, false}};
+                                     {kNodesApart, serve_nodes_apart, false}};
     return serve_one_of(all);
 }

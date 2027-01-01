@@ -15,12 +15,16 @@ inline constexpr std::string_view kLubansFiles = "/run/luban/files", kLubansDoor
 
 class System {
 public:
-    // The one of that name beneath the directory of a person's xlings, or why it cannot be worked in.
-    static std::expected<System, subos::Problem> named(const std::string& xlings, const std::string& name);
+    // `box`, or `box@3`: which one is called, and which generation of its packages; 0 is the one in effect.
+    static std::pair<std::string, int> called(std::string_view text);
+    // The one that is called so beneath the directory of a person's xlings, or why it cannot be worked in. A generation that is
+    // prepared and was never in effect is found by its number as well: so it is tried.
+    static std::expected<System, subos::Problem> named(const std::string& xlings, const std::string& called);
     // Whether there is one, whatever it is like.
-    static bool there(const std::string& xlings, const std::string& name);
+    static bool there(const std::string& xlings, const std::string& called);
 
     const std::string& name() const { return name_; }
+    int                generation() const { return generation_; }
     // All of it, each directory by the name its programs know: written at `/`, and only read where it was made from packages.
     std::vector<subos::Place> places() const;
     // The directory here that is at this name, no link followed.
@@ -58,6 +62,7 @@ private:
         std::string at, here;
     };
     std::string       name_, xlings_, home_, seen_;    // the directory of xlings's; the domain it is in, here and for its programs
+    int               generation_ { 0 };
     std::vector<Part> parts_;                 // its root first, then what lies over a part of one before it
 };
 
@@ -135,14 +140,25 @@ bool not_finished(const fs::path& kept, std::string_view name) {
 
 subos::Problem unfinished(std::string_view name) { return {std::format("the system {}", name), "was not finished when it was made: nothing runs in it", std::format("luban rm {}", name)}; }
 
-bool System::there(const std::string& xlings, const std::string& name) {
+std::pair<std::string, int> System::called(std::string_view text) {
+    const auto at = text.rfind('@');
+    int        n  = 0;
+    if (at == text.npos) return {std::string{text}, 0};
+    const auto number = text.substr(at + 1);
+    const auto [end, wrong] = std::from_chars(number.data(), number.data() + number.size(), n);
+    return wrong == std::errc{} && end == number.data() + number.size() && n > 0 ? std::pair{std::string{text.substr(0, at)}, n} : std::pair{std::string{text}, 0};
+}
+
+bool System::there(const std::string& xlings, const std::string& text) {
     std::error_code none;
+    const auto name = called(text).first;
     if (!may_be_a_name(name)) return false;
     const auto is = [&](const std::string& home) { return fs::is_directory(std::format("{}/subos/{}/rootfs", home, name), none); };
     return is(xlings) || std::ranges::any_of(domains_of(xlings), is);
 }
 
-std::expected<System, subos::Problem> System::named(const std::string& xlings, const std::string& name) {
+std::expected<System, subos::Problem> System::named(const std::string& xlings, const std::string& text) {
+    const auto [name, number] = called(text);
     const auto refuse = [&](std::string what, std::string help) { return std::unexpected(subos::Problem{std::format("the system {}", name), std::move(what), std::move(help)}); };
     if (!there(xlings, name)) return refuse("is none of yours", "luban ls, luban new " + name);
     std::error_code none;
@@ -152,9 +168,16 @@ std::expected<System, subos::Problem> System::named(const std::string& xlings, c
         System out;
         out.name_ = name, out.xlings_ = xlings, out.home_ = home;
         out.seen_ = json_of(home + "/.xlings-domain.json").value("logical_home", std::string{"/xlings"});
-        // The generation in effect now: one that comes after is that of the next run.
-        const auto generation = fs::canonical(instance + "/root", none);
-        if (none || !fs::is_directory(generation / "usr", none)) return refuse("has no generation in effect", "luban history " + name);
+        // Without a number the generation in effect now: one that comes after is that of the next run.
+        fs::path generation;
+        if (number == 0) generation = fs::canonical(instance + "/root", none);
+        else
+            for (const auto& at : {std::format("{}/root.gen/{}", instance, number), std::format("{}/root.gen/.{}-prepared", instance, number)})
+                if (generation.empty() && fs::is_directory(at, none)) generation = at;
+        if (generation.empty() || !fs::is_directory(generation / "usr", none)) return refuse(number == 0 ? "has no generation in effect" : std::format("has no generation {}", number), "luban history " + name);
+        const auto last = generation.filename().string();
+        out.generation_ = number;
+        if (number == 0) std::from_chars(last.data(), last.data() + last.size(), out.generation_);
         out.parts_ = {{"/", instance + "/rootfs"}, {"/usr", plain((generation / "usr").string())}, {out.seen_, home}};
         // Directories of `/usr` that are a package's as a whole: beside the generation, one in a line, with where it leads.
         for (const auto& line : split(text_of(generation / "mounts.tsv"), '\n')) {

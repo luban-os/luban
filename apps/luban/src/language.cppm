@@ -1,5 +1,5 @@
-// luban.cli.language: the language of the help: what $LUBAN_LANG says, else what the person chose (`luban setup --language`), else the
-// system's. What a program reads, and what luban answers, is in English.
+// luban.cli.language: the language of the help and of what luban answers a person: what $LUBAN_LANG says, else what the person chose
+// (`luban setup --language`), else the system's. What a program reads is in English.
 export module luban.cli.language;
 
 import std;
@@ -12,8 +12,8 @@ void speak_their_language(bool to_a_program);
 // What is written down of it: a language there is help in, or `auto`.
 std::expected<void, std::string> choose_language(const Home& home, std::string_view word);
 
-// The language of a locale's name as `reg query` answers it; empty where it says none.
-std::string language_in(std::string_view answer);
+// The language a file of a system's locale names (`LANG=zh_CN.UTF-8`); empty where it names none.
+std::string language_in(std::string_view file);
 
 }  // namespace luban
 
@@ -23,7 +23,6 @@ import luban.cli.chinese;
 import luban.home.config;
 import luban.i18n;
 import mcpplibs.os.env;
-import mcpplibs.os.process;
 
 namespace luban {
 
@@ -33,29 +32,24 @@ namespace {
 
 constexpr std::string_view kLanguage = "language";
 
-// Of its variables, or of the program that says it where a system has no such variable (Windows').
+// Of its variables, or of the file a system keeps it in: where nobody logged in, and on Windows, which has no such variable.
 std::string systems_language() {
     for (const auto name : {"LC_ALL", "LC_MESSAGES", "LANG"})
         if (auto value = os::env::get(name); value && !value->empty()) return *value;
-    const auto asks = os::env::find_executable("reg");
-    if (!asks) return {};
-    os::process::spawn_options how {.program = *asks, .args = {"query", R"(HKCU\Control Panel\International)", "/v", "LocaleName"}};
-    how.in = how.err = os::process::stdio::null;
-    how.out = os::process::stdio::pipe;
-    auto started = os::process::process::spawn(how);
-    if (!started) return {};
-    const auto said = started->read_output_for(std::chrono::seconds{2});
-    static_cast<void>(started->wait_for(std::chrono::seconds{1}));
-    return said && *said ? language_in(**said) : std::string{};
+    return language_in(of_etc("locale.conf").value_or(""));
 }
 
 }  // namespace
 
-std::string language_in(std::string_view answer) {
-    const auto at = answer.find("REG_SZ");
-    if (at == answer.npos) return {};
-    const auto from = answer.find_first_not_of(" \t", at + 6);
-    return from == answer.npos ? std::string{} : std::string{answer.substr(from, answer.find_first_of(" \t\r\n", from) - from)};
+std::string language_in(std::string_view file) {
+    for (const auto part : file | std::views::split('\n')) {
+        std::string_view line {part};
+        if (!line.starts_with("LANG=")) continue;
+        line.remove_prefix(5);
+        if (line.size() > 1 && line.front() == '"' && line.back() == '"') line = line.substr(1, line.size() - 2);
+        return std::string{line};
+    }
+    return {};
 }
 
 void speak_their_language(bool to_a_program) {
