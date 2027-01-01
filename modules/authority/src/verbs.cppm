@@ -110,7 +110,7 @@ inline constexpr Verb kVerbs[] = {
     {"node.join",       openas::Effect::irreversible, "Make this node one of an owner who has others", true},
     {"node.pair",       openas::Effect::external,     "Make two computers one person's; with one command at each", true},
     {"node.remove",     openas::Effect::irreversible, "Let a node be yours no more", true},
-    {"node.end",        openas::Effect::reversible,   "Take back a device of this computer that another node uses", true},
+    {"node.end",        openas::Effect::reversible,   "Take back a device here that another node uses", true},
     {"notify",          openas::Effect::reversible,   "Tell the owner something; no answer is waited for"},
     {"notices",         openas::Effect::read,         "What the owner was told; and what agents did that cannot be taken back"},
     {"service.list",    openas::Effect::read,         "Luban's own services; and since when each runs"},

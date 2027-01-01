@@ -238,7 +238,7 @@ constexpr i18n::Entry kChinese[] = {
     {"Starts programs and agents, and keeps track of what runs, for whom, and what it may do",
      "启动程序和 agent，管理哪些在运行、替谁运行、能做什么"},
     {"Systems", "系统"},
-    {"Take back a device of this computer that another node uses", "收回正被另一个节点使用的本机设备"},
+    {"Take back a device here that another node uses", "收回正被另一个节点使用的本机设备"},
     {"Of one of this computer's devices that another uses, as `luban node` lists it", "正被别的节点使用的设备的编号，见 `luban node`"},
     {"Take back what was prepared, and remove what luban keeps of yours", "撤销做过的准备，并删除 luban 为你保存的内容"},
     {"Take in an agent that another node of yours sends; it can go on here then", "接收另一个节点送来的 agent；此后可以在这里接着运行"},
