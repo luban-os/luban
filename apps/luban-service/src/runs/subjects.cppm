@@ -382,8 +382,9 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         if (all) {
             if (const auto owner = this->owner(); !owner || !keys.has(*owner)) return no(std::string{kNotTheOwners.first}, std::string{kNotTheOwners.second}, "luban node, there");
             if (words.empty()) {
-                if (const auto said = say(*all); !said) return std::unexpected(said.error());
-                return Json{{"settings", read_node_settings(text->value_or("")).transform([](const Node_settings& s) { return s.print; }).value_or("")}};
+                const auto said = say(*all);
+                if (!said) return std::unexpected(said.error());
+                return Json{{"settings", read_node_settings(text->value_or("")).transform([](const Node_settings& s) { return s.print; }).value_or("")}, {"domain", said->n}};
             }
         }
         auto anew = text->value_or("");
@@ -395,9 +396,13 @@ Answer Subjects::Impl::nodes(std::string_view asked, const Json& with) {
         const auto reads = read_node_settings(anew);
         if (!reads) return std::unexpected(reads.error());
         if (const auto wrote = write_file(file, anew); !wrote) return no(file.string(), std::format("cannot be written: {}", wrote.error()));
-        if (all)
-            if (const auto said = say(*all); !said) return std::unexpected(said.error());
-        return Json{{"settings", reads->print}};
+        Json out {{"settings", reads->print}};
+        if (all) {
+            const auto said = say(*all);
+            if (!said) return std::unexpected(said.error());
+            out["domain"] = said->n;
+        }
+        return out;
     }
     if (asked == "node-domain") {
         // From the owner of this node, whom a person named here, and later than what is known.

@@ -118,7 +118,8 @@ bool are_both(Outside& outside, const std::string& other) {
 Answer node_that_goes_by(Outside& outside, const Json& said) {
     for (const auto until = Clock::now() + kSoon;; std::this_thread::sleep_for(50ms)) {
         auto       now   = outside.ask("node");
-        const bool is_it = now && word(*now, "settings") == word(said, "settings");
+        // By the settings of its own, and by what its owner said last of all nodes.
+        const bool is_it = now && word(*now, "settings") == word(said, "settings") && now->value("domain", std::uint64_t{0}) >= said.value("domain", std::uint64_t{0});
         if (is_it || (!now && Clock::now() >= until)) return now;
         if (Clock::now() >= until) return std::unexpected(Problems{{"this node", "goes by its settings from before", "luban services restart nodes"}});
     }

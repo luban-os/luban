@@ -413,6 +413,12 @@ UTest Network__TheAdminOfOneNodeLooksAfterTheOthers{"Network.TheAdminOfOneNodeLo
     const auto set = mine.study({"node", "set", "--admin", "lap", "--primary", "here"});
     expect(fatal(eq(set.status, 0))) << set.err;
     expect(set.out.contains("its admin, and that of lap") && set.out.contains("this one")) << set.out;
+    // What is said of all nodes is shown as it is from then on, and not as it was a moment before.
+    for (int i = 0; i < 10; ++i) {
+        const auto none = mine.study({"node", "set", "--primary", "none", "--json"}), here = mine.study({"node", "set", "--primary", "here", "--json"});
+        const auto is   = Json::parse(none.out, nullptr, false), then = Json::parse(here.out, nullptr, false);
+        expect(fatal(is.is_object() && then.is_object() && eq(is.value("primary", std::string{"?"}), std::string{}) && eq(then.value("primary", std::string{}), then.value("node", std::string{"?"})))) << none.out << here.out;
+    }
 
     Said me;
     expect(eventually([&] { return (me = asks_there(mine.lap, "admin", {"me"})).status == 0; }, 60s)) << me.err << mine.study.how_it_stands();
