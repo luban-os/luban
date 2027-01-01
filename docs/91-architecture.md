@@ -154,6 +154,10 @@ Chinese of a sentence by its form before a person reads it: so nothing changes w
 A name, a command and what somebody else wrote stay as they are, and a sentence without Chinese is English. `tools/answers.py` holds the two
 against each other: whatever a command says and every reason a service gives has its Chinese, and nothing is in the table that nobody says.
 
+What an agent asks the owner for is worded in sentences (`luban.authority.wording`): each is luban's, with what the agent chose in its places. The
+reader's side puts each sentence into Chinese by what it is and the chosen words into their places as they are. Nothing an agent wrote is read for
+words, so that none of it can pass for something luban says.
+
 What is said is content, and [`mcpplibs.cliui`](https://github.com/mcpplibs/cliui) draws it (`luban.cli.output`): at a person's terminal
 with signs, colour and rows broken to the window; in a pipe, in a file and for a coding agent as plain lines of the same words. A number, a
 key or a file's text is given as it is. A list has one row for each thing at every width: a column says how much it is looked for, and those
