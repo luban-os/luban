@@ -45,8 +45,10 @@ step 0 greeting luban diff 3
 step 0 . luban take 3 --yes; there greeting.txt "luban take"
 step 0 . luban take 3 --undo --yes; there hello.txt "luban take --undo"
 step 0 . luban ps --all
-if [ "$system" = Linux ]; then step 0 inside luban run --in confined -- sh -c 'echo inside'
-else step 125 "kernel = .linux" luban run --in confined -- git --version; fi
+case "$system" in
+  Linux | Darwin) step 0 inside luban run --in confined -- sh -c 'echo inside' ;;
+  *) step 0 inside luban run --in confined -- cmd /c 'echo inside' ;;    # what git brings does not work in one there
+esac
 
 # A runner's Mac has no hypervisor for what it runs.
 [ "$system" != Darwin ] || exit $bad
