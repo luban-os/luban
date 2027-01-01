@@ -102,7 +102,8 @@ the same, up to the owner, at the moment it asks. What the admin may do to other
 and what is never let to it is never let to them.
 
 **Whoever sees what runs may stop it.** Stopping takes nothing away, so it needs no word, whatever `cap` and `may.toml`
-say. `luban stop --all` ends everything, and is there for everybody at any time.
+say. `luban stop --all` ends everything, and is there for everybody at any time: whoever is at a
+terminal sees what that is and is asked once, and with `--yes`, or where nobody can be asked, it goes on.
 
 **A question waits for the owner; the one that asks does not.** It comes back at once with a number and the status 2;
 asked again it is the same question. `luban may 4 --wait` waits for the answer, and `luban deny 4` takes one's own

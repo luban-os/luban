@@ -777,6 +777,7 @@ constexpr i18n::Entry kAnswers[] = {
     {"is an experiment, and is off", "是实验功能，现在关着"},
     {"`{}` is no experiment", "`{}` 不是实验功能"}, {"move, or none", "move 或 none"}, {"no experiment is on", "没有打开任何实验功能"}, {"--try takes the name of an experiment, or none", "--try 后面写实验功能的名字，或 none"}, {"on: {}", "已打开：{}"}, {"what it is", "看看它是什么"},
     {"nothing waits for your word", "没有等你决定的"}, {"done: {}", "已完成：{}"}, {"run {} changed {~}", "运行 {} 改动了 {}"},
+    {"run {}, for {}: {}", "运行 {}，已 {}：{}"}, {"end it, with what it started?", "结束它，连同它启动的？"}, {"end all of them, with what they started?", "全部结束，连同它们启动的？"},
     {"take all of them?", "全部取回吗？"}, {"take all of them back?", "全部撤回吗？"}, {"drop all of them? Nothing of it can be had again.", "全部丢弃吗？丢弃后找不回来。"},
     {"is no directory", "不是目录"}, {"cannot be gone into", "进不去"},
     {"does not try to move runs, which is an experiment", "没有打开“搬移运行”这个实验功能"},

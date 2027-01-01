@@ -602,6 +602,22 @@ int come_to(const Typed& t) {
     return attach(*outside, *id, t.json());
 }
 
+// Whoever ends what they did not name one by one sees what that is, and is asked once: `those`, or all that runs where none are given.
+// Where nobody is at a terminal it goes on: to end what runs is there for everybody at any time.
+std::expected<bool, Problems> agreed_to_end(Outside& outside, std::span<const RunId> those = {}) {
+    if (!can_be_asked()) return true;
+    const auto listed = outside.ask("list", {{"all", false}, {"lines", true}, {"use", false}});
+    if (!listed) return std::unexpected(listed.error());
+    std::size_t ending = 0;
+    for (const auto& one : *listed)
+        if (const auto r = read_record(one); r && r->active() && (those.empty() || std::ranges::contains(those, r->id))) {
+            tell(Stream::Err, "run {}, for {}: {}", r->id, since(r->started ? r->started : r->asked, now()), one.value("command", std::string{}));
+            ++ending;
+        }
+    if (ending == 0) return true;
+    return agreed_here(ending == 1 ? "end it, with what it started?" : "end all of them, with what they started?").value_or(true);
+}
+
 int act(const Typed& t) {
     const bool all  = t.has("--all");
     const auto runs = runs_in(t.words);
@@ -617,6 +633,11 @@ int act(const Typed& t) {
     }
     const std::string_view otherwise = t.command == "stop" ? "not everything has ended" : "not everything was done";
     if (!all) return ask_of_each(*outside, t.command, *runs, with, otherwise, t.json());
+    if (!t.has("--yes") && !t.json() && !outside->in_a_run()) {
+        const auto agreed = agreed_to_end(*outside);
+        if (!agreed) return refuse("what runs is not known", agreed.error(), t.json());
+        if (!*agreed) return not_agreed();
+    }
     with["all"]     = true;
     const auto done = outside->ask(t.command, with, {}, nullptr, std::chrono::minutes{3});
     if (!done) return refuse(otherwise, done.error(), t.json());
@@ -853,7 +874,7 @@ std::optional<int> in_their_own(const std::vector<std::string>& rest) {
     return systems_are_elsewhere() ? in_their_linux(*home, rest, rest.front() == "stop" ? Needs::it_runs : Needs::systems, json) : std::nullopt;
 }
 
-// `luban stop <name>`: every run there, with all it asked for.
+// `luban stop <name>`: every run there, with all it asked for. Who names a system names the one run that is in it; of several they are asked.
 int stop_in(std::span<const std::string> rest) {
     const auto name = std::ranges::find_if(rest.subspan(1), [](const auto& w) { return !w.starts_with('-'); });
     const bool json = a_program_reads();
@@ -865,6 +886,12 @@ int stop_in(std::span<const std::string> rest) {
     std::vector<RunId> those;
     for (const auto& one : *all)
         if (const auto r = read_record(one); r && system_in(r->environment) == *name) those.push_back(r->id);
+    const bool yes = std::ranges::contains(rest, "--yes") || std::ranges::contains(rest, "-y");
+    if (those.size() > 1 && !yes && !json && !outside->in_a_run()) {
+        const auto agreed = agreed_to_end(*outside, those);
+        if (!agreed) return refuse("what runs is not known", agreed.error(), json);
+        if (!*agreed) return not_agreed();
+    }
     auto with = Json::object();
     if (std::ranges::contains(rest, "--now")) with["grace"] = 0;
     if (const auto status = asked_together(*outside, "stop", those, with, json)) return *status;
