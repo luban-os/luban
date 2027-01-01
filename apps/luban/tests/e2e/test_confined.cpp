@@ -138,6 +138,20 @@ UTest Confined__WhatItIsGivenIsBeneathItsHome{"Confined.WhatItIsGivenIsBeneathIt
     }
 }};
 
+// The home an agent keeps is the same from run to run, and what each run is given in it is not: whatever an earlier one was given, a later
+// one finds its own beneath `HOME`.
+UTest Confined__AnAgentsHomeHoldsWhatEachRunIsGiven{"Confined.AnAgentsHomeHoldsWhatEachRunIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-AGENTS"}, [] {
+    const Person me;
+    write(me.itself / "things/one", "first\n"), write(me.itself / "things/deep/er/two", "second\n");
+    me.defines("wide", "[has]\nfiles = [{ at = \"~/things\" }]\n");
+    me.defines("narrow", "[has]\nfiles = [{ at = \"~/things/deep/er\" }]\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    for (const auto* in : {"wide", "narrow", "wide", "narrow"}) {
+        const auto said = me.does({"--as", "dev", "--in", in}, {"at-home", "things/deep/er/two", ";", "at-home", "things/one"});
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"second", std::string_view{in} == "wide" || !me.held ? "first" : "nothing"}))) << in << said.out << said.err;
+    }
+}};
+
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
 UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     const Person me;

@@ -399,6 +399,12 @@ Said asks_there(const AtATerminal& lap, const std::string& name, Words words) {
 UTest Network__TheAdminOfOneNodeLooksAfterTheOthers{"Network.TheAdminOfOneNodeLooksAfterTheOthers", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
     const OfOneOwner mine;
     write(mine.study.home.root / "may.toml", "[admin]\nmay = \"external\"\nnever = [\"agent.set\"]\n");
+    // It is where that one's admin is, and sees there what that one sees: a program of these cases is not in just any environment.
+    const auto counter = mine.study.here / "counted/counter";
+    fs::create_directories(counter.parent_path());
+    write(mine.study.home.environments() / "looks-after.toml", std::format("like = \"confined\"\n[has]\nfiles = [{{ at = '{}' }}, {{ at = '{}', write = true }}]\n",
+                                                                         luban::plain(fs::path{agent("count", {}).front()}.parent_path().string()), luban::plain(counter.parent_path().string())));
+    expect(eq(mine.study({"agent", "set", "admin", "--in", "looks-after"}).status, 0));
     const auto none = asks_there(mine.lap, "admin", {"ps"});
     expect(ne(none.status, 0) && none.err.contains("lets nobody do anything there")) << none.err;
     // It is the owner's to say, whose key is at the study.
@@ -435,13 +441,15 @@ UTest Network__TheAdminOfOneNodeLooksAfterTheOthers{"Network.TheAdminOfOneNodeLo
 
     // One that keeps to itself, and an owner who thinks again.
     auto words = run("ask", {"at", "study", "run", "--"}, {"--as", "admin"});
-    words.append_range(agent("count", {"counter"}));
+    words.append_range(agent("count", {counter.string()}));
     auto stays = process::spawn(mine.lap.how(words));
     expect(fatal(stays.has_value()));
-    expect(eventually([&] { return mine.study.runs(false).size() == 2; }, 30s)) << mine.study.how_it_stands();
+    expect(counts(counter)) << mine.study.how_it_stands();
+    expect(eq(mine.study.runs(false).size(), 2u)) << "its command there, and what that one asked for: " << mine.study.how_it_stands();
     expect(eq(mine.study({"node", "set", "--own", "yes"}).status, 0));
     expect(eventually([&] { return asks_there(mine.lap, "admin", {"me"}).err.contains("lets nobody do anything there"); }, 30s));
     expect(eventually([&] { return mine.study.runs(false).empty(); }, 30s)) << "whoever was there is shown out: " << mine.study.how_it_stands();
+    expect(comes_to_stay(counter)) << mine.study.how_it_stands();
     expect(eq(mine.study({"node", "set", "--own", "no"}).status, 0));
     expect(eventually([&] { return asks_there(mine.lap, "admin", {"me"}).status == 0; }, 30s));
     expect(eq(mine.study({"node", "set", "--admin", "none"}).status, 0) && !mine.study({"node"}).out.contains("that of lap"));
