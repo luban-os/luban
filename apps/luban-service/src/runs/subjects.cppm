@@ -212,6 +212,8 @@ struct Subjects::Impl {
         const auto last = oself::read_card(read_file(file).value_or(std::nullopt).value_or(""), 0).or_else([&](auto) { return oself::Result<oself::Card>{std::unexpected(openself::Fault::malformed)}; });
         if (last) {
             says.n = last->n + 1;
+            // A node that was turned off has no settings any more. Those who know it know it by the name it had.
+            if (self->is == openself::Subject::node && !settings->on) says.called = last->called;
             const auto part = [](const oself::Json& of, const char* one) { const auto it = of.find(one); return it == of.end() ? oself::Json{} : oself::Json(*it); };
             const bool same = last->called == says.called && last->answers == says.answers && last->introduce == says.introduce && last->keys.text() == line->text()
                            && std::ranges::all_of(std::array{"seal", "inbox", "at"}, [&](const char* one) { return part(last->statement.body, one) == part(says.more, one); });

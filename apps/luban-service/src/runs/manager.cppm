@@ -934,7 +934,8 @@ Answer Manager::carry(std::string_view asked, RunId id, const Json& with, bool b
 Json Manager::told_of(const Record& r, bool own) const {
     auto out = to_json(r);
     if (!own) return all_without_secrets(board_.home, std::move(out));
-    out["arguments"] = all_without_secrets(board_.home, std::move(out["arguments"]));
+    for (const auto* words : {"arguments", "own_words", "again"})
+        if (const auto it = out.find(words); it != out.end()) *it = all_without_secrets(board_.home, std::move(*it));
     return out;
 }
 

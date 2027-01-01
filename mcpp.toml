@@ -43,18 +43,18 @@ mcpplibs.mwrap      = { version = "2026.12.28.1", features = ["libsodium"], over
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
-luban.xfs        = { path = "../xfs" }
-luban.mvm        = { path = "/tmp/lk-doc/rel/s2/mvm" }
-openhal.disk     = { path = "/tmp/lk-doc/rel/s2/ohal/modules/disk" }
-openhal.client   = { path = "/tmp/lk-doc/rel/s2/ohal/modules/client" }
-openhal.link     = { path = "/tmp/lk-doc/rel/s2/ohal/modules/link" }
-openhal.display  = { path = "/tmp/lk-doc/rel/s2/ohal/modules/display", default-features = false }
-openhal.audio    = { path = "/tmp/lk-doc/rel/s2/ohal/modules/audio", default-features = false }
-openhal.far      = { path = "/tmp/lk-doc/rel/s2/ohal/modules/far" }
-osal.headless    = { path = "/tmp/lk-doc/rel/s2/osal/modules/headless" }
-osal.server      = { path = "/tmp/lk-doc/rel/s2/osal/modules/server" }
-osal.client      = { path = "/tmp/lk-doc/rel/s2/osal/modules/client" }
-osal.far         = { path = "/tmp/lk-doc/rel/s2/osal/modules/far" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "3e21ef417acf9a7a0910b9359ee469bff91871bb" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "ff3658b2966bceb380c4169ca298daf86d866e11" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "acc1e27b216793d1a59ceae6d176823cd5ae9f50" }
+openhal.client   = { git = "https://github.com/luban-os/ohal.git", rev = "acc1e27b216793d1a59ceae6d176823cd5ae9f50" }
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "acc1e27b216793d1a59ceae6d176823cd5ae9f50" }
+openhal.display  = { git = "https://github.com/luban-os/ohal.git", rev = "acc1e27b216793d1a59ceae6d176823cd5ae9f50", default-features = false }
+openhal.audio    = { git = "https://github.com/luban-os/ohal.git", rev = "acc1e27b216793d1a59ceae6d176823cd5ae9f50", default-features = false }
+openhal.far      = { git = "https://github.com/luban-os/ohal.git", rev = "acc1e27b216793d1a59ceae6d176823cd5ae9f50" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "62de62ee8ff671da21bfc3967a58c091ca04c53c" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "62de62ee8ff671da21bfc3967a58c091ca04c53c" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "62de62ee8ff671da21bfc3967a58c091ca04c53c" }
+osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "62de62ee8ff671da21bfc3967a58c091ca04c53c" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2c6e3ab84809bb02da9badfcae08751c8433d9ea" }
 openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
 luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
@@ -67,10 +67,10 @@ mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e1
 openlifa.openas   = { version = "0.5.0", features = ["aflow"], override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
-luban.oferry      = { path = "../oferry" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "8d8319960b91a01b2c83fe6fa9a18b1c33dedce1" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.8"
-luban.xfs-merging           = { path = "../xfs/merging" }
+luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "3e21ef417acf9a7a0910b9359ee469bff91871bb" }
 openlifa.openanet-criterion = "0.1.0"
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.8.
