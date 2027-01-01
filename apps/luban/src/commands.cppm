@@ -28,6 +28,7 @@ import luban.environment.packages;
 import luban.environment.systems;
 import luban.systems.settled;
 import luban.provision.places;
+import luban.home.experiments;
 import luban.home.programs;
 import luban.home.version;
 import luban.run.record;
@@ -35,12 +36,12 @@ import luban.run.table;
 import luban.cli.move;
 import luban.cli.network;
 import luban.cli.system;
-import luban.cli.aflow;
 import luban.cli.changes;
 import luban.cli.git_there;
 import luban.cli.shared_linux;
 import luban.cli.packages;
 import luban.cli.setup;
+import luban.cli.several;
 import luban.cli.sharing;
 import luban.cli.images;
 import luban.cli.systems;
@@ -420,8 +421,18 @@ Cell standing(const Record& r, bool undecided) {
 int ps(const Typed& t) {
     auto outside = Outside::here();
     if (!outside) return refuse("what runs is not known", outside.error(), t.json());
-    const auto listed = outside->ask("list", {{"all", t.has("--all")}, {"lines", !t.json()}});
+    const bool numbers = t.has("--ids"), waiting = t.has("--undecided");
+    const auto listed = outside->ask("list", {{"all", t.has("--all")}, {"undecided", waiting}, {"lines", !t.json() && !numbers}, {"use", !numbers}});
     if (!listed) return refuse("what runs is not known", listed.error(), t.json());
+    if (numbers) {
+        // Those that `luban ps` shows with the same words.
+        auto those = Json::array();
+        for (const auto& one : *listed)
+            if (const auto r = read_record(one)) those.push_back(r->id);
+        if (t.json()) return give(std::move(those));
+        for (const auto& id : those) put("{}", id.get<RunId>());
+        return 0;
+    }
     if (t.json()) {
         give(*listed);
         return 0;
@@ -435,7 +446,7 @@ int ps(const Typed& t) {
         if (auto r = read_record(one)) {
             const bool waits = one.value("waits", false);
             if (waits) undecided.push_back(r->id);
-            if (r->active() || t.has("--all")) runs.emplace(r->id, Line{std::move(*r), one.value("use", Json::object()), one.value("command", std::string{}), waits});
+            if (r->active() || waiting || t.has("--all")) runs.emplace(r->id, Line{std::move(*r), one.value("use", Json::object()), one.value("command", std::string{}), waits});
         }
     for (const auto& [id, line] : runs)
         if (line.record.parent) beneath[*line.record.parent].push_back(id);
@@ -453,11 +464,16 @@ int ps(const Typed& t) {
     };
     for (const auto& [id, line] : runs)
         if (!line.record.parent || !runs.contains(*line.record.parent)) show(id, 0);
-    if (rows.empty()) tell("nothing runs");
+    if (rows.empty()) tell_text(Stream::Out, waiting ? "nothing waits for your word" : "nothing runs");
     else list({{"RUN"}, {"STATE"}, {"IN", 1}, {"WHO", 2}, {"FOR", 3}, {"MEMORY", 4, Holds::number}, {"PROGRAMS", 5, Holds::number}, {"COMMAND", 0, Holds::words}}, rows);
-    if (!undecided.empty()) tell("what {} changed waits for your word", undecided.size() == 1 ? "a run" : std::format("{} runs", undecided.size()));
+    if (!undecided.empty() && !waiting) tell("what {} changed waits for your word", undecided.size() == 1 ? "a run" : std::format("{} runs", undecided.size()));
     for (const auto id : undecided | std::views::take(3)) next.push_back({std::format("what run {} changed", id), {"luban", "diff", std::to_string(id)}});
-    if (!t.has("--all") && (rows.empty() || undecided.size() > 3)) next.push_back({"those that have ended as well", {"luban", "ps", "--all"}});
+    if (waiting && undecided.size() > 1 && undecided.size() <= 9) {
+        std::vector<std::string> all {"luban", "take"};
+        for (const auto id : undecided) all.push_back(std::to_string(id));
+        next.push_back({"take all of it into the project", std::move(all)});
+    }
+    if (!t.has("--all") && !waiting && (rows.empty() || undecided.size() > 3)) next.push_back({"those that have ended as well", {"luban", "ps", "--all"}});
     if (unmeasured) next.push_back({"what one of them uses, which takes a moment to measure here", {"luban", "show", "<run>"}});
     go_on(next);
     return 0;
@@ -541,16 +557,40 @@ int show(const Typed& t) {
 
 // What a run changed: looked at, taken, dropped.
 int changes(const Typed& t) {
-    const auto id = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
-    if (!id) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps --all` lists it", t.command), t.command);
+    const auto runs = runs_in(t.words);
+    if (!runs) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps --all` lists it", t.command), t.command);
     if (t.has("--mine") && t.has("--theirs")) return misunderstood("--mine and --theirs are two answers to one question", t.command);
     auto outside = Outside::here();
     if (!outside) return refuse("nothing was done", outside.error(), t.json());
-    const Told told {.yes = t.has("--yes"), .json = t.json()};
-    if (t.command == "diff") return tell_diff(*outside, *id, t.has("--names"), t.json());
-    if (t.command == "drop") return do_drop(*outside, *id, told);
+    if (t.command == "diff") return tell_diff(*outside, runs->front(), t.has("--names"), t.json());
     if (t.has("--undo") && (t.has("--ignored") || t.has("--marks"))) return misunderstood("with --undo there is a choice of --files, --mine and --theirs", t.command);
-    return (t.has("--undo") ? do_undo : do_take)(*outside, *id, {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")}, told);
+    const auto   becomes = t.command == "drop" ? Becomes::dropped : t.has("--undo") ? Becomes::undone : Becomes::taken;
+    const Taking how {.files = t.has("--files"), .ignored = t.has("--ignored"), .mine = t.has("--mine"), .theirs = t.has("--theirs"), .marks = t.has("--marks")};
+    Told         told {.yes = t.has("--yes"), .json = t.json()};
+    const auto   one = [&](RunId id) {
+        return becomes == Becomes::dropped ? do_drop(*outside, id, told) : becomes == Becomes::undone ? do_undo(*outside, id, how, told) : do_take(*outside, id, how, told);
+    };
+    if (runs->size() == 1) return one(runs->front());
+    const Json with = becomes == Becomes::dropped ? Json{{"outcome", name_of(Outcome::dropped)}}
+                                                  : Json{{"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}, {"undo", becomes == Becomes::undone}};
+    if (const auto status = asked_together(*outside, becomes == Becomes::dropped ? "decide" : "bring", *runs, with, t.json())) return *status;
+    if (!told.yes && !outside->in_a_run()) {
+        const auto yes = agreed_to_all(*outside, *runs, becomes, how);
+        if (!yes) return refuse("nothing was done", yes.error(), t.json());
+        if (!*yes) return not_agreed();
+        told.yes = true;
+    }
+    told.of_several = true;
+    // What was taken last goes back first: it may rest on what was taken before.
+    const auto those = becomes == Becomes::undone ? *runs | std::views::reverse | std::ranges::to<std::vector>() : *runs;
+    std::vector<std::string> back {"luban", "take", "--undo"};
+    const auto status = each_of(those, t.json(), true, [&](RunId id) {
+        const auto became = one(id);
+        if (became == 0) back.push_back(std::to_string(id));
+        return became;
+    });
+    if (becomes == Becomes::taken && !t.json() && back.size() > 3) go_on({{"put all of it back", back}});
+    return status;
 }
 
 int come_to(const Typed& t) {
@@ -563,22 +603,25 @@ int come_to(const Typed& t) {
 }
 
 int act(const Typed& t) {
-    const bool all = t.has("--all");
-    const auto id  = t.words.size() == 1 ? number(t.words.front()) : std::nullopt;
-    if (all ? !t.words.empty() : !id) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps` lists it", t.command), t.command);
+    const bool all  = t.has("--all");
+    const auto runs = runs_in(t.words);
+    if (all ? !t.words.empty() : !runs) return misunderstood(std::format("`luban {} <run>`: its number, as `luban ps` lists it", t.command), t.command);
     auto outside = Outside::here();
     if (!outside) return refuse("nothing was done", outside.error(), t.json());
-    Json with = all ? Json{{"all", true}} : Json{{"run", *id}};
+    auto with = Json::object();
     if (t.has("--now")) with["grace"] = 0;
     // What begins again has what whoever asks has now: of what it had before nothing is kept.
     if (t.command == "wake" || t.command == "renew") {
         with["variables"] = variables();
         if (const auto size = os::terminal::size()) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
     }
+    const std::string_view otherwise = t.command == "stop" ? "not everything has ended" : "not everything was done";
+    if (!all) return ask_of_each(*outside, t.command, *runs, with, otherwise, t.json());
+    with["all"]     = true;
     const auto done = outside->ask(t.command, with, {}, nullptr, std::chrono::minutes{3});
-    if (!done) return refuse(t.command == "stop" ? "not everything has ended" : "not everything was done", done.error(), t.json());
+    if (!done) return refuse(otherwise, done.error(), t.json());
     if (t.json()) give(*done);
-    else if (all) did("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
+    else did("{} ended, with all beneath", done->value("stopped", std::vector<RunId>{}).size());
     return 0;
 }
 
@@ -642,15 +685,24 @@ Now as_it_stands() {
             .notices = more.value("notices", Json::array()).size(), .undecided = me.value("undecided", std::vector<std::uint64_t>{})};
 }
 
+// The experiments that are on, which are listed with the rest. In a run luban outside says it.
+std::vector<std::string> tried_here() {
+    if (Outside::of_this_run()) {
+        auto outside = Outside::here();
+        return outside ? outside->ask("me", Json::object(), {}, nullptr, std::chrono::seconds{3}).value_or(Json::object()).value("tries", std::vector<std::string>{}) : std::vector<std::string>{};
+    }
+    const auto home = Home::of_this_person();
+    return home ? tried(*home) : std::vector<std::string>{};
+}
+
 int show_page(const Page& page) {
     mcpplibs::cliui::show(page, mcpplibs::cliui::screen::Kind::Message);
     return 0;
 }
 
-// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once, and to who writes an
-// action flow as TypeScript.
-int help(std::span<const std::string> words, bool whole, bool json, bool types) {
-    if (types) return put_text(Stream::Out, declared_for_flows()), 0;
+// `luban help`, of a category, or of one command by its words. The commands are said to a program all at once.
+int help(std::span<const std::string> words, bool whole, bool json) {
+    list_with(tried_here());
     if (json) return give(description());
     if (words.empty()) return show_page(overview(whole));
     const auto together = words | std::views::join_with(' ') | std::ranges::to<std::string>();
@@ -669,11 +721,17 @@ int completes(const Typed& t) {
     return 0;
 }
 
-// The language of the help is the person's to choose, and nothing else is changed by it.
+// What is chosen for all of luban is the person's to choose, outside of every run.
+std::expected<Home, Problems> where_it_is_chosen() {
+    if (Outside::of_this_run()) return refused("this", "is asked in a run", "ask it outside of every run");
+    auto home = Home::of_this_person();
+    if (!home) return refused("luban's directory", home.error());
+    return std::move(*home);
+}
+
 int choose_language(const Typed& t) {
-    if (Outside::of_this_run()) return refuse("nothing was changed", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
-    const auto home = Home::of_this_person();
-    if (!home) return refuse("nothing was changed", {{"luban's directory", home.error(), {}}}, t.json());
+    const auto home = where_it_is_chosen();
+    if (!home) return refuse("nothing was changed", home.error(), t.json());
     const auto word = *t.value("--language");
     if (const auto chosen = luban::choose_language(*home, word); !chosen) return refuse("nothing was changed", {{word, chosen.error(), {}}}, t.json());
     if (t.json()) return give(Json{{"language", word}});
@@ -685,15 +743,35 @@ int choose_language(const Typed& t) {
 // Whether a copy of each project is there before a run asks for a branch: it takes the room of the project once more, and is the
 // person's to choose. What keeps the versions reads it whenever it makes a branch, and lets the copies go where it is off.
 int choose_spare(const Typed& t) {
-    if (Outside::of_this_run()) return refuse("nothing was changed", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
-    const auto home = Home::of_this_person();
-    if (!home) return refuse("nothing was changed", {{"luban's directory", home.error(), {}}}, t.json());
+    const auto home = where_it_is_chosen();
+    if (!home) return refuse("nothing was changed", home.error(), t.json());
     const auto word = *t.value("--spare");
     if (word != "on" && word != "off") return refuse("nothing was changed", {{"--spare", std::format("`{}` is neither on nor off", word), {}}}, t.json());
     if (const auto chosen = choose(*home, "spare", word == "on" ? "true" : "false"); !chosen) return refuse("nothing was changed", {{"--spare", chosen.error(), {}}}, t.json());
     if (t.json()) return give(Json{{"spare", word == "on"}});
     if (word == "on") did("a copy of each project is kept from its next branch on; it takes as much room as the project's files");
     else did("no copy is kept beforehand; those that are there go when luban next has nothing to do with branches");
+    return 0;
+}
+
+// Which experiments are on: these, and no others.
+int choose_what_is_tried(const Typed& t) {
+    const auto home = where_it_is_chosen();
+    if (!home) return refuse("nothing was changed", home.error(), t.json());
+    std::vector<std::string> those;
+    const auto word = *t.value("--try");
+    if (word.empty()) return misunderstood("--try takes the name of an experiment, or none", t.command);
+    if (word != "none")
+        for (const auto part : word | std::views::split(',')) {
+            const std::string one {std::string_view{part}};
+            if (!std::ranges::contains(kExperiments, one)) return refuse("nothing was changed", {{"--try", std::format("`{}` is no experiment", one), "move, or none"}}, t.json());
+            if (!std::ranges::contains(those, one)) those.push_back(one);
+        }
+    if (const auto chosen = choose(*home, kTry, as_toml(std::span<const std::string>{those})); !chosen) return refuse("nothing was changed", {{"--try", chosen.error(), {}}}, t.json());
+    if (t.json()) return give(Json{{"try", those}});
+    if (those.empty()) return did("no experiment is on"), 0;
+    did("on: {}", those | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
+    go_on(those | std::views::transform([](const auto& one) { return Step{"what it is", {"luban", "help", one}}; }) | std::ranges::to<Steps>());
     return 0;
 }
 
@@ -721,6 +799,32 @@ bool in_a_system_there(std::span<const std::string> rest) {
     std::error_code none;
     return home && !in.empty() && !in.contains('/') && !in.contains('\\') && !number(in) && !subos::preset(in) && in != "system"
         && !std::filesystem::exists(definition_file(*home, in), none);
+}
+
+// `run -C <directory>`: as if luban were started there, from where all else that is named with it is meant. What is the program's stays so.
+std::expected<void, Problems> begin_there(std::vector<std::string>& rest, bool a_system_is_named) {
+    for (std::size_t i = 1; i < rest.size() && rest[i] != "--";) {
+        const std::string_view one = rest[i];
+        if (!one.starts_with('-')) {
+            if (!a_system_is_named) return {};
+            ++i;
+            continue;
+        }
+        constexpr std::string_view kWith = "--directory=";
+        const bool with = one.starts_with(kWith), its = with || one == "-C" || one == "--directory";
+        const std::size_t many = with || !takes_a_value(rest.front(), one) ? 1 : 2;
+        if (!its) {
+            i += many;
+            continue;
+        }
+        if (i + many > rest.size()) return {};    // that it needs a value is said where the words are read
+        const auto      at = with ? std::string{one.substr(kWith.size())} : rest[i + 1];
+        std::error_code wrong;
+        std::filesystem::current_path(plain(at), wrong);
+        if (wrong) return refused(at, std::filesystem::is_directory(plain(at), wrong) ? "cannot be gone into" : "is no directory");
+        rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i), rest.begin() + static_cast<std::ptrdiff_t>(i + many));
+    }
+    return {};
 }
 
 // Such a command as one of a run: `luban run --in system:<name> -- <command>`, or in the environment a person wrote for that system.
@@ -758,12 +862,15 @@ int stop_in(std::span<const std::string> rest) {
     if (!outside) return refuse("nothing was done", outside.error(), json);
     const auto all = outside->ask("list", {{"all", false}});
     if (!all) return refuse("what runs is not known", all.error(), json);
+    std::vector<RunId> those;
+    for (const auto& one : *all)
+        if (const auto r = read_record(one); r && system_in(r->environment) == *name) those.push_back(r->id);
+    auto with = Json::object();
+    if (std::ranges::contains(rest, "--now")) with["grace"] = 0;
+    if (const auto status = asked_together(*outside, "stop", those, with, json)) return *status;
     std::size_t ended = 0;
-    for (const auto& one : *all) {
-        const auto r = read_record(one);
-        if (!r || system_in(r->environment) != *name) continue;
-        Json with {{"run", r->id}};
-        if (std::ranges::contains(rest, "--now")) with["grace"] = 0;
+    for (const auto id : those) {
+        with["run"] = id;
         if (const auto done = outside->ask("stop", with); !done && done.error().front().what != "has ended") return refuse("not everything has ended", done.error(), json);
         ++ended;
     }
@@ -775,10 +882,6 @@ int stop_in(std::span<const std::string> rest) {
 
 // All of a command but its last line.
 int does(std::vector<std::string> words) {
-    if (words.size() > 1 && words.front() == kFlow) {
-        works_for_a_flow(std::move(words[1]));
-        words.erase(words.begin(), words.begin() + 2);
-    }
     if (words.size() > 2 && words.front() == kAt) {
         asked_from_elsewhere(std::move(words[1]));
         words.erase(words.begin(), words.begin() + 2);
@@ -815,11 +918,11 @@ int does(std::vector<std::string> words) {
         if (!of.empty() && of.front() == "help") of.erase(of.begin());
         // Behind the words of a command may be others that are none: `luban diff 12 --help`.
         while (of.size() > 1 && !found(of | std::views::join_with(' ') | std::ranges::to<std::string>()) && is_command(of.front())) of.pop_back();
-        return help(of, said("--all"), json, said("--types"));
+        return help(of, said("--all"), json);
     }
     if (at >= words.size()) {
         if (said("--version")) return json ? give(Json{{"client", "luban"}, {"version", kVersion}, {"interface", kInterface}}) : (put("luban {}", kVersion), 0);
-        if (json) return give(description());
+        if (json) return list_with(tried_here()), give(description());
         if (const auto odd = std::ranges::find_if_not(before, is_for_a_program); odd != before.end())
             return misunderstood(read_line({odd, 1}).error().what), kNo;
         return show_page(beginning(as_it_stands()));
@@ -835,6 +938,8 @@ int does(std::vector<std::string> words) {
     std::ptrdiff_t of_it = 1;
     while (of_it < std::ssize(rest) && found(rest | std::views::take(of_it + 1) | std::views::join_with(' ') | std::ranges::to<std::string>())) ++of_it;
     rest.insert_range(rest.begin() + of_it, before);
+    if (name == "run")
+        if (const auto there = begin_there(rest, of_one); !there) return refuse("nothing was started", there.error(), json), kFailed;
     // The words of `luban stop` are read before it is looked for where that system is.
     const auto stops = of_one && name == "stop" ? read_line(rest) : Typed{};
     if (!stops) return misunderstood(stops.error().what, stops.error().command, stops.error().near);
@@ -854,12 +959,11 @@ int does(std::vector<std::string> words) {
     if (t->command == "run") return run(*t);
     if (t->command == "host" && !t->words.empty()) return run_on_the_host(*t);
     if (name == "host") return host(*t);
-    if (name == "aflow") return aflow(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
     if (name == "move") return move(*t);
-    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_spare(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_spare(*t) : t->has("--try") ? choose_what_is_tried(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
         // `12`, or `study:12`: of another node.

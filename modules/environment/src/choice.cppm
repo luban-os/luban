@@ -79,9 +79,6 @@ std::optional<std::string> outside_of(const Record& run, const std::string& path
 // The number of a run, where a name is one.
 std::optional<RunId> number_of(std::string_view name);
 
-// What a program in a run says of a place it finds at another path is said of the place.
-std::string at_its_name(const Record& run, std::string path);
-
 // The words an agent program is started with, but for what it was asked to begin with: that is said once, and not again where it goes
 // on. A word that is no option and that no option can have for its value is such a one.
 std::vector<std::string> without_what_is_said_once(std::vector<std::string> arguments);
@@ -217,6 +214,13 @@ std::expected<std::vector<std::string>, subos::Problem> directories_of(const Hom
     if (!project) return std::unexpected(project.error());
     if (held && project->one_sided) return std::unexpected(*project->one_sided);
     return std::move(project->directories);
+}
+
+// What a program in a run says of a place it finds at another path is said of the place.
+std::string at_its_name(const Record& run, std::string path) {
+    for (const auto& [at, where] : run.elsewhere)
+        if (const auto rest = subos::below(path, where)) return rest->empty() ? at : std::format("{}/{}", at, *rest);
+    return path;
 }
 
 // What a run needs of luban in an environment of its own: the loader, its first program, and the luban its programs ask.
@@ -975,12 +979,6 @@ std::vector<std::string> without_what_is_said_once(std::vector<std::string> argu
     for (std::size_t i = 0; i < arguments.size(); ++i)
         if (i == 0 || arguments[i].starts_with('-') || (i > 1 && arguments[i - 1].starts_with('-') && !arguments[i - 1].contains('='))) out.push_back(arguments[i]);
     return out;
-}
-
-std::string at_its_name(const Record& run, std::string path) {
-    for (const auto& [at, where] : run.elsewhere)
-        if (const auto rest = subos::below(path, where)) return rest->empty() ? at : std::format("{}/{}", at, *rest);
-    return path;
 }
 
 std::expected<Choice, Problems> choose(const Home& home, const Request& request, const Before& before) {

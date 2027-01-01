@@ -8,17 +8,16 @@ export module luban.service.runs.authority;
 import std;
 export import luban.ipc.client;
 export import luban.authority.may;
-export import luban.service.runs.flows;
 import openas;
-import openas.aflow;
 
 export namespace luban {
 
 struct Question {
     std::uint32_t        id { 0 };
     openas::Actor        who;
-    std::string          verb, place;
-    bool                 own { false };
+    std::string          verb;
+    std::vector<std::string> places;           // of each thing it is asked for, once there; empty: of nothing but the run itself
+    bool                 own { false };        // all of these are the asker's own
     std::string          what;                 // for whoever answers: all that would be done
     Json                 would {};             // of a program that would be started: what it would have (luban.provision.explained)
     std::optional<RunId> run;                  // where it was asked
@@ -35,9 +34,6 @@ struct Question {
 
 // Where this stands in what a question says, its number is said.
 inline constexpr std::string_view kItsNumber = "\x01";
-
-// Why a request of an action flow was not done that nobody was asked about.
-inline constexpr std::string_view kNeedsAWord = "needs the owner's word, and nobody was asked about this flow";
 
 // How somebody lets it.
 struct Let {
@@ -70,15 +66,12 @@ public:
     std::function<RunId(RunId)> at_the_top;
     std::function<bool(RunId)>  at_work;
     std::function<std::vector<Handed>()> handed;    // of all that run
-    // The request of an action flow that this is asked for, if it is for one.
-    std::function<std::optional<In_flow>(std::optional<RunId> by, const Act& act, const Is_it& is_it)> in_flow;
-    // Whether somebody who asks for a flow with this bound would be asked about what is within it, their own.
-    bool would_ask(const openas::aflow::Bound& bound, const Whoever& by);
-
     // Nothing where it may, and then a grant with a number of uses has one less; else why not, or the question that
-    // waits now. `what` is said whole; `would` is asked for only where a question is made of it; `is_it` where the place does not say
-    // whether this is what the code of a flow asked for.
-    std::expected<void, Problems> judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would = {}, const Is_it& is_it = {});
+    // waits now. `what` is said whole; `would` is asked for only where a question is made of it.
+    std::expected<void, Problems> judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would = {});
+    // Of several things of one verb that are asked for together: those that wait for a word are one question, which is why not. Nothing is
+    // let by this: each is judged by itself when it is done, and has its part of the answer. `what`: said of those, by their positions.
+    std::expected<void, Problems> asks_for(std::vector<Act> acts, const Whoever& by, const std::function<std::string(std::span<const std::size_t>)>& what, std::optional<RunId> run);
     bool sees(std::string_view place, const Whoever& by);
     // Whether it is let as things are: nobody is asked where it is not, and what a yes is counted where it is.
     bool let_now(Act act, const Whoever& by);
@@ -104,6 +97,10 @@ private:
     // As whoever asks is told of it; nothing where it is not there for them.
     std::optional<Json> told(const Question& q, const May& may, std::span<const Given> given, const Whoever& by) const;
     Json told(const Question& q) const;
+    // A question that is made, or waits already, for what `acts` are: why they are not done now.
+    std::expected<void, Problems> wait(std::span<const Act> acts, const openas::Actor& who, std::string what, std::optional<RunId> run, std::optional<RunId> top, const std::function<Json()>& would);
+    // The question by which this was denied to that one.
+    std::optional<std::uint32_t> denied(const Act& act, const openas::Actor& who) const;
     bool open(const Question& q) const;    // a grant that still lets something, or a question that waits
     // Whether it is an agent's that has a name: it asks again in its next run.
     bool named(const openas::Actor& who) const { return who.kind == openas::Kind::agent && is_agent(home_, who.name); }
@@ -121,7 +118,7 @@ private:
     };
     std::expected<void, Problems> keep(Book book);
     // Each is used now, and one that is for so many uses has one less; whether any is.
-    bool use(Book& book, std::span<const std::size_t> by, std::span<const Given> given);
+    bool use(Book& book, std::span<const std::size_t> by, std::span<const Given> given, std::string_view place = {});
     Json lasting(const Given& g, const May& may) const;
     // What the admin may let others do for longer: what the file says, or else what the owner said with their answers.
     std::vector<std::string> given_to_the_admin(const May& may) const;
@@ -143,6 +140,7 @@ module :private;
 import luban.journal;
 import luban.secrets.unsaid;
 import luban.sha.sha256;
+import luban.subos.core.path;
 
 namespace luban {
 
@@ -163,7 +161,8 @@ std::chrono::sys_seconds clock() { return std::chrono::floor<std::chrono::second
 
 Json to_json(const Question& q) {
     Json out {{"question", q.id}, {"who", openas::format(q.who)}, {"verb", q.verb}, {"what", q.what}, {"asked", q.asked}, {"state", kStates[std::to_underlying(q.state)]}};
-    if (!q.place.empty()) out["place"] = q.place;
+    if (q.places.size() == 1) out["place"] = q.places.front();
+    else if (!q.places.empty()) out["places"] = q.places;
     if (!q.would.is_null()) out["would"] = q.would;
     if (q.own) out["own"] = true;
     if (q.run) out["run"] = *q.run;
@@ -179,12 +178,13 @@ Json to_json(const Question& q) {
 }
 
 std::optional<Question> read_question(const Json& json) {
-    Question q {.id = json.value("question", 0u), .who = {}, .verb = json.value("verb", std::string{}), .place = json.value("place", std::string{}),
+    Question q {.id = json.value("question", 0u), .who = {}, .verb = json.value("verb", std::string{}), .places = json.value("places", std::vector<std::string>{}),
                 .own = json.value("own", false), .what = json.value("what", std::string{}), .would = json.value("would", Json{}), .run = std::nullopt,
                 .asked = json.value("asked", std::int64_t{0}), .said = json.value("said", std::int64_t{0}), .state = {}, .grant = std::nullopt, .ran = json.value("ran", 0u), .lapsed = json.value("lapsed", false)};
     const auto who   = openas::parse(json.value("who", std::string{}));
     const auto state = std::ranges::find(kStates, json.value("state", std::string{}));
     if (!who || q.id == 0 || !is_verb(q.verb) || state == std::end(kStates)) return std::nullopt;
+    if (json.contains("place")) q.places = {json["place"].get<std::string>()};
     q.who   = *who;
     q.state = static_cast<Question::State>(state - std::begin(kStates));
     if (json.contains("run")) q.run = json["run"].get<RunId>();
@@ -194,6 +194,33 @@ std::optional<Question> read_question(const Json& json) {
     if (json.contains("proposed")) q.proposed = std::chrono::seconds{json["proposed"].get<std::int64_t>()};
     if (json.contains("grant")) q.grant = openas::parse_grant(json["grant"].get<std::string>());
     return q;
+}
+
+// What it is asked for, each as it is judged.
+std::vector<Act> acts_of(const Question& q) {
+    std::vector<Act> out;
+    for (const auto& place : q.places) out.push_back({.verb = verb(q.verb), .place = place, .own = q.own});
+    if (out.empty()) out.push_back({.verb = verb(q.verb), .own = q.own});
+    return out;
+}
+
+// Whether all of it is that one's to answer, and the grants they answer it by.
+std::optional<std::vector<std::size_t>> answers(const May& may, std::span<const Given> given, const Question& q, const openas::Actor& who) {
+    std::vector<std::size_t> by;
+    for (const auto& act : acts_of(q)) {
+        const auto one = luban::answers(may, given, act, q.who, who, clock());
+        if (!one) return std::nullopt;
+        for (const auto i : *one)
+            if (!std::ranges::contains(by, i)) by.push_back(i);
+    }
+    return by;
+}
+
+// An answer that lets several things once lets each of them once: what was done is no part of it any more.
+void has_done(openas::Grant& grant, std::uint32_t& ran, std::string_view place) {
+    const auto one = std::ranges::find_if(grant.places, [&](const auto& p) { return subos::below(place, p).has_value(); });
+    if (grant.places.size() > 1 && one != grant.places.end()) grant.places.erase(one);
+    else ++ran;
 }
 
 // What a grant that is no answer is called by: one of may.toml has no number, and is another one where a word of it changes.
@@ -266,7 +293,7 @@ std::expected<May, Problems> Authority::rules(std::vector<Given>& given, std::sp
     return may;
 }
 
-bool Authority::use(Book& book, std::span<const std::size_t> by, std::span<const Given> given) {
+bool Authority::use(Book& book, std::span<const std::size_t> by, std::span<const Given> given, std::string_view place) {
     bool counted = false;
     for (const auto& one : by | std::views::transform([&](std::size_t i) -> const Given& { return given[i]; })) {
         if (lasts(one) && one.by != Given::By::passed) {
@@ -279,49 +306,71 @@ bool Authority::use(Book& book, std::span<const std::size_t> by, std::span<const
         counted = true;
         if (one.by == Given::By::written) ++book.written[openas::format(one.grant)];
         for (auto& q : book.all)
-            if (one.by == Given::By::answered && q.grant == one.grant && q.ran == one.ran) { ++q.ran; break; }
+            if (one.by == Given::By::answered && q.grant == one.grant && q.ran == one.ran) { has_done(*q.grant, q.ran, place); break; }
     }
     return counted;
 }
 
-std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would, const Is_it& is_it) {
+std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would) {
     const auto& who = by.who;
     act.outside     = by.outside;
     what            = without_secrets(home_, what);
     // Asked before this is held: it takes the table's lock.
     const auto top = run && at_the_top ? std::optional{at_the_top(*run)} : std::nullopt;
-    const auto flow = in_flow ? in_flow(run, act, is_it) : std::nullopt;
     const std::scoped_lock held{lock_};
     std::vector<Given> given;
     const auto may = rules(given, by.passed);
     if (!may) return std::unexpected(may.error());
-    if (act.by_an_answer) std::erase_if(given, [&](const Given& g) { return g.by != Given::By::answered || !std::ranges::contains(g.grant.places, act.place); });
     const auto ruling = luban::rule(*may, given, act, who, clock());
-    if (flow && flow->asked) {
-        // It does what it said before and what its actor may, and no more (openas 10.2 to 10.6).
-        const auto alone = ruling.says == Says::yes ? openas::Decision::run : ruling.says == Says::ask ? openas::Decision::ask : openas::Decision::refuse;
-        const openas::Verb asked {.name = std::string{act.verb.name}, .summary = {}, .effect = act.verb.effect, .person = act.verb.owners, .stops = act.verb.stops};
-        const auto decided = openas::aflow::decide(flow->flow, asked, act.place.empty() ? std::nullopt : std::optional<std::string_view>{act.place}, flow->made, flow->answered, alone);
-        if (decided == openas::Decision::refuse && alone != openas::Decision::refuse) return std::unexpected(Problems{beyond(act.verb.name, act.verb.effect, act.place)});
-        if (decided == openas::Decision::ask) return refused(std::string{act.verb.name}, std::string{kNeedsAWord}, "`luban aflow --ask` has the whole flow asked about before it begins");
-        if (decided == openas::Decision::run && alone == openas::Decision::ask) return {};
-    }
     switch (ruling.says) {
         case Says::yes: {
             Book next = book_;
-            if (!use(next, ruling.by, given)) return {};
+            if (!use(next, ruling.by, given, act.place)) return {};
             return keep(std::move(next));
         }
         case Says::no: return refused(std::string{act.verb.name}, ruling.why);
         case Says::none: return refused(act.place, std::string{kNotThere});
         case Says::ask: break;
     }
+    return wait(std::span{&act, 1}, who, std::move(what), run, top, would);
+}
+
+std::expected<void, Problems> Authority::asks_for(std::vector<Act> acts, const Whoever& by, const std::function<std::string(std::span<const std::size_t>)>& what, std::optional<RunId> run) {
+    const auto top = run && at_the_top ? std::optional{at_the_top(*run)} : std::nullopt;
+    for (auto& act : acts) act.outside = by.outside;
+    const std::scoped_lock held{lock_};
+    std::vector<Given> given;
+    const auto may = rules(given, by.passed);
+    if (!may) return std::unexpected(may.error());
+    std::vector<Act>         wait_for_it;
+    std::vector<std::size_t> which;
+    for (std::size_t i = 0; i < acts.size(); ++i) {
+        // What is let or refused is found when it is done. What was denied stays so.
+        const auto& act = acts[i];
+        if (luban::rule(*may, given, act, by.who, clock()).says != Says::ask) continue;
+        if (denied(act, by.who)) continue;
+        wait_for_it.push_back(act), which.push_back(i);
+    }
+    if (wait_for_it.empty()) return {};
+    return wait(wait_for_it, by.who, without_secrets(home_, what(which)), run, top, {});
+}
+
+std::optional<std::uint32_t> Authority::denied(const Act& act, const openas::Actor& who) const {
+    const auto same = std::ranges::find_if(book_.all, [&](const Question& q) {
+        return q.state == Question::State::denied && q.who == who && q.verb == act.verb.name && (act.place.empty() ? q.places.empty() : std::ranges::contains(q.places, act.place));
+    });
+    return same == book_.all.end() ? std::nullopt : std::optional{same->id};
+}
+
+std::expected<void, Problems> Authority::wait(std::span<const Act> acts, const openas::Actor& who, std::string what, std::optional<RunId> run, std::optional<RunId> top, const std::function<Json()>& would) {
+    const auto& act = acts.front();
+    for (const auto& one : acts)
+        if (const auto no = denied(one, who)) return refused(std::string{one.verb.name}, std::format("was denied: question {}", *no));
+    const auto places = acts | std::views::transform(&Act::place) | std::views::filter([](const auto& p) { return !p.empty(); }) | std::ranges::to<std::vector>();
     // The same is asked once, however often it is tried.
     auto same = std::ranges::find_if(book_.all, [&](const Question& q) {
-        return q.state != Question::State::let && q.who == who && q.verb == act.verb.name && q.place == act.place;
+        return q.state == Question::State::waits && q.who == who && q.verb == act.verb.name && std::ranges::is_permutation(q.places, places);
     });
-    if (same != book_.all.end() && same->state == Question::State::denied)
-        return refused(std::string{act.verb.name}, std::format("was denied: question {}", same->id));
     // Looked at while this is held, so that none is added once those of its run are gone.
     if (top && of_one_run(who) && at_work && !at_work(*top))
         return refused(std::string{act.verb.name}, "needs the owner's word, and the run it comes of is over: nobody is there to have the answer");
@@ -341,7 +390,7 @@ std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::
         if (const auto size = shown.dump(-1, ' ', false, Json::error_handler_t::replace).size(); size > kShown)
             return refused(std::string{act.verb.name}, std::format("needs the owner's word, and what it would have is said in {} bytes: nobody reads more than {} before they answer", size, kShown), "state less, or name a directory rather than each file in it");
         Book next = book_;
-        next.all.push_back({.id = next.next++, .who = who, .verb = std::string{act.verb.name}, .place = act.place, .own = act.own, .what = std::move(what), .would = std::move(shown), .run = run,
+        next.all.push_back({.id = next.next++, .who = who, .verb = std::string{act.verb.name}, .places = places, .own = std::ranges::all_of(acts, &Act::own), .what = std::move(what), .would = std::move(shown), .run = run,
                             .of = top ? std::set<RunId>{*top} : std::set<RunId>{}, .asked = now()});
         if (auto kept = keep(std::move(next)); !kept) return kept;
         same = std::prev(book_.all.end());
@@ -355,17 +404,6 @@ std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::
         same = std::ranges::find(book_.all, id, &Question::id);
     }
     return refused(std::format("{}{}", kQuestion, same->id), std::format("waits for the owner's word: {}", same->what), std::format("luban may {} --wait", same->id));
-}
-
-bool Authority::would_ask(const openas::aflow::Bound& bound, const Whoever& by) {
-    const std::scoped_lock held{lock_};
-    std::vector<Given> given;
-    const auto may = rules(given, by.passed);
-    if (!may) return true;
-    return std::ranges::any_of(kVerbs, [&](const Verb& v) {
-        if (v.owners || v.stops || !openas::asks_first(v.effect) || !bound.holds({.name = std::string{v.name}, .summary = {}, .effect = v.effect}, bound.places.empty() ? std::nullopt : std::optional<std::string_view>{bound.places.front()})) return false;
-        return luban::rule(*may, given, {.verb = v, .place = bound.places.empty() ? std::string{} : bound.places.front(), .own = true, .outside = by.outside}, by.who, clock()).says == Says::ask;
-    });
 }
 
 bool Authority::sees(std::string_view place, const Whoever& by) {
@@ -384,7 +422,7 @@ bool Authority::let_now(Act act, const Whoever& by) {
     const auto ruling = luban::rule(*may, given, act, by.who, clock());
     if (ruling.says != Says::yes) return false;
     Book next = book_;
-    return !use(next, ruling.by, given) || keep(std::move(next)).has_value();
+    return !use(next, ruling.by, given, act.place) || keep(std::move(next)).has_value();
 }
 
 bool Authority::of_one_run(const openas::Actor& who) const {
@@ -436,8 +474,8 @@ std::vector<Json> Authority::lapsed() {
 
 // Of the host a kind is let for the run that asked, whose number its place ends with (of_the_host), unless it was let for every run.
 std::optional<RunId> holds_for(const Question& q) {
-    if (q.state != Question::State::let || !q.grant || q.grant->places != std::vector{q.place} || !q.place.starts_with(std::format("{}/", at::host))) return std::nullopt;
-    const std::string_view last {std::string_view{q.place}.substr(q.place.rfind('/') + 1)};
+    if (q.state != Question::State::let || !q.grant || q.places.size() != 1 || q.grant->places != q.places || !q.places.front().starts_with(std::format("{}/", at::host))) return std::nullopt;
+    const std::string_view last {std::string_view{q.places.front()}.substr(q.places.front().rfind('/') + 1)};
     RunId                  run = 0;
     return std::from_chars(last.data(), last.data() + last.size(), run).ec == std::errc{} ? std::optional{run} : std::nullopt;
 }
@@ -447,10 +485,10 @@ Json Authority::told(const Question& q) const {
     if (const auto run = holds_for(q)) out["holds_for"] = *run;
     if (q.state == Question::State::let && !open(q)) out["state"] = "used";
     // How often the owner let this one do such a thing there before.
-    const auto kind_of_place = [](std::string_view place) { return place.substr(0, place.find('/')); };
+    const auto kind_of_place = [](const Question& one) { return one.places.empty() ? std::string_view{} : std::string_view{one.places.front()}.substr(0, one.places.front().find('/')); };
     const auto before = std::ranges::count_if(book_.all, [&](const Question& o) {
         return o.id != q.id && o.state == Question::State::let && o.verb == q.verb && o.who.kind == q.who.kind && o.who.name == q.who.name && o.who.via == q.who.via
-            && kind_of_place(o.place) == kind_of_place(q.place);
+            && kind_of_place(o) == kind_of_place(q);
     });
     if (before != 0) out["before"] = before;
     return out;
@@ -466,12 +504,12 @@ std::optional<Json> Authority::told(const Question& q, const May& may, std::span
     if (!(q.who == who || openas::acts_for(q.who, who) || is_owner(may, who) || luban::sees(may, given, at::questions, who, clock()))) return std::nullopt;
     auto out = told(q);
     // Whoever may answer for the owner is told which.
-    if (q.state == Question::State::waits && !is_owner(may, who) && !answers_for_none(may, by) && answers(may, given, {.verb = verb(q.verb), .place = q.place, .own = q.own}, q.who, who, clock())) out["answerable"] = true;
+    if (q.state == Question::State::waits && !is_owner(may, who) && !answers_for_none(may, by) && answers(may, given, q, who)) out["answerable"] = true;
     // The like was let before: whoever's system it is may leave the next to the admin.
-    const Act  act {.verb = verb(q.verb), .place = q.place, .own = q.own};
+    const auto act   = acts_of(q).front();    // all of them are of one kind
     const auto admin = the_admin();
     if (q.state == Question::State::waits && is_owner(may, who) && !is_owner(may, admin) && out.contains("before") && !may.admin.gives && may.admin.asks_to_give
-        && !book_.gives.contains(class_of(act)) && answers(may, given, act, q.who, admin, clock()))
+        && !book_.gives.contains(class_of(act)) && answers(may, given, q, admin))
         out["like"] = class_of(act);
     return out;
 }
@@ -592,25 +630,26 @@ Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) 
         return refused(std::format("{}{}", kQuestion, id), std::move(why));
     };
     if (admins && longer && q->state == Question::State::waits && answers_for_none(*may, whoever)
-        && answers(*may, given, {.verb = verb(q->verb), .place = q->place, .own = q->own}, q->who, by, clock()))
+        && answers(*may, given, *q, by))
         return propose("is not let by one that has read what came from outside: the owner is told that you would let it, and for how long");
     if (answers_for_none(*may, whoever))
         return refused(std::format("{}{}", kQuestion, id), "is not answered by one that has read what came from outside: that may have been written to lead it", "whoever's system this is answers, or an agent that has not read it");
-    const Act act {.verb = verb(q->verb), .place = q->place, .own = q->own};
-    const auto approved = answers(*may, given, act, q->who, by, clock());
+    const auto act      = acts_of(*q).front();
+    const auto approved = answers(*may, given, *q, by);
     if (!approved) return refused(std::format("{}{}", kQuestion, id), std::format("is not {}'s to answer: it is asked of {}", openas::short_form(by), openas::short_form(may->owner)));
     // Who answers for the owner answers what waits, and for that once: a grant is the owner's alone to give (openas 5.4).
     if (!is_owner(*may, by) && q->state != Question::State::waits) return refused(std::format("{}{}", kQuestion, id), std::string{kAnswered});
     const bool gives = admins && std::ranges::any_of(given_to_the_admin(*may), [&](const auto& one) { const auto of = read_class(one); return of && is_of(*of, act); });
     if (how.and_the_like && !is_owner(*may, by)) return refused("--admin", "is the owner's to say: what the admin may let others do for longer");
     if (how.and_the_like && may->admin.gives) return refused("--admin", "changes nothing: `gives` of [admin] in may.toml says what the admin may let others do for longer", "write it there");
-    if (how.and_the_like && !answers(*may, given, act, q->who, the_admin(), clock()))
+    if (how.and_the_like && !answers(*may, given, *q, the_admin()))
         return refused("--admin", "is not for a question of the admin's own, of what it started, or of what it has to ask for itself");
     if (admins && longer && !gives) return propose("is let once by whoever answers for the owner: the owner is told that you would let it for longer");
     if (!is_owner(*may, by) && longer && !gives)
         return refused(std::format("{}{}", kQuestion, id), "is let once by whoever answers for the owner: for longer is the owner's to give", std::format("luban allow {}", id));
     if (q->state == Question::State::let && !open(*q)) return refused(std::format("{}{}", kQuestion, id), "was let, and that is used: whoever needs it again asks again");
     auto grant = grant_of(act, q->who);
+    grant.places = q->places;
     if (admins && longer) grant.until = clock() + (how.always ? may->admin.most : std::min(*how.lasts, may->admin.most));
     else if (how.lasts) grant.until = clock() + *how.lasts;
     // Of the host a kind is let as a whole: for the run that asked, whose number its place ends with; or for every run of whoever asks.
@@ -640,7 +679,7 @@ Answer Authority::deny(std::uint32_t id, const Whoever& whoever) {
     std::vector<Given> given;
     const auto may = rules(given, whoever.passed);
     if (!may) return std::unexpected(may.error());
-    const auto approved = answers(*may, given, {.verb = verb(q->verb), .place = q->place, .own = q->own}, q->who, by, clock());
+    const auto approved = answers(*may, given, *q, by);
     // Whoever asked takes back what still waits: that lets nobody do anything, and asked again it is another question.
     const auto name = name_of_agent(by);
     if (!approved && q->state == Question::State::waits && (openas::acts_for(q->who, by) || (!name.empty() && name == name_of_agent(q->who)))) {

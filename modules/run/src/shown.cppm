@@ -148,11 +148,6 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     add(rows, "marks for secrets in", record.hide_secrets_in);
     if (told.contains("by") && told["by"].contains("as")) rows.push_back({"as", std::format("{}  ({})", told.value("as", std::string{}), by("as"))});
     else rows.push_back({"agent", std::format("{}  ({})", record.agent ? "a new one" : "no", by("agent"))});
-    if (record.flow) {
-        rows.push_back({"action flow", record.flow->name});
-        if (record.flow->may.empty()) rows.push_back({"does at most", "nothing: it only reads"});
-        else add(rows, "does at most", record.flow->may);
-    }
     add(rows, "may", record.may);
     if (record.outside) rows.push_back({"has read", "what came from outside of this system: more is asked for"});
     of_environment(rows, record, by);

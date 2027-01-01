@@ -7,6 +7,7 @@ import luban.cli.chinese_answers;
 import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.language;
+import luban.home.terms;
 import mcpplibs.cliui.help;
 import mcpplibs.cliui.block;
 import mcpplibs.cliui.screen;
@@ -27,6 +28,13 @@ struct In {
 };
 
 std::string drawn(const Page& page, int width = 0) { return ui::help::draw(page, ui::Room{.width = width, .height = 50, .terminal = width != 0}); }
+
+// Every command is listed, also the experiments.
+struct With_experiments {
+    With_experiments() { list_with({"move"}); }
+    ~With_experiments() { list_with({}); }
+    With_experiments(const With_experiments&) = delete;
+};
 
 // All commands, by their words.
 Words commands() {
@@ -64,9 +72,11 @@ void texts_of(const Page& page, std::set<std::string>& out) {
 }
 std::set<std::string> texts() {
     std::set<std::string> out;
+    texts_of(page_of_command("move", false), out);    // one that is off says how it is turned on
+    const With_experiments all;
     for (const auto& page : pages()) texts_of(page, out);
     // What the shell shows beside a name it completes.
-    for (const auto of : {kOfLuban, kOfYours, kSystem, kAgent, kShell, kLanguage, kSpareCopy}) out.emplace(i18n::tr(of));
+    for (const auto of : {kOfLuban, kOfYours, kSystem, kAgent, kShell, kLanguage, kSpareCopy, kExperiment}) out.emplace(i18n::tr(of));
     // And of each way a line does not read.
     for (const Words& wrong : std::vector<Words>{{"entr"}, {"--al"}, {"node", "x"}, {"run", "--agnet"}, {"ps", "--all=x"}, {"run", "--memory"}, {"allow"}, {"show", "1", "2"}}) out.insert(read_line(wrong).error_or(Misread{"it reads"}).what);
     return out;
@@ -128,6 +138,7 @@ UTest Help__AnAnswerIsInChineseByItsForm{"Help.AnAnswerIsInChineseByItsForm", ta
     expect(eq(in_chinese("run 12 is taken back: 3 files in /work"), "撤回运行 12 的改动：3 个文件，在 /work"));
     expect(eq(in_chinese("returned 0, after 5m"), "返回 0，用时 5 分钟") && eq(in_chinese("running, for 1h"), "运行中，已 1 小时"));
     expect(eq(in_chinese("2 runs, changes of 1 run undecided, 19G of 1T left on the disk"), "2 次运行，1 次运行的改动等你决定，磁盘共 1T，剩余 19G"));
+    expect(eq(in_chinese("this", "is for a person to agree to, and there is none at this terminal"), "这件事要由人同意，而终端前没有人"));
     expect(eq(in_chinese("run 7", "is asleep"), "运行 7 在休眠") && eq(in_chinese("the system box", "is none of yours"), "系统 box 不是你的"));
     // A command or a name that reads like a word of luban's.
     expect(eq(in_chinese("question 3 of agent this: start none; the network, for 5m"), "问题 3，来自 agent this：start none; the network, for 5m"));
@@ -148,7 +159,13 @@ UTest Help__AnAnswerIsInChineseByItsForm{"Help.AnAnswerIsInChineseByItsForm", ta
 }};
 
 UTest Help__EveryExampleCanBeGiven{"Help.EveryExampleCanBeGiven", tag{"run"}, clause{"RUN-HELP"}, [] {
-    const auto reads = [](const std::string& line) {
+    const auto reads = [](this auto&& self, std::string line) -> void {
+        // What a shell puts in the place of a command is one too.
+        if (const auto at = line.find("$("); at != line.npos) {
+            const auto end = line.find(')', at);
+            self(line.substr(at + 2, end - at - 2));
+            line.replace(at, end - at + 1, "12 14");
+        }
         const auto words = taken_apart(line);
         expect(fatal(words.size() > 1 && words.front() == "luban")) << line;
         if (words[1] == "help") return;
@@ -181,6 +198,7 @@ UTest Help__WhatIsUsedDailyFitsAWindow{"Help.WhatIsUsedDailyFitsAWindow", tag{"r
 // Every command is of one category, and found by it.
 UTest Help__EveryCommandHasItsCategory{"Help.EveryCommandHasItsCategory", tag{"run"}, clause{"RUN-HELP"}, [] {
     const In english {"en"};
+    const With_experiments listed;
     std::size_t in_all = 0;
     for (const auto& g : tree().groups) {
         expect(!is_command(g.name)) << g.name << "is a command: help of it is that command's";
@@ -194,6 +212,20 @@ UTest Help__EveryCommandHasItsCategory{"Help.EveryCommandHasItsCategory", tag{"r
     expect(run.contains("--branch") && !run.contains("--from") && run.contains("luban run --help --all") && drawn(page_of_command("run", true)).contains("--from")) << run;
     const In chinese {"zh"};
     expect(page_of_category("运行").has_value());
+}};
+
+// One that is off is in no list, and its words are read all the same; what is said of it alone says how it is turned on, beside those that are on.
+UTest Help__AnExperimentIsListedOnceItIsOn{"Help.AnExperimentIsListedOnceItIsOn", tag{"run"}, clause{"RUN-HELP"}, [] {
+    const In english {"en"};
+    const auto listed_in = [](std::string_view name) {
+        const auto verbs = description()["verbs"];
+        return drawn(*page_of_category("runs")).contains(std::format("   {}", name)) && std::ranges::any_of(verbs, [&](const Json& v) { return v["command"] == std::format("luban {}", name); });
+    };
+    expect(!listed_in("move") && is_command("move"));
+    expect(drawn(page_of_command("move", false)).contains("luban setup --try move"));
+    list_with({"move"});
+    expect(listed_in("move") && !drawn(page_of_command("move", false)).contains("--try"));
+    list_with({});
 }};
 
 UTest Language__IsReadFromWhatTheSystemSays{"Language.IsReadFromWhatTheSystemSays", tag{"run"}, clause{"RUN-HELP"}, [] {

@@ -171,10 +171,11 @@ Linux 和 macOS 上在 `crontab -e` 里写一行 `@reboot luban services start`�
 
 ### 把运行搬到另一台设备上继续
 
-在分支上工作的运行可以搬到你的另一个节点，从停下的地方继续，也可以再搬回来。这是**实验功能**，两个节点都要打开：
+在分支上工作的运行可以搬到你的另一个节点，从停下的地方继续，也可以再搬回来。这是**实验功能**，默认关着，两个节点都要打开：
 
 ```bash
-luban node set --try move --lets domain     # 两边都执行
+luban setup --try move                      # 两边都执行
+luban node set --lets domain                # 两边都执行
 luban move 12 study                         # 运行 12 搬到 study
 luban move study:7                          # 从 study 搬到这里，编号还是原来在这里的那个
 ```

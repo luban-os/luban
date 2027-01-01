@@ -58,13 +58,6 @@ Answer answered(std::string_view body, const std::function<Answer(const Json&)>&
 // Answers a call and ends it; more handles than one message carries go over several.
 void answer_call(const xbus::Call& call, const Answer& answer, Handles handles = {});
 
-// The request of an action flow that something is asked for, `12:3`, the third of the flow of run 12 (luban.service.runs.flows): a luban
-// that is started for one says it with whatever it asks, and a service with what it asks another meanwhile. Empty: none. It is told as the
-// words `kFlow 12:3` before its command, and not by a variable: what it starts itself is not what the code asked for.
-inline constexpr std::string_view kFlow = "__flow";
-void        works_for_a_flow(std::string request);
-std::string in_a_flow();
-
 class Outside {
 public:
     // The manager of this home.
@@ -232,32 +225,9 @@ Answer joined(std::vector<xbus::Reply>& replies, Handles* brought) {
     return answer_of(all);
 }
 
-namespace {
-
-// Of the question that is answered on this thread; and of this program.
-thread_local std::string answers_in;
-std::string              works_in;
-
-// What is asked, with the request it is asked for.
-std::string body_with_its_flow(const Json& with) {
-    const auto flow = in_a_flow();
-    if (flow.empty() || !with.is_object()) return with.dump(-1, ' ', false, Json::error_handler_t::replace);
-    auto more    = with;
-    more["flow"] = flow;
-    return more.dump(-1, ' ', false, Json::error_handler_t::replace);
-}
-
-}  // namespace
-
-void        works_for_a_flow(std::string request) { works_in = std::move(request); }
-std::string in_a_flow() { return !answers_in.empty() ? answers_in : works_in; }
-
 Answer answered(std::string_view body, const std::function<Answer(const Json&)>& answer) {
     const auto with = read_json(body.empty() ? std::string_view{"{}"} : body);
     if (!with.is_object()) return refused("the question", "does not read");
-    const auto flow = with.find("flow");
-    answers_in      = flow != with.end() && flow->is_string() ? flow->get<std::string>() : std::string{};
-    const struct Over { ~Over() { answers_in.clear(); } } over;
     try { return answer(with); } catch (const Json::exception& e) { return refused("the question", std::format("does not read: {}", e.what())); }
 }
 
@@ -397,7 +367,7 @@ Turns::Turn::~Turn() {
 Answer ask_service(xbus::Node& node, const Home& home, std::string_view name, std::string_view verb, const Json& with, Handles handles, Handles* brought) {
     const auto asked = std::format("{}/{}", name, verb);
     const std::string called {service(name)->called};
-    const auto body = body_with_its_flow(with);
+    const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
     const auto until = Clock::now() + kPatience;
     for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
         Handles lent;
@@ -539,7 +509,7 @@ std::expected<void, Problems> Outside::answers(std::chrono::milliseconds patienc
 }
 
 Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Handles* brought, std::chrono::milliseconds most) {
-    const auto body  = body_with_its_flow(with);
+    const auto body  = with.dump(-1, ' ', false, Json::error_handler_t::replace);
     const auto until = Clock::now() + kSettling;
     for (int attempt = 0;; ++attempt, std::this_thread::sleep_for(3ms)) {
         // Lent, so that what is asked can be asked again.
@@ -555,7 +525,7 @@ Answer Outside::ask(std::string_view verb, const Json& with, Handles handles, Ha
 }
 
 Answer Outside::wait(std::string_view verb, const Json& with) {
-    const auto body = body_with_its_flow(with);
+    const auto body = with.dump(-1, ' ', false, Json::error_handler_t::replace);
     for (;; std::this_thread::sleep_for(3ms)) {
         const auto said = node_->call(prefix_ + std::string{verb}, body, kLong);
         if (said) return answer_of(*said | std::views::join | std::ranges::to<std::string>());

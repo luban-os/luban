@@ -233,6 +233,43 @@ UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedO
     expect(eq(asks(luban, "admin", another).status, 0) && !fs::exists(luban.home.agents() / "dev"));
 }};
 
+// Several of them in one request are one question, which says all of them; a yes lets each once, and a no is for each.
+UTest Authority__SeveralAreOneQuestion{"Authority.SeveralAreOneQuestion", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-SEVERAL"}, [] {
+    const Luban luban;
+    const auto  app = luban.here / "app";
+    write(app / "file", "original\n");
+    std::vector<RunId> ids;
+    for (const auto* name : {"one", "two", "three", "four", "five"}) ids.push_back(changed_in(luban, app, {"write", name, "1\n"}));
+    const auto drops = [&](std::initializer_list<std::size_t> which, Words more = {}) {
+        Words words {"drop", "--yes"};
+        for (const auto i : which) words.push_back(std::to_string(ids[i]));
+        words.append_range(more);
+        return asks(luban, "admin", words);
+    };
+    const auto is    = [&](std::size_t i) { return luban.of(ids[i]).outcome; };
+    const auto first = drops({0, 1, 2}), again = drops({2, 0, 1}, {"--json"});
+    const auto all   = questions(luban);
+    expect(eq(first.status, kAsked) && first.err.contains("question 1") && eq(again.status, kAsked)) << first.err << again.out;
+    expect(fatal(eq(all.size(), 1uz))) << all.dump();
+    expect(eq(all[0]["places"].size(), 3uz) && all[0]["what"].get<std::string>().contains("drop 3 runs") && is(0) == luban::Outcome::undecided) << all.dump();
+    expect(eq(Json::parse(again.out, nullptr, false).value("question", 0), 1)) << again.out;
+    expect(eq(luban({"allow", "1"}).status, 0));
+    luban.end("runs");    // the answer is there after the manager went
+    // One of them by itself has its part of the answer, and the others have theirs; none has it twice.
+    expect(eq(drops({1}).status, 0) && is(1) == luban::Outcome::dropped && is(0) == luban::Outcome::undecided);
+    const auto rest = drops({0, 2});
+    expect(eq(rest.status, 0) && is(0) == luban::Outcome::dropped && is(2) == luban::Outcome::dropped && std::ranges::none_of(questions(luban), [](const Json& q) { return q["state"] == "waits"; })) << rest.out << rest.err;
+    // A no to both is one to each.
+    expect(eq(drops({3, 4}).status, kAsked) && eq(luban({"deny", "2"}).status, 0));
+    const auto alone = drops({3}), both = drops({4, 3});
+    expect(eq(alone.status, 1) && alone.err.contains("was denied: question 2") && eq(both.status, 1) && both.err.contains("was denied: question 2") && is(3) == luban::Outcome::undecided && is(4) == luban::Outcome::undecided) << alone.err << both.err;
+    // One that cannot be is no part of a question, and is told by itself.
+    expect(eq(luban({"allow", "2"}).status, 0));
+    const auto mixed = drops({3, 4}, {"999", "--json"});
+    const auto told  = Json::parse(mixed.out, nullptr, false);
+    expect(eq(told["done"].size(), 2uz) && eq(told["failed"].size(), 1uz) && eq(told["failed"][0]["run"], 999) && is(3) == luban::Outcome::dropped) << mixed.out << mixed.err;
+}};
+
 UTest Authority__NobodyAnswersForThemselves{"Authority.NobodyAnswersForThemselves", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-ANSWERS"}, [] {
     const Luban luban;
     expect(eq(luban({"agent", "new", "dev"}).status, 0) && eq(luban({"agent", "new", "spare"}).status, 0));

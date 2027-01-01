@@ -4,6 +4,16 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## Next
 
+- **One command takes several runs**: `luban stop 3 5 9`, and `pause`, `resume`, `sleep`, `wake`, `renew`, `take` and `drop` likewise. Each is done by
+  itself, and whoever has to agree is asked once, with all of them. `luban ps --ids` and `luban ps --undecided` give the numbers to a shell:
+  `luban take $(luban ps --undecided --ids)` ([10](docs/10-runs.md#several-at-once)).
+- **`luban run -C <directory>`** begins in another directory.
+- **Experiments are off until they are turned on**, in one place: `luban setup --try move`, `--try none`. Until then they are in no list, and
+  `luban node set --try` is no more.
+- **Action flows are gone**: `luban aflow`, `luban help --types` and the program `luban-aflow`. In two trials with a real model every task came out
+  right with them and without. With them a task took 15 to 30 % longer and cost 1.6 to 2.8 times as much, and in a task that asks several times they
+  saved about one question to the owner. What they were for is done by commands that take several runs at once, `luban ps --ids`, `luban run -C` and a
+  script of ordinary commands ([94](docs/94-for-programs.md#several-steps-at-once)).
 - **A run uses the devices of another computer of yours**: its sound, its microphone, its screen with what is typed and pointed with there.
   `devices = ["display@study", "audio@study"]` in an environment is all there is to write. The window there says whose it is, is listed by
   `luban node`, and is closed by whoever is there ([13](docs/13-others.md#a-device-of-one-used-from-another)). What changes as a whole again and again,
@@ -58,8 +68,7 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **The windows of a run on your desktop for a while, also from another of your devices**: `luban windows 12 attach`, `luban windows study:12 attach`.
   The program goes on where it runs and is not started again. A connection that breaks is taken up again, and until then the windows stay.
 - **Action flows**, an experiment: `luban aflow tidy.ts --may irreversible@run.stop` runs code that asks for one thing after another, within bounds stated
-  before; whoever is asked is asked once, about all of it, and `--try` says what it would do
-  ([14](docs/14-action-flows.md)).
+  before; whoever is asked is asked once, about all of it, and `--try` says what it would do. They are gone in the release after this one.
 - **An agent luban knows says once that it is held**: the first time it runs `confined` at a terminal, with the way to run it otherwise. While the
   size of a download is not known, no total is told.
 - **Homebrew's `/opt` is a person's own on macOS**: a `confined` run has it where the environment names it,

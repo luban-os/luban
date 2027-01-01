@@ -25,6 +25,8 @@ luban diff 3 && luban take 3       # 运行 3 改了什么；把它并入项目
 | `ended` | 它的程序一个也不剩；`luban ps --all` 说明怎样结束：`returned 0`、`ended: past its memory` |
 | `lost` | 是否还有程序无从得知；它不会被当作已经结束 |
 
+`luban run -C ../app -- make test` 从另一个目录开始，和先进入那里再启动一样：项目是那里的项目，写出的文件名也从那里找。
+
 一次运行启动的每个程序都属于它，它的程序要求的运行也属于它：`luban ps` 把每个运行列在要求它的那个下面。`luban stop` 先要求结束，等待，
 再结束剩下的，连同它下面的一切；`luban pause` 让它们都停在原处。程序结束后留下的东西作为这次运行继续，直到结束或被停止；系统不给
 luban 保留它的办法时，它随程序一起结束，并会说明。
@@ -34,6 +36,23 @@ luban 保留它的办法时，它随程序一起结束，并会说明。
 
 用 `luban new` 建立的系统直接写名字，不用选项：`luban run box -- make` 在 `box` 里运行一条命令，`luban stop box` 结束在那里运行的一切（见
 [系统](03-environments.md#系统)）。程序与系统同名时，`luban run -- <名字>` 指程序。
+
+### 一次处理几个
+
+`stop`、`pause`、`resume`、`sleep`、`wake`、`renew`、`take` 和 `drop` 可以写几个运行的编号；`luban ps --ids` 只列编号：
+
+```bash
+luban stop 3 5 9
+luban stop $(luban ps --ids)                # 正在运行的全部
+luban take $(luban ps --undecided --ids)    # 所有还等你决定的改动
+```
+
+- 每个运行单独处理。做不到的说明原因，其余照做，状态码是 1。
+- 人只被问一次，问题里列出全部运行。需要所有者同意时也只是一个问题：答复之前什么也不做；同意以后每个运行可以做一次，写在一条命令里或分开写都行。
+  agent 取进自己文件的改动按部分判断，所以逐个运行各问一次。
+- `take` 按写的顺序取回，`take --undo` 反过来：后取回的先撤回。
+
+先做什么、后做什么、在什么条件下做，由 shell 来写：`luban run -- make test && luban take 3`。
 
 ### 由什么承载
 

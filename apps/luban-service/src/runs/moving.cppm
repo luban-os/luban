@@ -1,5 +1,5 @@
 // luban.service.runs.moving: a run that goes on at another node of its owner's (`luban move 12 study`), an experiment both nodes are
-// told to try (`luban node set --try move`). What goes is what the run is: its words, what its program saved or the session it wrote,
+// told to try (`luban setup --try move`). What goes is what the run is: its words, what its program saved or the session it wrote,
 // and its branches with what they began with. Its rights do not go: the environment of that name there holds it, as it is there.
 //
 // AT NO MOMENT DO TWO ACT. The run sleeps here before anything of it leaves. The other node makes it ready and starts nothing. Then it is
@@ -76,6 +76,7 @@ module :private;
 
 import luban.environment.contents;
 import luban.environment.launch;
+import luban.home.experiments;
 import luban.home.programs;
 import luban.provision.places;
 import luban.service.nodes.settings;
@@ -216,9 +217,6 @@ private:
     std::string                                                          came_;
 };
 
-bool is_tried(const Home& home) { return node_settings(home).transform([](const Node_settings& s) { return std::ranges::contains(s.tries, kMove); }).value_or(false); }
-Problems not_tried() { return {{"to move runs between nodes", "is an experiment, which this node is not told to try", "luban node set --try move"}}; }
-
 // Where a directory its programs find is outside of the run: beneath luban's own for the run, or the person's.
 std::optional<fs::path> outside_of_it(const Home& home, const Record& r, const std::string& path) {
     const subos::Place*        by = nullptr;
@@ -329,7 +327,7 @@ std::expected<Record, Problems> Moving::find(RunId id) const {
 // ── one that goes ────────────────────────────────────────────────────
 
 std::expected<void, Problems> Moving::can_go(RunId id) const {
-    if (!is_tried(board_.home)) return std::unexpected(not_tried());
+    if (!is_tried(board_.home, kMove)) return std::unexpected(not_tried(board_.home, kMove));
     const auto r = find(id);
     if (!r) return std::unexpected(r.error());
     const auto no = [&](std::string what, std::string help = {}) { return refused(of(id), std::move(what), std::move(help)); };
@@ -339,7 +337,6 @@ std::expected<void, Problems> Moving::can_go(RunId id) const {
         return no(r->active() ? std::format("is {}", name_of(r->state)) : "has ended, and nothing of it waits for a word", r->state == State::paused ? std::format("luban resume {}", id) : std::string{});
     if (r->parent || r->beside) return no(std::format("belongs to run {}, which asked for it", r->parent.value_or(r->beside.value_or(0))));
     if (r->shares) return no(std::format("works on the files of run {}", *r->shares));
-    if (r->flow) return no("is an action flow, which is over soon");
     const auto& e = r->environment;
     if (e.kernel != subos::Kernel::outer) return no("is a machine, and a machine stays where it is");
     if (const auto name = system_in(e); !name.empty()) return no(std::format("is in the system {}, which stays here", name));
@@ -613,7 +610,7 @@ Answer Moving::comes(const Json& with) {
     const auto  step  = with.value("do", std::string{});
     const auto& offer = with.at("offer");
     if (step == "offer") {
-        if (!is_tried(board_.home)) return std::unexpected(Problems{{"the other node", "does not try to move runs, which is an experiment", "there: luban node set --try move"}});
+        if (!is_tried(board_.home, kMove)) return std::unexpected(Problems{{"the other node", "does not try to move runs, which is an experiment", std::format("there: {}", turns_on(tried(board_.home), kMove))}});
         if (offer.value("move", 0) != kMoves) return refused("the other node", "moves runs in a way this one does not know", "bring both to the same version: xlings update luban");
         const auto who = needs_.who();
         if (!who) return std::unexpected(who.error());

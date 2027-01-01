@@ -94,6 +94,10 @@ template <class... A> void warned(Stream to, std::format_string<A...> f, A&&... 
 template <class... A> void heading(std::format_string<A...> f, A&&... a) { heading_text(std::format(f, std::forward<A>(a)...)); }
 template <class... A> void aside(std::format_string<A...> f, A&&... a) { aside_text(std::format(f, std::forward<A>(a)...)); }
 
+// What a command about one of several gives a program, as a part of the one answer there is for all of them, with its status.
+std::pair<int, Json> told_by(const std::function<int()>& one);
+bool                 is_a_part();    // whether what is given now is such a part
+
 // What was not done, and why: each problem with what would let it be done.
 void tell_why(std::string_view what, const Problems& problems);
 // The commands that follow from it, the first of them where there are many.
@@ -310,8 +314,23 @@ int not_agreed() {
     return kNo;
 }
 
+namespace {
+Json* part = nullptr;
+}
+
+bool is_a_part() { return part != nullptr; }
+
+std::pair<int, Json> told_by(const std::function<int()>& one) {
+    Json       said;
+    const auto before = std::exchange(part, &said);
+    const auto status = one();
+    part = before;
+    return {status, std::move(said)};
+}
+
 int give(Json answer, const Steps& next) {
     if (!next.empty() && answer.is_object()) answer["next"] = to_json(next);
+    if (part) return *part = std::move(answer), 0;
     if (each_step_is_read()) steps.answer = std::move(answer);
     else put("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
     return 0;
@@ -453,8 +472,8 @@ void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell
 void facts(const std::vector<std::vector<std::string>>& rows) {
     std::vector<ui::Field> group;
     // How something stands is a word of luban's, and what somebody chose is as they wrote it; of the rest a sentence is known by its form.
-    constexpr std::string_view ours[]      = {"state", "held by", "asked for by", "on the files of", "changes", "output", "systems", "xlings", "makes systems", "does at most", "programs", "running", "network", "stays", "service"};
-    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "args", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
+    constexpr std::string_view ours[]      = {"state", "held by", "asked for by", "on the files of", "changes", "output", "systems", "xlings", "makes systems", "programs", "running", "network", "stays", "service"};
+    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
     for (const auto& row : rows) {
         const auto& [label, value] = std::pair{row.front(), row.back()};
         // What luban says beside a name stands behind it, and no system's name has a space.

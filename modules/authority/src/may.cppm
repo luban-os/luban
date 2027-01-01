@@ -83,7 +83,6 @@ struct Act {
     bool        known { false };  // it is not, and whoever asks knows of it: what they would have made
     bool        within { false };     // it is within what is allowed to whoever it is with, which is a grant as well
     bool        outside { false };    // whoever asks has read what came from outside of this system
-    bool        by_an_answer { false };    // it stands for more than itself: only an answer to this very question lets it, and no grant of its kind
 };
 
 enum class Says : std::uint8_t {
@@ -127,6 +126,9 @@ import luban.home.config;
 namespace luban {
 
 namespace {
+
+// Verbs of an earlier luban: a person's file that names one is read as if it did not.
+constexpr std::string_view kGone[] = {"aflow.run"};
 
 using std::chrono::sys_seconds;
 
@@ -269,7 +271,7 @@ std::expected<May, Problems> read_may(std::string_view toml) {
             auto said = admin.words(name);
             if (!said) continue;
             for (const auto& one : *said)
-                if (std::ranges::none_of(kVerbs, [&](const Verb& v) { return among(std::span{&one, 1}, v.name); }))
+                if (!std::ranges::contains(kGone, one) && std::ranges::none_of(kVerbs, [&](const Verb& v) { return among(std::span{&one, 1}, v.name); }))
                     admin.say(name, std::format("holds `{}`, which is no verb", one), "a verb as `luban help --json` names it, or a word and `.*`, as in run.*");
             *into = std::move(*said);
         }

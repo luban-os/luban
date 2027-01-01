@@ -10,6 +10,7 @@ export namespace luban {
 struct Told {
     bool yes { false };     // without asking
     bool json { false };
+    bool of_several { false };    // how it is taken back is told once, for all of them
 };
 
 // The statuses of the commands.
@@ -17,6 +18,11 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json);
 int do_take(Outside& outside, RunId run, const Taking& how, const Told& told);
 int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told);
 int do_drop(Outside& outside, RunId run, const Told& told);
+
+// Of several runs: what would become of each is told, and a person is asked once about all of it. What cannot be done is no part of
+// that, and is told with why when the others are done.
+enum class Becomes : std::uint8_t { taken, undone, dropped };
+std::expected<bool, Problems> agreed_to_all(Outside& outside, std::span<const RunId> runs, Becomes what, const Taking& how);
 
 }  // namespace luban
 
@@ -99,8 +105,13 @@ std::string size_of(const Offer& offer) {
 
 // In a run: what is not in this one's own hands on both sides luban does itself, outside. Its status; nothing: it is this one's to do.
 std::optional<int> by_luban(Outside& outside, const Json& ask, std::string_view nothing) {
-    const auto said = outside.ask("bring", ask, Lent{{.input = false}}.handles(), nullptr, kLong);
+    // What it gives a program goes there from here, where it is a part of more.
+    std::string written;
+    Lent        streams {{.input = false, .gathers = is_a_part() ? &written : nullptr}};
+    const auto  said = outside.ask("bring", ask, streams.handles(), nullptr, kLong);
+    streams.over();
     if (!said) return refuse(nothing, said.error(), ask.value("json", false));
+    if (auto given = read_json(written); is_a_part() && given.is_object()) give(std::move(given));
     return said->value("yourself", false) ? std::nullopt : std::optional{said->value("status", kNo)};
 }
 
@@ -163,16 +174,52 @@ int tell_diff(Outside& outside, RunId run, bool names, bool json) {
     return 0;
 }
 
+namespace {
+
+void tell_what_there_is(RunId run, const Offer& offer) {
+    tell(Stream::Err, "run {}: {} for {}", run, size_of(offer), offer.at);
+    list_some(offer.changes, offer.files, std::format(": luban diff {}", run));
+    tell_of(Stream::Err, offer);
+}
+
+void tell_git_names(Stream to, const Undoing& u) {
+    for (const auto& n : u.names)
+        if (n.from != n.to && n.name != "index") tell(to, "{}", legible(std::format("{} {}", n.name == "refs/stash" ? "a stash" : n.name.substr(n.name.starts_with("refs/") ? n.name.find('/', 5) + 1 : 0), n.from.empty() ? "goes" : std::format("is at {} again", n.from.starts_with("refs/heads/") ? n.from.substr(11) : n.from.substr(0, 12)))));
+    for (const auto& line : u.notes) tell(to, "{}", legible(line));
+}
+
+void tell_what_goes_back(RunId run, const Undoing& u) {
+    tell(Stream::Err, "run {} is taken back: {} in {}", run, count(u.files, "file"), u.at);
+    list_some(u.changes, u.files, "");
+    tell_git_names(Stream::Err, u);
+}
+
+}  // namespace
+
+std::expected<bool, Problems> agreed_to_all(Outside& outside, std::span<const RunId> runs, Becomes what, const Taking& how) {
+    std::size_t those = 0;
+    const auto  seen  = [&](const auto& tells) {
+        return [&those, tells](const auto& it) -> std::expected<bool, Problems> { return those += tells(it) ? 1 : 0, false; };
+    };
+    auto looked = how;
+    looked.only_looked_at = true;
+    for (const auto run : runs) {
+        if (what == Becomes::taken) static_cast<void>(take(outside, run, looked, seen([run](const Offer& offer) { return offer.anything && (tell_what_there_is(run, offer), true); })));
+        else if (what == Becomes::undone) static_cast<void>(undo(outside, run, looked, seen([run](const Undoing& u) { return tell_what_goes_back(run, u), true; })));
+        else static_cast<void>(drop(outside, run, seen([run](const std::string& changed) { return tell(Stream::Err, "run {} changed {}", run, changed), true; })));
+    }
+    if (those == 0) return true;    // why is told of each
+    return agreed(what == Becomes::taken ? "take all of them?" : what == Becomes::undone ? "take all of them back?" : "drop all of them? Nothing of it can be had again.");
+}
+
 int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
-    const auto [yes, json] = told;
+    const auto [yes, json, of_several] = told;
     if (outside.in_a_run()) {
         const Json ask {{"run", run}, {"json", json}, {"steps", each_step_is_read()}, {"files", how.files}, {"ignored", how.ignored}, {"mine", how.mine}, {"theirs", how.theirs}, {"marks", how.marks}};
         if (const auto status = by_luban(outside, ask, "nothing was taken")) return *status;
     }
     const auto agree = [run](const Offer& offer) {
-        tell(Stream::Err, "run {}: {} for {}", run, size_of(offer), offer.at);
-        list_some(offer.changes, offer.files, std::format(": luban diff {}", run));
-        tell_of(Stream::Err, offer);
+        tell_what_there_is(run, offer);
         return agreed("take them?");
     };
     const auto taken = take(outside, run, how, yes ? Agree<Offer>{} : agree);
@@ -183,22 +230,15 @@ int do_take(Outside& outside, RunId run, const Taking& how, const Told& told) {
         return give({{"run", run}, {"files", offer.files}, {"commits", offer.commits}, {"before", before}, {"undone", undone && offer.anything}, {"notes", offer.notes}, {"ignored", offer.behind.size()}, {"left", offer.left}});
     did("{}", offer.anything ? std::format("taken: {}", size_of(offer)) : "it is all there already");
     tell_of(Stream::Out, offer);
-    if (undone && offer.anything) go_on({{"put it back", {"luban", "take", "--undo", std::to_string(run)}}});
+    if (undone && offer.anything && !of_several) go_on({{"put it back", {"luban", "take", "--undo", std::to_string(run)}}});
     return 0;
 }
 
 int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     if (outside.in_a_run())
         if (const auto status = by_luban(outside, {{"run", run}, {"json", told.json}, {"steps", each_step_is_read()}, {"undo", true}, {"files", how.files}, {"mine", how.mine}, {"theirs", how.theirs}}, "nothing was taken back")) return *status;
-    const auto tell_it = [](Stream to, const Undoing& u) {
-        for (const auto& n : u.names)
-            if (n.from != n.to && n.name != "index") tell(to, "{}", legible(std::format("{} {}", n.name == "refs/stash" ? "a stash" : n.name.substr(n.name.starts_with("refs/") ? n.name.find('/', 5) + 1 : 0), n.from.empty() ? "goes" : std::format("is at {} again", n.from.starts_with("refs/heads/") ? n.from.substr(11) : n.from.substr(0, 12)))));
-        for (const auto& line : u.notes) tell(to, "{}", legible(line));
-    };
     const auto agree = [&](const Undoing& u) {
-        tell(Stream::Err, "run {} is taken back: {} in {}", run, count(u.files, "file"), u.at);
-        list_some(u.changes, u.files, "");
-        tell_it(Stream::Err, u);
+        tell_what_goes_back(run, u);
         return agreed("take it back?");
     };
     const auto done = undo(outside, run, how, told.yes ? Agree<Undoing>{} : agree);
@@ -206,7 +246,7 @@ int do_undo(Outside& outside, RunId run, const Taking& how, const Told& told) {
     if (!*done) return not_agreed();
     if (told.json) return give({{"run", run}, {"files", (*done)->files}, {"notes", (*done)->notes}});
     did("taken back: {}; what run {} changed waits for a word again", count((*done)->files, "file"), run);
-    tell_it(Stream::Out, **done);
+    tell_git_names(Stream::Out, **done);
     return 0;
 }
 
@@ -215,7 +255,9 @@ int do_drop(Outside& outside, RunId run, const Told& told) {
     const auto done = drop(outside, run, told.yes ? Agree<std::string>{} : agree);
     if (!done) return refuse(done.error().what, done.error().why, told.json);
     if (!*done) return not_agreed();
-    return told.json ? give(**done) : 0;
+    if (told.json) return give(**done);
+    if (told.of_several) did("what it changed is dropped");
+    return 0;
 }
 
 }  // namespace luban

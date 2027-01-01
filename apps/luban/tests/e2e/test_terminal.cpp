@@ -249,6 +249,42 @@ UTest Terminal__APersonLooksAtWhatARunChangedAndTakesIt{"Terminal.APersonLooksAt
     expect(eq(git(me.where, {"log", "--format=%s", "-1"}), "of the run"));
 }};
 
+// Of several runs all is told, and asked about once; the answer is for all of it.
+UTest Terminal__APersonIsAskedOnceAboutSeveralRuns{"Terminal.APersonIsAskedOnceAboutSeveralRuns", tag{"terminal"}, clause{"RUN-SEVERAL"}, [] {
+    AtATerminal me;
+    me.where = me.here / "app";
+    write(me.where / "file", "original\n");
+    std::vector<std::string> ids;
+    for (const auto* name : {"one", "two", "three"}) {
+        auto words = agent("does", {"write", name, "1\n"});
+        words.insert_range(words.begin(), Words{"run", "--branch", "--"});
+        auto how = me.how(words);
+        how.cwd  = me.where;
+        expect(fatal(os::process::run(how, os::process::bounds{.hard = 60s}).has_value()));
+        ids.push_back(std::to_string(me.runs(true).rbegin()->first));
+    }
+    const auto asked = [&](Words words, std::string_view about, std::string_view answer, std::string_view then = {}) {
+        auto screen = me.at({100, 50}, std::move(words));
+        expect(fatal(screen.shows(about) && screen.shows("[y/N]"))) << screen.shown();
+        screen.types(std::format("{}\r", answer));
+        expect(then.empty() || screen.shows(then)) << screen.shown();
+        const auto status = screen.ends();
+        const auto& all   = screen.all();
+        std::size_t questions = 0;
+        for (auto at = all.find("[y/N]"); at != all.npos; at = all.find("[y/N]", at + 1)) ++questions;
+        expect(eq(questions, 1uz)) << screen.shown();
+        return std::pair{status, screen.shown()};
+    };
+    const auto no = asked({"take", ids[0], ids[1]}, "take all of them?", "n");
+    expect(ne(no.first, 0) && !fs::exists(me.where / "one")) << no.second;
+    const auto yes = asked({"take", ids[0], ids[1]}, "take all of them?", "y", std::format("luban take --undo {} {}", ids[0], ids[1]));
+    expect(eq(yes.first, 0) && fs::exists(me.where / "one") && fs::exists(me.where / "two")) << yes.second;
+    const auto back = asked({"take", "--undo", ids[0], ids[1]}, "take all of them back?", "y");
+    expect(eq(back.first, 0) && !fs::exists(me.where / "one") && !fs::exists(me.where / "two")) << back.second;
+    const auto gone = asked({"drop", ids[0], ids[1], ids[2]}, "drop all of them?", "y");
+    expect(eq(gone.first, 0) && me({"ps", "--undecided", "--ids"}).out.empty()) << gone.second;
+}};
+
 // What is asked for daily, looked at as a person has it: what there is to say is longer than any window. Where $LUBAN_PICTURES names a
 // directory, what was looked at is drawn there. A command stays whole, to be copied, as a word does, and is none of what is wrong where
 // it is wider than the window.

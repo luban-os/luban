@@ -43,7 +43,9 @@ UTest Tree__WhatDoesNotReadIsSaid{"Tree.WhatDoesNotReadIsSaid", tag{"run"}, clau
 }};
 
 UTest Tree__EveryVerbIsDescribed{"Tree.EveryVerbIsDescribed", tag{"run"}, clause{"RUN-HELP"}, [] {
+    list_with({"move"});
     const auto all = description();
+    list_with({});
     std::map<std::string, Json> verbs;
     for (const auto& v : all["verbs"]) {
         expect(verbs.emplace(v["name"].get<std::string>(), v).second) << v["name"].dump() << "is one command's";

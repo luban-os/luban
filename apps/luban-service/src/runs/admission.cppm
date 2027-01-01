@@ -45,9 +45,6 @@ struct Admitted {
 // an agent that is always there, and nobody's word is needed.
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban = false);
 
-// Whether a run, with its places said by their own names, is the one that code asked for (openas 10.5). `asks`: the run the code is asked for in.
-bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks);
-
 // A run that is there, in a line.
 std::string line_of(const Record& record);
 
@@ -61,9 +58,7 @@ import luban.run.shown;
 import luban.environment.contents;
 import luban.secrets.unsaid;
 import luban.sha.sha256;
-import luban.environment.launch;
 import luban.home.devices;
-import mcpplibs.os.env;
 
 namespace luban {
 
@@ -278,48 +273,6 @@ std::expected<Choice, Problems> chosen(const Board& board, const Request& reques
     return choice;
 }
 
-bool is_said_of_a_start(const Request& request, const Json& said, const Home& home, const Record& asks) {
-    if (request.file || request.environment || request.definition || !request.otherwise.empty() || !request.again.empty() || request.arguments.empty()) return false;
-    // Beneath whoever asks a program has the variables they give it, and is the one they find: what they may passed on with it is no more
-    // the program's the code named than theirs.
-    if (!request.beside && !request.may.empty()) return false;
-    if (request.work != said.value("work", std::string{})) return false;
-    // Which file its program is, and what starts that. By a name alone it is the one that is found here where it is given what is its
-    // owner's; and beneath whoever asks, the one of that name they find: those are their own programs, in their own environment.
-    const auto& name  = request.arguments.front();
-    const auto  found = name.contains('/')  ? std::optional{at_its_name(asks, beneath(plain(name), request.work))}
-                      : request.beside      ? mcpplibs::os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); })
-                      : called(request.path) == called(name) ? std::optional{request.path} : std::nullopt;
-    if (!found || request.path != *found) return false;
-    if (request.beside || !request.through.empty())
-        if (const auto by = through_here(*found, home); !by || request.through != *by) return false;
-    const auto texts = [](const Json& of) {
-        std::vector<std::string> out;
-        for (const auto& one : of.is_array() ? of : Json::array({of})) out.push_back(one.is_string() ? one.get<std::string>() : one.dump());
-        return out;
-    };
-    Asked                    line;
-    std::vector<std::string> may;
-    for (const auto& option : said.value("options", Json::object()).items()) {
-        const auto& name = option.key();
-        const auto& with = option.value();
-        if (with.is_null() || with == false) continue;
-        const auto text = with.is_string() ? with.get<std::string>() : with.dump();
-        if (name == "in") line.in = text;
-        else if (name == "branch") line.files = "branch";
-        else if (name == "agent") line.agent = true;
-        else if (name == "temp") line.temp = true;
-        else if (name == "detach") line.detached = true;
-        else if (name == "link") line.link = text;
-        else if (name == "memory") line.memory = read_bytes(text);
-        else if (name == "time") line.time = read_time(text);
-        else if (name == "may") may = texts(with);
-        else if (name == "hideSecretsIn" || name == "hide-secrets-in") line.hide_secrets_in = texts(with);
-        else return false;
-    }
-    return request.arguments == texts(said.value("args", Json::array())) && request.line == line && request.may == may;
-}
-
 std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, const Request& request, From from, bool by_luban) {
     const auto by     = whoever(board, from);
     const bool beside = !from || request.beside;
@@ -363,7 +316,7 @@ std::expected<Admitted, Problems> admitted(Board& board, Authority& authority, c
                        "luban host   what is let, and by which file");
     const bool is_let = by_luban || request.on_the_host || lets_it == Lets::yes;
     const auto would = [&] { return all_without_secrets(board.home, explained(request, *choice, board.home)); };
-    if (auto may = is_let ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would, [&](const Json& said) { return is_said_of_a_start(choice->asked, said, board.home, asking); }); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = is_let ? std::expected<void, Problems>{} : authority.judge(act, by, all_of(*choice, beside_it), from, would); !may) return std::unexpected(std::move(may.error()));
 
     const std::scoped_lock held{board.lock};
     const Record* asks = from ? board.table.find(*from) : nullptr;

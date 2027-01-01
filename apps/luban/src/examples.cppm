@@ -25,18 +25,17 @@ struct Of {
 const std::vector<Of>& all() {
     static const std::vector<Of> those {
         {"run", {{"luban run -- make test", "a command, as a run"}, {"luban run --branch -- make test", "on a branch: the project stays as it is"}, {"luban run --in confined -- ./script.sh", "with nothing of yours but the project"},
-                 {"luban run omp", "an agent"}, {"luban run --detach --time 30m -- make world", "it goes on by itself, for half an hour at most"}}},
-        {"ps", {{"luban ps", "what runs now"}, {"luban ps --all", "what has ended as well, and waits to be taken"}}},
+                 {"luban run omp", "an agent"}, {"luban run --detach --time 30m -- make world", "it goes on by itself, for half an hour at most"}, {"luban run -C ../app -- make test", "in another directory"}}},
+        {"ps", {{"luban ps", "what runs now"}, {"luban ps --all", "what has ended as well, and waits to be taken"}, {"luban stop $(luban ps --ids)", "their numbers, for another command"}}},
         {"show", {{"luban show 12", "a run"}, {"luban show agent/dev", "an agent"}, {"luban show service/runs", "a service of luban's, with the end of its log"}}},
         {"attach", {{"luban attach 12", "its terminal; Ctrl-\\ leaves it, and it goes on"}}},
-        {"stop", {{"luban stop 12", "a run, with all it started"}, {"luban stop box", "all that runs in the system box"}, {"luban stop --all", "everything"}}},
+        {"stop", {{"luban stop 12", "a run, with all it started"}, {"luban stop 12 14 15", "several of them"}, {"luban stop box", "all that runs in the system box"}, {"luban stop --all", "everything"}}},
         {"wake", {{"luban wake 12", "a run that sleeps goes on"}}},
         {"move", {{"luban move 12 study", "it goes on at your other device, with its files and its session"}, {"luban move study:12", "and comes here"}}},
         {"windows", {{"luban windows 12", "which windows it has"}, {"luban windows 12 attach", "on this desktop, until the command ends"}, {"luban windows study:12 attach", "of a run at another of your devices"}, {"luban windows 12 see window.png", "a picture of the newest"}, {"luban windows 12 click 120 40", "as a person clicks"}, {"luban windows 12 type \"dear reader\"", "as a person types"}}},
-        {"aflow", {{"luban aflow tidy.ts --may irreversible@run.stop", "code that asks for many things, and ends runs at most"}, {"luban aflow tidy.ts --try", "what it would do"}, {"luban help --types", "what the code finds"}}},
         {"diff", {{"luban diff 12", "every change"}, {"luban diff 12 --names", "which files"}}},
-        {"take", {{"luban take 12", "into the project"}, {"luban take 12 --files", "without the commits"}, {"luban take --undo 12", "back out of the project"}}},
-        {"drop", {{"luban drop 12", "what it changed on its branch is gone"}}},
+        {"take", {{"luban take 12", "into the project"}, {"luban take 12 14", "of several runs, each by itself"}, {"luban take 12 --files", "without the commits"}, {"luban take --undo 12", "back out of the project"}}},
+        {"drop", {{"luban drop 12", "what it changed on its branch is gone"}, {"luban drop $(luban ps --undecided --ids)", "of all that wait for your word"}}},
         {"new", {{"luban new box", "luban's own system"}, {"luban new desk --edition desktop", "one with a desktop"}, {"luban new box --dry-run", "what it would be made of"}}},
         {"enter", {{"luban enter box", "its shell; `exit` leaves it"}, {"luban enter box --temp", "to try something and leave nothing"}}},
         {"ls", {{"luban ls", "all of them"}, {"luban ls box", "those with box in their name"}}},
@@ -90,7 +89,7 @@ const std::vector<Of>& all() {
         {"events", {{"luban events --wait", "the next one"}}},
         {"services", {{"luban services", "which run"}, {"luban services restart runs", "a new one"}}},
         {"link", {{"luban run --link home --in vm -- sh", "a machine on the network home"}, {"luban link move 12 none", "its cable is out"}}},
-        {"setup", {{"luban setup", "prepare what an administrator does once"}, {"luban setup --check", "what this system can do"}, {"luban setup --language zh", "the help in Chinese"}, {"luban setup --spare on", "the next branch is made at once"}, {"luban setup --undo", "remove what luban keeps"}}},
+        {"setup", {{"luban setup", "prepare what an administrator does once"}, {"luban setup --check", "what this system can do"}, {"luban setup --language zh", "the help in Chinese"}, {"luban setup --spare on", "the next branch is made at once"}, {"luban setup --try move", "an experiment is on"}, {"luban setup --undo", "remove what luban keeps"}}},
     };
     return those;
 }

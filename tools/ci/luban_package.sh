@@ -10,7 +10,7 @@
 #   bin/osal              the windows of a program that is started by okrun alone, in the same way: a link, and its record
 #   lib/luban.okb         the programs luban consists of, for every processor and the same bytes on every system (tools/ci/bundle.sh):
 #                         luban; luban-init, the first program in an environment and in a machine and what sees to the services;
-#                         luban-service and luban-agent, the services; luban-aflow, which runs the code of an action flow; okplug,
+#                         luban-service and luban-agent, the services; okplug,
 #                         which has a plugin in a program of its own; mvm, the
 #                         machine's program; osal, the windows of a run. Each is started by its name
 #   lib/plugins/<interface>/<name>.okb  the plugins luban comes with

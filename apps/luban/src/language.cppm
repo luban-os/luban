@@ -75,6 +75,9 @@ std::expected<void, std::string> choose(const Home& home, std::string_view name,
     if (!text) return std::unexpected(text.error());
     const auto changed = with_word(text->value_or(""), name, value);
     if (!changed) return std::unexpected(std::format("{} does not read", plain(home.settings().string())));
+    // It may be the first thing that is kept of theirs.
+    std::error_code wrong;
+    if (std::filesystem::create_directories(home.root, wrong); wrong) return std::unexpected(std::format("{} cannot be made: {}", plain(home.root.string()), wrong.message()));
     return write_file(home.settings(), *changed);
 }
 

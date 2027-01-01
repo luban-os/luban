@@ -37,7 +37,7 @@ struct Two {
         for (auto* one : {&lap, &study}) one->lives_in(one->scratch->at / "person");
         become_of_one_owner(study, lap);
         if (tried)
-            for (const auto* one : {&lap, &study}) expect(fatal(eq((*one)({"node", "set", "--lets", "domain", "--try", "move"}).status, 0)));
+            for (const auto* one : {&lap, &study}) expect(fatal(eq((*one)({"node", "set", "--lets", "domain"}).status, 0) && eq((*one)({"setup", "--try", "move"}).status, 0)));
         git(lap.here, {"init", "-q", "work"});
         write(work / "file", "original\n");
         git(work, {"add", "."});
@@ -181,12 +181,12 @@ UTest Move__WhatCannotGoRunsOn{"Move.WhatCannotGoRunsOn", clause{"RUN-MOVE"}, []
         expect(ne(said.status, 0) && said.err.contains(why)) << why << ": " << said.out << said.err;
     };
     no({"move", "1", "study"}, "is an experiment");
-    expect(eq(two.lap({"node", "set", "--try", "move"}).status, 0));
+    expect(eq(two.lap({"setup", "--try", "move"}).status, 0));
     no({"move", "1", "study"}, "lets nobody do anything there");
     expect(eq(two.study({"node", "set", "--lets", "domain"}).status, 0));
     no({"move", "1", "study"}, "does not try to move runs");
-    expect(ne(two.study({"node", "set", "--try", "flying"}).status, 0));
-    expect(eq(two.study({"node", "set", "--try", "move"}).status, 0));
+    expect(ne(two.study({"setup", "--try", "flying"}).status, 0));
+    expect(eq(two.study({"setup", "--try", "move"}).status, 0));
     no({"move", "1", "nowhere"}, "is none of the owner's nodes");
     no({"move", "1", "lap"}, "is here already");
     no({"move", "7", "study"}, "is not there");

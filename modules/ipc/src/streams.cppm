@@ -11,6 +11,7 @@ export namespace luban {
 struct Lending {
     bool piped { false };    // in the place of a terminal's they are pipes in any case, for one that only carries them on
     bool input { true };     // else it is given one at its end: what is typed stays for this program
+    std::string* gathers { nullptr };    // what it writes on its output is added to this, and shown by nobody
 };
 
 class Lent {
@@ -80,7 +81,8 @@ Lent::Lent(Lending how) : state_(std::make_shared<State>()) {
         auto& s = *state_;
         const auto own  = s.streams[i];
         const bool none = i == 0 && !how.input;
-        if (!none && (!of_a_terminal(own) || (!how.piped && reaches_another(own)))) continue;
+        const bool kept = i == 1 && how.gathers;
+        if (!none && !kept && (!of_a_terminal(own) || (!how.piped && reaches_another(own)))) continue;
         auto made = os::channel::stream::pipe();
         if (!made) continue;
         auto& [reads, writes] = *made;
@@ -89,6 +91,11 @@ Lent::Lent(Lending how) : state_(std::make_shared<State>()) {
             // Waited for by nobody: a read of a terminal is not taken back everywhere.
             std::thread([state = state_, own, to = std::move(writes)] { pass_on(own, kal_stream{to.handle()}, state->over); }).detach();
             s.pipes[i] = std::move(reads);
+        } else if (kept) {
+            s.showing.emplace_back([to = how.gathers, from = std::move(reads)]() mutable {
+                for (auto some = from.read(); some && !some->empty(); some = from.read()) *to += *some;
+            });
+            s.pipes[i] = std::move(writes);
         } else {
             s.showing.emplace_back([&s, own, from = std::move(reads)] { pass_on(kal_stream{from.handle()}, own, s.over); });
             s.pipes[i] = std::move(writes);

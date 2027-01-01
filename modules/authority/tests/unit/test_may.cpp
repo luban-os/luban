@@ -104,6 +104,9 @@ UTest May__WhatTheAdminMayIsWritten{"May.WhatTheAdminMayIsWritten", tag{"run"}, 
     expect(asks.of_others(kAdminAgent, "run.take", "runs/7") == Says::ask && asks.of_others(kAdminAgent, "agent.new", "agents/dev") == Says::ask);
     expect(asks.of_others(kAdminAgent, "run.drop", "runs/7") == Says::yes && asks.of_others(kAdminAgent, "run.beside", "runs/new/0a") == Says::yes);
     expect(Case{"[admin]\nasks = []\n"}.of_others(kAdminAgent, "agent.remove", "agents/dev") == Says::yes);
+    // A word of an earlier luban's, which a person's file may still have, is read over, and the rest of the file holds.
+    const Case before {"[admin]\nasks = [\"aflow.run\", \"run.take\"]\n"};
+    expect(before.of_others(kAdminAgent, "run.take", "runs/7") == asks.of_others(kAdminAgent, "run.take", "runs/7"));
     // `never`: not asked but refused, its own included; the rest stays.
     const Case never {"[admin]\nnever = [\"run.take\", \"skill.*\", \"connect\"]\n"};
     expect(never.of_others(kAdminAgent, "run.take", "runs/7") == Says::no && never.of_others(kAdminAgent, "skill.share", "skills/x") == Says::no);
