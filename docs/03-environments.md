@@ -178,9 +178,10 @@ program that way, and so does a test, with nothing on the person's screen and no
 | `gamepad` | the gamepads |
 | `audio` | sound that is played |
 | `microphone` | sound that is recorded |
+| `codec` | video that is encoded and decoded, by the hardware of a graphics card or a Mac where there is some: HEVC, and VP9 by a program everywhere |
 
 Each is there for a run whose environment names it, and for no other. A program finds it as
-[openhal](https://github.com/openlifa/openhal) has it, by `OPENHAL_GPU`, `OPENHAL_DISPLAY` or `OPENHAL_AUDIO`, and never the driver
+[openhal](https://github.com/openlifa/openhal) has it, by `OPENHAL_GPU`, `OPENHAL_DISPLAY`, `OPENHAL_AUDIO` or `OPENHAL_CODEC`, and never the driver
 itself: a provider of [ohal](https://github.com/luban-os/ohal) has that, is outside of the run, is started for that one program and ends
 with it. The providers come with luban; where one is missing nothing is started, and that is said. An environment like `direct` or
 `branch` has the devices of the system as every program has.
@@ -203,8 +204,8 @@ screen, the input and the gamepads. A card is used where it is: the run goes the
 There (below) a run has its devices as a machine has them. The screen is a window here and a monitor there, with `/dev/dri` and
 `/dev/input`, on which a desktop of Linux runs; sound is a sound card, which the kernel has from `6.12.112-r4` on. The cards are
 `virtio-gpu`'s: its programs use Mesa's Vulkan for that, which this system has installed (`mesa-vulkan-drivers` of Debian and
-Ubuntu). A system whose pages of memory are larger than 4 KiB, as those of Apple's processors, gives it no card. `windows` and
-`gamepad` are not given there. What is not given is said before anything starts.
+Ubuntu). A system whose pages of memory are larger than 4 KiB, as those of Apple's processors, gives it no card. `windows`,
+`gamepad` and `codec` are not given there. What is not given is said before anything starts.
 
 ### Another kernel
 

@@ -153,8 +153,9 @@ ports = ["5432"]
 | `gamepad` | 手柄 |
 | `audio` | 播放声音 |
 | `microphone` | 录音 |
+| `codec` | 视频的编码和解码，有硬件时由显卡或 Mac 的硬件完成：HEVC；VP9 在每个系统上都有，由程序完成 |
 
-环境写了哪个，运行才有哪个。程序按 [openhal](https://github.com/openlifa/openhal) 的方式找到设备，即 `OPENHAL_GPU`、`OPENHAL_DISPLAY`、`OPENHAL_AUDIO`，
+环境写了哪个，运行才有哪个。程序按 [openhal](https://github.com/openlifa/openhal) 的方式找到设备，即 `OPENHAL_GPU`、`OPENHAL_DISPLAY`、`OPENHAL_AUDIO`、`OPENHAL_CODEC`，
 得到的不是驱动本身：驱动在 [ohal](https://github.com/luban-os/ohal) 的提供者那里，它在运行之外，只为这一个程序启动，随它结束。提供者随 luban 一起安装；
 缺了某个时什么也不启动，并说明原因。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。
 
@@ -173,7 +174,7 @@ Vulkan，在 ok 镜像里和在本机程序里都一样。显存和提供者占�
 
 自己有一个 Linux 的运行（见下一节）得到的是机器的设备。屏幕在这里是一个窗口，在里面是一台显示器，有 `/dev/dri` 和 `/dev/input`，Linux 的桌面可以在上面运行；
 声音是一块声卡，内核从 `6.12.112-r4` 起支持。显卡是 `virtio-gpu`：里面的程序用 Mesa 为它写的 Vulkan 驱动，由这个系统安装（Debian 和 Ubuntu 的
-`mesa-vulkan-drivers`）；内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡。`windows` 和 `gamepad` 在那里没有。给不了的，在启动任何东西之前说明。
+`mesa-vulkan-drivers`）；内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡。`windows`、`gamepad` 和 `codec` 在那里没有。给不了的，在启动任何东西之前说明。
 
 ### 另一个内核
 

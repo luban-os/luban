@@ -24,6 +24,7 @@ inline constexpr Device kDevices[] = {
     {"gamepad", "OPENHAL_DISPLAY", "openhal-display", "gamepad", "the gamepads", "input.lend"},
     {"audio", "OPENHAL_AUDIO", "openhal-audio", "play", "sound that is played", "sound.lend"},
     {"microphone", "OPENHAL_AUDIO", "openhal-audio", "record", "sound that is recorded", "microphone.lend"},
+    {"codec", "OPENHAL_CODEC", "openhal-codec", "", "video that is encoded and decoded, by the system's hardware where there is some"},
     {kWindows, "OPENSAL", "osal", "", "windows"},
     {kVirtualWindows, "OPENSAL", "osal", "", "windows nobody sees"},
 };

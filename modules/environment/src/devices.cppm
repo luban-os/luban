@@ -86,7 +86,7 @@ std::optional<subos::Problem> none_for(std::string_view name, subos::Kernel kern
     if (kernel == subos::Kernel::outer) return std::nullopt;
     const auto where = std::format("devices[{}]", name);
     if (name.starts_with(kWindows)) return subos::Problem{where, "are not given to a Linux of its own yet", "devices = [\"display\", \"input\"]: a screen, which its own desktop has windows on"};
-    if (name == "gamepad") return subos::Problem{where, "is not given to a Linux of its own yet", "an environment on this system's kernel"};
+    if (name == "gamepad" || name == "codec") return subos::Problem{where, "is not given to a Linux of its own yet", "an environment on this system's kernel"};
     if (name != "gpu" || kal_exec_granularity() <= kPageOfAMachine) return std::nullopt;
     return subos::Problem{where, "is not given to a Linux of its own on this system, whose pages of memory are larger than that one's",
                           "an environment on this system's kernel"};

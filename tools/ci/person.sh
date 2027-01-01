@@ -33,7 +33,7 @@ step() {
 }
 there() { [ -f "$1" ] || { echo "::error::$system: no $1 after \`$2\`"; bad=1; }; }
 
-step 1 "⚠" luban setup --check    # 1: something is not there yet
+step 0 "✓  a run has nothing but what it is given" luban setup --check    # on every system, also before an administrator did anything
 [ "$system" != Linux ] || step 0 . luban setup -y
 
 mkdir -p ~/hello && cd ~/hello && git init -q . && git config user.name ada && git config user.email ada@example.org || exit 1
@@ -45,8 +45,10 @@ step 0 greeting luban diff 3
 step 0 . luban take 3 --yes; there greeting.txt "luban take"
 step 0 . luban take 3 --undo --yes; there hello.txt "luban take --undo"
 step 0 . luban ps --all
-if [ "$system" = Linux ]; then step 0 inside luban run --in confined -- sh -c 'echo inside'
-else step 125 "kernel = .linux" luban run --in confined -- git --version; fi
+case "$system" in
+  Linux | Darwin) step 0 inside luban run --in confined -- sh -c 'echo inside' ;;
+  *) step 0 inside luban run --in confined -- cmd /c 'echo inside' ;;    # what git brings does not work in one there
+esac
 
 # A runner's Mac has no hypervisor for what it runs.
 [ "$system" != Darwin ] || exit $bad

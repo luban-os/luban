@@ -138,7 +138,9 @@ devices = ["display@study", "input@study", "audio@study"]
 ```
 
 - The window is opened at `study` and says whose it is: `lap: run 12 (player)`. What a program draws goes there as pictures, and what is typed there
-  comes as a keyboard here would say it. Only what changed is sent, packed.
+  comes as a keyboard here would say it. Only what changed is sent, packed and exact. What changes as a whole again and again, a film or a
+  game, goes as video where both computers have a [codec](03-environments.md#devices): 3840 by 2160 at 120 pictures a second on a link of
+  50 Mbit/s. What stands still again is made exact within a moment.
 - **It is seen and taken back where the device is.** `luban node` there lists what is lent, to which node and for what; `luban node end 3` takes it
   back, and so does closing the window. Each is in the journal.
 - **Whoever is at that computer decides.** Where it lets your other nodes do what you may (`--lets domain`), nobody is asked. Where it does not,

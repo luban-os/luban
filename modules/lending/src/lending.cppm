@@ -13,8 +13,9 @@ export namespace luban {
 std::optional<std::vector<std::string>> read_lent(std::string_view text);
 
 // In the place of the provider for the program this one was started for, until that has gone or the way has ended. `node`: what the other
-// computer is called, where the program is told why there is no device. `way`: gives the stream; else why there is none. The status to end with.
-int borrow(const std::vector<std::string>& devices, const std::string& node, const std::function<std::expected<Side, std::string>()>& way);
+// computer is called, where the program is told why there is no device; `person`: the home directory of this person. `way`: gives the stream;
+// else why there is none. The status to end with.
+int borrow(const std::vector<std::string>& devices, const std::string& node, const std::string& person, const std::function<std::expected<Side, std::string>()>& way);
 
 // Where the devices are, for whoever has the other end of the stream, until they have gone, a person here has closed the window, or `ends`.
 // `here`: what this computer is called there; `title`: of the window that is their screen; `person`: the home directory of this person.
@@ -56,6 +57,15 @@ std::vector<std::string> parts(const std::vector<std::string>& devices) {
     std::ranges::replace(out, "hosted", "display");
     return out;
 }
+// Who codes what a screen shows as video, where both computers have one: a film, a game, a page that scrolls. Without it pictures go as they are.
+far::Codecs codecs(const std::string& person) {
+    return [person]() -> std::expected<openhal::link::Provider, std::string> {
+        constexpr std::string_view kCodec = "codec";
+        const auto by = providing(kCodec, {}, {}, person);
+        if (!by) return std::unexpected(by.error().what);
+        return openhal::link::reach(device(kCodec)->variable, device(kCodec)->provider, by->arguments, by->program);
+    };
+}
 // In the place of a provider's first word.
 void refuses(openhal::link::End& user, const std::vector<std::string>& devices, std::string why) {
     of_sound(devices) ? openhal::audio::refuse(user, {std::move(why)}) : openhal::display::refuse(user, {std::move(why)});
@@ -71,7 +81,7 @@ std::optional<std::vector<std::string>> read_lent(std::string_view text) {
     return out;
 }
 
-int borrow(const std::vector<std::string>& devices, const std::string& node, const std::function<std::expected<Side, std::string>()>& way) {
+int borrow(const std::vector<std::string>& devices, const std::string& node, const std::string& person, const std::function<std::expected<Side, std::string>()>& way) {
     const auto user = openhal::link::End::given();
     if (!user) return 2;
     const auto had = [&](auto there, auto serve) {
@@ -80,7 +90,8 @@ int borrow(const std::vector<std::string>& devices, const std::string& node, con
         serve(user, **device, parts(devices));
         return 0;
     };
-    return of_sound(devices) ? had(far::sounds, openhal::audio::serve) : had(far::displays, openhal::display::serve);
+    return of_sound(devices) ? had(far::sounds, openhal::audio::serve)
+                             : had([&](auto stream, auto most) { return far::displays(std::move(stream), most, codecs(person)); }, openhal::display::serve);
 }
 
 int lend(const std::vector<std::string>& devices, const std::string& here, const std::string& title, const std::string& person, Side side, std::stop_token ends) {
@@ -96,7 +107,7 @@ int lend(const std::vector<std::string>& devices, const std::string& here, const
         had = openhal::link::Provider{two->first, nullptr};
     }
     const far::Lending how {.at = here, .parts = parts(devices), .window = std::ranges::contains(devices, "display") ? title : std::string{}};
-    const auto lent = of_sound(devices) ? far::lend_sound(way, std::move(*had), how) : far::lend_displays(way, std::move(*had), how);
+    const auto lent = of_sound(devices) ? far::lend_sound(way, std::move(*had), how) : far::lend_displays(way, std::move(*had), how, codecs(person));
     if (!lent) return 1;
     const std::stop_callback over {ends, [&] { (*lent)->end(); }};
     static_cast<void>((*lent)->run());

@@ -4,6 +4,21 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## Next
 
+- **A run uses the devices of another computer of yours**: its sound, its microphone, its screen with what is typed and pointed with there.
+  `devices = ["display@study", "audio@study"]` in an environment is all there is to write. The window there says whose it is, is listed by
+  `luban node`, and is closed by whoever is there ([13](docs/13-others.md#a-device-of-one-used-from-another)). What changes as a whole again and again,
+  as a film or a game does, goes as video: 3840 by 2160 at 120 pictures a second on a link of 50 Mbit/s, and exact once it stands still.
+- **What a held run may have of the computer it was started on is said outside**, when it is started: `--host=none`, `ask`, `common` or `all`, or
+  `host` in an environment. Within it `luban host -- git push` runs a command there, `luban host open` opens a link, and the prompt says so
+  ([03](docs/03-environments.md#the-computer-outside)).
+- **One admin looks after all your computers**, where you choose so: `luban node set --admin study`. An agent of one may be a guest at another.
+- **A run goes on at another computer of yours**, an experiment: with its branch and the session of its agent, and at one of the two alone
+  ([13](docs/13-others.md#a-run-goes-on-at-another-device)).
+- **`devices = ["codec"]`** gives a run video, encoded and decoded by the system's hardware where there is some.
+- **What a run is given beneath your home it finds beneath its own** (`HOME`), on every system.
+
+## 2027.1.1.1
+
 - **`confined` on macOS.** A run has the files, the programs and the network it was given and nothing else, held by the system's sandbox:
   no other file, no list of what runs, no clipboard, no keys. Agents luban knows run so by themselves, as on Linux. Directories are at their
   own paths there, and Xcode is given where an environment names it. Plugins that did not come with luban run as well.
@@ -49,6 +64,9 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **Luban is one file for every system**: `luban.okb` has all its programs, for x86_64 and for arm64, and each plugin is one file as well. A
   release has it alone beside the packages, which hold the same with what belongs to one system.
 - **On Windows programs know your time zone.** Every ok image showed universal time.
+- **A Linux of a run's own that has the screen or sound begins at once.** It waited ten seconds for them.
+- **A service of luban's that cannot be started is tried seldom**, after 1 second, then 2, 4 and at most 30. Where there was no memory for it, it
+  was tried some sixteen times a second and took what the others needed.
 
 ## 2026.12.31.1
 

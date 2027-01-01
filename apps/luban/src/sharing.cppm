@@ -55,9 +55,10 @@ Side own_streams() {
 
 int borrows(std::span<const std::string> words) {
     const auto devices = words.size() == 3 ? read_lent(words[1]) : std::nullopt;
-    if (!devices) return 2;
+    const auto home    = Home::of_this_person();
+    if (!devices || !home) return 2;
     std::optional<Visit> visit;
-    return borrow(*devices, words[0], [&]() -> std::expected<Side, std::string> {
+    return borrow(*devices, words[0], home->person_home, [&]() -> std::expected<Side, std::string> {
         const auto no = [](const Problems& why) { return std::unexpected(in_a_line(why)); };
         auto outside = Outside::here();
         if (!outside) return no(outside.error());

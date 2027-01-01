@@ -67,7 +67,7 @@ if [[ "$name" != *-linux-* ]]; then
     for file in okrun openhal-terminal linux.qcow2 xlings/.xlings.json xlings/bin/xlings; do parts+=("lib/machine/$file"); done
 fi
 # What gives a run its windows, a screen and sound.
-parts+=("bin/openhal-display$exe" "bin/openhal-audio$exe")
+parts+=("bin/openhal-display$exe" "bin/openhal-audio$exe" "bin/openhal-codec$exe")
 # What gives a run the graphics cards; Linux on arm64 has none yet.
 [[ "$name" == *-linux-aarch64 ]] || parts+=("bin/openhal-gpu$exe")
 for file in "${parts[@]}"; do

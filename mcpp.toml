@@ -38,7 +38,8 @@ nlohmann.json       = "3.12.0"
 # 3.4.0 ends the program at a text like `[}`, and another program may have written what is read.
 marzer.tomlplusplus = { version = "3.5.3", override = true }
 mcpplibs.tinyhttps  = "0.3.10"
-mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
+# One version for all of them: its modules are known by their names.
+mcpplibs.mwrap      = { version = "2026.12.28.1", features = ["libsodium"], override = true }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
