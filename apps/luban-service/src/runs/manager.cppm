@@ -94,7 +94,7 @@ constexpr std::string_view kHow[] = {"files", "ignored", "mine", "theirs", "mark
 
 // The way of a taking where nothing is said of it, and that of one whose parts somebody does by their own hand. Each
 // is a place of its own beneath the run, like the ways `kHow` names.
-constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand";
+constexpr std::string_view kAsItIs = "plain", kByHand = "by-hand", kInItsOwnWay = "by its own hand";
 
 // Up to which number events were given one by the managers there were.
 std::filesystem::path numbers_of_events(const Home& home) { return home.runs() / "events"; }
@@ -127,7 +127,7 @@ private:
     void        over_is(const Json& question, std::string_view why);
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
     // `within`: it is within what is allowed to whoever it is with, which somebody said or which was earned.
-    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, std::string what, From from, bool within = false);
+    std::expected<void, Problems> judge(std::string_view verb, const std::string& place, bool own, std::string named, Wording what, From from, bool within = false);
     Answer of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later);
     // What another service answers, with who asks.
     Answer explain(const Json& with, From from);
@@ -170,7 +170,7 @@ private:
     Answer connect(RunId id, const Json& with, Handles& out);
     std::expected<Request, Problems> on_the_host(Request request, RunId id);
     Answer host(std::string_view asked, const Json& with, From from, Handles& out);
-    std::expected<void, Problems> of_the_host(RunId id, Of_host kind, std::string_view verb_name, const std::string& what, std::string does);
+    std::expected<void, Problems> of_the_host(RunId id, Of_host kind, std::string_view verb_name, const std::string& what, Wording does);
 
     void later(std::function<void()> what);
     bool open_door(RunId id);
@@ -244,7 +244,7 @@ Manager::Manager(Home home, Table table)
         return board_.table.all() | std::views::values | std::views::transform(handed_to) | std::views::join | std::ranges::to<std::vector>();
     };
     authority_.asks = [this](const Question& q) {
-        happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
+        happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what.text()));
     };
 }
 
@@ -554,12 +554,12 @@ Answer Manager::host(std::string_view asked, const Json& with, From from, Handle
         return connect(*from, {{"host", "127.0.0.1"}, {"port", port}, {"ports", true}}, out);
     }
     if (asked == "host-paste") {
-        if (auto may = of_the_host(*from, Of_host::clipboard, "host.paste", {}, "read what is copied on this computer"); !may) return std::unexpected(std::move(may.error()));
+        if (auto may = of_the_host(*from, Of_host::clipboard, "host.paste", {}, Wording{}.say("read what is copied on this computer")); !may) return std::unexpected(std::move(may.error()));
         return copied_here().transform([](std::string text) { return Json{{"text", std::move(text)}}; });
     }
     if (asked == "host-copy") {
         const auto text = with.value("text", std::string{});
-        if (auto may = of_the_host(*from, Of_host::clipboard, "host.copy", {}, std::format("replace what is copied on this computer by {} bytes: {}", text.size(), in_short(text, 200))); !may) return std::unexpected(std::move(may.error()));
+        if (auto may = of_the_host(*from, Of_host::clipboard, "host.copy", {}, Wording{}.say("replace what is copied on this computer by {} bytes: {}", {std::to_string(text.size()), in_short(text, 200)})); !may) return std::unexpected(std::move(may.error()));
         return copy_here(text).transform([] { return nothing(); });
     }
     const auto what = with.value("what", std::string{});
@@ -569,7 +569,7 @@ Answer Manager::host(std::string_view asked, const Json& with, From from, Handle
     if (!there) return refused(what, std::format("is there for run {} alone", *from), "put it into the project, or into a directory of the host's that it is given");
     const auto opens = link ? openable_link(*there) : openable_file(*there);
     if (!opens) return std::unexpected(opens.error());
-    if (auto may = of_the_host(*from, Of_host::open, "host.open", {}, std::format("open {} on this computer", *opens)); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = of_the_host(*from, Of_host::open, "host.open", {}, Wording{}.say("open {} on this computer", {*opens})); !may) return std::unexpected(std::move(may.error()));
     return open_here(*opens).transform([&] { return Json{{"opened", *opens}}; });
 }
 
@@ -590,7 +590,7 @@ std::expected<Request, Problems> Manager::on_the_host(Request request, RunId id)
     const auto  work    = outside_of(*run, request.work);
     const auto  command = request.arguments | std::views::join_with(' ') | std::ranges::to<std::string>();
     const auto  where   = work.value_or(board_.home.person_home);
-    if (auto may = of_the_host(id, Of_host::run, "host.run", by_name ? name : std::string{}, std::format("run `{}` on this computer, in {}", in_short(command, 400), where)); !may) return std::unexpected(std::move(may.error()));
+    if (auto may = of_the_host(id, Of_host::run, "host.run", by_name ? name : std::string{}, Wording{}.say("run `{}` on this computer, in {}", {in_short(command, 400), where})); !may) return std::unexpected(std::move(may.error()));
     auto through = through_here(*file, board_.home);
     if (!through) return std::unexpected(through.error());
     Request out {.path = *file, .arguments = request.arguments, .through = std::move(*through), .work = where, .finds = finds_in(os::env::variables()), .person = request.person, .line = {.in = "direct"},
@@ -1201,7 +1201,7 @@ void Manager::looked(RunId id) {
 // A connection to a host for a run whose environment names it, made by the program that has the network.
 // Whether a run may have that of the computer outside: by the word it was started with; else by the owner's, who is asked once of each
 // kind, and whose yes holds until the run at its top is over.
-std::expected<void, Problems> Manager::of_the_host(RunId id, Of_host kind, std::string_view verb_name, const std::string& what, std::string does) {
+std::expected<void, Problems> Manager::of_the_host(RunId id, Of_host kind, std::string_view verb_name, const std::string& what, Wording does) {
     Host_may may;
     RunId    top = id;
     {
@@ -1220,11 +1220,11 @@ std::expected<void, Problems> Manager::of_the_host(RunId id, Of_host kind, std::
     }
     if (said == Lets::yes) {
         const std::scoped_lock held{board_.lock};
-        if (const auto* r = board_.table.find(id)) board_.note(luban::journal::Kind::Perm, "had something of the host", *r, {{"kind", name_of(kind)}, {"what", does}});
+        if (const auto* r = board_.table.find(id)) board_.note(luban::journal::Kind::Perm, "had something of the host", *r, {{"kind", name_of(kind)}, {"what", does.text()}});
         return {};
     }
     auto yes = authority_.judge({.verb = verb(name), .place = std::format("{}/{}/{}", at::host, name.substr(name.find('.') + 1), top), .own = false, .known = true}, whoever(board_, id),
-                                std::format("{}; and from then on whatever run {} asks for of this kind", does, top), id);
+                                does.say("; and from then on whatever run {} asks for of this kind", {std::to_string(top)}), id);
     return yes;
 }
 
@@ -1235,7 +1235,7 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     bool        elsewhere = false;    // every host but this computer, which is reached where it is named
     // A port of this computer that is asked for as such is one more thing of the host's, whatever hosts are named.
     if (with.value("ports", false) && is_this_computer(host))
-        if (auto may = of_the_host(id, Of_host::ports, "host.ports", std::to_string(port), std::format("reach port {} of this computer", port)); !may) return std::unexpected(std::move(may.error()));
+        if (auto may = of_the_host(id, Of_host::ports, "host.ports", std::to_string(port), Wording{}.say("reach port {} of this computer", {std::to_string(port)})); !may) return std::unexpected(std::move(may.error()));
     {
         const std::scoped_lock held{board_.lock};
         const auto& r = *board_.table.find(id);
@@ -1256,7 +1256,7 @@ Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     return board_.ask_service("network", "connect", asked, {}, &out);
 }
 
-std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, std::string what, From from, bool within) {
+std::expected<void, Problems> Manager::judge(std::string_view name, const std::string& place, bool own, std::string named, Wording what, From from, bool within) {
     const auto by  = whoever(board_, from);
     auto       may = authority_.judge({.verb = verb(name), .place = place, .own = own, .within = within}, by, std::move(what), from);
     if (!may) {
@@ -1357,10 +1357,15 @@ Deed deed_of(std::string_view asked, RunId id, const Json& with, const Verb* doe
     const auto how  = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
     const auto node = asked == "move" ? with.value("node", std::string{}) : std::string{};
     const auto way  = part ? std::string{kByHand} : asked == "move" ? node : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
-    return {does, std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way), part ? std::string{"by its own hand, in whatever way it chooses"} : asked == "move" ? std::format("to {}", node) : how};
+    return {does, std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way), part ? std::string{kInItsOwnWay} : asked == "move" ? node : how};
 }
 // A verb as it is said of something: `stop`.
 std::string_view said_as(const Verb& verb) { return verb.name.substr(verb.name.find('.') + 1); }
+// And how: the node it goes to, or the words of `luban take`.
+Wording in_which_way(std::string_view asked, const std::string& way) {
+    if (way.empty()) return {};
+    return way == kInItsOwnWay ? Wording{}.say(", by its own hand, in whatever way it chooses") : asked == "move" ? Wording{}.say(", to {}", {way}) : Wording{}.say(", {}", {way});
+}
 
 // One thing is asked of several runs: whoever answers for the owner is asked once, with all of them. Nothing is done here: each is asked
 // for by itself afterwards, and has its part of the answer then. What cannot be done is told there as well, of each by itself.
@@ -1392,7 +1397,7 @@ Answer Manager::together(const Json& with, From from) {
         called.push_back(std::format("{} ({})", id, line_of(*board_.table.find(id))));
     }
     const auto what = [&](std::span<const std::size_t> which) {
-        return std::format("{} {} runs: {}{}{}", said_as(*does), which.size(), which | std::views::transform([&](std::size_t i) { return called[i]; }) | std::views::join_with(std::string_view{"; "}) | std::ranges::to<std::string>(), way.empty() ? "" : ", ", way);
+        return Wording{}.say(std::format("{} {{}} runs: {{}}", said_as(*does)), {std::to_string(which.size()), which | std::views::transform([&](std::size_t i) { return called[i]; }) | std::views::join_with(std::string_view{"; "}) | std::ranges::to<std::string>()}).say(in_which_way(asked, way));
     };
     // One alone is asked about as ever, when it is done.
     if (acts.size() < 2) return nothing();
@@ -1441,7 +1446,7 @@ Answer Manager::hand_on(const Ask& ask, Json with, From from, Handles brought, H
     if (from && ask.asked == "node" && !desk_.sees(from, at::nodes)) return refused("the owner's nodes", std::string{kNotThere});
     // A person is told something by a run where that is let.
     if (from && ask.asked == "notify")
-        if (auto told = of_the_host(*from, Of_host::notify, "notify", {}, "tell its person something"); !told) return std::unexpected(std::move(told.error()));
+        if (auto told = of_the_host(*from, Of_host::notify, "notify", {}, Wording{}.say("tell its person something")); !told) return std::unexpected(std::move(told.error()));
     with["asks"] = {{"who", openas::format(who)}, {"owner", openas::format(may->owner)}, {"owns", is_owner(*may, who)}};
     if (from) with["asks"]["run"] = *from;
     auto said = board_.ask_service(ask.service, ask.asked, with, std::move(brought), &out);
@@ -1490,7 +1495,7 @@ Answer Manager::of_services(std::string_view asked, const Json& with, From from)
 Answer Manager::of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later) {
     const auto name  = with.value("name", std::string{});
     const auto place = [&](std::string_view of) { return name.empty() ? std::string{of} : std::format("{}/{}", of, name); };
-    const auto may   = [&](std::string_view verb_name, std::string_view of, std::string_view called, std::string what, bool own = false) {
+    const auto may   = [&](std::string_view verb_name, std::string_view of, std::string_view called, Wording what, bool own = false) {
         return judge(verb_name, place(of), own, std::format("{} {}", called, name), std::move(what), from);
     };
     if (asked == "me") {
@@ -1548,7 +1553,7 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
         return desk_.services();
     }
     if (asked == "service-restart") {
-        if (const auto yes = may("service.restart", at::services, "service", std::format("start {} again", name)); !yes) return std::unexpected(yes.error());
+        if (const auto yes = may("service.restart", at::services, "service", Wording{}.say("start {} again", {name})); !yes) return std::unexpected(yes.error());
         return desk_.service_again(name);
     }
     return refused("the question", std::format("`{}` is not one of luban's", asked));
@@ -1594,7 +1599,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (!names_a_host(host)) return refused("what was asked for", "is no name of a host");
         // Whoever is on a link with others was put there with them: nobody is asked for one of those.
         if (auto there = links_.connect(*from, host, with.value("port", std::uint16_t{0}), out)) return std::move(*there);
-        if (const auto yes = judge("connect", host, true, host, std::format("connect to {}", host), from); !yes) return std::unexpected(yes.error());
+        if (const auto yes = judge("connect", host, true, host, Wording{}.say("connect to {}", {host}), from); !yes) return std::unexpected(yes.error());
         return connect(*from, with, out);
     }
     if (asked.starts_with("host")) return host(asked, with, from, out);
@@ -1615,7 +1620,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         const auto id = from ? *from : with.value("run", RunId{0});
         if (const std::scoped_lock held{board_.lock}; !board_.table.find(id)) return refused("a device", "is a person's own to use");
         const auto device = with.value("device", std::string{});
-        if (const auto yes = judge("device.use", std::format("device/{}", device), true, device, std::format("use the device {}", device), from); !yes) return std::unexpected(yes.error());
+        if (const auto yes = judge("device.use", std::format("device/{}", device), true, device, Wording{}.say("use the device {}", {std::string{device}}), from); !yes) return std::unexpected(yes.error());
         return give_device(board_, id, device, call.take_handles());
     }
     if (asked == "pick") {
@@ -1628,7 +1633,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         const auto device = in_memory ? kVirtualWindows : kWindows;
         if (!std::ranges::contains(environment.devices, device))
             return refused("a file", std::format("is chosen in windows, which run {} has none of", *from), "windows = true, or \"virtual\", in the environment");
-        if (const auto yes = judge("device.use", std::format("device/{}", device), true, std::string{device}, "have a person choose a file for it", from); !yes) return std::unexpected(yes.error());
+        if (const auto yes = judge("device.use", std::format("device/{}", device), true, std::string{device}, Wording{}.say("have a person choose a file for it"), from); !yes) return std::unexpected(yes.error());
         if (with.value("what", std::string{}) == "directory" && environment.isolation == subos::Isolation::kernel && subos::holds_by_place())
             return refused("a directory", "that is chosen later cannot be used by a program that is held here, where the system looks at the place of each file",
                            "let files be chosen, or name the directory in the environment");
@@ -1722,7 +1727,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
     if (!goes_on) {
-        if (const auto yes = judge(does->name, deed.place, of->own, called, std::format("{} run {} ({}){}{}", said_as(*does), id, line, deed.way.empty() ? "" : ", ", deed.way), from); !yes)
+        if (const auto yes = judge(does->name, deed.place, of->own, called, Wording{}.say(std::format("{} run {{}} ({{}})", said_as(*does)), {std::to_string(id), line}).say(in_which_way(asked, deed.way)), from); !yes)
             return std::unexpected(yes.error());
         if (from && part) {
             const std::scoped_lock held{board_.lock};

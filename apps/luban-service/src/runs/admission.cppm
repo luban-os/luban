@@ -101,52 +101,53 @@ std::string words_of(std::span<const std::string> words) {
 
 // Of an environment whose definition came with the request, that whoever asks has written it, and what it gives beyond
 // the one it is like: its name alone reads as one the owner knows.
-std::string written_by_whoever_asks(const Choice& choice) {
+Wording written_by_whoever_asks(const Choice& choice) {
     constexpr std::size_t kShort = 100;    // bytes: more is not read in passing
     if (!choice.brought) return {};
-    const std::string out  = ", which whoever asks has written";
-    const auto        more = beyond(*choice.brought);
+    const auto more = beyond(*choice.brought);
+    Wording    out;
+    out.say(", which whoever asks has written");
     if (choice.record.boundary == subos::Isolation::agreed || more.empty()) return out;
-    std::string listed;
-    for (std::size_t i = 0; i < more.size(); ++i)
-        listed += std::format("{}{} {}", i == 0 ? "" : i + 1 == more.size() ? " and " : ", ", more[i].first,
-                              more[i].second | std::views::transform(word_of) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>());
-    if (listed.size() > kShort) return out + std::format(", and which gives more than `{}` (`luban may {}` shows what)", choice.brought->like, kItsNumber);
-    return out + std::format(" and which, beyond `{}`, {}", choice.brought->like, listed);
+    // What luban itself says there, and nobody chose.
+    constexpr std::string_view kWhole[] = {"connects to all", "writes the project itself"};
+    Wording listed;
+    for (std::size_t i = 0; i < more.size(); ++i) {
+        if (i != 0) listed.say(i + 1 == more.size() ? " and " : ", ");
+        const auto of    = more[i].second | std::views::transform(word_of) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+        const auto whole = std::format("{} {}", more[i].first, more[i].second.size() == 1 ? more[i].second.front() : of);
+        std::ranges::contains(kWhole, whole) ? listed.say(whole) : listed.say(std::format("{} {{}}", more[i].first), {of});
+    }
+    if (listed.text().size() > kShort) return out.say(", and which gives more than `{}` (`luban may {}` shows what)", {choice.brought->like, std::string{kItsNumber}});
+    return out.say(" and which, beyond `{}`, ", {choice.brought->like}).say(listed);
 }
 
 // Of memory and of time: so much, what is left of the run it is asked for in, which is another every time, or no limit.
-std::string limits_of(const Choice& choice) {
-    const auto&              limits = choice.record.environment.limits;
-    std::vector<std::string> stated;
-    std::string              left;
-    const auto add = [&](std::string_view of, bool derived, std::string so_much) {
-        if (derived) left += std::format("{}{}", left.empty() ? "" : " and ", of);
-        else if (!so_much.empty()) stated.push_back(std::move(so_much));
-    };
-    add("time", choice.derived_time, limits.time ? std::format("{} s of time", limits.time->count()) : std::string{});
-    add("memory", choice.derived_memory, limits.memory_bytes ? std::format("{} of memory", bytes(*limits.memory_bytes)) : std::string{});
-    if (!left.empty()) stated.push_back(std::format("what is left of run {}'s {}", *choice.record.parent, left));
-    std::string out;
-    for (const auto& one : stated) out += (out.empty() ? ", with " : " and ") + one;
+Wording limits_of(const Choice& choice) {
+    const auto&          limits = choice.record.environment.limits;
+    std::vector<Wording> stated;
+    if (!choice.derived_time && limits.time) stated.push_back(Wording{}.say("{} s of time", {std::to_string(limits.time->count())}));
+    if (!choice.derived_memory && limits.memory_bytes) stated.push_back(Wording{}.say("{} of memory", {bytes(*limits.memory_bytes)}));
+    if (choice.derived_time || choice.derived_memory)
+        stated.push_back(Wording{}.say(!choice.derived_memory ? "what is left of run {}'s time" : !choice.derived_time ? "what is left of run {}'s memory" : "what is left of run {}'s time and memory", {std::to_string(*choice.record.parent)}));
+    Wording out;
+    for (const auto& one : stated) out.say(out.sentences().empty() ? ", with " : " and ").say(one);
     return out;
 }
 
 // What would be started, all of it: whoever lets it lets this.
-std::string all_of(const Choice& choice, bool beside) {
+Wording all_of(const Choice& choice, bool beside) {
     const auto& r = choice.record;
-    auto out = std::format("start {}{}{}", word_of(r.path.empty() ? r.arguments.front() : r.path), r.arguments.size() > 1 ? " " : "", words_of(std::span{r.arguments}.subspan(std::min(r.arguments.size(), 1uz))));
-    if (!r.path.empty() && called(r.arguments.front()) != called(r.path)) out += std::format(", called {}", word_of(r.arguments.front()));
-    for (const auto& one : r.through) out += std::format(", through {}", words_of(one.command));
-    if (r.again.size() > 1 && r.again != r.arguments) out += std::format(", and with {} where it is woken", words_of(std::span{r.again}.subspan(1)));
-    out += std::format(", in {}", word_of(r.work));
-    if (choice.agent) out += std::format(", as agent {}", *choice.agent);
-    if (beside) out += ", beside what asks for it and not within that";
-    if (r.linked) out += std::format(", on a network with the machines on the link {}", r.linked->link);
+    auto out = Wording{}.say("start {}", {std::format("{}{}{}", word_of(r.path.empty() ? r.arguments.front() : r.path), r.arguments.size() > 1 ? " " : "", words_of(std::span{r.arguments}.subspan(std::min(r.arguments.size(), 1uz))))});
+    if (!r.path.empty() && called(r.arguments.front()) != called(r.path)) out.say(", called {}", {word_of(r.arguments.front())});
+    for (const auto& one : r.through) out.say(", through {}", {words_of(one.command)});
+    if (r.again.size() > 1 && r.again != r.arguments) out.say(", and with {} where it is woken", {words_of(std::span{r.again}.subspan(1))});
+    out.say(", in {}", {word_of(r.work)});
+    if (choice.agent) out.say(", as agent {}", {*choice.agent});
+    if (beside) out.say(", beside what asks for it and not within that");
+    if (r.linked) out.say(", on a network with the machines on the link {}", {r.linked->link});
     const auto name = word_of(r.environment.name);
-    out += r.boundary == subos::Isolation::agreed ? std::format(", in `{}`, where it may do all that its owner may", name)
-                                                               : std::format(", in `{}`, held to what that gives it", name);
-    return out + limits_of(choice) + written_by_whoever_asks(choice);
+    out.say(r.boundary == subos::Isolation::agreed ? ", in `{}`, where it may do all that its owner may" : ", in `{}`, held to what that gives it", {name});
+    return out.say(limits_of(choice)).say(written_by_whoever_asks(choice));
 }
 
 // Of what was asked and of what it comes to: whoever asks may write files that are read here, as those that say where a

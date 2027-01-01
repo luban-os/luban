@@ -8,6 +8,7 @@ export module luban.cli.chinese_answers;
 
 import std;
 import luban.i18n;
+export import luban.authority.wording;
 
 export namespace luban {
 
@@ -17,6 +18,9 @@ std::string in_chinese(std::string_view text);
 std::string name_in_chinese(std::string_view text);
 // What stands there, and what is said of it, in one line.
 std::string in_chinese(std::string_view where, std::string_view what);
+
+// What a question says, sentence by sentence; nothing where one of them is not known here. What somebody chose is put into its place as it is.
+std::optional<std::string> question_in_chinese(const Wording& wording);
 
 // All that is known, for the cases that hold it against the source.
 std::span<const i18n::Entry> answers_in_chinese();
@@ -1530,6 +1534,84 @@ constexpr i18n::Entry kAnswers[] = {
     {"says: {~}", "提示：{}"},
 };
 
+// What a question says (luban.authority.wording). They are looked up by what they are and are no forms of an answer: nothing is read for them.
+constexpr i18n::Entry kQuestions[] = {
+    {"start {}", "启动 {}"},
+    {", called {}", "，名为 {}"},
+    {", through {}", "，经过 {}"},
+    {", and with {} where it is woken", "，唤醒时用 {}"},
+    {", in {}", "，在 {}"},
+    {", as agent {}", "，作为 agent {}"},
+    {", beside what asks for it and not within that", "，与请求它的运行并列，不受其限制"},
+    {", on a network with the machines on the link {}", "，与网络 {} 上的虚拟机相连"},
+    {", in `{}`, where it may do all that its owner may", "，环境为 `{}`：owner 能做的它都能做"},
+    {", in `{}`, held to what that gives it", "，环境为 `{}`：只能用环境给它的"},
+    {", with ", "，限 "},
+    {" and ", "，"},
+    {"{} s of time", "{} 秒"},
+    {"{} of memory", "{} 内存"},
+    {"what is left of run {}'s time", "运行{}剩余的时间"},
+    {"what is left of run {}'s memory", "运行{}剩余的内存"},
+    {"what is left of run {}'s time and memory", "运行{}剩余的时间和内存"},
+    {", which whoever asks has written", "，由请求者自己写"},
+    {", and which gives more than `{}` (`luban may {}` shows what)", "，给的比 `{}` 多（用 `luban may {}` 查看）"},
+    {" and which, beyond `{}`, ", "，在 `{}` 之外还"},
+    {", ", "，"},
+    {"connects to all", "能连接所有 host"},
+    {"writes the project itself", "直接写项目"},
+    {"is in the system {}", "在系统{}里"},
+    {"writes {}", "能写 {}"},
+    {"reads {}", "能读 {}"},
+    {"connects to {}", "能连接 {}"},
+    {"connects through {}", "经过 {} 连接"},
+    {"copies {}", "会复制 {}"},
+    {"passes {}", "会传入变量 {}"},
+    {"has the tools {}", "有工具 {}"},
+    {"has the devices {}", "有设备 {}"},
+    {"is in {}", "在{}里"},
+    {"runs on this computer {}", "能在这台电脑上运行 {}"},
+    {"is on a network with {}", "与 {} 在同一个网络"},
+    {"read what is copied on this computer", "读取这台电脑剪贴板的内容"},
+    {"replace what is copied on this computer by {} bytes: {}", "把这台电脑剪贴板的内容换成 {} 字节：{}"},
+    {"open {} on this computer", "在这台电脑上打开 {}"},
+    {"run `{}` on this computer, in {}", "在这台电脑上运行 `{}`，目录为 {}"},
+    {"reach port {} of this computer", "访问这台电脑的端口 {}"},
+    {"tell its person something", "给本人发通知"},
+    {"; and from then on whatever run {} asks for of this kind", "；同意后，运行{}的同类请求不再询问"},
+    {"connect to {}", "连接 {}"},
+    {"use the device {}", "使用设备 {}"},
+    {"have a person choose a file for it", "请人为它选一个文件"},
+    {"start {} again", "重新启动 {}"},
+    {"let {} use a device of this computer, {} ({})", "让 {} 使用这台电脑的设备 {}（{}）"},
+    {", for {}", "，用于 {}"},
+    {"xlings {} in the system {}", "在系统{1}里运行 xlings {0}"},
+    {", by its own hand, in whatever way it chooses", "，由它自己决定怎样合并"},
+    {", to {}", "，到 {}"},
+    {", {}", "，方式为 {}"},
+    {"start run {} ({})", "启动运行{}（{}）"},
+    {"pause run {} ({})", "暂停运行{}（{}）"},
+    {"pause {} runs: {}", "暂停{}次运行：{}"},
+    {"resume run {} ({})", "继续运行{}（{}）"},
+    {"resume {} runs: {}", "继续{}次运行：{}"},
+    {"sleep run {} ({})", "让它休眠：运行{}（{}）"},
+    {"sleep {} runs: {}", "让它休眠：{}次运行：{}"},
+    {"wake run {} ({})", "唤醒运行{}（{}）"},
+    {"wake {} runs: {}", "唤醒{}次运行：{}"},
+    {"renew run {} ({})", "更新运行{}（{}）"},
+    {"renew {} runs: {}", "更新{}次运行：{}"},
+    {"move run {} ({})", "搬走运行{}（{}）"},
+    {"stop run {} ({})", "结束运行{}（{}）"},
+    {"stop {} runs: {}", "结束{}次运行：{}"},
+    {"attach run {} ({})", "进入运行{}（{}）"},
+    {"windows run {} ({})", "查看窗口：运行{}（{}）"},
+    {"diff run {} ({})", "查看改动：运行{}（{}）"},
+    {"take run {} ({})", "取回改动：运行{}（{}）"},
+    {"take {} runs: {}", "取回改动：{}次运行：{}"},
+    {"drop run {} ({})", "丢弃改动：运行{}（{}）"},
+    {"drop {} runs: {}", "丢弃改动：{}次运行：{}"},
+    {"show run {} ({})", "查看运行{}（{}）"},
+};
+
 // What stands by itself: the name of a column, or of what is told of one thing, and a word luban has for how something stands. In a sentence
 // none of them is looked for.
 constexpr i18n::Entry kNames[] = {
@@ -1715,10 +1797,32 @@ std::string in_chinese(std::string_view where, std::string_view what) {
     return out;
 }
 
+std::optional<std::string> question_in_chinese(const Wording& wording) {
+    static const auto known = kQuestions | std::views::transform([](const i18n::Entry& e) { return std::pair{e.key, e.text}; }) | std::ranges::to<std::map<std::string_view, std::string_view>>();
+    std::string out;
+    for (const auto& [form, chosen] : wording.sentences()) {
+        const auto it = form == "{}" ? known.end() : known.find(form);
+        if (it == known.end() && form != "{}") return std::nullopt;
+        std::string_view left = it == known.end() ? std::string_view{"{}"} : it->second;
+        for (std::size_t next = 0; !left.empty();) {
+            const auto open = left.find('{');
+            put_beside(out, left.substr(0, open));
+            if (open == left.npos) break;
+            const auto close = left.find('}', open);
+            const auto which = close == open + 1 ? next++ : static_cast<std::size_t>(left[open + 1] - '0');
+            if (which >= chosen.size()) return std::nullopt;
+            put_beside(out, chosen[which]);
+            left.remove_prefix(close + 1);
+        }
+    }
+    return out;
+}
+
 std::span<const i18n::Entry> answers_in_chinese() {
     static const auto all = [] {
         std::vector<i18n::Entry> out {std::from_range, kAnswers};
         out.append_range(kNames);
+        out.append_range(kQuestions);
         return out;
     }();
     return all;

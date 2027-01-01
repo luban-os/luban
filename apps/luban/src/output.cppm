@@ -68,6 +68,8 @@ void lines_return();
 // In the language of the person who reads it (luban.cli.language): all below but `put` and what a program reads says it so by itself, and is
 // given English.
 std::string theirs(std::string_view text);
+// What a question says, from what a service tells of it: `what`, and its sentences.
+std::string asked_in(const Json& question);
 // As it is, with nothing before or behind it.
 void put_text(Stream to, std::string_view text);
 // What somebody else wrote, whatever it says.
@@ -234,6 +236,12 @@ Steps steps_in(const subos::Problem& problem) {
 }  // namespace
 
 std::string theirs(std::string_view text) { return in_chinese_here() ? in_chinese(text) : std::string{text}; }
+
+std::string asked_in(const Json& question) {
+    if (in_chinese_here() && question.contains("in_sentences"))
+        if (auto said = question_in_chinese(read_wording(question["in_sentences"])); said && !said->empty()) return *std::move(said);
+    return question.value("what", std::string{});
+}
 
 void asked_from_elsewhere(std::string called) { called_there = std::move(called); }
 

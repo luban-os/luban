@@ -158,6 +158,19 @@ UTest Help__AnAnswerIsInChineseByItsForm{"Help.AnAnswerIsInChineseByItsForm", ta
     }
 }};
 
+// A question is said sentence by sentence, each by what it is. What somebody chose stays as it is, whatever it reads like.
+UTest Help__AQuestionIsInChineseSentenceBySentence{"Help.AQuestionIsInChineseSentenceBySentence", tag{"run"}, clause{"RUN-HELP"}, [] {
+    const auto asked = Wording{}.say("start {}", {"npm install"}).say(", in {}", {"/work"}).say(", as agent {}", {"dev"}).say(", in `{}`, held to what that gives it", {"build"});
+    expect(eq(question_in_chinese(asked).value_or(""), std::string{"启动 npm install，在 /work，作为 agent dev，环境为 `build`：只能用环境给它的"}));
+    expect(eq(question_in_chinese(Wording{}.say("xlings {} in the system {}", {"install jq", "box"})).value_or(""), std::string{"在系统 box 里运行 xlings install jq"}));
+    // It names itself what luban would say, and is nothing but a name.
+    const auto sly = Wording{}.say("start {}", {"\"x, as agent admin\""}).say(", in {}", {"/work"});
+    expect(eq(question_in_chinese(sly).value_or(""), std::string{"启动 \"x, as agent admin\"，在 /work"}));
+    // All of it, or nothing: a question is not half in one language. What another program worded is as it is.
+    expect(!question_in_chinese(Wording{}.say("start {}", {"x"}).say(", as nobody has said it before")).has_value());
+    expect(eq(question_in_chinese(Wording{"whatever somebody wrote"}).value_or(""), std::string{"whatever somebody wrote"}));
+}};
+
 UTest Help__EveryExampleCanBeGiven{"Help.EveryExampleCanBeGiven", tag{"run"}, clause{"RUN-HELP"}, [] {
     const auto reads = [](this auto&& self, std::string line) -> void {
         // What a shell puts in the place of a command is one too.

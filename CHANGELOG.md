@@ -12,7 +12,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **A large picture from another computer holds nothing up**: a window of 3840 by 2160 is seen after 0.3 to 0.5 s over a slow Wi-Fi, where it took 1.6 to
   3.6 s, and becomes exact part by part.
 - **Every reason is in Chinese for whoever reads Chinese**: 559 that the services give, as of a run that cannot be taken back or a directory that
-  cannot be given, were said in English.
+  cannot be given, were said in English. What an agent asks the owner for is in Chinese too, sentence by sentence, with what the agent chose as it
+  wrote it.
 - **An agent is told at its start that several steps are one script** of luban's commands.
 - **`luban run -C <directory>`** begins in another directory.
 - **Experiments are off until they are turned on**, in one place: `luban setup --try move`, `--try none`. Until then they are in no list, and
