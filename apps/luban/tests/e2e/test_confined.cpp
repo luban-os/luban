@@ -447,6 +447,7 @@ UTest Confined__MoreProgramsAreStartedBesideIt{"Confined.MoreProgramsAreStartedB
     const auto went = me.does(with, {"say", "begun", ";", "await", "never"});
     expect(eq(went.status, 137) && went.err.contains(std::format("run {}", other)) && went.err.contains("has ended")) << went.err;
     expect(eq(second.wait()->shell_code(), 0));
+    expect(eventually([&] { return me.runs(false).empty(); }, 10s)) << "nothing of it goes on, on whatever system: " << me.how_it_stands();
     // Once the run has ended there is nothing to start beside.
     const auto late = me.does(in, {"where"});
     expect(eq(late.status, 125) && late.err.contains("has ended")) << late.err;
