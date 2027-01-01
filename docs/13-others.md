@@ -199,11 +199,12 @@ speaks for nobody. Remove it here once it is there (`luban agent rm dev`).
 
 ### A run goes on at another device
 
-A run that works on a branch goes on at another node of yours, from where it was, and comes back. It is an **experiment**: each of the two
-is told to try it.
+A run that works on a branch goes on at another node of yours, from where it was, and comes back. It is an **experiment**, which is off:
+it is turned on at both.
 
 ```bash
-luban node set --try move --lets domain     # at both
+luban setup --try move                      # at both
+luban node set --lets domain                # at both
 luban move 12 study                         # run 12 goes on at study
 luban move study:7                          # and comes here, with the number it had here
 ```

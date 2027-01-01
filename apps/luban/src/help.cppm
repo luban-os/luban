@@ -77,7 +77,7 @@ Page overview(bool whole) {
     Page page {.title = "Luban OS", .version = std::string{kVersion}, .about = in_theirs(tree().description), .beside = !whole};
     for (const auto& g : tree().groups) {
         Group group {in_theirs(g.heading), {}};
-        for (const auto* c : spec::commands_of(tree(), g.name, whole ? Level::Expert : Level::Common)) group.entries.push_back(entry(*c, whole ? c->name : shape(*c, c->name), whole));
+        for (const auto* c : spec::commands_of(listed(), g.name, whole ? Level::Expert : Level::Common)) group.entries.push_back(entry(*c, whole ? c->name : shape(*c, c->name), whole));
         page.groups.push_back(std::move(group));
     }
     page.next = {{"luban <command> --help", in_theirs("one command, with examples")}, {"luban help <category>", names_of_categories()}};
@@ -96,7 +96,7 @@ std::optional<Page> page_of_category(std::string_view name, bool whole) {
         all.entries.push_back(entry(c, std::string{words}, whole));
         effects.insert(c.effect);
     };
-    for (const auto* c : spec::commands_of(tree(), of->name, Level::Expert)) {
+    for (const auto* c : spec::commands_of(listed(), of->name, Level::Expert)) {
         add(*c, c->name);
         for (const auto& child : c->children) add(child, std::format("{} {}", c->name, child.name));
         // One of each that is used daily: the others are with the command.
@@ -130,6 +130,7 @@ Page page_of_command(std::string_view words, bool whole) {
         for (const auto& child : c.children) children.entries.push_back(entry(child, std::format("{} {}", words, child.name), whole));
         page.groups.push_back(std::move(children));
     }
+    if (const auto turns = turned_on_by(words)) page.next.push_back({*turns, in_theirs("an experiment, which is off: this turns it on")});
     // In the order they are declared, those of one heading together; those without one are first.
     std::size_t held = 0;
     for (const auto& o : c.options) {

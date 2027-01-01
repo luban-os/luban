@@ -55,7 +55,8 @@ struct In_flow {
 // Whether something is what the code said, by the `args` and `options` it gave.
 using Is_it = std::function<bool(const Json& said)>;
 
-// Whether something asked of the run `id` is what the code said: the question by its name, and what goes with it.
+// Whether something asked of the run `id` is what the code said, or a part of it where that is of several: the question by its name, and
+// what goes with it.
 bool is_said_of_a_run(const Json& said, std::string_view asked, RunId id, const Json& with);
 // The same of a system, by the words of the command that does it.
 bool is_said_of_a_system(const Json& said, std::span<const std::string> command);
@@ -92,7 +93,8 @@ public:
     // By the word of `in_a_flow`; nothing where that is none of `from`'s. Whoever does what the code asks for may say another thing in
     // its name, or the same again: what is judged is held against what the code said, and is let once. What cannot be held against it is
     // none of the flow's (openas 10.5).
-    std::optional<In_flow> of(std::string_view word, From from, const Act& act, const Is_it& is_it);
+    // `now`: it is about to be done; else it is only looked at.
+    std::optional<In_flow> of(std::string_view word, From from, const Act& act, const Is_it& is_it, bool now = true);
 
 private:
     struct Request {
@@ -102,7 +104,7 @@ private:
         std::optional<xbus::Call> waits;     // the engine, for the answer
         bool                      given { false };    // to whoever does it
         std::optional<RunId>      began {};           // the run that is what it asked for
-        std::optional<std::string> at {};             // the place it was judged at
+        std::set<std::string>     at {};              // the places it was judged at, each once
     };
     // What an engine wrote, the end of it.
     struct Written {
@@ -148,24 +150,6 @@ namespace aflow = openas::aflow;
 
 namespace {
 
-
-// How what was done is taken back, where one command does that.
-std::vector<std::string> undo_of(std::string_view verb, const Json& what, const Json& said) {
-    const auto first = [&] {
-        const auto args = what.find("args");
-        if (args == what.end() || !args->is_array() || args->empty()) return std::string{};
-        const auto& one = args->front();
-        return one.is_string() ? one.get<std::string>() : one.dump();
-    }();
-    if (first.empty()) return {};
-    if (verb == "run.pause") return {"luban", "resume", first};
-    if (verb == "run.resume") return {"luban", "pause", first};
-    if (verb == "run.sleep") return {"luban", "wake", first};
-    if (verb == "run.take") return {"luban", "take", "--undo", first};
-    if (verb == "system.rollback" && said.is_object() && said.contains("from") && said["from"].is_number_integer()) return {"luban", "rollback", first, "--to", said["from"].dump()};
-    return {};
-}
-
 std::vector<std::string> texts_in(const Json& of) {
     std::vector<std::string> out;
     for (const auto& one : of.is_array() ? of : Json::array({of}))
@@ -174,14 +158,31 @@ std::vector<std::string> texts_in(const Json& of) {
     return out;
 }
 
-// Where that is, so far as the words say it: what is judged later is seen again where it is.
-std::optional<std::string> place_of(std::string_view verb, const Json& args) {
+bool is_a_number(std::string_view one) { return !one.empty() && std::ranges::all_of(one, [](char c) { return c >= '0' && c <= '9'; }); }
+
+// How what was done is taken back, where one command does that.
+std::vector<std::string> undo_of(std::string_view verb, const Json& what, const Json& said) {
+    const auto those = texts_in(what.value("args", Json::array()));
+    if (those.empty()) return {};
+    const auto& first = those.front();
+    const auto  of_all = [&](std::vector<std::string> command) { return command.append_range(those), command; };
+    if (verb == "run.pause") return of_all({"luban", "resume"});
+    if (verb == "run.resume") return of_all({"luban", "pause"});
+    if (verb == "run.sleep") return of_all({"luban", "wake"});
+    if (verb == "run.take") return of_all({"luban", "take", "--undo"});
+    if (verb == "system.rollback" && said.is_object() && said.contains("from") && said["from"].is_number_integer()) return {"luban", "rollback", first, "--to", said["from"].dump()};
+    return {};
+}
+
+// Where that is, so far as the words say it, each of several: what is judged later is seen again where it is.
+std::vector<std::string> places_of(std::string_view verb, const Json& args) {
     static constexpr std::string_view of_a_system[] = {"system.new", "system.config", "system.upgrade", "system.rollback", "system.remove", "system.export"};
-    const auto first = texts_in(args) | std::views::take(1) | std::ranges::to<std::vector>();
-    if (first.empty()) return std::nullopt;
-    if (std::ranges::contains(of_a_system, verb)) return "systems/" + first.front();
-    if (verb.starts_with("run.") && verb != "run.start" && verb != "run.beside" && std::ranges::all_of(first.front(), [](char c) { return c >= '0' && c <= '9'; })) return "runs/" + first.front();
-    return std::nullopt;
+    const auto those = texts_in(args);
+    if (those.empty()) return {};
+    if (std::ranges::contains(of_a_system, verb)) return {"systems/" + those.front()};
+    if (!verb.starts_with("run.") || verb == "run.start" || verb == "run.beside") return {};
+    const auto runs = those | std::views::take_while(is_a_number);
+    return runs | std::views::transform([](const auto& one) { return "runs/" + one; }) | std::ranges::to<std::vector>();
 }
 
 // A person's own commands about systems are done where they are, and judged by nobody: that a flow goes no further than it said is seen
@@ -189,16 +190,17 @@ std::optional<std::string> place_of(std::string_view verb, const Json& args) {
 bool within(const openas::aflow::Flow& flow, const Verb& does, const Json& args) {
     if (does.effect == openas::Effect::read) return true;
     const openas::Verb verb {.name = std::string{does.name}, .summary = {}, .effect = does.effect};
-    const auto         place = place_of(does.name, args);
+    const auto         is_at = [&](std::optional<std::string_view> place) { return std::ranges::any_of(flow.may, [&](const aflow::Bound& b) { return b.holds(verb, place); }); };
     // One that names no place, as to stop everything, is at none, and within no bound that says where.
-    return std::ranges::any_of(flow.may, [&](const aflow::Bound& b) { return b.holds(verb, place); });
+    const auto places = places_of(does.name, args);
+    return places.empty() ? is_at(std::nullopt) : std::ranges::all_of(places, is_at);
 }
 
 }  // namespace
 
 bool is_said_of_a_run(const Json& said, std::string_view asked, RunId id, const Json& with) {
     const auto words = in_words(said.value("args", Json::array()), said.value("options", Json::object()));
-    if (!words || words->words != std::vector{std::to_string(id)}) return false;
+    if (!words || !std::ranges::contains(words->words, std::to_string(id)) || !std::ranges::all_of(words->words, is_a_number)) return false;
     std::set<std::string> options;
     for (const auto& [option, value] : words->options) {
         if (value) return false;
@@ -341,7 +343,7 @@ Answer Flows::ask(RunId id, const Json& with, xbus::Call& call, bool& later) {
     if (!for_a_flow(does)) return refused(name, does.owners ? "is the owner's own, and not for a flow" : name == "aflow.run" ? "is not asked for in a flow" : "is for somebody at a terminal");
     Json what {{"args", with.value("args", Json::array())}, {"options", with.value("options", Json::object())}};
     const auto n = ++live.made;
-    if (!live.is.tries && !within(live.is.flow, does, what["args"])) return std::unexpected(Problems{beyond(name, does.effect, place_of(name, what["args"]).value_or(""))});
+    if (!live.is.tries && !within(live.is.flow, does, what["args"])) return std::unexpected(Problems{beyond(name, does.effect, places_of(name, what["args"]) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>())});
     if (does.effect != openas::Effect::read) {
         live.did.push_back({{"n", n}, {"verb", name}, {"args", what["args"]}, {"options", what["options"]}, {"effect", openas::name(does.effect)}});
         if (live.is.tries) return live.did.back()["tried"] = true, Json{{"status", 0}, {"said", Json::object()}};
@@ -455,7 +457,7 @@ bool Flows::began(std::string_view word, From from, RunId run) {
     return true;
 }
 
-std::optional<In_flow> Flows::of(std::string_view word, From from, const Act& act, const Is_it& is_it) {
+std::optional<In_flow> Flows::of(std::string_view word, From from, const Act& act, const Is_it& is_it, bool now) {
     const auto [id, n] = read(word);
     const std::scoped_lock held{lock_};
     const auto it = live_.find(id);
@@ -464,9 +466,9 @@ std::optional<In_flow> Flows::of(std::string_view word, From from, const Act& ac
     const auto one  = std::ranges::find(live.requests, n, &Request::n);
     auto       said = one != live.requests.end() ? one->what : Json{};
     said["work"]    = live.is.work;
-    const bool is   = one != live.requests.end() && one->given && one->verb == act.verb.name && !one->at && !live.ended && is_it && is_it(said);
+    const bool is   = one != live.requests.end() && one->given && one->verb == act.verb.name && !one->at.contains(act.place) && !live.ended && is_it && is_it(said);
     if (!is) return In_flow{.flow = live.is.flow, .made = live.made, .answered = false, .asked = false};
-    one->at = act.place;
+    if (now) one->at.insert(act.place);
     return In_flow{.flow = live.is.flow, .made = n - 1, .answered = live.answered, .asked = true};
 }
 

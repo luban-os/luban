@@ -37,6 +37,16 @@ A refusal is an object with `code`:
 | `refused` | it may not be done, by the rules or by the person at the terminal | 1 |
 | `failed` | it was tried or looked at, and is not so | 1 |
 
+A command about several runs (`luban stop 3 5 9`) answers with what became of each. Where one was not done the answer has `code` and `why` as well,
+and where the owner has to say yes it is the refusal above, for all of them:
+
+```json
+{"done":   [{"run": 3}, {"run": 9}],
+ "failed": [{"run": 5, "code": "not-found", "why": [{"where": "run 5", "what": "is not there for whoever asks"}]}],
+ "code":   "failed",
+ "why":    [{"where": "run 5", "what": "is not there for whoever asks"}]}
+```
+
 `run` ends with 125 where nothing was started, and with 127 where there is no such program. An object without `code` is an answer,
 whatever the status: `setup --check` ends with 1 where `confined` is not there, `work redo` where the work does not hold.
 `where`, `what` and `help` are for a person to read; what is done next by a program is decided by `code`, and by `next`, whose `request`

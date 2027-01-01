@@ -14,6 +14,7 @@ using namespace testing;
 namespace {
 
 using os::process::stdio;
+using Words = std::vector<std::string>;
 
 const std::string kRun = "RUN\ntwo\nthree\nfour\nfive\nsix\nOF THE RUN\n", kMine = "MINE\ntwo\nthree\nFOUR\nfive\nsix\nseven\n";
 
@@ -49,6 +50,36 @@ UTest Taking__ASideDecidesWhatBothChangedAndNothingElse{"Taking.ASideDecidesWhat
         expect(eq(p.text("gone/two"), "the run never saw it\n") && eq(p.text("made"), "new\n")) << side;
         expect(eq(fs::exists(p.at / "gone/one"), false)) << side;
     }
+}};
+
+// Several are taken one after another, each by itself: one that does not join stays, and the others are taken. They go back in the other order.
+UTest Taking__SeveralAreTakenEachByItself{"Taking.SeveralAreTakenEachByItself", tag{"branch"}, clause{"RUN-SEVERAL"}, [] {
+    const Luban   luban;
+    const Project p{luban.here / "app"};
+    const auto one = works(luban, p.at, {"write", "one", "1\n"}), clash = works(luban, p.at, {"write", "src/lines", kRun}), two = works(luban, p.at, {"write", "two", "2\n"});
+    write(p.at / "src/lines", kMine);
+    const auto does = [&](Words words) {
+        auto how = luban.how(words);
+        how.cwd = p.at;
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        return Said{done->status.shell_code(), done->out, done->err};
+    };
+    const auto named = [](RunId id) { return std::to_string(id); };
+    const auto waiting = std::format("{}\n{}\n{}\n", named(one), named(clash), named(two));
+    expect(eq(luban({"ps", "--undecided", "--ids"}).out, waiting));
+    // Nobody is there to ask: nothing of it is done.
+    const auto asked = does({"take", named(one), named(two)});
+    expect(ne(asked.status, 0) && asked.err.contains("--yes") && asked.err.contains(std::format("run {}:", one)) && asked.err.contains(std::format("run {}:", two)) && !fs::exists(p.at / "one")) << asked.out << asked.err;
+    const auto taken = does({"take", "--yes", "--json", named(one), named(clash), named(two)});
+    const auto told  = Json::parse(taken.out, nullptr, false);
+    expect(fatal(told.is_object())) << taken.out << taken.err;
+    expect(eq(taken.status, 1) && eq(told["done"].size(), 2uz) && eq(told["done"][0]["files"], 1) && eq(told["failed"][0]["run"], clash) && told["why"].dump().contains("src/lines")) << taken.out << taken.err;
+    expect(eq(p.text("one"), "1\n") && eq(p.text("two"), "2\n") && eq(p.text("src/lines"), kMine));
+    const auto back = does({"take", "--undo", "--yes", named(one), named(two)});
+    expect(eq(back.status, 0) && !fs::exists(p.at / "one") && !fs::exists(p.at / "two") && back.out.find(std::format("run {}", two)) < back.out.find(std::format("run {}", one))) << back.out << back.err;
+    const auto gone = does({"drop", "--yes", named(one), named(clash), named(two)});
+    expect(eq(gone.status, 0) && luban({"ps", "--undecided", "--ids"}).out.empty()) << gone.out << gone.err;
 }};
 
 // Files, commits, branches and tags, and what was in no commit; and the run's changes wait for a word again.

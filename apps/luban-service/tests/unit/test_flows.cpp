@@ -14,7 +14,9 @@ UTest Flows__WhatIsAskedOfARunIsWhatTheCodeSaid{"Flows.WhatIsAskedOfARunIsWhatTh
         expect(is_said_of_a_run(said(none), asked, 12, none)) << asked;
         expect(!is_said_of_a_run(said(none), asked, 120, none) && !is_said_of_a_run(said(none), asked, 1, none)) << asked << "another run";
         expect(!is_said_of_a_run(said({{"other", true}}), asked, 12, none)) << asked << "what the code said beside is not done";
-        expect(!is_said_of_a_run({{"args", {12, 13}}}, asked, 12, none) && !is_said_of_a_run({{"args", Json::array()}}, asked, 12, none)) << asked;
+        const Json both {{"args", {12, 13}}};
+        expect(is_said_of_a_run(both, asked, 12, none) && is_said_of_a_run(both, asked, 13, none) && !is_said_of_a_run(both, asked, 14, none)) << asked << "each of several";
+        expect(!is_said_of_a_run({{"args", {12, "box"}}}, asked, 12, none) && !is_said_of_a_run({{"args", Json::array()}}, asked, 12, none)) << asked;
     }
     expect(is_said_of_a_run(said({{"now", true}}), "stop", 12, {{"grace", 0}}) && !is_said_of_a_run(said(none), "stop", 12, {{"grace", 0}}) && !is_said_of_a_run(said({{"now", true}}), "stop", 12, none));
     expect(!is_said_of_a_run(said(none), "wake", 12, {{"arguments", {"sh"}}})) << "with other words than it had";

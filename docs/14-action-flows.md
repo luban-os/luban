@@ -6,7 +6,8 @@ An action flow is one request whose content is code. The code asks luban for one
 it begins how far it goes at most, and afterwards what it did. An agent that has twenty things to look at and three to do asks once, and
 whoever answers for the owner is asked once.
 
-This is an experiment: it stays if it proves of use to agents, and may change until then.
+This is an experiment, and is off: `luban setup --try aflow` turns it on for this computer, and `--try none` off. It stays if it proves of use to
+agents, and may change until then. One thing done to several runs needs no flow: `luban stop 3 5 9` ([10](10-runs.md#several-at-once)).
 
 ## A first one
 

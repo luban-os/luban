@@ -37,6 +37,7 @@ private:
 
 module :private;
 
+import luban.home.experiments;
 import luban.home.services;
 import openbus;
 
@@ -96,6 +97,7 @@ Answer Desk::me(From from) {
     const bool owner = may && is_owner(*may, who);
     const bool all   = owner || authority_.sees(at::runs, by);
     out["owner"]     = owner;
+    out["tries"]     = tried(board_.home);
     if (from) {
         const std::scoped_lock held{board_.lock};
         const auto& r = *board_.table.find(*from);

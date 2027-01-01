@@ -17,6 +17,7 @@ struct Taking {
     bool mine { false };       // where both changed the same: as it is here
     bool theirs { false };     // ... as the run has it
     bool marks { false };      // also commits that hold marks in place of secrets
+    bool only_looked_at { false };    // whoever is asked says no to all: there is nothing to take as well
 };
 
 // What there is to take, once it is known to join.
@@ -268,7 +269,7 @@ std::expected<std::optional<Taken>, Refused> take(Outside& outside, RunId run, c
     for (const auto& at : elsewhere) offer.notes.push_back(std::format("{} is a submodule or another working tree, whose repository lies elsewhere: git submodule update --init", at));
     std::map<const Joining*, std::size_t> said;    // what git says once it has moved the names comes after these
     for (const auto& j : joinings) offer.notes.append_range(j.notes), said.emplace(&j, j.notes.size());
-    if (offer.anything && agree) {
+    if (agree && (offer.anything || how.only_looked_at)) {
         const auto word = agree(offer);
         if (!word) return clear(), no(kNothing, word.error());
         if (!*word) return clear(), std::nullopt;

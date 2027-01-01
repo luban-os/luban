@@ -4,6 +4,12 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## Next
 
+- **One command takes several runs**: `luban stop 3 5 9`, and `pause`, `resume`, `sleep`, `wake`, `renew`, `take` and `drop` likewise. Each is done by
+  itself, and whoever has to agree is asked once, with all of them. `luban ps --ids` and `luban ps --undecided` give the numbers to a shell:
+  `luban take $(luban ps --undecided --ids)` ([10](docs/10-runs.md#several-at-once)).
+- **`luban run -C <directory>`** begins in another directory.
+- **Experiments are off until they are turned on**, in one place: `luban setup --try aflow`, `--try move,aflow`, `--try none`. Until then they are in no
+  list. Action flows were on for everybody before, and `luban node set --try` is no more.
 - **A run uses the devices of another computer of yours**: its sound, its microphone, its screen with what is typed and pointed with there.
   `devices = ["display@study", "audio@study"]` in an environment is all there is to write. The window there says whose it is, is listed by
   `luban node`, and is closed by whoever is there ([13](docs/13-others.md#a-device-of-one-used-from-another)). What changes as a whole again and again,

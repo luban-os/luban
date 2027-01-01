@@ -94,6 +94,10 @@ template <class... A> void warned(Stream to, std::format_string<A...> f, A&&... 
 template <class... A> void heading(std::format_string<A...> f, A&&... a) { heading_text(std::format(f, std::forward<A>(a)...)); }
 template <class... A> void aside(std::format_string<A...> f, A&&... a) { aside_text(std::format(f, std::forward<A>(a)...)); }
 
+// What a command about one of several gives a program, as a part of the one answer there is for all of them, with its status.
+std::pair<int, Json> told_by(const std::function<int()>& one);
+bool                 is_a_part();    // whether what is given now is such a part
+
 // What was not done, and why: each problem with what would let it be done.
 void tell_why(std::string_view what, const Problems& problems);
 // The commands that follow from it, the first of them where there are many.
@@ -310,8 +314,23 @@ int not_agreed() {
     return kNo;
 }
 
+namespace {
+Json* part = nullptr;
+}
+
+bool is_a_part() { return part != nullptr; }
+
+std::pair<int, Json> told_by(const std::function<int()>& one) {
+    Json       said;
+    const auto before = std::exchange(part, &said);
+    const auto status = one();
+    part = before;
+    return {status, std::move(said)};
+}
+
 int give(Json answer, const Steps& next) {
     if (!next.empty() && answer.is_object()) answer["next"] = to_json(next);
+    if (part) return *part = std::move(answer), 0;
     if (each_step_is_read()) steps.answer = std::move(answer);
     else put("{}", answer.dump(-1, ' ', false, Json::error_handler_t::replace));
     return 0;

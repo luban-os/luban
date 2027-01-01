@@ -39,6 +39,7 @@ import luban.service.runs.files;
 import luban.service.runs.subjects;
 import luban.provision.places;
 import luban.home.devices;
+import luban.home.experiments;
 import luban.home.programs;
 import luban.provision.proxy;
 import luban.run.record;
@@ -135,6 +136,7 @@ private:
     Answer answered_by(const Json& with, bool let, From from);
     void   tell_who_waits(std::uint32_t question, const Answer& said);
     Answer stop_all(std::chrono::milliseconds grace, From from);
+    Answer together(const Json& with, From from);
     void   happened(Weight weight, std::string_view kind, std::string place, std::string what);
     void   told_to_those_who_wait();
     Answer hold(const Json& with, Handles brought);
@@ -240,9 +242,9 @@ Manager::Manager(Home home, Table table)
         const std::scoped_lock held{board_.lock};
         return board_.table.all() | std::views::values | std::views::transform(handed_to) | std::views::join | std::ranges::to<std::vector>();
     };
-    authority_.in_flow = [this](std::optional<RunId> by, const Act& act, const Is_it& is_it) {
+    authority_.in_flow = [this](std::optional<RunId> by, const Act& act, const Is_it& is_it, bool now) {
         const auto word = in_a_flow();
-        return word.empty() ? std::nullopt : flows_.of(word, by, act, is_it);
+        return word.empty() ? std::nullopt : flows_.of(word, by, act, is_it, now);
     };
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what));
@@ -725,6 +727,7 @@ Answer Manager::start(const Json& with, From from, Handles streams, bool by_luba
 // Its engine is a run beneath the one that asks, which has nothing: the code as it was judged is there for it to ask for, and what that asks
 // for is done by whoever asked for the flow.
 Answer Manager::flow(const Json& with, From from) {
+    if (!is_tried(board_.home, kAflow)) return std::unexpected(not_tried(board_.home, kAflow));
     auto wanted = read_flow(with);
     if (!wanted) return std::unexpected(wanted.error());
     if (from) {
@@ -970,12 +973,12 @@ Answer Manager::since(const std::string& mark, RunId after, From from) {
 
 // `lines`: of each what a person reads in one, and also of those that ended and wait for a word.
 Answer Manager::list(const Json& with, From from) {
-    const bool all = with.value("all", false), use = with.value("use", true), lines = with.value("lines", false);
+    const bool all = with.value("all", false), use = with.value("use", true), lines = with.value("lines", false), undecided = with.value("undecided", false);
     std::vector<Record> records;
     {
         const std::scoped_lock held{board_.lock};
         for (const auto& r : board_.table.all() | std::views::values)
-            if (all || r.active() || (lines && r.waits())) records.push_back(r);
+            if (undecided ? r.waits() : all || r.active() || (lines && r.waits())) records.push_back(r);
     }
     if (!authority_.sees(at::runs, whoever(board_, from))) std::erase_if(records, [&](const Record& r) { return !is_own(board_, r.id, from); });
     const auto used = use ? uses(records, lines) : std::vector<Json>(records.size());
@@ -1411,6 +1414,60 @@ void Manager::tell_who_waits(std::uint32_t id, const Answer& said) {
 }
 
 // What anybody may do at any time, whatever the rules say: an end to everything.
+// What one of these asks of a run, as it is judged: which verb it is, where, and in which way, for whoever answers. What a grant covers is its
+// place and all beneath, so the ways of taking stand beside each other: a yes for one is none for another. By the parts whoever asks
+// chooses the way themselves.
+struct Deed {
+    const Verb* does;
+    std::string place, way;
+};
+Deed deed_of(std::string_view asked, RunId id, const Json& with, const Verb* does, bool part) {
+    const auto how  = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
+    const auto node = asked == "move" ? with.value("node", std::string{}) : std::string{};
+    const auto way  = part ? std::string{kByHand} : asked == "move" ? node : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
+    return {does, std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way), part ? std::string{"by its own hand, in whatever way it chooses"} : asked == "move" ? std::format("to {}", node) : how};
+}
+// A verb as it is said of something: `stop`.
+std::string_view said_as(const Verb& verb) { return verb.name.substr(verb.name.find('.') + 1); }
+
+// One thing is asked of several runs: whoever answers for the owner is asked once, with all of them. Nothing is done here: each is asked
+// for by itself afterwards, and has its part of the answer then. What cannot be done is told there as well, of each by itself.
+Answer Manager::together(const Json& with, From from) {
+    constexpr std::string_view those[] = {"stop", "pause", "resume", "sleep", "wake", "renew", "bring", "decide"};
+    constexpr std::size_t      kMost   = 100;
+    const auto asked = with.value("asked", std::string{});
+    const auto runs  = with.value("runs", std::vector<RunId>{});
+    const auto* does = asked == "decide" ? &verb("run.drop") : verb_of(asked);
+    if (!does || !std::ranges::contains(those, asked)) return refused("the question", std::format("`{}` is not asked of several runs", asked));
+    if (runs.size() > kMost) return refused("the question", std::format("names {} runs: {} at most are asked about together", runs.size(), kMost));
+    if (!from) return nothing();
+    const auto of = with.value("with", Json::object());
+    std::vector<Act>         acts;
+    std::vector<std::string> called;
+    std::string              way;
+    for (const auto id : runs) {
+        const auto one = meant(board_, {{"run", id}}, from);
+        if (!one) continue;
+        // Of what a run changed: not its own, not what it takes part by part itself, and not what is decided.
+        if ((asked == "bring" || asked == "decide")
+            && (id == *from || (asked == "bring" && one->own && files_.in_its_hands(*from, id)) || !(of.value("undo", false) ? files_.can_be_undone(id) : files_.can_be_decided(id)))) continue;
+        auto deed = deed_of(asked, id, of, does, false);
+        acts.push_back({.verb = *does, .place = std::move(deed.place), .own = one->own});
+        way = std::move(deed.way);
+        const std::scoped_lock held{board_.lock};
+        called.push_back(std::format("{} ({})", id, line_of(*board_.table.find(id))));
+    }
+    const auto what = [&](std::span<const std::size_t> which) {
+        return std::format("{} {} runs: {}{}{}", said_as(*does), which.size(), which | std::views::transform([&](std::size_t i) { return called[i]; }) | std::views::join_with(std::string_view{"; "}) | std::ranges::to<std::string>(), way.empty() ? "" : ", ", way);
+    };
+    // One alone is asked about as ever, when it is done.
+    if (acts.size() < 2) return nothing();
+    if (const auto yes = authority_.asks_for(std::move(acts), whoever(board_, from), what, from, [&](const Json& said) {
+            return std::ranges::all_of(runs, [&](RunId id) { return is_said_of_a_run(said, asked, id, of); });
+        }); !yes) return std::unexpected(yes.error());
+    return nothing();
+}
+
 Answer Manager::stop_all(std::chrono::milliseconds grace, From from) {
     luban::journal::append(board_.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "everything is stopped"}, {"actor", openas::format(asker(board_, from))}}});
     std::vector<RunId> tops;
@@ -1683,6 +1740,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), with.value("after", RunId{0}), from) : list(with, from);
     const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
     if (asked == "stop" && with.value("all", false)) return stop_all(grace, from);
+    if (asked == "together") return together(with, from);
 
     const auto of = meant(board_, with, from);
     if (!of) return std::unexpected(of.error());
@@ -1734,12 +1792,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         const std::scoped_lock held{board_.lock};
         line = line_of(*board_.table.find(id));
     }
-    const auto how = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
-    // What a grant covers is its place and all beneath, so the ways of taking stand beside each other: a yes for one is
-    // none for another. By the parts whoever asks chooses the way themselves.
-    const auto way   = part ? std::string{kByHand} : asked == "move" ? with.value("node", std::string{}) : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
-    const auto place = std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way);
-    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : asked == "move" ? std::format("to {}", with.value("node", std::string{})) : how;
+    const auto deed = deed_of(asked, id, with, does, part);
     // What comes into what is in one's own hands is taken there, part by part, and the parts are what is judged.
     if (from && asked == "bring" && of->own && files_.in_its_hands(*from, id)) return Json{{"yourself", true}};
     if (asked == "move")
@@ -1750,7 +1803,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         goes_on = board_.held[*from].taking.goes_on(asked, id);
     }
     if (!goes_on) {
-        if (const auto yes = judge(does->name, place, of->own, called, std::format("{} run {} ({}){}{}", does->name.substr(does->name.find('.') + 1), id, line, told.empty() ? "" : ", ", told), from, false,
+        if (const auto yes = judge(does->name, deed.place, of->own, called, std::format("{} run {} ({}){}{}", said_as(*does), id, line, deed.way.empty() ? "" : ", ", deed.way), from, false,
                                    [&](const Json& said) { return !part && is_said_of_a_run(said, asked, id, with); }); !yes)
             return std::unexpected(yes.error());
         if (from && part) {
@@ -1837,7 +1890,7 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
-    static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
+    static constexpr std::string_view everybody[] = {"decide", "together", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
     constexpr std::string_view persons[]   = {"move-in", "move-was", "begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
                                               "sees", "comes", "judge", "system", "attended", "told", "happened", "lend"};
     const auto of = [&] {

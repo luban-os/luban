@@ -13,7 +13,7 @@ std::optional<std::string> completion_for(std::string_view shell);
 inline constexpr std::string_view kShells[] = {"bash", "zsh", "fish", "powershell"};
 // What is said of the names it gives.
 inline constexpr std::string_view kOfLuban = "an environment luban has", kOfYours = "an environment of yours", kSystem = "a system there is", kAgent = "an agent there is",
-                                  kShell = "a shell luban completes in", kLanguage = "a language of the help", kSpareCopy = "whether a copy is kept there";
+                                  kShell = "a shell luban completes in", kLanguage = "a language of the help", kSpareCopy = "whether a copy is kept there", kExperiment = "an experiment";
 
 }  // namespace luban
 
@@ -22,6 +22,7 @@ module :private;
 import luban.cli.command_tree;
 import luban.cli.language;
 import luban.home;
+import luban.home.experiments;
 import luban.home.terms;
 import luban.i18n;
 import luban.run.record;
@@ -92,6 +93,7 @@ Candidates values(const Home& home, const completion::Request& asked) {
     if (asked.option == "--agent" || asked.option == "--as") return of(names_in(home.agents()), kAgent);
     if (asked.option == "--language") return of({"en", "zh", "auto"}, kLanguage);
     if (asked.option == "--spare") return of({"on", "off"}, kSpareCopy);
+    if (asked.command == "setup" && asked.option == "--try") return of({"none", std::string{kMove}, std::string{kAflow}}, kExperiment);
     if (asked.option == "--completion") return of(kShells | std::ranges::to<std::vector<std::string>>(), kShell);
     if (!asked.option.empty()) return {};
     if (asked.argument == "run") return runs(home, asked.command);
@@ -115,9 +117,12 @@ int complete(const std::vector<std::string>& typed) {
     // Windows' PowerShell gives a program no empty word, so its script says it so.
     if (!words.empty() && words.back() == R"("")") words.back().clear();
     const auto home = Home::of_this_person();
-    for (const auto& one : completion::complete_in(tree(), words, [&](const completion::Request& asked) { return home ? values(*home, asked) : Candidates{}; })) {
+    if (home) list_with(tried(*home));
+    for (const auto& one : completion::complete_in(listed(), words, [&](const completion::Request& asked) { return home ? values(*home, asked) : Candidates{}; })) {
         // What only a program asks for is not what a person is typing.
         if (one.value == "--json" || one.value == "--steps") continue;
+        // Nor is the number of a run that is there already, where a command takes several.
+        if (words.size() > 1 && one.value.find_first_not_of("0123456789") == std::string::npos && std::ranges::contains(words | std::views::take(words.size() - 1), one.value)) continue;
         // One line each, whatever a program was started with.
         std::string is {i18n::tr(one.description)};
         std::ranges::replace_if(is, [](unsigned char c) { return c < ' ' || c == 0x7f; }, ' ');

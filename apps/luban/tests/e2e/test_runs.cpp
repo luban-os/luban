@@ -153,6 +153,61 @@ UTest Run__StoppingOneEndsAllItStartedAndNothingElse{"Run.StoppingOneEndsAllItSt
     std::ofstream{file("two-service") + std::string{kEnough}} << ".";
 }};
 
+// One command about several runs does each by itself: one that cannot be done is told with why, and the others are done.
+UTest Run__SeveralAreDoneTogether{"Run.SeveralAreDoneTogether", tag{"run"}, clause{"RUN-SEVERAL"}, clause{"RUN-LIST"}, [] {
+    const Luban luban;
+    std::array<RunId, 3>     ids {};
+    std::vector<process>     programs;
+    std::vector<fs::path>    counters;
+    std::vector<std::string> numbers;
+    for (auto& id : ids) {
+        counters.push_back(luban.here / std::format("counter-{}", counters.size()));
+        programs.push_back(luban.start({}, agent("count", {counters.back().string()}), id));
+        numbers.push_back(std::to_string(id));
+    }
+    const auto& [a, b, c] = std::tie(numbers[0], numbers[1], numbers[2]);
+    expect(eq(luban({"ps", "--ids"}).out, std::format("{}\n{}\n{}\n", a, b, c)) && eq(luban({"ps", "--ids", "--json"}).out, std::format("[{},{},{}]\n", a, b, c)));
+    const auto paused = luban({"pause", a, c, a});
+    expect(eq(paused.status, 0) && paused.out.contains(std::format("done: {}, {}", a, c)) && stays(counters[0]) && stays(counters[2]) && counts(counters[1])) << paused.out << paused.err;
+    // One of them is paused already, and one was never there.
+    const auto again = luban({"pause", a, b, "999", "--json"});
+    const auto told  = Json::parse(again.out, nullptr, false);
+    expect(fatal(eq(again.status, 1) && told.is_object())) << again.out << again.err;
+    expect(eq(told["done"].size(), 1uz) && eq(told["done"][0]["run"], ids[1]) && eq(told["failed"].size(), 2uz) && eq(told["failed"][0]["run"], ids[0]) && eq(told["failed"][1]["run"], 999)) << again.out;
+    expect(eq(told["code"], "failed") && eq(told["why"].size(), 2uz) && stays(counters[1])) << again.out;
+    expect(eq(luban({"resume", a, b, c}).status, 0) && counts(counters[0]) && counts(counters[1]) && counts(counters[2]));
+    const auto no = luban({"stop", a, "box"});
+    expect(ne(no.status, 0) && counts(counters[0])) << "a system and a run are not one command: " << no.out << no.err;
+    const auto stopped = luban({"stop", "--now", a, "999", b});
+    expect(eq(stopped.status, 1) && stopped.err.contains("run 999") && stopped.out.contains(std::format("done: {}, {}", a, b)) && comes_to_stay(counters[0]) && comes_to_stay(counters[1]) && counts(counters[2])) << stopped.out << stopped.err;
+    expect(eq(luban({"ps", "--ids"}).out, std::format("{}\n", c)) && eq(luban({"ps", "--all", "--ids"}).out, std::format("{}\n{}\n{}\n", a, b, c)));
+    expect(eq(luban({"stop", "--now", c}).status, 0) && luban({"ps", "--ids"}).out.empty());
+}};
+
+// As if luban were started there: what is named is meant from there, and the words of the program are the program's.
+UTest Run__ItBeginsInTheDirectoryThatIsNamed{"Run.ItBeginsInTheDirectoryThatIsNamed", tag{"run"}, clause{"RUN-DIRECTORY"}, [] {
+    const Luban luban;
+    write(luban.here / "app/file", "original\n");
+    write(luban.here / "app/asked.toml", "files = \"branch\"\n");
+    const auto says = [&](std::vector<std::string> options) {
+        std::vector<std::string> words {"run"};
+        words.append_range(options);
+        words.push_back("--");
+        words.append_range(agent("does", {"write", "made", "1\n"}));
+        return luban(words);
+    };
+    expect(eq(says({"-C", "app"}).status, 0) && fs::exists(luban.here / "app/made") && !fs::exists(luban.here / "made"));
+    fs::remove(luban.here / "app/made");
+    // The project is the one there, and so is a file that is named.
+    const auto branch = says({"--directory=app", "--from", "asked.toml"});
+    expect(eq(branch.status, 0) && !fs::exists(luban.here / "app/made") && luban.runs(true).rbegin()->second.waits() && luban.runs(true).rbegin()->second.work.ends_with("/app")) << branch.err;
+    const auto nowhere = says({"-C", "nowhere"}), file = says({"-C", "app/file"});
+    expect(ne(nowhere.status, 0) && nowhere.err.contains("nowhere is no directory") && ne(file.status, 0) && file.err.contains("is no directory")) << nowhere.err << file.err;
+    // `-C` behind the program is its own.
+    const auto own = luban({"run", luban_command().back(), "help", "-C"});
+    expect(!own.err.contains("is no directory")) << own.err;
+}};
+
 UTest Run__OneThatAlwaysStartsAnotherIsStopped{"Run.OneThatAlwaysStartsAnotherIsStopped", tag{"run"}, clause{"RUN-STOP"}, [] {
     const Luban luban;
     const auto marks = luban.here / "marks";

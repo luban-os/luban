@@ -13,6 +13,11 @@ namespace {
 using Words = std::vector<std::string>;
 constexpr int kAsked = 2;
 
+// The home of somebody who tries action flows: they are off where nobody says so.
+struct Tries : Luban {
+    Tries() { expect(fatal(eq((*this)({"setup", "--try", "aflow"}).status, 0))); }
+};
+
 // An answer, of which a part that is not there is null.
 struct Given {
     Json is;
@@ -78,7 +83,7 @@ const child kCheats{"cheats", [](Words a) {
 }  // namespace
 
 UTest Flows__WhatTheCodeAsksForIsDoneWhereItWasAskedFor{"Flows.WhatTheCodeAsksForIsDoneWhereItWasAskedFor", tag{"flow"}, clause{"FLOW-DOES"}, [] {
-    const Luban luban;
+    const Tries luban;
     const auto  text = std::format(R"(
 interface Did {{ exitCode: number; run?: number }}
 const one: Did = await run.start({}, {{ in: "direct" }})
@@ -108,7 +113,7 @@ return {{ run: one.run, state: shown.state, given: args.given }}
 
 UTest Flows__BeyondItsBoundNothingIsDone{"Flows.BeyondItsBoundNothingIsDone", tag{"flow"}, clause{"FLOW-BOUNDS"}, [] {
     // Where the bounds did not hold, it is a home of the case's own that its systems would be made in.
-    Luban luban;
+    Tries luban;
     luban.lives_in(luban.here.parent_path());
     const auto  writes = in_code(agent("does", {"write", "made", "1\n"}));
     const auto  only   = std::format(R"(
@@ -149,7 +154,7 @@ return {{ codes, runs: (await run.list()).length }}
 }};
 
 UTest Flows__TheWholeOfItIsAskedAboutOnce{"Flows.TheWholeOfItIsAskedAboutOnce", tag{"flow"}, tag{"authority"}, clause{"FLOW-ASKED"}, [] {
-    const Luban luban;
+    const Tries luban;
     write(luban.home.root / "may.toml", "cap = \"external\"\n");
     expect(fatal(eq(luban({"agent", "new", "dev"}).status, 0)));
     const auto  out  = luban.here.parent_path() / "counted";
@@ -183,7 +188,7 @@ UTest Flows__TheWholeOfItIsAskedAboutOnce{"Flows.TheWholeOfItIsAskedAboutOnce", 
 // A yes is for the code with its arguments and its bounds, and for what the code asks for, each once: whoever does it for the code is the one that
 // was asked about.
 UTest Flows__AYesIsForThatAndNothingElse{"Flows.AYesIsForThatAndNothingElse", tag{"flow"}, tag{"authority"}, clause{"FLOW-ASKED"}, [] {
-    const Luban luban;
+    const Tries luban;
     write(luban.home.root / "may.toml", "cap = \"external\"\n");
     expect(fatal(eq(luban({"agent", "new", "dev"}).status, 0)));
     const auto top    = luban.here.parent_path();
@@ -240,7 +245,7 @@ UTest Flows__AYesIsForThatAndNothingElse{"Flows.AYesIsForThatAndNothingElse", ta
 }};
 
 UTest Flows__ItEndsWithItsLimits{"Flows.ItEndsWithItsLimits", tag{"flow"}, clause{"FLOW-LIMITS"}, [] {
-    const Luban luban;
+    const Tries luban;
     const auto  runs = in_code(agent("does", {"write", "made", "1\n"}));
     const auto  many = flow(luban, std::format("for (let i = 0; i < 9; ++i) await run.start({})", runs), {"--may", "external", "--requests", "2"});
     const auto  end  = read_as(many);
@@ -272,7 +277,7 @@ UTest Flows__ItEndsWithItsLimits{"Flows.ItEndsWithItsLimits", tag{"flow"}, claus
 }};
 
 UTest Flows__OneThatIsTriedChangesNothing{"Flows.OneThatIsTriedChangesNothing", tag{"flow"}, clause{"FLOW-TRIED"}, [] {
-    const Luban luban;
+    const Tries luban;
     const auto  runs = in_code(agent("does", {"write", "made", "1\n"}));
     const auto  said = flow(luban, std::format("await run.start({}, {{ branch: true }}); return (await run.list()).length", runs), {"--try"});
     const auto  end  = read_as(said);
@@ -280,4 +285,21 @@ UTest Flows__OneThatIsTriedChangesNothing{"Flows.OneThatIsTriedChangesNothing", 
     expect(end["/did/0/tried"] == true && end["/did/0/exitCode"].is_null() && end["/did/0/request/2"] == "--branch") << end.dump();
     const auto person = luban({"aflow", "flow.ts", "--try"});
     expect(person.out.contains("what it would have done") && person.out.contains("not done")) << person.out;
+}};
+
+// One request about several runs is one request of the code: each of them is within what was said before, or none is ended.
+UTest Flows__OneRequestMayBeAboutSeveralRuns{"Flows.OneRequestMayBeAboutSeveralRuns", tag{"flow"}, clause{"FLOW-BOUNDS"}, clause{"RUN-SEVERAL"}, [] {
+    const Tries luban;
+    std::array<RunId, 3> ids {};
+    std::vector<process> programs;
+    for (auto& id : ids) programs.push_back(luban.start({}, agent("count", {(luban.here / std::format("counter-{}", &id - ids.data())).string()}), id));
+    const auto both = std::format("return await run.stop({}, {}, {{ now: true }})", ids[0], ids[1]);
+    const auto one  = flow(luban, both, {"--may", std::format("irreversible@run.stop#runs/{}", ids[0])});
+    expect(eq(one.status, 1) && read_as(one)["/code"] == "refused" && one.out.contains("is beyond what this action flow says") && luban.of(ids[0]).active() && luban.of(ids[1]).active()) << one.out;
+    const auto two = flow(luban, both, {"--may", "irreversible@run.stop"});
+    const auto end = read_as(two);
+    expect(eq(two.status, 0) && end["/requests"] == 1 && end["/did"].size() == 1u && end["/result/done"].size() == 2u) << two.out;
+    expect(!luban.of(ids[0]).active() && !luban.of(ids[1]).active() && luban.of(ids[2]).active());
+    const auto none = flow(luban, std::format("return await run.stop({}, 999)", ids[2]), {"--may", "irreversible@run.stop"});
+    expect(eq(none.status, 1) && none.out.contains("run 999") && !luban.of(ids[2]).active()) << none.out;
 }};

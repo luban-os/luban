@@ -49,3 +49,23 @@ UTest Setup__UndoLeavesNothingOfLubans{"Setup.UndoLeavesNothingOfLubans", tag{"r
     expect(!fs::exists(luban.home.root));
     expect(eq(read(luban.here / "app/file"), "original\n"));
 }};
+
+// What is no more than tried is off, and in no list, until the person turns it on; no program in a run does.
+UTest Setup__AnExperimentIsOffUntilItIsTurnedOn{"Setup.AnExperimentIsOffUntilItIsTurnedOn", tag{"run"}, clause{"RUN-EXPERIMENTS"}, [] {
+    const Luban luban;
+    write(luban.here / "flow.ts", "return 1\n");
+    const auto runs  = [&](Words words) { return luban(std::move(words)); };
+    const auto lists = [&](std::string_view word) { return runs({"help", "runs"}).out.contains(word) && runs({"help", "--json"}).out.contains(std::format("luban {}\"", word)); };
+    const auto off   = runs({"aflow", "flow.ts"});
+    expect(eq(off.status, 1) && off.err.contains("is an experiment, and is off") && off.err.contains("luban setup --try aflow") && !lists("aflow") && !lists("move")) << off.err;
+    expect(ne(runs({"setup", "--try", "flying"}).status, 0) && ne(runs({"setup", "--try", ""}).status, 0));
+    const auto inner = luban({"run", "--agent", "--in", "direct", "--", luban_command().back(), "setup", "--try", "aflow"});
+    expect(ne(inner.status, 0) && !lists("aflow")) << inner.out << inner.err;
+    expect(eq(runs({"setup", "--try", "aflow"}).status, 0) && eq(runs({"aflow", "flow.ts"}).status, 0) && lists("aflow") && !lists("move"));
+    // Whoever asks in a run finds it there as well.
+    const auto told = luban({"run", "--", luban_command().back(), "help", "--json"});
+    expect(told.out.contains("aflow.run") && !told.out.contains("run.move")) << told.err;
+    const auto both = runs({"setup", "--try", "move,aflow", "--json"});
+    expect(eq(Json::parse(both.out, nullptr, false).value("try", Json{}), Json({"move", "aflow"})) && lists("move") && lists("aflow")) << both.out;
+    expect(eq(runs({"setup", "--try", "none"}).status, 0) && !lists("aflow") && ne(runs({"aflow", "flow.ts"}).status, 0));
+}};

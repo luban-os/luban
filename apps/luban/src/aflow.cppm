@@ -24,6 +24,7 @@ import luban.cli.asking;
 import luban.cli.output;
 import luban.home;
 import luban.home.config;
+import luban.home.experiments;
 import luban.home.programs;
 import mcpplibs.os.interrupt;
 import mcpplibs.os.process;
@@ -108,6 +109,8 @@ std::expected<std::vector<std::string>, std::string> words_of(std::string_view n
 
 int aflow(const Typed& t) {
     constexpr std::string_view kNot = "the action flow was not begun";
+    // That it is off is said before anything is wrong with what is given.
+    if (const auto home = Home::of_this_person(); home && !Outside::of_this_run() && !is_tried(*home, kAflow)) return refuse(kNot, not_tried(*home, kAflow), t.json());
     const auto file = t.words.front();
     auto       text = text_given(file);
     if (!text) return refuse(kNot, text.error(), t.json());

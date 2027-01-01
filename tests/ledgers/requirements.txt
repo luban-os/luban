@@ -33,6 +33,16 @@ RUN-LIST
 RUN-PAUSE
 RUN-STOP
 
+# one request about several runs does each by itself, and says of each that was not done why; whoever answers for the owner is asked once,
+# with all of them, before any is done, and the answer lets each of them once
+RUN-SEVERAL
+
+# a run begins in the directory that is named, as if luban were started there
+RUN-DIRECTORY
+
+# what is no more than tried is off and in no list until the person whose system it is turns it on
+RUN-EXPERIMENTS
+
 # a run whose first program ended goes on while what it started does, and ends with the last
 RUN-LEFT
 

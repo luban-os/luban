@@ -26,6 +26,9 @@ luban diff 3 && luban take 3       # what run 3 changed, and into the project wi
 | `ended` | no program of it is left; `luban ps --all` says how: `returned 0`, `ended: past its memory` |
 | `lost` | whether one is left cannot be told; it is never taken for ended |
 
+`luban run -C ../app -- make test` begins in another directory, as if luban were started there: the project is the one there, and a file that
+is named is looked for from there.
+
 Every program a run starts belongs to it, and so does every run its programs ask for: each is listed beneath the one
 that asked. `luban stop` asks a run to end, waits, and ends what is left, with everything beneath it; `luban pause`
 holds all of it still. What a program leaves running goes on as the run until it ends or is stopped; where the system
@@ -44,6 +47,23 @@ run writes is shown as it is, except what would move or size the window of whoev
 A system made by `luban new` is named without an option: `luban run box -- make` runs a command in `box`, and `luban stop
 box` ends what runs there ([a system](03-environments.md#a-system)). Where a program has the name of a system, `luban run -- <name>` means
 the program.
+
+### Several at once
+
+`stop`, `pause`, `resume`, `sleep`, `wake`, `renew`, `take` and `drop` take the numbers of several runs, and `luban ps --ids` prints numbers alone:
+
+```bash
+luban stop 3 5 9
+luban stop $(luban ps --ids)                # all that runs now
+luban take $(luban ps --undecided --ids)    # the changes of every run that waits for your word
+```
+
+- Each is done by itself. One that cannot be done is told with why, the others are done, and the status is 1.
+- You are asked once, with all of them listed. Where the owner's word is needed it is one question: nothing is done before the answer, and the
+  answer lets each of them once, in one command or in several.
+- `take` goes in the order given, and `take --undo` in the other one: what was taken last goes back first.
+
+What is done after what, and on which condition, is the shell's: `luban run -- make test && luban take 3`.
 
 ### What carries it
 
