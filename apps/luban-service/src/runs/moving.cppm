@@ -54,6 +54,7 @@ private:
     void                            begins(RunId id);
     void                            is_not_to_come(RunId id);
     void                            settle(RunId id);
+    void                            wakes(RunId id, std::string_view what);
     void                            tell_what_is_owed(RunId id);
 
     Board&          board_;
@@ -100,6 +101,7 @@ constexpr auto          kReached  = 45s;     // until whoever is there has answe
 constexpr auto          kReady    = 30min;   // for all of it to get there and be laid out
 constexpr auto          kTold     = 60s;
 constexpr auto          kAgain    = 20s;     // between two questions of one that does not know whether it goes on
+constexpr std::uint32_t kWakes    = 3;       // one that goes on here, where whoever wakes it ends before it is there
 constexpr std::uint64_t kMost     = 64ull << 30;    // bytes of one move
 
 std::string of(RunId id) { return std::format("run {}", id); }
@@ -414,14 +416,25 @@ void Moving::stays(RunId id, const std::string& way) {
         const auto session = woke && r->saved.empty() && !r->resume.empty() ? session_of(board_.home, *r).name : std::string{};
         board_.change(id, [&](Record& r) {
             r.owed.push_back({r.away->node, way, false}), r.away.reset();
+            r.wakes = woke ? kWakes : 0;
             // By that it goes on with what it was in the middle of.
             if (!session.empty()) r.session = session, r.again = words_with(board_.home, r, session);
         });
     }
     needs_.later([this, id] { tell_what_is_owed(id); });
-    if (!woke) return;
-    if (const auto done = carriers_.wake(id, {}, {}, {}); !done)
-        needs_.happened(Weight::soon, "wake failed", id, std::format("run {} did not move, and could not be woken here: {}", id, text_of(done.error())));
+    if (woke) wakes(id, "did not move, and could not be woken here");
+}
+
+// That it goes on here is written down before it is woken, so one whose manager ended in between is woken by the next (`look`).
+void Moving::wakes(RunId id, std::string_view what) {
+    const auto done = carriers_.wake(id, {}, {}, {});
+    if (done) return;
+    {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(id); !r || r->wakes == 0) return;    // it was, or was stopped
+        board_.change(id, [](Record& r) { r.wakes = 0; });
+    }
+    needs_.happened(Weight::soon, "wake failed", id, std::format("run {} {}: {}", id, what, text_of(done.error())));
 }
 
 Answer Moving::go(RunId id, const std::string& node, Handles streams) {
@@ -452,7 +465,8 @@ Answer Moving::go(RunId id, const std::string& node, Handles streams) {
         const auto* r = board_.table.find(id);
         if (!r || r->state != before.state || r->term != before.term) return refused(of(id), "was stopped, or woken, meanwhile");
         board_.change(id, [&](Record& r) {
-            r.away = Moved{.node = takes->value("node", std::string{}), .called = takes->value("called", std::string{}), .run = 0, .way = way, .settled = false, .woke = r.carried()};
+            r.away = Moved{.node = takes->value("node", std::string{}), .called = takes->value("called", std::string{}), .run = 0, .way = way, .settled = false, .woke = r.carried() || r.wakes != 0};
+            r.wakes = 0;
             if (r.known_as.empty()) r.known_as = (*offer)["known_as"].get<std::string>();
         });
     }
@@ -746,6 +760,7 @@ void Moving::begins(RunId id) {
         ended = !goes && !was;
         board_.change(id, [&](Record& r) {
             r.came->settled = true, r.away.reset();
+            r.wakes = goes ? kWakes : 0;
             if (was) r.uncounted = true;
         });
         board_.note(luban::journal::Kind::Lifecycle, "came", *board_.table.find(id), {{"from", r->came->node}, {"as", r->came->run}});
@@ -756,9 +771,7 @@ void Moving::begins(RunId id) {
         const std::scoped_lock held{board_.lock};
         needs_.finish(id, {How::not_known, 0, {}});
     } else if (was) needs_.look(id);
-    else if (goes)
-        if (const auto done = carriers_.wake(id, {}, {}, {}); !done)
-            needs_.happened(Weight::soon, "wake failed", id, std::format("run {} came here, and could not be woken: {}", id, text_of(done.error())));
+    else if (goes) wakes(id, "came here, and could not be woken");
 }
 
 void Moving::is_not_to_come(RunId id) {
@@ -793,7 +806,7 @@ void Moving::settle(RunId id) {
 
 bool Moving::look() {
     std::vector<std::pair<RunId, std::string>> here;
-    std::vector<RunId>                         there, owes;
+    std::vector<RunId>                         there, owes, asleep;
     bool                                       waits = false;    // somebody for a word from here
     {
         const std::scoped_lock held{board_.lock};
@@ -801,13 +814,15 @@ bool Moving::look() {
         for (const auto& [id, r] : board_.table.all()) {
             if (r.away && !r.away->settled && !going_.contains(id)) here.emplace_back(id, r.away->way);
             if (r.came && !r.came->settled && !settling_.contains(id)) there.push_back(id);
+            if (r.wakes != 0 && r.state == State::asleep) asleep.push_back(id);
             if (!r.owed.empty() && !going_.contains(id)) owes.push_back(id), waits = waits || std::ranges::any_of(r.owed, &Owed::goes);
         }
     }
     for (const auto& [id, way] : here) stays(id, way);
     for (const auto id : there) needs_.later([this, id] { settle(id); });
+    for (const auto id : asleep) needs_.later([this, id] { wakes(id, "goes on here, and could not be woken"); });
     for (const auto id : owes) needs_.later([this, id] { tell_what_is_owed(id); });
-    return !here.empty() || !there.empty() || waits;
+    return !here.empty() || !there.empty() || !asleep.empty() || waits;
 }
 
 }  // namespace luban

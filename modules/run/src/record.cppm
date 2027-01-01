@@ -190,6 +190,7 @@ struct Record {
     std::optional<Moved>     away;
     std::optional<Moved>     came;                // it came from there; not settled: that it goes on here is still to be said there
     std::vector<Owed>        owed;
+    std::uint32_t            wakes { 0 };    // it goes on here, which is settled, and does not yet: how often it is still woken for that
     std::string              known_as;            // of one that ever moved: `<node>/<run>` of where it began, the same at every node
     std::string              session;             // the one its program had when it moved last, beneath `sessions`
 
@@ -638,6 +639,7 @@ Json to_json(const Record& r) {
     if (r.since) out["since"] = r.since;
     for (const auto& [name, one] : {std::pair{"away", &r.away}, {"came", &r.came}})
         if (*one) out[name] = to_json(**one);
+    if (r.wakes != 0) out["wakes"] = r.wakes;
     for (const auto& one : r.owed) out["owed"].push_back({{"node", one.node}, {"way", one.way}, {"goes", one.goes}});
     if (!r.known_as.empty()) out["known_as"] = r.known_as;
     if (!r.session.empty()) out["session"] = r.session;
@@ -765,6 +767,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
             if (!of.wrong().empty()) r.wrong(name);
             *into = std::move(m);
         }
+    r.take("wakes", out.wakes);
     if (const auto* owed = r.at("owed"); owed && owed->is_array())
         for (const auto& one : *owed) {
             Owed    o;

@@ -35,7 +35,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, on_the_host, visits, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
                                   environment, boundary, notes, branches, generation, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, host, flow, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
-                                  asked, started, over, ending, term, next, given, again, own_words, resume, sessions, saved, lies_down, before_this, since, away, came, owed, known_as, session] = r;
+                                  asked, started, over, ending, term, next, given, again, own_words, resume, sessions, saved, lies_down, before_this, since, away, came, owed, wakes, known_as, session] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
     std::string shown;

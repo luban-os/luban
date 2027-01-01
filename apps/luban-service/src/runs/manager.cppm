@@ -811,6 +811,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
     const bool first = record->state == State::preparing;
     board_.change(id, [&](Record& r) {
         r.happen(Happened::started);
+        r.wakes     = 0;
         r.reference = with.value("reference", std::string{});
         r.belonging = with.value("belonging", std::string{});
         r.since     = with.value("started", std::int64_t{0});

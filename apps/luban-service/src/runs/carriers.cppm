@@ -236,6 +236,7 @@ std::expected<void, Problems> Carriers::wake(RunId id, std::vector<std::string> 
         if (variables.empty()) variables = os::env::variables();
         board_.change(id, [&](Record& r) {
             r.happen(Happened::woken);
+            if (r.wakes != 0) --r.wakes;    // until whatever carries it says that it is there
             r.term = r.given = r.coming();
             if (r.saved.empty()) r.arguments = !arguments.empty() ? std::move(arguments) : r.again;
         });
@@ -530,7 +531,8 @@ bool Carriers::goes_on_without(RunId id, const Ending& ending) {
         return true;
     }
     // Whoever renews it here wakes it then. The one another manager began has not come, and nobody does.
-    if (!r->lies_down || (r->next != 0 && !begun)) {
+    // So does one that is woken again, for whoever woke it was gone before it was there (luban.service.runs.moving).
+    if ((!r->lies_down || (r->next != 0 && !begun)) && r->wakes == 0) {
         std::string why = ending.how == How::returned ? std::format("its program returned {}", ending.status) : std::string{name_of(ending.how)};
         for (const auto& p : ending.why) why += std::format("; {} {}", p.where, p.what);
         needs_.happened(Weight::soon, "wake failed", id, std::format("run {} could not be woken, and sleeps still: {}", id, why));

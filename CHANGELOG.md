@@ -7,7 +7,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **A run uses the devices of another computer of yours**: its sound, its microphone, its screen with what is typed and pointed with there.
   `devices = ["display@study", "audio@study"]` in an environment is all there is to write. The window there says whose it is, is listed by
   `luban node`, and is closed by whoever is there ([13](docs/13-others.md#a-device-of-one-used-from-another)). What changes as a whole again and again,
-  as a film or a game does, goes as video: 3840 by 2160 at 120 pictures a second on a link of 50 Mbit/s, and exact once it stands still.
+  as a film or a game does, goes as video and is exact once it stands still: 3840 by 2160 at 120 pictures a second on a link of 50 Mbit/s with a
+  GeForce RTX 4080 at both ends, at 86 with an Apple M1 Pro.
 - **What a held run may have of the computer it was started on is said outside**, when it is started: `--host=none`, `ask`, `common` or `all`, or
   `host` in an environment. Within it `luban host -- git push` runs a command there, `luban host open` opens a link, and the prompt says so
   ([03](docs/03-environments.md#the-computer-outside)).
