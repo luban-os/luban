@@ -1305,7 +1305,7 @@ void Versions::make_spares(std::stop_token stop) {
         }
         {
             const std::shared_lock use{using_};
-            if (const auto made = next->scope.prepare(next->version, next->hidden, stop); !made)
+            if (const auto made = next->scope.prepare(next->version, next->hidden, stop, kept_now()); !made)
                 luban::journal::append(home_.journal(), {.kind = luban::journal::Kind::Ops, .ts = {}, .fields = {{"what", "no spare copy was made"}, {"why", made.error().what}}});
         }
         const std::scoped_lock held{lock_};

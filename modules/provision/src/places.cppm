@@ -132,6 +132,24 @@ std::optional<kal_node_info> node_at(kal_dir directory, std::string_view name) {
     return e == kal_ok ? std::optional{info} : std::nullopt;
 }
 
+// The names in a directory, and of each whether it is a directory itself: what a link leads to is not looked at.
+std::vector<std::pair<std::string, bool>> names_in(const Handle& directory) {
+    std::vector<std::pair<std::string, bool>> out;
+    std::uintptr_t         iter = 0;
+    std::array<char, 1024> name;
+    if (!directory.valid() || kal_fs_list_begin(directory_of(directory), &iter) != kal_ok) return out;
+    while (iter != 0) {
+        std::uintptr_t length = 0;
+        int            kind   = 0;
+        const int      e      = kal_fs_list_next(directory_of(directory), &iter, name.data(), name.size(), &length, &kind);
+        if (e == kal_err_not_found) continue;    // it went meanwhile
+        if (e != kal_ok) break;
+        const std::string_view one {name.data(), std::min<std::size_t>(length, name.size())};
+        if (!one.empty() && one != "." && one != ".." && length <= name.size()) out.emplace_back(one, kind == kal_node_directory);
+    }
+    return out;
+}
+
 void replace_line(const std::string& file, std::string_view key, const std::string& value) {
     const auto text = read_file(file);
     if (!text || !*text) return;
@@ -406,24 +424,35 @@ void lead_there(const Home& home, const Record& record, Places& places) {
         }
         return (info.kind == kal_node_link || info.kind == kal_node_directory) && kal_fs_remove(directory_of(in), name.data(), name.size()) == kal_ok;
     };
+    // What the run is given at a name, by directories alone. A program that writes there may have left a link, and may put one there now:
+    // the names of what it leads to are not the run's to know.
+    const auto within = [&](const std::string& at) -> Handle {
+        const Places::Held* deepest = nullptr;
+        for (const auto& h : places.held)
+            if (subos::below(at, h.at) && (!deepest || h.at.size() > deepest->at.size())) deepest = &h;
+        if (!deepest) return {};
+        const auto rest = *subos::below(at, deepest->at);
+        return beneath(deepest->directory, rest.empty() ? std::string_view{"."} : std::string_view{rest});
+    };
     // `here`: where `in` lies. What an agent has in the home it keeps, as its sessions, may lie at its own name there already.
     const auto lay = [&](this auto&& self, const Handle& in, const fs::path& here, const std::string& name, const std::string& at, bool directory) -> void {
         const auto to = places.where(at);
         if (to == plain((here / name).string())) return;
         // A directory with something in it that stands there already, of an earlier run which had a place further in, gets its links within.
-        if (!holds(at) && (free(in, name, to) || !directory || !beneath(in, name).valid())) {
-            static_cast<void>(kal_fs_link_create(directory_of(in), name.data(), name.size(), to.data(), to.size(), directory ? kal::fs::link_directory : 0));
+        const bool deeper = holds(at);
+        if (!deeper && (free(in, name, to) || !directory || !beneath(in, name).valid())) {
+            std::error_code unknown;
+            const bool      leads_to_one = directory || fs::is_directory(to, unknown);    // a link to one is another kind of link on Windows
+            static_cast<void>(kal_fs_link_create(directory_of(in), name.data(), name.size(), to.data(), to.size(), leads_to_one ? kal::fs::link_directory : 0));
             return;
         }
         auto its = beneath(in, name, true);
         if (!its.valid() && free(in, name, {})) its = beneath(in, name, true);
         if (!its.valid()) return;
         std::set<std::string> names;
-        std::error_code       none;
-        for (fs::directory_iterator it {to, fs::directory_options::skip_permission_denied, none}, end; !none && it != end; it.increment(none)) {
-            const auto one = plain(it->path().filename().string());
+        for (const auto& [one, is_directory] : names_in(within(at))) {
             names.insert(one);
-            self(its, here / name, one, std::format("{}/{}", at, one), it->is_directory(none));
+            self(its, here / name, one, std::format("{}/{}", at, one), is_directory);
         }
         for (const auto& q : all)
             if (const auto rest = subos::below(q.at, at); leads(q) && rest && !rest->empty())

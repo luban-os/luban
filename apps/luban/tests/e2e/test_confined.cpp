@@ -152,6 +152,25 @@ UTest Confined__AnAgentsHomeHoldsWhatEachRunIsGiven{"Confined.AnAgentsHomeHoldsW
     }
 }};
 
+// Nor does it come to know what lies where a link of its own leads, by what luban lays there for the next run.
+UTest Confined__WhereAnAgentsLinkLeadsIsNotLookedInto{"Confined.WhereAnAgentsLinkLeadsIsNotLookedInto", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-AGENTS"}, [] {
+    const Person me;
+    if (!me.held) skip("nothing is kept from a program here");
+    me.needs_parts();
+    write(me.itself / "private/a-name-of-the-persons", "WHAT IS PRIVATE\n"), write(me.itself / "things/one", "first\n");
+    me.defines("things", "[has]\nfiles = [{ at = \"~/things\", write = true }]\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    // Both are such as a program in a run of its can leave: a link in what it writes, and a directory of that name in its home.
+    std::error_code why;
+    fs::create_directory_symlink(me.itself / "private", me.itself / "things/left", why);
+    if (why) skip("no link can be made here");
+    const auto of = me.home.agents() / "dev/home";
+    write(of / "things/left/mine", "x\n");
+    const auto said = me.does({"--as", "dev", "--in", "things"}, {"read", (me.itself / "things/one").string()});
+    expect(eq(said.status, 0) && eq(read(of / "things/left/mine"), "x\n")) << said.err;
+    for (const auto& one : fs::recursive_directory_iterator{of}) expect(!one.path().filename().string().contains("a-name-of")) << one.path();
+}};
+
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
 UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     const Person me;
