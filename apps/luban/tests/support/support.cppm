@@ -585,8 +585,38 @@ const child kSession{"session", [](std::vector<std::string> a) {
     return 0;
 }};
 
+// As an agent program does: what it does is written down as a session, beneath the directory of all of them, and says of which directory
+// it is; it begins a new one, or goes on with that of a file. A line for each thing it did, with the next number, and the last of them in
+// `said` where it works. It ends with a file `enough` there.
+const child kOfAgents{"works-on", [](std::vector<std::string> a) {
+    std::error_code none;
+    const auto      cwd = luban::plain(fs::current_path(none).string());
+    const fs::path  all = fs::path{os::env::get("HOME").value_or(os::env::get("USERPROFILE").value_or(""))} / ".talks/sessions";
+    fs::path        session;
+    int             number = 0;
+    for (std::size_t i = 0; i + 1 < a.size(); ++i)
+        if (a[i] == "--restore") session = a[i + 1];
+    const auto anew = session.empty();
+    if (anew) {
+        auto of = cwd;
+        for (auto& c : of) if (c == '/' || c == ':') c = '-';
+        session = all / of / std::format("{:08x}.jsonl", std::random_device{}());
+        fs::create_directories(session.parent_path(), none);
+        write(session, std::format("{{\"type\":\"session\",\"cwd\":{}}}\n", Json(cwd).dump()));
+    }
+    for (const auto line : read(session) | std::views::split('\n'))
+        if (const auto one = Json::parse(std::string_view{line}, nullptr, false); one.is_object()) number = one.value("n", number);
+    if (!anew && number == 0) return 6;
+    for (int i = 0; i < 6000 && !os::interrupt::requested(); ++i, std::this_thread::sleep_for(20ms)) {
+        if (fs::exists("enough", none)) return 0;
+        std::ofstream{session, std::ios::app} << std::format("{{\"n\":{},\"words\":{}}}\n", ++number, a.size());
+        std::ofstream{"said"} << number << "\n";
+    }
+    return 3;
+}};
+
 // Does one thing after another where it is started, a `;` between them: `write <file> <text>`, `add <file> <text>`,
-// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `git <words>`, `luban <words>`,
+// `zero <file>` (adds a byte that is no text's), `copy <file> <to>`, `without <file> <word>` (its lines that have it are gone), `remove <file>`, `read <file>`, `list <directory>`, `where`, `at-home <file> [<text>]` (beneath `HOME`: read, or written), `git <words>`, `luban <words>`,
 // `answered <words>` (luban, with the input of whoever answers it), `home <directory>` (luban's, to those that come after), `say <file>` (makes it),
 // `await <file>`, `variable <name>`, `sends <host> <text>` (through the proxy it is told of), `holds <host> <n>` (keeps so
 // many ways there, and says how many it was given), `knocks <n>` (asks it for so
@@ -652,6 +682,11 @@ const child kDoes{"does", [](std::vector<std::string> a) {
                 kal::fs::close(std::exchange(in, next));
             }
             kal::fs::close(in);
+        } else if (what == "at-home") {    // a file beneath the home the program is told of: read, or with these words written
+            const auto file = fs::path{os::env::get("HOME").value_or(os::env::get("USERPROFILE").value_or("nowhere"))} / word(1);
+            std::error_code why;
+            if (step.size() > 2) std::ofstream{file, std::ios::binary} << word(2);
+            else std::print("{}", fs::exists(file, why) && std::ifstream{file} ? read(file) : "nothing\n");
         } else if (what == "where") std::println("{}", luban::plain(fs::current_path().string()));
         else if (what == "say") std::ofstream{word(1)} << ".";
         else if (what == "date") std::println("{}", std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
@@ -712,6 +747,15 @@ const child kDoes{"does", [](std::vector<std::string> a) {
             std::from_chars(text.data(), text.data() + text.size(), port);
             auto one = os::net::connect_loopback(port);
             std::println("{}", one ? one->read().value_or("") : "nobody");
+        }
+        else if (what == "begins") {    // luban, which goes on beside the next steps once it has said something
+            const auto command = luban_command();
+            spawn_options how {.program = command.front(), .args = {command.begin() + 1, command.end()}};
+            how.args.append_range(step | std::views::drop(1));
+            how.out = stdio::pipe;
+            auto one = process::spawn(how);
+            done = one.has_value() && one->read_output_for(30s).has_value();
+            if (one) static_cast<void>(new process(std::move(*one)));    // it ends with the run
         }
         else if (what == "await") done = eventually([&] { return fs::exists(word(1)); }, 60s);
         else if (what == "home") home = word(1);
@@ -892,6 +936,7 @@ public:
 
     // Its commands are given by a person whose home directory is that one.
     void lives_in(const fs::path& itself) {
+        fs::create_directories(itself);
         more = {{"HOME", itself.string()}, {"USERPROFILE", itself.string()}, {"XLINGS_HOME", ""}};
         // The loader's cache is found by the home directory where nothing else says where it is.
         if (const auto cache = luban::loaders_cache(luban::plain(os::env::get("HOME").value_or(""))); !cache.empty()) more.emplace_back(luban::kLoadersCache, cache);

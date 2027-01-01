@@ -19,6 +19,7 @@
 #                         besides (Vulkan's loader) in lib/ or beside it, with the licenses in share/. Not on Linux on arm64.
 #   bin/openhal-display   windows of this desktop, its keyboard, pointer and clipboard, in the same way
 #   bin/openhal-audio     its sound; on Linux one file that needs no library
+#   bin/openhal-codec     video, by the hardware of a graphics card or a Mac, and by a program where there is none; packed as openhal-gpu is
 #
 # A run whose environment is another kernel's needs, beside the loader (modules/machine/src/kit.cppm):
 #   bin/openhal-cpu       the processors' provider (luban-os/ohal), over this system's hypervisor: on Linux static and by
@@ -111,9 +112,9 @@ packed=()
 c_library=${target:+xim:glibc@2.39}
 [[ "$plat" != linux-aarch64 ]] || c_library=glibc@system
 ohal_packed() {    # package, mcpp's options for it
-    local package=$1 to="$work/openhal-$1.tar.gz"; shift
+    local package=$1 program=openhal-${1%-hardware} to="$work/openhal-$1.tar.gz"; shift
     [[ -z "$exe" ]] || to=$(cygpath -m "$to")
-    (cd "$ohal" && MCPP_SYSROOT=$c_library mcpp pack -p "$package" "openhal-$package" --mode vendored --pkg-format tar --profile dist -o "$to" "$@") || fail "mcpp pack -p $package failed"
+    (cd "$ohal" && MCPP_SYSROOT=$c_library mcpp pack -p "$package" "$program" --mode vendored --pkg-format tar --profile dist -o "$to" "$@") || fail "mcpp pack -p $package failed"
     packed+=("$to")
 }
 if [[ -n "$target" ]]; then
@@ -128,7 +129,9 @@ fi
 [[ "$plat" != macosx-* ]] || bash "$ohal/tools/sign-macos.sh" "${built[1]}"
 [[ "$plat" == linux-aarch64 ]] || ohal_packed gpu    # the index has no Vulkan loader for it yet
 # On arm64 the index's gcc makes static programs of musl, which load no library.
-if [[ "$plat" == linux-aarch64 ]]; then MCPP_TOOLCHAIN=llvm@23.1.3 ohal_packed display; else ohal_packed display; fi
+for package in display codec-hardware; do
+    if [[ "$plat" == linux-aarch64 ]]; then MCPP_TOOLCHAIN=llvm@23.1.3 ohal_packed $package; else ohal_packed $package; fi
+done
 
 licenses="$work/licenses"
 [[ -z "$exe" ]] || licenses=$(cygpath -m "$licenses")

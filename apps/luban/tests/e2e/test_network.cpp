@@ -4,6 +4,7 @@ import std;
 import luban.standby;
 import luban.test;
 import luban.test.desktop;
+import luban.test.nodes;
 import luban.ipc.relay;
 import luban.test.terminal;
 import mcpplibs.mtest;
@@ -17,18 +18,6 @@ using namespace testing;
 namespace {
 
 using Words = std::vector<std::string>;
-
-Json answer_in(const Said& said) {
-    auto out = Json::parse(said.out, nullptr, false);
-    expect(fatal(!out.is_discarded())) << said.out << said.err;
-    return out;
-}
-Json told(const Luban& luban, Words words) {
-    words.push_back("--json");
-    const auto said = luban(words);
-    expect(fatal(eq(said.status, 0))) << said.out << said.err << luban.how_it_stands();
-    return answer_in(said);
-}
 
 // What an agent of a system does at its commands, in one run.
 Said does(const Luban& luban, const std::string& name, const std::vector<Words>& commands, Words options = {}) {
@@ -64,16 +53,6 @@ Json matter_of(const Luban& luban, const std::string& name, std::string_view wha
     expect(fatal(out.is_object())) << what << luban({"matter", "--agent", name}).out << luban.how_it_stands();
     return out;
 }
-
-struct Port {
-    std::uint16_t is { 0 };
-    Port() {
-        // One that is free now, and most likely still when the node opens it.
-        auto one = os::net::loopback_listener::listen();
-        expect(fatal(one.has_value()));
-        is = one->port();
-    }
-};
 
 }  // namespace
 
@@ -324,31 +303,6 @@ UTest Network__AnAgentIsTheSameElsewhere{"Network.AnAgentIsTheSameElsewhere", ta
 
 namespace {
 
-// Two nodes of one owner, who is at the second: nobody can come to that one.
-struct OfOneOwner {
-    const Luban       study;
-    const AtATerminal lap;
-
-    // `by`: where the study listens is reached by another address, which this gives.
-    explicit OfOneOwner(const std::function<std::string(std::uint16_t)>& by = {}) {
-        const auto is = Port{}.is;
-        const auto listens = std::format("127.0.0.1:{}", is), at = by ? by(is) : listens;
-        expect(fatal(eq(study({"node", "set", "--called", "study", "--listen", listens, "--at", at, "--link", "no"}).status, 0)));
-        expect(fatal(eq(lap({"node", "set", "--called", "lap", "--link", "no"}).status, 0)));
-        write(study.here / "lap.card", lap({"node", "card"}).out);
-        expect(fatal(eq(study({"node", "add", "lap.card"}).status, 0)));
-        write(lap.here / "me.card", study({"node", "card", "--owner"}).out);
-        expect(fatal(eq(lap({"node", "join", "me.card", "--yes"}).status, 0)));
-        expect(fatal(eventually([&] { return told(lap, {"node"})["nodes"].size() == 2; }, 30s))) << lap.how_it_stands() << study.how_it_stands();
-    }
-    Said there(Words words, std::string_view typed = {}) const {
-        words.insert_range(words.begin(), Words{"at", "study"});
-        const auto done = os::process::run(lap.how(words), typed);
-        expect(fatal(done.has_value()));
-        return {done->status.shell_code(), done->out, done->err};
-    }
-};
-
 Words run(std::string_view name, Words words, Words options = {}) {
     Words out {"run"};
     out.append_range(options);
@@ -432,6 +386,105 @@ UTest Network__OneNodeIsUsedFromAnother{"Network.OneNodeIsUsedFromAnother", clau
     expect(comes_to_stay(counter)) << mine.study.how_it_stands();
     expect(eq(mine.there(run("count", {stays.string()}, {"--detach"})).status, 0) && counts(stays));
     expect(eq(mine.there({"stop", "--all", "--now"}).status, 0) && comes_to_stay(stays));
+}};
+
+// What luban says there to whom it is asked by here, an agent of that name.
+Said asks_there(const AtATerminal& lap, const std::string& name, Words words) {
+    words.insert_range(words.begin(), Words{"at", "study"});
+    return lap(run("ask", std::move(words), {"--as", name}));
+}
+
+// The owner may have the admin of one of their nodes look after the others as well. It is the admin there too, with the rights that are
+// written there; nobody else comes by it, and it is over as soon as the owner says otherwise at either.
+UTest Network__TheAdminOfOneNodeLooksAfterTheOthers{"Network.TheAdminOfOneNodeLooksAfterTheOthers", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
+    const OfOneOwner mine;
+    write(mine.study.home.root / "may.toml", "[admin]\nmay = \"external\"\nnever = [\"agent.set\"]\n");
+    // It is where that one's admin is, and sees there what that one sees: a program of these cases is not in just any environment.
+    const auto counter = mine.study.here / "counted/counter";
+    fs::create_directories(counter.parent_path());
+    write(mine.study.home.environments() / "looks-after.toml", std::format("like = \"confined\"\n[has]\nfiles = [{{ at = '{}' }}, {{ at = '{}', write = true }}]\n",
+                                                                         luban::plain(fs::path{agent("count", {}).front()}.parent_path().string()), luban::plain(counter.parent_path().string())));
+    expect(eq(mine.study({"agent", "set", "admin", "--in", "looks-after"}).status, 0));
+    const auto none = asks_there(mine.lap, "admin", {"ps"});
+    expect(ne(none.status, 0) && none.err.contains("lets nobody do anything there")) << none.err;
+    // It is the owner's to say, whose key is at the study.
+    expect(mine.lap({"node", "set", "--admin", "here"}).err.contains("are said by the owner alone"));
+    expect(mine.study({"node", "set", "--admin", "nowhere"}).err.contains("is none of the owner's nodes"));
+    const auto set = mine.study({"node", "set", "--admin", "lap", "--primary", "here"});
+    expect(fatal(eq(set.status, 0))) << set.err;
+    expect(set.out.contains("its admin, and that of lap") && set.out.contains("this one")) << set.out;
+    // What is said of all nodes is shown as it is from then on, and not as it was a moment before.
+    for (int i = 0; i < 10; ++i) {
+        const auto none = mine.study({"node", "set", "--primary", "none", "--json"}), here = mine.study({"node", "set", "--primary", "here", "--json"});
+        const auto is   = Json::parse(none.out, nullptr, false), then = Json::parse(here.out, nullptr, false);
+        expect(fatal(is.is_object() && then.is_object() && eq(is.value("primary", std::string{"?"}), std::string{}) && eq(then.value("primary", std::string{}), then.value("node", std::string{"?"})))) << none.out << here.out;
+    }
+
+    Said me;
+    expect(eventually([&] { return (me = asks_there(mine.lap, "admin", {"me"})).status == 0; }, 60s)) << me.err << mine.study.how_it_stands();
+    expect(me.out.contains("agent admin")) << me.out;
+    // What it does there is a run there, by the admin and from the lap.
+    expect(eventually([&] {
+        const auto all = mine.study.runs(true);
+        return std::ranges::any_of(all | std::views::values, [](const auto& r) { return r.visits == "lap" && r.actor.starts_with("agent:admin"); });
+    }, 10s)) << mine.study.how_it_stands();
+    expect(eq(mine.study({"agent", "new", "dev"}).status, 0));
+    const auto never = asks_there(mine.lap, "admin", {"agent", "set", "dev", "--purpose", "x"});
+    expect(ne(never.status, 0) && never.err.contains("never let to the admin")) << never.err;
+    const auto taken = asks_there(mine.lap, "admin", {"agent", "rm", "dev", "--yes"});
+    expect(eq(taken.status, 2) && mine.study({"may"}).out.contains("remove agent dev")) << "what the owner is asked first there is asked there: " << taken.err << mine.study({"may"}).out;
+    expect(taken.err.contains("luban at study may 1 --wait")) << "what is next is typed where it was asked: " << taken.err;
+    const auto answers = asks_there(mine.lap, "admin", {"allow", "1"});
+    expect(ne(answers.status, 0) && answers.err.contains("answer")) << "and nobody answers for themselves from elsewhere: " << answers.err;
+    // It is no way for anybody else: not for the owner, who said nothing of it, nor for another agent, nor the other way.
+    expect(mine.there({"ps"}).err.contains("lets nobody do anything there"));
+    expect(eq(mine.lap({"agent", "new", "dev"}).status, 0));
+    const auto dev = asks_there(mine.lap, "dev", {"ps"});
+    expect(ne(dev.status, 0) && dev.err.contains("is not there for whoever asks") && dev.err.contains("--may \"external@node.use#nodes/study\"")) << dev.err;
+    const auto attic = mine.lap(run("ask", {"at", "attic", "ps"}, {"--as", "dev"}));
+    expect(eq(attic.status, dev.status) && attic.err.contains("node attic is not there for whoever asks")) << "nor is it told which there are: " << attic.err;
+    expect(mine.lap(run("ask", {"port", "study:80"}, {"--as", "admin"})).err.contains("is for the owner"));
+
+    // One that keeps to itself, and an owner who thinks again.
+    auto words = run("ask", {"at", "study", "run", "--"}, {"--as", "admin"});
+    words.append_range(agent("count", {counter.string()}));
+    auto stays = process::spawn(mine.lap.how(words));
+    expect(fatal(stays.has_value()));
+    expect(counts(counter)) << mine.study.how_it_stands();
+    expect(eq(mine.study.runs(false).size(), 2u)) << "its command there, and what that one asked for: " << mine.study.how_it_stands();
+    expect(eq(mine.study({"node", "set", "--own", "yes"}).status, 0));
+    expect(eventually([&] { return asks_there(mine.lap, "admin", {"me"}).err.contains("lets nobody do anything there"); }, 30s));
+    expect(eventually([&] { return mine.study.runs(false).empty(); }, 30s)) << "whoever was there is shown out: " << mine.study.how_it_stands();
+    expect(comes_to_stay(counter)) << mine.study.how_it_stands();
+    expect(eq(mine.study({"node", "set", "--own", "no"}).status, 0));
+    expect(eventually([&] { return asks_there(mine.lap, "admin", {"me"}).status == 0; }, 30s));
+    expect(eq(mine.study({"node", "set", "--admin", "none"}).status, 0) && !mine.study({"node"}).out.contains("that of lap"));
+    expect(eventually([&] { return asks_there(mine.lap, "admin", {"me"}).err.contains("lets nobody do anything there"); }, 30s));
+}};
+
+// Another agent goes to another node where its owner wrote that it may, and is a guest there: it is told of nothing, and what it asks for
+// waits for the owner's word at that node.
+UTest Network__AnAgentIsAGuestAtAnotherNode{"Network.AnAgentIsAGuestAtAnotherNode", clause{"RUN-NETWORK"}, clause{"RUN-NODES"}, [] {
+    const OfOneOwner mine;
+    expect(fatal(eq(mine.study({"node", "set", "--lets", "domain"}).status, 0)));
+    expect(fatal(eventually([&] { return mine.there({"ps"}).status == 0; }, 60s)));
+    expect(eq(mine.lap({"agent", "new", "dev"}).status, 0));
+    expect(ne(asks_there(mine.lap, "dev", {"me"}).status, 0));
+    write(mine.lap.home.root / "may.toml", "grants = [\"agent:dev=external@node.use#nodes/study\"]\n");
+    const auto me = asks_there(mine.lap, "dev", {"me"});
+    expect(eq(me.status, 0) && me.out.contains("agent dev@lap")) << me.out << me.err;
+    // The admin of a node that looks after itself alone is one as well, by whatever name.
+    expect(eq(mine.study({"agent", "new", "ops"}).status, 0));
+    const auto admin = asks_there(mine.lap, "admin", {"me"});
+    expect(eq(admin.status, 0) && admin.out.contains("agent admin@lap")) << admin.out << admin.err;
+    const auto removes = asks_there(mine.lap, "admin", {"agent", "rm", "ops", "--yes"});
+    expect(ne(removes.status, 0) && removes.err.contains("is not there for whoever asks") && mine.study({"agent"}).out.contains("ops")) << removes.err;
+    const auto counter = mine.study.here / "counter";
+    RunId      id = 0;
+    const auto works = mine.study.start({}, agent("count", {counter.string()}), id);
+    expect(!asks_there(mine.lap, "dev", {"ps"}).out.contains("count"));
+    const auto stops = asks_there(mine.lap, "dev", {"stop", "--now", std::to_string(id)});
+    expect(ne(stops.status, 0) && stops.err.contains("is not there for whoever asks") && counts(counter)) << stops.err;
 }};
 
 // The digits that a pairing shows at a terminal.

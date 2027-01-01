@@ -113,7 +113,7 @@ agents::Problems theirs(const Problems& problems) {
 
 agents::Run theirs(const Record& r) {
     return {.id = r.id, .who = openas::parse(r.actor).value_or(openas::Actor{openas::Kind::program, {}, {}}), .path = r.path, .arguments = r.arguments, .in = r.environment.name,
-            .state = std::string{name_of(r.state)}, .active = r.active(), .paused = r.state == State::paused, .asleep = r.state == State::asleep, .beside = r.shares.has_value(), .terminal = r.terminal, .stopped = r.stopped,
+            .state = std::string{name_of(r.state)}, .active = r.active(), .paused = r.state == State::paused, .asleep = r.state == State::asleep, .beside = r.shares.has_value() || !r.visits.empty(), .terminal = r.terminal, .stopped = r.stopped,
             .status = r.ending && r.ending->how == How::returned ? std::optional{r.ending->status} : std::nullopt, .began = r.started, .ended = r.over};
 }
 

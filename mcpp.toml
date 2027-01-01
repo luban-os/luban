@@ -20,7 +20,7 @@
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
-    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows", "modules/lending",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent", "apps/luban-aflow",
 ]
 
@@ -38,33 +38,39 @@ nlohmann.json       = "3.12.0"
 # 3.4.0 ends the program at a text like `[}`, and another program may have written what is read.
 marzer.tomlplusplus = { version = "3.5.3", override = true }
 mcpplibs.tinyhttps  = "0.3.10"
-mcpplibs.mwrap      = { version = "2026.12.23.1", features = ["libsodium"] }
+# One version for all of them: its modules are known by their names.
+mcpplibs.mwrap      = { version = "2026.12.28.1", features = ["libsodium"], override = true }
 mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
-luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "2b9e9c8ed62f89b0216947610414702f54b218cb" }
-openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b08a49e358faeeeb12b2c2bd733d857f2a8989f2" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
-osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "a059377ffcf4785940ce84cfd55840d6c276309b" }
+luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "b7fddf0bd8d7f8fba550b42c26f8c072f8a57132" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "8ca7612d6a478c87ec2d79c68b5c5b3a080905fd" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "c8bc2b04fceb1ad530796069cf1273b36861ca50" }
+openhal.client   = { git = "https://github.com/luban-os/ohal.git", rev = "c8bc2b04fceb1ad530796069cf1273b36861ca50" }
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "c8bc2b04fceb1ad530796069cf1273b36861ca50" }
+openhal.display  = { git = "https://github.com/luban-os/ohal.git", rev = "c8bc2b04fceb1ad530796069cf1273b36861ca50", default-features = false }
+openhal.audio    = { git = "https://github.com/luban-os/ohal.git", rev = "c8bc2b04fceb1ad530796069cf1273b36861ca50", default-features = false }
+openhal.far      = { git = "https://github.com/luban-os/ohal.git", rev = "c8bc2b04fceb1ad530796069cf1273b36861ca50" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
+osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
 luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "2c6e3ab84809bb02da9badfcae08751c8433d9ea" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
-luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
-luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "8ed0b4c003ae33a8501eb0cb8bfb32d4249477c8" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "82d4d475c278405f568fad44e7edc1c41aacf7bf" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "82d4d475c278405f568fad44e7edc1c41aacf7bf" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "82d4d475c278405f568fad44e7edc1c41aacf7bf" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "82d4d475c278405f568fad44e7edc1c41aacf7bf" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "82d4d475c278405f568fad44e7edc1c41aacf7bf" }
+luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "82d4d475c278405f568fad44e7edc1c41aacf7bf" }
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { version = "0.5.0", features = ["aflow"], override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
-luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "1400f80f427d3f586fd57d0ab89fc0455ff92467" }
+luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "626838567275300170d7775aeffcc47249e3b25b" }
 # Parts that work something out of what they are given, and what each is asked: the interfaces alone.
 openkal-plugin              = "0.10.8"
-luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "27b32150177a6bafda4d25102cb0b211669fbd00" }
+luban.xfs-merging           = { git = "https://github.com/luban-os/xfs.git", rev = "b7fddf0bd8d7f8fba550b42c26f8c072f8a57132" }
 openlifa.openanet-criterion = "0.1.0"
 
 # The images' C library, runner and implementations: the group that holds openkal 0.27.8.

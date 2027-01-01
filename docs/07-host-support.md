@@ -60,6 +60,8 @@ macOS shows a directory at no other name than its own. A run that is confined th
 programs and its network, and off the clipboard, the keys, and the services that start programs. What differs is names:
 
 - a branch is at another path, and `HOME`, `TMPDIR` and the `XDG_` variables of the run name the directories where they lie;
+- beneath `HOME` the run finds what it is given of yours, by links: a login is where its program looks for it. Where an agent has a part of
+  such a directory for itself, its sessions say, a file that is written new beside that stays in the agent's home;
 - most programs find `~`, `/tmp` and the project at their usual names as well: luban's library answers for them. The programs in `/bin`
   and `/usr/bin` take no library, so a script writes to `$TMPDIR` and not to `/tmp`;
 - `/tmp` is the run's own. What lies in this computer's `/tmp`, a project say, is at `/private/tmp`, which is its name on macOS;
@@ -132,6 +134,7 @@ luban status box --check # a system: what it is made of, and whether something r
 | exit 125, and a list | the environment asks for what this system does not hold | each line names what, and what would let it |
 | exit 2, with a question's number | somebody has to say yes | `luban may`, `luban allow <number>` |
 | a branch is found at another path | the system shows a directory at no other name: macOS, Windows, and Linux before `luban setup` | `luban setup --check` says it |
+| a branch of a large project takes seconds on Windows | it is a copy of every file, and the system is slow to make files | `luban setup --spare on` |
 | "one that made itself a background service may have left the run", in `luban show` | the system gives luban no control group | nothing: it is said, so that `luban stop` is not trusted further than it goes |
 | `/etc/...` in a system is looked for in `C:/Program Files/Git` | Git Bash on Windows makes such words paths of its own | `MSYS_NO_PATHCONV=1` before the command, or PowerShell |
 | "nobody answers", with the name of a file | luban's services did not start | the end of that file; `luban services` |

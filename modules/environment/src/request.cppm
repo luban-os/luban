@@ -19,6 +19,7 @@ struct Asked {
     std::optional<std::string>          as;         // an agent that has a name
     std::optional<bool>                 detached;
     std::optional<std::string>          link;       // the network with other machines it is on, and `:<name>` for what it is called there
+    std::optional<std::string>          host;       // of the computer outside: none, ask, common, all; said where the run is asked for, and in no file
     std::optional<bool>                 temp;       // what it writes goes with it: its branch, and what it changed of a system
     std::optional<std::uint64_t>        memory;     // bytes at most
     std::optional<std::chrono::seconds> time;       // from its start to its end at most
@@ -26,6 +27,8 @@ struct Asked {
     // The arguments by which a program is told who it is, for whoever knows the agents (luban.agentsys), and those by which it
     // goes on with what it did before: such a run can sleep.
     std::vector<std::string>            told, again, own_sandbox;
+    // And those by which it goes on with one session, wherever that lies: `${session}` stands for its file. Such a run can move.
+    std::vector<std::string>            resume;
     std::optional<std::string>          sessions;   // the directory it writes its sessions to
     bool operator==(const Asked&) const = default;
 };
@@ -63,6 +66,7 @@ struct Description {
     std::vector<std::string>                  hide_secrets_in;
     std::optional<Said<std::string>>          sessions;
     std::vector<std::string>                  again;    // by which the program goes on, as the first that says it does
+    std::vector<std::string>                  resume;   // by which it goes on with one session, wherever that lies
     std::vector<std::string>                  own_sandbox;    // by which the program makes no sandbox of its own for what it starts
 };
 
@@ -113,6 +117,7 @@ Asked read_asked(Written& table) {
     out.time     = table.time("time");
     out.told     = table.words("told").value_or(std::vector<std::string>{});
     out.again    = table.words("again").value_or(std::vector<std::string>{});
+    out.resume   = table.words("resume").value_or(std::vector<std::string>{});
     out.own_sandbox = table.words("own_sandbox").value_or(std::vector<std::string>{});
     out.sessions = table.word("sessions");
     auto needs   = table.table("needs");
@@ -144,10 +149,12 @@ Description described(std::span<const Source> sources) {
                      .hide_secrets_in = {},
                      .sessions = first(sources, &Asked::sessions),
                      .again    = {},
+                     .resume   = {},
                      .own_sandbox = {}};
     for (const auto& s : sources) {
         if (out.program.empty()) out.program = s.asked.program;
         if (out.again.empty()) out.again = s.asked.again;
+        if (out.resume.empty()) out.resume = s.asked.resume;
         if (out.own_sandbox.empty()) out.own_sandbox = s.asked.own_sandbox;
         add(out.needs, s.asked.needs);
         for (const auto& one : s.asked.hide_secrets_in)

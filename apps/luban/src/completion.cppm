@@ -13,7 +13,7 @@ std::optional<std::string> completion_for(std::string_view shell);
 inline constexpr std::string_view kShells[] = {"bash", "zsh", "fish", "powershell"};
 // What is said of the names it gives.
 inline constexpr std::string_view kOfLuban = "an environment luban has", kOfYours = "an environment of yours", kSystem = "a system there is", kAgent = "an agent there is",
-                                  kShell = "a shell luban completes in", kLanguage = "a language of the help";
+                                  kShell = "a shell luban completes in", kLanguage = "a language of the help", kSpareCopy = "whether a copy is kept there";
 
 }  // namespace luban
 
@@ -91,6 +91,7 @@ Candidates values(const Home& home, const completion::Request& asked) {
     if (asked.option == "--in") return asked.command.starts_with("matter") ? Candidates{} : environments(home);
     if (asked.option == "--agent" || asked.option == "--as") return of(names_in(home.agents()), kAgent);
     if (asked.option == "--language") return of({"en", "zh", "auto"}, kLanguage);
+    if (asked.option == "--spare") return of({"on", "off"}, kSpareCopy);
     if (asked.option == "--completion") return of(kShells | std::ranges::to<std::vector<std::string>>(), kShell);
     if (!asked.option.empty()) return {};
     if (asked.argument == "run") return runs(home, asked.command);

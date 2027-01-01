@@ -22,6 +22,7 @@ public:
         bool        only_read { false };    // it was to be written, and what is written cannot be kept apart here
     };
     std::vector<Held> held;
+    std::vector<Held> leads;    // directories of the run's home that hold links to those above, `at` being where each lies
     Problems          notes;
 
     std::vector<subos::Given> given() const;
@@ -129,6 +130,24 @@ std::optional<kal_node_info> node_at(kal_dir directory, std::string_view name) {
     kal_node_info info = kal::fs::info_for_caller();
     const int e = kal_fs_info(directory, name.data(), name.size(), kal::fs::no_resolve, kal::fs::field::kind | kal::fs::field::identity, &info);
     return e == kal_ok ? std::optional{info} : std::nullopt;
+}
+
+// The names in a directory, and of each whether it is a directory itself: what a link leads to is not looked at.
+std::vector<std::pair<std::string, bool>> names_in(const Handle& directory) {
+    std::vector<std::pair<std::string, bool>> out;
+    std::uintptr_t         iter = 0;
+    std::array<char, 1024> name;
+    if (!directory.valid() || kal_fs_list_begin(directory_of(directory), &iter) != kal_ok) return out;
+    while (iter != 0) {
+        std::uintptr_t length = 0;
+        int            kind   = 0;
+        const int      e      = kal_fs_list_next(directory_of(directory), &iter, name.data(), name.size(), &length, &kind);
+        if (e == kal_err_not_found) continue;    // it went meanwhile
+        if (e != kal_ok) break;
+        const std::string_view one {name.data(), std::min<std::size_t>(length, name.size())};
+        if (!one.empty() && one != "." && one != ".." && length <= name.size()) out.emplace_back(one, kind == kal_node_directory);
+    }
+    return out;
 }
 
 void replace_line(const std::string& file, std::string_view key, const std::string& value) {
@@ -338,6 +357,31 @@ subos::Problem stands_in_the_way(const std::string& at, const fs::path& director
     return {at, std::format("cannot be given to the run: {}, or what it is in, is a link or no directory", plain(directory.string())), "look at what was left there, and remove it"};
 }
 
+// What a link says, in the words of this system; nothing where the name is no link's.
+std::optional<std::string> link_at(const Handle& in, std::string_view name) {
+    std::string text(4096, '\0');
+    const auto  n = kal_fs_link_read(directory_of(in), name.data(), name.size(), text.data(), text.size());
+    if (n < 0 || static_cast<std::size_t>(n) > text.size()) return std::nullopt;
+    text.resize(static_cast<std::size_t>(n));
+    return plain(text);
+}
+
+// Of a home that stays, a link of an earlier run (lead_there) on the way to `in`, where a directory is to be now, since this one has another
+// place further in: it is removed. It says the very name it stands at, or leads into luban's home. Any other is somebody's, and stays.
+void clear_way(const Home& home, const Handle& own, const std::string& at, const std::string& in) {
+    auto here = beneath(own, ".");
+    for (std::size_t from = 0; here.valid() && from < in.size();) {
+        const auto to   = std::min(in.find('/', from), in.size());
+        const auto name = in.substr(from, to - from);
+        if (const auto said = link_at(here, name)) {
+            if (*said == std::format("{}/{}", at, in.substr(0, to)) || subos::below(*said, plain(home.root.string()))) static_cast<void>(kal_fs_remove(directory_of(here), name.data(), name.size()));
+            return;
+        }
+        here = beneath(here, name);
+        from = to + 1;
+    }
+}
+
 // A place within another is at a directory of that one: made where the other is the run's own, or one of the person's that
 // a directory of the run's own covers in part. Whoever was in there before may have left links: none leads out of it.
 // Where a program is told names and is shown nothing, one of the person's is left as it is.
@@ -350,10 +394,83 @@ Problems make_room(const Home& home, const Record& record) {
         const auto  room  = word ? own_place(home, record, *word) : above && source(*above, kEmpty) ? empty_place(home, covers_of(home, record), *above)
                           : shown && above && above->write && source(p, kOwn) ? fs::path{source(*above, kHost).value_or("")} : fs::path{};
         if (room.empty()) continue;
-        const std::string in {*subos::below(p.at, above->at)};
-        if (!beneath(word ? own_directory(home, record, *word) : open_directory(made(room)), in, true).valid()) wrong.push_back(stands_in_the_way(p.at, room / in));
+        std::string in {*subos::below(p.at, above->at)};
+        // Its own name there is a link's (lead_there).
+        if (!shown && word) in = in.contains('/') ? in.substr(0, in.rfind('/')) : ".";
+        const auto within = word ? own_directory(home, record, *word) : open_directory(made(room));
+        if (word && in != ".") clear_way(home, within, above->at, in);
+        if (!beneath(within, in, true).valid()) wrong.push_back(stands_in_the_way(p.at, room / in));
     }
     return wrong;
+}
+
+// WHERE A DIRECTORY IS SHOWN AT NO NAME BUT ITS OWN -- macOS, Windows, a Linux that gives no namespace -- the home of a run lies elsewhere,
+// and a program that looks for its login beneath `HOME` looks there. So what the run is given within a directory of its own is found in that
+// by a link to where it lies. A directory with another place further in, as that of an agent program's sessions is, is one of links there,
+// and that place among them: what is written new in it stays in the run's home. Nothing is allowed by a link: whether a program comes to
+// where it leads is the boundary's to say, and that is told of the directories of links, which lie where a place covers its name.
+void lead_there(const Home& home, const Record& record, Places& places) {
+    if (subos::abilities().names) return;
+    const auto& all   = record.environment.places;
+    const auto  leads = [](const subos::Place& p) { return !p.from.starts_with(kLubans) && !p.from.starts_with(kEmpty); };
+    const auto  holds = [&](const std::string& at) { return std::ranges::any_of(all, [&](const auto& q) { const auto rest = subos::below(q.at, at); return leads(q) && rest && !rest->empty(); }); };
+    // What stands at the name already is a link of before, or nothing in a directory. All else is somebody's, and stays.
+    const auto free = [](const Handle& in, const std::string& name, const std::string& to) {
+        auto info = kal::fs::info_for_caller();
+        if (kal_fs_info(directory_of(in), name.data(), name.size(), kal::fs::no_resolve, kal::fs::field::kind, &info) != kal_ok || info.kind == kal_node_absent) return true;
+        if (info.kind == kal_node_link && !to.empty()) {
+            std::string said(to.size() + 1, '\0');
+            if (kal_fs_link_read(directory_of(in), name.data(), name.size(), said.data(), said.size()) == static_cast<kal_intptr>(to.size()) && said.starts_with(to)) return false;
+        }
+        return (info.kind == kal_node_link || info.kind == kal_node_directory) && kal_fs_remove(directory_of(in), name.data(), name.size()) == kal_ok;
+    };
+    // What the run is given at a name, by directories alone. A program that writes there may have left a link, and may put one there now:
+    // the names of what it leads to are not the run's to know.
+    const auto within = [&](const std::string& at) -> Handle {
+        const Places::Held* deepest = nullptr;
+        for (const auto& h : places.held)
+            if (subos::below(at, h.at) && (!deepest || h.at.size() > deepest->at.size())) deepest = &h;
+        if (!deepest) return {};
+        const auto rest = *subos::below(at, deepest->at);
+        return beneath(deepest->directory, rest.empty() ? std::string_view{"."} : std::string_view{rest});
+    };
+    // `here`: where `in` lies. What an agent has in the home it keeps, as its sessions, may lie at its own name there already.
+    const auto lay = [&](this auto&& self, const Handle& in, const fs::path& here, const std::string& name, const std::string& at, bool directory) -> void {
+        const auto to = places.where(at);
+        if (to == plain((here / name).string())) return;
+        // A directory with something in it that stands there already, of an earlier run which had a place further in, gets its links within.
+        const bool deeper = holds(at);
+        if (!deeper && (free(in, name, to) || !directory || !beneath(in, name).valid())) {
+            std::error_code unknown;
+            const bool      leads_to_one = directory || fs::is_directory(to, unknown);    // a link to one is another kind of link on Windows
+            static_cast<void>(kal_fs_link_create(directory_of(in), name.data(), name.size(), to.data(), to.size(), leads_to_one ? kal::fs::link_directory : 0));
+            return;
+        }
+        auto its = beneath(in, name, true);
+        if (!its.valid() && free(in, name, {})) its = beneath(in, name, true);
+        if (!its.valid()) return;
+        std::set<std::string> names;
+        for (const auto& [one, is_directory] : names_in(within(at))) {
+            names.insert(one);
+            self(its, here / name, one, std::format("{}/{}", at, one), is_directory);
+        }
+        for (const auto& q : all)
+            if (const auto rest = subos::below(q.at, at); leads(q) && rest && !rest->empty())
+                if (const std::string one {rest->substr(0, rest->find('/'))}; names.insert(one).second) self(its, here / name, one, std::format("{}/{}", at, one), true);
+    };
+    for (const auto& p : all) {
+        const auto* above = around(all, p);
+        const auto  word  = above ? source(*above, kOwn) : std::nullopt;
+        if (!word || !leads(p)) continue;
+        const std::string rest {*subos::below(p.at, above->at)};
+        const auto        cut = rest.rfind('/');
+        const std::string to   = cut == rest.npos ? "." : rest.substr(0, cut), name = cut == rest.npos ? rest : rest.substr(cut + 1);
+        const auto        in   = beneath(own_directory(home, record, *word), to, true);
+        const auto        here = (own_place(home, record, *word) / to).lexically_normal();
+        if (!in.valid()) continue;
+        lay(in, here, name, p.at, true);
+        if (auto its = beneath(in, name); its.valid() && places.where(p.at) != plain((here / name).string())) places.leads.push_back({plain((here / name).string()), std::move(its), {}});
+    }
 }
 
 }  // namespace
@@ -432,6 +549,7 @@ std::expected<Places, Problems> places_of(const Home& home, Outside& manager, co
         if (!beneath(it->directory, *subos::below(p.at, above->at), true).valid()) wrong.push_back(stands_in_the_way(p.at, system->here(p.at)));
     }
     if (!wrong.empty()) return std::unexpected(std::move(wrong));
+    if (!machine) lead_there(home, record, *places);
     return places;
 }
 
@@ -628,6 +746,7 @@ std::expected<Opened, Problems> open_in(const subos::Environment& stated, const 
                 both.places.back().at = lies;
                 given.push_back({lies, directory_of(std::ranges::find(places.held, p.at, &Places::Held::at)->directory)});
             }
+        for (const auto& l : places.leads) both.places.push_back({.at = l.at, .from = std::string{kOwn} + "leads", .write = true}), given.push_back({l.at, directory_of(l.directory)});
         plan = planned(both);
         if (!plan) return std::unexpected(std::move(plan.error()));
     }

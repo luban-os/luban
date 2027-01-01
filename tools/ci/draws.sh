@@ -2,7 +2,7 @@
 # The cases of luban-os/mvulkan's driver as an ok image, a program that draws, for each processor named:
 #   tools/ci/draws.sh <out> <processor>...     gives <out>/<processor>/programs/draws.oke
 set -euo pipefail
-rev=25443f626901034570f5ec4354ab41fec6c12784    # speaks the openhal of the ohal that is in the package
+rev=98cad1d3b80fb49690002a37cf82838e418411d2    # speaks the openhal of the ohal that is in the package
 out="${1:?usage: draws.sh <out> <processor>...}"; shift
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 work=$(mktemp -d)

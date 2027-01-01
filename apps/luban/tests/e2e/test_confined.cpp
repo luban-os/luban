@@ -115,6 +115,62 @@ UTest Confined__ThereIsRoomForSoManyDirectories{"Confined.ThereIsRoomForSoManyDi
     expect(eq(said.status, 125) && said.err.contains("and a run has room for") && said.err.contains("name one that holds several of them")) << said.out << said.err;
 }};
 
+// Whatever a program is given beneath its person's home it finds beneath `HOME` as well, which names the run's own: also where this system
+// shows no directory at another name, and where one of the run's own lies further in.
+UTest Confined__WhatItIsGivenIsBeneathItsHome{"Confined.WhatItIsGivenIsBeneathItsHome", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
+    const Person me;
+    const auto   tool = me.itself / ".tool";
+    write(tool / "login", "a login\n"), write(tool / "deep/sessions/persons", "of the person\n"), write(tool / "deep/settings", "small\n");
+    me.defines("logged-in", "[has]\nfiles = [{ at = \"~/.tool\", write = true }]\n");
+    for (int again = 0; again < 2; ++again) {
+        const auto said = me.does({"--in", "logged-in"}, {"at-home", ".tool/login", ";", "at-home", ".tool/deep/sessions/persons", ";", "at-home", ".tool/written", std::format("{}\n", again)});
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"a login", "of the person"}))) << said.out << said.err;
+        expect(eq(read(tool / "written"), std::format("{}\n", again))) << "what it writes there is the person's";
+    }
+    if (!me.held || !luban::subos::holds_parts()) return;
+    // An agent that has a name finds the login, and its own sessions in the place of the person's.
+    write(me.home.programs() / (fs::path{agent("exit", {}).front()}.stem().string() + ".toml"), "in = \"confined\"\nsessions = \"~/.tool/deep/sessions\"\nneeds = { files = [{ at = \"~/.tool\", write = true }] }\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    for (int again = 0; again < 2; ++again) {
+        const auto said = me.does({"--as", "dev"}, {"at-home", ".tool/login", ";", "at-home", ".tool/deep/settings", ";", "at-home", ".tool/deep/sessions/persons", ";", "at-home", ".tool/deep/sessions/devs", ";", "at-home", ".tool/deep/sessions/devs", "x\n"});
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"a login", "small", "nothing", again ? "x" : "nothing"}))) << said.out << said.err;
+        expect(!fs::exists(tool / "deep/sessions/devs"));
+    }
+}};
+
+// The home an agent keeps is the same from run to run, and what each run is given in it is not: whatever an earlier one was given, a later
+// one finds its own beneath `HOME`.
+UTest Confined__AnAgentsHomeHoldsWhatEachRunIsGiven{"Confined.AnAgentsHomeHoldsWhatEachRunIsGiven", tag{"confined"}, clause{"RUN-CONFINED"}, clause{"RUN-AGENTS"}, [] {
+    const Person me;
+    write(me.itself / "things/one", "first\n"), write(me.itself / "things/deep/er/two", "second\n");
+    me.defines("wide", "[has]\nfiles = [{ at = \"~/things\" }]\n");
+    me.defines("narrow", "[has]\nfiles = [{ at = \"~/things/deep/er\" }]\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    for (const auto* in : {"wide", "narrow", "wide", "narrow"}) {
+        const auto said = me.does({"--as", "dev", "--in", in}, {"at-home", "things/deep/er/two", ";", "at-home", "things/one"});
+        expect(eq(said.status, 0) && eq(lines(said.out), (Words{"second", std::string_view{in} == "wide" || !me.held ? "first" : "nothing"}))) << in << said.out << said.err;
+    }
+}};
+
+// Nor does it come to know what lies where a link of its own leads, by what luban lays there for the next run.
+UTest Confined__WhereAnAgentsLinkLeadsIsNotLookedInto{"Confined.WhereAnAgentsLinkLeadsIsNotLookedInto", tag{"confined"}, clause{"RUN-NEVER-MORE"}, clause{"RUN-AGENTS"}, [] {
+    const Person me;
+    if (!me.held) skip("nothing is kept from a program here");
+    me.needs_parts();
+    write(me.itself / "private/a-name-of-the-persons", "WHAT IS PRIVATE\n"), write(me.itself / "things/one", "first\n");
+    me.defines("things", "[has]\nfiles = [{ at = \"~/things\", write = true }]\n");
+    expect(eq(me({"agent", "new", "dev"}).status, 0));
+    // Both are such as a program in a run of its can leave: a link in what it writes, and a directory of that name in its home.
+    std::error_code why;
+    fs::create_directory_symlink(me.itself / "private", me.itself / "things/left", why);
+    if (why) skip("no link can be made here");
+    const auto of = me.home.agents() / "dev/home";
+    write(of / "things/left/mine", "x\n");
+    const auto said = me.does({"--as", "dev", "--in", "things"}, {"read", (me.itself / "things/one").string()});
+    expect(eq(said.status, 0) && eq(read(of / "things/left/mine"), "x\n")) << said.err;
+    for (const auto& one : fs::recursive_directory_iterator{of}) expect(!one.path().filename().string().contains("a-name-of")) << one.path();
+}};
+
 // The program of an agent has its login and its settings from the person; what an agent wrote down of its work is its own.
 UTest Confined__AnAgentWithANameHasItsOwnSessions{"Confined.AnAgentWithANameHasItsOwnSessions", tag{"confined"}, clause{"RUN-CONFINED"}, [] {
     const Person me;
@@ -424,6 +480,7 @@ UTest Confined__MoreProgramsAreStartedBesideIt{"Confined.MoreProgramsAreStartedB
     const auto went = me.does(with, {"say", "begun", ";", "await", "never"});
     expect(eq(went.status, 137) && went.err.contains(std::format("run {}", other)) && went.err.contains("has ended")) << went.err;
     expect(eq(second.wait()->shell_code(), 0));
+    expect(eventually([&] { return me.runs(false).empty(); }, 10s)) << "nothing of it goes on, on whatever system: " << me.how_it_stands();
     // Once the run has ended there is nothing to start beside.
     const auto late = me.does(in, {"where"});
     expect(eq(late.status, 125) && late.err.contains("has ended")) << late.err;

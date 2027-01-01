@@ -54,6 +54,8 @@ macOS 不能让一个目录以别的名字出现。受限的运行由系统的�
 也碰不到替人启动程序的系统服务。差别在名字上：
 
 - 分支在另一个路径上；运行里的 `HOME`、`TMPDIR` 和 `XDG_` 变量写的是目录真正的位置；
+- 你给运行的目录，在它的 `HOME` 下以链接出现，所以程序能在惯常的位置找到登录信息。如果其中一部分归 agent 自己（例如它的会话），在旁边新建的文件留在
+  agent 自己的家目录里；
 - 大多数程序也能按平常的名字找到 `~`、`/tmp` 和项目，由 luban 的一个库替它们回答。`/bin` 和 `/usr/bin` 里的程序不接受这个库，所以脚本
   的临时文件写到 `$TMPDIR`，不写 `/tmp`；
 - `/tmp` 是这次运行自己的。本机 `/tmp` 里的东西，比如放在那里的项目，在 `/private/tmp`，这是它在 macOS 上的本名；
@@ -121,6 +123,7 @@ luban status box --check # 一个系统：由什么组成，里面能不能运�
 | 退出码 125 和一个列表 | 环境要求的东西，这个系统做不到 | 每一行写明是什么、怎样才行 |
 | 退出码 2 和一个问题的编号 | 需要有人同意 | `luban may`、`luban allow <编号>` |
 | 分支出现在另一个路径上 | 系统不能让一个目录以别的名字出现：macOS、Windows，以及还没有 `luban setup` 的 Linux | `luban setup --check` 会写明 |
+| Windows 上，大项目建一个分支要几秒 | 分支是每个文件的一份副本，而这个系统建文件慢 | `luban setup --spare on` |
 | `luban show` 里的 "one that made itself a background service may have left the run" | 系统没有给 luban 控制组 | 不用处理：写出来，是为了不高估 `luban stop` 的效果 |
 | 系统里的 `/etc/...` 被当成 `C:/Program Files/Git` 下的路径 | Windows 上的 Git Bash 会改写这样的参数 | 在命令前写 `MSYS_NO_PATHCONV=1`，或者用 PowerShell |
 | "nobody answers" 和一个文件名 | luban 的服务没有启动 | 看那个文件的末尾；`luban services` |

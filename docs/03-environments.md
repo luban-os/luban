@@ -110,6 +110,52 @@ that proxy, by the run's own loopback as with `connect`, and there is no other n
 without it, all. `http://` and `socks5://` are understood as well. What the run asks for has the same proxy and no other; asked for in a
 run without one whose hosts are named, it can name none, for a proxy is an address as well.
 
+### The computer outside
+
+A run that is held may still use some of the computer it was started on, its **host**, where you let it. What it may is said outside, when
+it is started; nothing within changes it.
+
+```bash
+luban host                         # what is let here, and by which file
+luban host -- git push             # a command there, with the terminal, the input and the status that are here
+luban host open https://example.org    # a link, or a file to look at, by the program there
+luban host port 5432               # what listens at port 5432 there is at 127.0.0.1:5432 of this run, until Ctrl-C
+luban host copy "some text"        # and `luban host paste`: what is copied there
+```
+
+```toml
+[has]
+host = "common"                    # none, ask, common or all; without it, ask
+
+[has.host_may]                     # where one of the five is to be otherwise
+run   = ["git", "code"]            # those commands, and no other; "yes" or "*" is any
+ports = ["5432"]
+```
+
+| | What it is | `none` | `ask` | `common` | `all` |
+|---|---|---|---|---|---|
+| `notify` | tell you something | no | yes | yes | yes |
+| `open` | open a link or a file with a program there | no | ask | yes | yes |
+| `clipboard` | read what is copied there, and replace it | no | ask | ask | yes |
+| `ports` | reach what listens there at its loopback | no | ask | ask | yes |
+| `run` | run commands there | no | ask | ask | yes |
+
+- **ask** is a [question](11-agents.md#what-one-may-do) the first time, and its yes holds for that kind until the run is over; with
+  `luban allow 4 --always`, for every run of whoever asked. **yes** is asked about by nobody, an agent's requests included. What is not
+  among those that are named is refused, and not asked about.
+- For one run: `luban run --in confined --host=none -- make`, `luban enter box --host=common`. A file that lies in a project says nothing of
+  it: a program in the run could write that file. A run within another has no more than that one.
+- A command runs as you, where the run is as the host has that directory: on the project itself, where the run has a branch of it. It is a
+  run of its own beside the one that asked, `luban ps` lists it, and it ends with that one.
+- To open is not to run. Links of `http`, `https` and `mailto` are opened, directories, and files that are looked at, by what their name ends
+  with; for all else `luban host -- <program> <file>` says which program.
+- With `none` the ports of the host are out of reach as well: a system, which has the host's network otherwise, has one of its own then, on
+  which programs reach hosts through the proxy that luban sets.
+
+**Whoever may run any command there is held by nothing.** One command can change what is let here, and what luban keeps; `git`, `docker` and
+an editor run others for whoever asks. So `yes` for `run`, and a list with one of those in it, is for a program you would run without luban
+as well. The environment of an agent has neither until you write it.
+
 ### Windows
 
 `windows = true` lets the programs of the run have windows on this desktop, and nothing else of it. A program that is held to what it is
@@ -132,9 +178,10 @@ program that way, and so does a test, with nothing on the person's screen and no
 | `gamepad` | the gamepads |
 | `audio` | sound that is played |
 | `microphone` | sound that is recorded |
+| `codec` | video that is encoded and decoded, by the hardware of a graphics card or a Mac where there is some: HEVC, and VP9 by a program everywhere |
 
 Each is there for a run whose environment names it, and for no other. A program finds it as
-[openhal](https://github.com/openlifa/openhal) has it, by `OPENHAL_GPU`, `OPENHAL_DISPLAY` or `OPENHAL_AUDIO`, and never the driver
+[openhal](https://github.com/openlifa/openhal) has it, by `OPENHAL_GPU`, `OPENHAL_DISPLAY`, `OPENHAL_AUDIO` or `OPENHAL_CODEC`, and never the driver
 itself: a provider of [ohal](https://github.com/luban-os/ohal) has that, is outside of the run, is started for that one program and ends
 with it. The providers come with luban; where one is missing nothing is started, and that is said. An environment like `direct` or
 `branch` has the devices of the system as every program has.
@@ -145,13 +192,20 @@ with it. The providers come with luban; where one is missing nothing is started,
 none: [mvulkan](https://github.com/luban-os/mvulkan) is the Vulkan that reaches them, in an ok image as in a program of the system.
 The memory of a card, and what its provider uses, are not counted against `[bounds]`.
 
+#### Of another computer of yours
+
+With `@` and the name of [a node of yours](13-others.md#a-device-of-one-used-from-another) behind it a device is that computer's: `devices = ["audio@study"]`. The
+sound is heard at `study`, `microphone@study` records there, and `display@study` with `input@study` is a window there with what is typed and pointed
+with in it. The program finds it as it finds one of this computer. All that is heard and recorded is of one computer, and so are the
+screen, the input and the gamepads. A card is used where it is: the run goes there (`luban at study run`).
+
 #### In a Linux of the run's own
 
 There (below) a run has its devices as a machine has them. The screen is a window here and a monitor there, with `/dev/dri` and
 `/dev/input`, on which a desktop of Linux runs; sound is a sound card, which the kernel has from `6.12.112-r4` on. The cards are
 `virtio-gpu`'s: its programs use Mesa's Vulkan for that, which this system has installed (`mesa-vulkan-drivers` of Debian and
-Ubuntu). A system whose pages of memory are larger than 4 KiB, as those of Apple's processors, gives it no card. `windows` and
-`gamepad` are not given there. What is not given is said before anything starts.
+Ubuntu). A system whose pages of memory are larger than 4 KiB, as those of Apple's processors, gives it no card. `windows`,
+`gamepad` and `codec` are not given there. What is not given is said before anything starts.
 
 ### Another kernel
 
@@ -268,6 +322,9 @@ connect = ["models"]
 Windows, and on Linux where programs get no namespace, a program in a `confined` run can make none: it is started with these words then, and
 the run says so. Its commands are held as the run is, and can read what the program was given, its login too. Luban knows the words of
 `codex`; the other agents make a sandbox only where you turn it on.
+
+`sessions = "~/.tool/sessions"` says where an agent program writes down its work, and `resume = ["--resume", "${session}"]` by which words it
+goes on with one of them, wherever that lies: such a run can [go on at another device](13-others.md#a-run-goes-on-at-another-device).
 
 What is given to be written is written for everybody who reads it later. An agent program is given the directory of its login
 and its settings (`~/.omp`): what it puts there, an extension among it, is there for the next start of that program, also

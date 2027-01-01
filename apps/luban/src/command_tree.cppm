@@ -77,13 +77,13 @@ struct Category {
 };
 const std::vector<Category>& categories() {
     static const std::vector<Category> all {
-        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "windows", "aflow"}},
+        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "move", "windows", "aflow"}},
         {{"changes", "Changes", "What a run changed on its branch: look at it, take it, or drop it"}, {"diff", "take", "drop"}, {}},
         {{"systems", "Systems", "Linux systems of your own: make one, go into it, upgrade it, go back"}, {"new", "enter", "ls", "status", "upgrade", "rm"}, {"search", "history", "rollback", "config", "export", "import", "write"}},
         {{"permissions", "Permissions", "What waits for your answer, and what was allowed"}, {"may", "allow", "deny"}, {}},
         {{"agents", "Agents", "Agents that have a name, what they know and what they can do"}, {"admin", "agent"}, {"skill", "recall", "remember", "forget", "sessions"}},
         {{"devices", "Devices", "Your other computers, and other people and their agents"}, {"node", "at", "port"}, {"matter", "task", "work", "relation"}},
-        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "link", "setup"}},
+        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "host", "link", "setup"}},
     };
     return all;
 }
@@ -148,7 +148,7 @@ All made() {
         under("What wakes it", {{"--tick <TIME>", "It looks around after so long without an event, as in 30m; or `never`"},
                                 more("--wake <EVENT>", "What wakes or starts it: `message`, `run failed`, `every 30m`; more than once"),
                                 more("--limit <N/day>", "How often that may be, as in 40/day (default)"), more("--idle <TIME>", "It sleeps after so long with nothing to do, as in 10m")}),
-        under("When its computer is lost", {more("--standby <NODE>", "Another node of yours that can go on with it: it is sent there after each step; or `none`"),
+        under("When its computer is lost", {more("--standby <NODE>", "Another node of yours that can go on with it: it is sent there after each step; `primary`, or `none`"),
                                             more("--lease <TIME>", "It goes on there by itself once the two have not reached each other for so long, as in 10m; or `none`")})});
     // Of what is agreed on with others: in which matter, what is said, and for whom.
     const spec::ArgSpec matter {"matter", "How its name begins, as `luban matter` lists it", true}, words {"words", "What is said with it", false, true};
@@ -166,6 +166,7 @@ All made() {
                                          {"--in <ENVIRONMENT>", "In direct, branch or confined, a system, an environment you have written, or beside a run by its number"},
                                          {"--temp", "What it writes is dropped when it ends"},
                                          more("--link <LINK>", "Its machine is on that network with others; `home:build` names it build there"),
+                                         more("--host <LEVEL>", "What it may have of this computer: none, ask (default), common or all; in the environment's file: `host`"),
                                          more("--beside", "Asked in a run: beside that run and not within it; its owner is asked")}),
                  under("As whom", {{"--agent", "The program is an agent: a new one, named after it, on a branch"},
                                    {"--as <NAME>", "As the agent of that name; without a program, with the one it has"}}),
@@ -183,6 +184,7 @@ All made() {
         {"sleep", {"run.sleep", {run}}},
         {"wake", {"run.wake", {run}}},
         {"renew", {"run.renew", {run}}},
+        {"move", {"run.move", {{"run", "Its number, as `luban ps` lists it; of one at another device that is to come here, as in study:12", true}, {"device", "Where it goes on; without it, here"}}}},
         {"windows", {"run.windows", {{"run", "Its number, as `luban ps` lists it; with `attach` also one at another device, as in study:12", true}, {"act", "attach, see <file>, click <x> <y>, type <text>, press Ctrl+S, scroll <x> <y> <right> <down>, resize <width> <height>, copy <text>, paste, close, choose <file>; without one they are listed. `attach` shows them on this desktop until it ends", false, true, true}},
                      {{"--window <NUMBER>", "Which of them; else the newest"}, {"--button <NAME>", "left (default), right or middle"}, {"--times <NUMBER>", "2 for a double click"}}}},
         {"aflow", {"aflow.run", {{"file", "The code, TypeScript; `-` to type or pipe it", true}}, together({
@@ -205,7 +207,7 @@ All made() {
                  under("Its user", {{"--user <NAME>", "With a user of that name; runs work without one"},
                                     more("--password-stdin", "The user's password is the first line of the input"), more("--no-password", "The user logs in without a password, and `sudo` asks for none")}),
                  {{"--dry-run", "Say what it would be made of, and make nothing"}, {"-y, --yes", "Trust what is not luban's own, without being asked"}}})}},
-        {"enter", {"system.enter", {system}, {{"--temp", "What is written there is dropped when you leave"}, memory, time}}},
+        {"enter", {"system.enter", {system}, {{"--temp", "What is written there is dropped when you leave"}, {"--host <LEVEL>", "What it may have of this computer: none, ask (default), common or all"}, memory, time}}},
         {"ls", {"system.list", {{"part", "Those with this in their name"}}}},
         {"status", {"system.show", {{"system", "Its name; without one, luban and xlings here"}}, {{"--check", "Try as well whether something runs in it"}}}},
         {"upgrade", {"system.upgrade", {system}, {{"--dry-run", "Say what would change, and change nothing"}, more("--to <VERSION>", "To this version, or to the package it is made from afterwards")}}},
@@ -262,14 +264,19 @@ All made() {
                                                       {"--inbox <NODE>", "A node that keeps letters for those here while this one is away; more than once"},
                                                       more("--link <yes|no>", "Whether it finds your nodes on the same network"), more("--introduce <yes|no>", "Whether it is told to whoever asks for it by name")}),
                             under("What others may do here", {{"--lets <WHOM>", "Who may do here what you may, from their node: none (default), or domain: your own other nodes"},
+                                                              {"--admin <NODE>", "Of all your nodes, the one whose admin looks after the others as well; or `none` (default)"},
+                                                              {"--own <yes|no>", "Whether the admin of this node alone looks after it, whatever is said for all (no)"},
+                                                              {"--try <WHAT>", "An experiment that is tried here: move, runs go on at another node; or `none` (default)"},
                                                               more("--takes <WHOSE>", "Whose letters it keeps for them: none, domain, related, known (default)"),
                                                               more("--relays <WHOM>", "Whom it joins to one another: none, domain (default), related")}),
+                            under("Of all your nodes", {{"--primary <NODE>", "The one that is taken where one is to be chosen: `--standby primary`; or `none` (default)"}}),
                             under("What it remembers", {more("--knows <N>", "So many others at most (1000); those that were silent longest are forgotten"), more("--forgets <DAYS>", "Whoever said nothing for so many days on which it ran (90)")}),
                             under("Taking it back", {{"--unset <WORD>", "This is not said any more; more than once"}, {"--off", "It has to do with no other node"}})})}},
                    {"card", {"node.card", {{"agent", "Of this agent; else of this node"}}, {{"--owner", "Of the owner of this node"}}}},
                    {"meet", {"node.meet", {{"file", "The card they gave; `-` to type or pipe it", true}}}},
                    {"add", {"node.add", {{"file", "The card of that node: `luban node card`, there", true}}}},
                    {"join", {"node.join", {{"file", "The card of its owner: `luban node card --owner`, at a node of theirs", true}}, {yes}}},
+                   {"end", {"node.end", {{"number", "Of one of this computer's devices that another uses, as `luban node` lists it", true}}}},
                    {"rm", {"node.remove", {{"node", "How its name begins", true}}, {yes}}}}}},
         {"at", {"node.use", {{"node", "What it is called, or how its name begins; with a directory there after `:`, as in study:work/app", true}, {"command", "What luban is to do there, as in `ps`, `attach 3` or `run -- make`", true, true, true}}}},
         {"port", {"node.port", {{"port", "Of which node, as in study:3000", true}, {"here", "The port here; else the same, or a free one where it is taken"}}}},
@@ -303,8 +310,14 @@ All made() {
         {"notices", {"notices", {}, {{"--all", "Those that were seen as well"}}}},
         {"events", {"events", {}, {{"--wait", "Until there is one that was not told yet"}, {"--since <NUMBER>", "Those after this one"}}}},
         {"services", {"service.list", {}, {}, {{"restart", {"service.restart", {name}}}, {"start", {"service.start"}}}}},
+        {"host", {"host.show", {{"command", "What is to be run there, as in `git push`; without one, what is let", false, true, true}}, {},
+                  {{"open", {"host.open", {{"what", "A link, or a file to look at", true}}}},
+                   {"copy", {"host.copy", {{"text", "What is to be copied there; else what is typed or piped", false, true}}}},
+                   {"paste", {"host.paste"}},
+                   {"port", {"host.ports", {{"port", "One that something there listens at", true}, {"here", "The port here; else the same"}}}}}}},
         {"link", {"link.list", {}, {}, {{"move", {"link.move", {run, {"link", "Another one; or `none`, as if its cable were out", true}}}}}}},
         {"setup", {"setup", {}, {{"--check", "Say what this system can do, and change nothing"}, {"--language <WORD>", "The language of the help and the answers: en, zh, or auto: the system's"},
+                                 {"--spare <WORD>", "Keep a copy of each project there, so that the next branch is made at once: on or off"},
                                  {"--completion <SHELL>", "Print what that shell reads to complete the words of luban: bash, zsh, fish or powershell"},
                                  {"--undo", "Take back what was prepared, and remove what luban keeps of yours"}, {"-y, --yes", "Without asking"}}}},
     };

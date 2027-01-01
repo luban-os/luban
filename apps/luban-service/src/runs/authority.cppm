@@ -398,6 +398,8 @@ bool Authority::left(const Question& q) const {
     return q.state == Question::State::waits && !q.of.empty() && !named(q.who) && at_work && std::ranges::none_of(q.of, at_work);
 }
 
+std::optional<RunId> holds_for(const Question& q);
+
 std::vector<Json> Authority::gone_with_their_runs() {
     const std::scoped_lock held{lock_};
     Book                    next = book_;
@@ -413,7 +415,11 @@ std::vector<Json> Authority::gone_with_their_runs() {
         gone.push_back(std::move(one));
         return true;
     });
-    if (gone.empty() || !keep(std::move(next))) return {};
+    // What was let for one run is used once that is over.
+    bool over = false;
+    for (auto& q : next.all)
+        if (const auto run = holds_for(q); run && at_work && open(q) && !at_work(*run)) q.grant->runs = q.ran = std::max(q.ran, 1u), over = true;
+    if ((gone.empty() && !over) || !keep(std::move(next))) return {};
     return gone;
 }
 
@@ -428,8 +434,17 @@ std::vector<Json> Authority::lapsed() {
     return out;
 }
 
+// Of the host a kind is let for the run that asked, whose number its place ends with (of_the_host), unless it was let for every run.
+std::optional<RunId> holds_for(const Question& q) {
+    if (q.state != Question::State::let || !q.grant || q.grant->places != std::vector{q.place} || !q.place.starts_with(std::format("{}/", at::host))) return std::nullopt;
+    const std::string_view last {std::string_view{q.place}.substr(q.place.rfind('/') + 1)};
+    RunId                  run = 0;
+    return std::from_chars(last.data(), last.data() + last.size(), run).ec == std::errc{} ? std::optional{run} : std::nullopt;
+}
+
 Json Authority::told(const Question& q) const {
     auto out = to_json(q);
+    if (const auto run = holds_for(q)) out["holds_for"] = *run;
     if (q.state == Question::State::let && !open(q)) out["state"] = "used";
     // How often the owner let this one do such a thing there before.
     const auto kind_of_place = [](std::string_view place) { return place.substr(0, place.find('/')); };
@@ -525,6 +540,7 @@ Answer Authority::list(const Whoever& by) {
         if (q.state != Question::State::let || !open(q) || !lasts(g) || !theirs(q.who)) continue;
         auto one = lasting(g, *may);
         one.update({{"word", std::to_string(q.id)}, {"question", q.id}, {"what", q.what}, {"since", q.said}, {"back", {"luban", "deny", std::to_string(q.id)}}});
+        if (const auto run = holds_for(q)) one["run"] = *run;
         if (q.by_admin) one["by"] = "admin";
         if (q.unused) one["unused"] = q.unused->count();
         out["lasting"].push_back(std::move(one));
@@ -555,6 +571,9 @@ std::optional<Json> Authority::one(std::uint32_t id, const Whoever& by) {
     const auto may = rules(given, by.passed);
     return q == book_.all.end() || !may ? std::nullopt : told(*q, *may, given, by);
 }
+
+// `host/run/12`, which is asked once, whatever else of the kind follows.
+bool of_the_host(const Act& act) { return act.place.starts_with(std::format("{}/", at::host)); }
 
 Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) {
     const auto& by = whoever.who;
@@ -594,6 +613,8 @@ Answer Authority::let(std::uint32_t id, const Let& how, const Whoever& whoever) 
     auto grant = grant_of(act, q->who);
     if (admins && longer) grant.until = clock() + (how.always ? may->admin.most : std::min(*how.lasts, may->admin.most));
     else if (how.lasts) grant.until = clock() + *how.lasts;
+    // Of the host a kind is let as a whole: for the run that asked, whose number its place ends with; or for every run of whoever asks.
+    else if (of_the_host(act)) grant.places = {how.always ? act.place.substr(0, act.place.rfind('/')) : act.place};
     else if (!how.always) grant.runs = 1;
     q->by_admin = admins && longer;
     q->unused   = q->by_admin ? may->admin.unused : std::nullopt;

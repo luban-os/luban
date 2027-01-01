@@ -4,6 +4,7 @@
 export module luban.service.runs.devices;
 
 import std;
+export import luban.service.runs.authority;
 export import luban.service.runs.live_runs;
 
 export namespace luban {
@@ -12,16 +13,21 @@ export namespace luban {
 inline constexpr std::size_t kUsers = 64;
 
 Answer give_device(Board& board, RunId id, const std::string& name, Handles connection);
+// Whether devices of this computer may be used at another one of its owner's: a provider's, `for` whom there, as `luban.service.nodes.lending`
+// has it. What the owner lets that node do, `let`, is let; else they are asked, once of each kind.
+std::expected<void, Problems> may_lend(Board& board, Authority& authority, const Json& with);
 
 }  // namespace luban
 
 module :private;
 
+import luban.environment.choice;
 import luban.environment.devices;
 import luban.home.devices;
 import luban.journal;
 import mcpplibs.os.channel;
 import mcpplibs.os.process;
+import openas;
 
 namespace luban {
 
@@ -32,6 +38,7 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     subos::Environment                        environment;
     subos::Isolation                          boundary {};
     std::vector<std::string>                  desktop;
+    std::string                               by;
     const auto* const                         one = device(name);
     if (!one) return refused(name, "is no device luban gives");
     // Its supervisor says where its desktop is before anything starts. One that a manager before this one began is told of a moment later.
@@ -42,12 +49,14 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
     {
         const std::scoped_lock held{board.lock};
         const auto& r   = *board.table.find(id);
-        const bool  has = std::ranges::contains(r.environment.devices, name);
+        const auto  as  = given_as(r.environment.devices, name);
+        const bool  has = as.has_value();
         environment     = r.environment;
         boundary        = r.boundary;
         desktop         = board.held[id].desktop;
+        by              = std::format("run {} ({})", id, r.arguments.empty() ? std::string{} : called(r.arguments.front()));
         users = board.held[id].users;
-        if (*users == 0) board.note(luban::journal::Kind::Perm, has ? "device" : "no device", r, {{"device", name}});
+        if (*users == 0) board.note(luban::journal::Kind::Perm, has ? "device" : "no device", r, {{"device", as.value_or(name)}});
         if (!has) return refused(name, std::format("is not a device run {} has", id), "name it in the environment's `devices`");
         if (connection.size() != 1) return refused(name, "is given over one connection, which did not come");
         if (*users >= kUsers) return refused(name, std::format("is used by {} programs of run {}, which is the most", kUsers, id));
@@ -63,15 +72,16 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
         --*users;
         return given;
     }
-    const auto by = providing(name, environment.devices, boundary == subos::Isolation::agreed ? std::string{} : environment.name, board.home.person_home);
-    if (!by) return done(by.error().what);
-    os::process::spawn_options how {.program = by->program, .args = by->arguments, .env = by->variables};
-    if (!by->named.empty()) how.argv0 = by->named;
+    const auto given_by = providing(name, environment.devices, boundary == subos::Isolation::agreed ? std::string{} : environment.name, board.home.person_home, by);
+    if (!given_by) return done(given_by.error().what);
+    os::process::spawn_options how {.program = given_by->program, .args = given_by->arguments, .env = given_by->variables};
+    if (!given_by->named.empty()) how.argv0 = given_by->named;
     for (const auto& v : desktop)
         if (const auto equals = v.find('=', 1); equals != v.npos && std::ranges::contains(kDesktop, v.substr(0, equals))) how.env.emplace_back(v.substr(0, equals), v.substr(equals + 1));
     const auto given = os::channel::endpoint::adopt(static_cast<std::uintptr_t>(connection.front().release()));
     how.input_channel = &given;
     how.out = how.err = os::process::stdio::null;
+    how.env.emplace_back(std::string{kHome}, board.home.root.string());    // luban's own, where the device is another computer's
     how.cwd      = board.home.root;
     how.own_unit = true;
     auto started = os::process::process::spawn(how);
@@ -81,6 +91,20 @@ Answer give_device(Board& board, RunId id, const std::string& name, Handles conn
         --*users;
     }).detach();
     return nothing();
+}
+
+std::expected<void, Problems> may_lend(Board& board, Authority& authority, const Json& with) {
+    const auto node = with.value("node", std::string{}), by = with.value("by", std::string{});
+    const auto place = std::format("{}/{}", at::nodes, node);
+    for (const auto& name : with.value("devices", std::vector<std::string>{})) {
+        const auto* const one = device(name);
+        if (!one || one->lends.empty() || name.contains('@')) return refused(name, "is no device that is lent");
+        const auto what = std::format("let {} use a device of this computer, {} ({}){}", node, one->name, one->is, by.empty() ? "" : ", for " + by);
+        if (!with.value("let", false))
+            if (auto may = authority.judge({.verb = verb(one->lends), .place = place, .own = false, .known = true}, {.who = {openas::Kind::program, as_actors_name(node), {}}}, what, std::nullopt); !may) return may;
+        luban::journal::append(board.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "a device is lent"}, {"device", one->name}, {"node", node}, {"for", by}}});
+    }
+    return {};
 }
 
 }  // namespace luban

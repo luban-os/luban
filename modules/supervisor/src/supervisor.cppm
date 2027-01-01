@@ -604,7 +604,11 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     // What it started and left goes on where the manager has it in its hand, and ends where nobody would. What is
     // about to end by itself was not left.
     // Nothing of a machine is left when it has ended.
-    const bool told_of = !machine && kal::process::has(kal::process::job_members);
+    // And nothing of one that is given only what it names: its programs are there for as long as the first is, which a kernel sees to by
+    // itself where that is the first of a name space of its own, and this program where it is not.
+    const bool with_the_first = !machine && only_named(record);
+    if (with_the_first) static_cast<void>(unit->stop());
+    const bool told_of = !machine && !with_the_first && kal::process::has(kal::process::job_members);
     for (const auto until = std::chrono::steady_clock::now() + kMoment; told_of && !unit->empty() && std::chrono::steady_clock::now() < until;) std::this_thread::sleep_for(2ms);
     bool left = told_of && !unit->empty();
     if (left && !given) {

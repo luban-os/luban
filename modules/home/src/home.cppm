@@ -52,7 +52,7 @@ struct Home {
     std::filesystem::path keys() const { return root / "keys"; }
     std::filesystem::path node() const { return root / "node"; }
     std::filesystem::path node_settings() const { return root / "node.toml"; }    // what a person says of this node and the others
-    std::filesystem::path settings() const { return root / "settings.toml"; }    // what a person chose for all of luban: the language of the help
+    std::filesystem::path settings() const { return root / "settings.toml"; }    // what a person chose for all of luban: the language of the help, and whether a copy of each project is there beforehand
     std::filesystem::path links() const { return root / "links.toml"; }    // the networks between machines (luban.environment.links)
     std::filesystem::path runners() const { return root / "runners"; }
     // What luban knows of the systems of this person's beside their files: what was agreed to, which edition each generation was made from.

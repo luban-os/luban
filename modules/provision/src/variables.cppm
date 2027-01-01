@@ -66,6 +66,7 @@ std::vector<std::string> as_in(const Home& home, const std::string& system, cons
     if (!zone.empty()) variables.push_back(std::format("{}={}", kZone, zone));
     // As the files of a system read it: its prompt says where one is, and its xlings whose it is.
     variables.push_back("LUBAN_KIND=sandbox");
+    if (runs_there(record.host)) variables.push_back("LUBAN_HOST=run");    // commands of the host are let: the prompt says that as well
     variables.push_back(std::format("LUBAN_PERSIST={}", record.environment.changes == subos::Changes::keep ? "all" : "none"));
     variables.push_back("XLINGS_ROOT_INSTANCE=" + system);
     variables.push_back("XLINGS_SUBOS_MODE=sandbox");    // what is changed there is asked for outside (luban.init.system)
@@ -107,7 +108,7 @@ std::vector<std::string> as_it_lies(std::vector<std::string> variables, const st
 std::vector<std::string> without_others(std::vector<std::string> variables, std::span<const std::string> has) {
     std::set<std::string_view> said;
     for (const auto& d : kDevices)
-        if (std::ranges::none_of(kDevices, [&](const Device& other) { return other.variable == d.variable && std::ranges::contains(has, other.name); }) && said.insert(d.variable).second)
+        if (std::ranges::none_of(kDevices, [&](const Device& other) { return other.variable == d.variable && given_as(has, other.name); }) && said.insert(d.variable).second)
             variables.push_back(std::format("{}=local:/not-given/{}", d.variable, d.name));
     return variables;
 }

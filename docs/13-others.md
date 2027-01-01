@@ -90,7 +90,7 @@ luban node meet ada.card                              # know them from then on
 | who is behind a router | needs no port: its letters wait at a node it knows and others can come to, two of them where there are, or those `--inbox` names |
 | what others see | who a letter is to, how large it is and when it ends. It is sealed for its receiver, and reads nowhere else |
 | what this node does for others | keeps letters for those it knows until they are fetched (`--takes`); joins two nodes of its owner to one another (`--relays`) |
-| what others may do here | nothing. Your own other nodes what you may, where you said so here (`--lets domain`) |
+| what others may do here | nothing. At your own other nodes you may do here what you may do there, where you said so here (`--lets domain`); an admin of yours, where you chose one for all your nodes ([below](#one-admin-for-all-your-nodes)) |
 
 **Two computers of one owner.** The same command at both, within five minutes of each other:
 
@@ -125,17 +125,70 @@ luban may                                             # what waits for your word
 luban allow study:4                                   # question 4 of study, answered from here
 ```
 
+### A device of one used from another
+
+A run here uses the sound, the microphone, the screen, the keyboard and the pointer of another node where its
+[environment](03-environments.md#devices) names them with that node:
+
+```toml
+# ~/.luban/environments/player.toml
+like = "confined"
+[has]
+devices = ["display@study", "input@study", "audio@study"]
+```
+
+- The window is opened at `study` and says whose it is: `lap: run 12 (player)`. What a program draws goes there as pictures, and what is typed there
+  comes as a keyboard here would say it. Only what changed is sent, packed and exact. What changes as a whole again and again, a film or a
+  game, goes as video where both computers have a [codec](03-environments.md#devices): 3840 by 2160 at 120 pictures a second on a link of
+  50 Mbit/s. What stands still again is made exact within a moment.
+- **It is seen and taken back where the device is.** `luban node` there lists what is lent, to which node and for what; `luban node end 3` takes it
+  back, and so does closing the window. Each is in the journal.
+- **Whoever is at that computer decides.** Where it lets your other nodes do what you may (`--lets domain`), nobody is asked. Where it does not,
+  the first use of each kind is a question there: `sound.lend`, `microphone.lend`, `screen.lend` and `input.lend`, and `luban allow 4 --always`
+  lets it from then on. The program is told so and has no device until it is started again.
+- For the program, the end of the way is a device that is unplugged: the keys that were held are let go, and the sound stops. Started again it
+  has it again.
+- A run has what its environment names, and can give a run within it no more; an agent asks you for an environment that has more.
+
+### One admin for all your nodes
+
+Each node has its own [admin](11-agents.md#the-admin), which looks after that one alone. You may have one of them look after the others as well:
+
+```bash
+luban node set --admin study         # where your key is: the node that others joined
+luban node set --own yes             # at a node that is to keep to its own admin, whatever is said for all
+luban node set --admin none          # nobody looks after the others any more
+luban node set --primary study       # the node that is taken where one is to be chosen: luban agent set dev --standby primary
+```
+
+Then the admin at `study` uses the others as you do, `luban at laptop ps`, and is the admin there:
+
+| Who comes from another node of yours | Is let in | As |
+|---|---|---|
+| you | where that node says `--lets domain` | you |
+| the admin of the node you chose | unless that node says `--own yes` | the admin there: `[admin]` in the `may.toml` of that node says how far it goes, and what it asks of you first is asked there |
+| any other agent, once a [grant](11-agents.md#what-one-may-do) such as `agent:dev=external@node.use#nodes/laptop` lets it | where you would be | a guest, `dev@study`: it is told of nothing, and what it asks for waits for your word there |
+
+What such a one does is a run of the node it is done at, and `luban ps` there lists it. Nobody answers there for what they asked for here,
+nor here for what they asked there. Whoever is in when you say otherwise is out within a second. Memories stay where they are: what an
+admin learns of a computer is written down at that computer.
+
+Whoever has the computer you chose has the admin of all the others. That is why there is none until you say so.
+
 **A node that is always there.** Luban's services begin with the first command after a computer was started. What starts programs with
 your computer has them begin then: `luban services start`, as a line `@reboot luban services start` of `crontab -e` on Linux and
 macOS, or `schtasks /create /tn luban /sc onlogon /tr "luban services start"` on Windows.
 
 **Where something does not come through.** `luban node` says of each letter that waits why it did not go. An address that only your
 house has (`--at 192.168.1.10:7411`) finds nobody from elsewhere, so such a node takes its letters where others can come to as well.
-A file goes from the node that has it to the one that wants it: where neither can be come to, a node both reach has to join them, which
-it does for the nodes of its owner; and for others where that one says so there, `luban node set --relays related` and `luban relation
-set <node>` for each of the two. Two whose clocks are more than ten minutes apart do not let each other in, since what proves who
-somebody is holds for a time: `luban node` says at either whose clock is how far ahead or behind, and they reach each other once the
-wrong one is set.
+A file goes from the node that has it to the one that wants it: where neither can be come to, a node both reach has to join them,
+which it does for the nodes of its owner; and for others where that one says so there, `luban node set --relays related` and `luban
+relation set <node>` for each of the two. Two nodes of yours that are joined so look for a direct way in the meantime, by datagrams
+through their routers, and what is under way goes on over it. The routers of most homes let them; where those on both sides give
+each destination a port of its own, they stay joined as they were. `luban node` says how each is reached now, and how long a word
+there and back takes. Two whose clocks are more than ten minutes apart do not let each other in, since what proves who somebody is
+holds for a time: `luban node` says at either whose clock is how far ahead or behind, and they reach each other once the wrong one
+is set.
 
 **How many are remembered.** 1,000 others, and none with whom nothing passed for 90 days in which this node was there: `luban node set
 --knows 5000 --forgets 30`. Never forgotten are your own nodes and whoever something is agreed on with.
@@ -143,6 +196,32 @@ wrong one is set.
 **An agent at another computer.** `luban agent export dev ./dev --with-key` gives its self with its next key, and `luban agent import
 ./dev` over there takes both up: it is the one others know, there and no more here. Without `--with-key` it has all it knows, and
 speaks for nobody. Remove it here once it is there (`luban agent rm dev`).
+
+### A run goes on at another device
+
+A run that works on a branch goes on at another node of yours, from where it was, and comes back. It is an **experiment**: each of the two
+is told to try it.
+
+```bash
+luban node set --try move --lets domain     # at both
+luban move 12 study                         # run 12 goes on at study
+luban move study:7                          # and comes here, with the number it had here
+```
+
+| | |
+|---|---|
+| goes along | its branch with all that is in it, commits as well; what its program saved, or the session it wrote; how it is started |
+| stays | the project, files that hold keys (`.env`), the login of its program, the rights it was given |
+| holds it there | the environment of that name, as it is written there. The program has to be there as well |
+| can go | a program that goes on by itself ([what carries it](10-runs.md#what-carries-it)), or an agent program of which luban knows how it goes on with one session: `omp`, and any for which `sessions` and `resume` are written ([a program's file](03-environments.md)) |
+| cannot | one that works on the original files, is in a system or a machine, has runs at work in it, or is an agent that has a name. It is said why, and the run goes on |
+
+Never do two act. The run sleeps here before anything of it leaves, and it begins over there once this node has written down that it is that
+one's. Where anything ends or is lost before, it goes on here. After, it waits there until the two have reached each other. Only one has to
+reach the other: a computer behind a router fetches its run by the second form.
+
+Once a run has ended there, the same command brings it home, and what it changed is taken where its project is: `luban take 12`. Where
+that node is gone for good, `luban stop 12` ends the run here, and what it had changed when it left waits for your word.
 
 ### An agent whose computer is lost
 

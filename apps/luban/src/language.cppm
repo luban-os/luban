@@ -11,6 +11,8 @@ export namespace luban {
 void speak_their_language(bool to_a_program);
 // What is written down of it: a language there is help in, or `auto`.
 std::expected<void, std::string> choose_language(const Home& home, std::string_view word);
+// A word of what they chose for all of luban (settings.toml), `value` as TOML writes it; else why it is as it was.
+std::expected<void, std::string> choose(const Home& home, std::string_view name, std::string_view value);
 
 // The language a file of a system's locale names (`LANG=zh_CN.UTF-8`); empty where it names none.
 std::string language_in(std::string_view file);
@@ -63,13 +65,17 @@ void speak_their_language(bool to_a_program) {
 
 std::expected<void, std::string> choose_language(const Home& home, std::string_view word) {
     if (word != "auto" && !i18n::speaks(i18n::fallback_chain(word).front())) return std::unexpected("there is no help in this language: en, zh, or auto");
-    const auto text = read_file(home.settings());
-    if (!text) return std::unexpected(text.error());
-    const auto changed = with_word(text->value_or(""), kLanguage, as_toml(word));
-    if (!changed) return std::unexpected(std::format("{} does not read", plain(home.settings().string())));
-    if (auto written = write_file(home.settings(), *changed); !written) return std::unexpected(written.error());
+    if (auto chosen = choose(home, kLanguage, as_toml(word)); !chosen) return chosen;
     i18n::set_language(std::string{word});
     return {};
+}
+
+std::expected<void, std::string> choose(const Home& home, std::string_view name, std::string_view value) {
+    const auto text = read_file(home.settings());
+    if (!text) return std::unexpected(text.error());
+    const auto changed = with_word(text->value_or(""), name, value);
+    if (!changed) return std::unexpected(std::format("{} does not read", plain(home.settings().string())));
+    return write_file(home.settings(), *changed);
 }
 
 }  // namespace luban

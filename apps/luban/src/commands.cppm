@@ -17,6 +17,7 @@ import luban.ipc.client;
 import luban.cli.attach;
 import luban.cli.beside;
 import luban.environment.choice;
+import luban.environment.devices;
 import luban.environment.request;
 import luban.provision.explained;
 import luban.supervisor;
@@ -31,6 +32,7 @@ import luban.home.programs;
 import luban.home.version;
 import luban.run.record;
 import luban.run.table;
+import luban.cli.move;
 import luban.cli.network;
 import luban.cli.system;
 import luban.cli.aflow;
@@ -39,6 +41,7 @@ import luban.cli.git_there;
 import luban.cli.shared_linux;
 import luban.cli.packages;
 import luban.cli.setup;
+import luban.cli.sharing;
 import luban.cli.images;
 import luban.cli.systems;
 import luban.cli.windows;
@@ -49,6 +52,7 @@ import luban.environment.launch;
 import luban.cli.command_tree;
 import luban.cli.completion;
 import luban.cli.help;
+import luban.cli.host;
 import luban.cli.language;
 import luban.i18n;
 import luban.subos.core;
@@ -129,6 +133,7 @@ std::expected<Wanted, int> wanted(const Typed& t) {
     r.line.as = t.value("--as");
     if (t.has("--detach")) r.line.detached = true;
     if (t.has("--temp")) r.line.temp = true;
+    r.line.host = t.value("--host");
     r.line.link = t.value("--link");
     r.beside = t.has("--beside");
     for (const auto& [name, value] : t.options)
@@ -290,6 +295,20 @@ std::optional<int> join(Outside& manager, const Wanted& w, bool json) {
 
 int run(const Typed& t);
 
+// `luban host -- git push`: a command on the computer this run was started on, with the streams and the terminal that are here.
+int run_on_the_host(const Typed& t) {
+    auto outside = Outside::of_this_run();
+    if (!outside) return refuse("nothing was started", {{"the host", "is this computer: nothing is outside of it", "without `luban host --`"}}, t.json()), kFailed;
+    if (!*outside) return refuse("nothing was started", outside->error(), t.json()), kFailed;
+    std::random_device any;
+    Request r {.path = {}, .arguments = t.words, .work = here(), .finds = {}, .person = persons_name(), .line = {}, .file = {}, .environment = {},
+               .once = std::format("{:08x}{:08x}{:08x}{:08x}", any(), any(), any(), any())};
+    for (std::size_t i = 0; i < r.arguments.size(); ++i)
+        if (!is_text(r.arguments[i])) return unread(std::format("word {} of the command is no text (UTF-8), and would not reach it as it is", i + 1));
+    r.beside = r.on_the_host = true;
+    return run_elsewhere(**outside, {std::move(r), false}, t.json());
+}
+
 // The program of a skill, as any program is run: by whoever asks, with what they have.
 int run_skill(const Typed& t) {
     const auto name = t.words.front();
@@ -327,6 +346,37 @@ void tell_it_is_held(const Home& home, const std::string& program) {
 // Whether a run is asked for in an environment and nothing else is said of it.
 bool only_in(const Typed& t) { return std::ranges::all_of(t.options, [](const auto& o) { return o.first == "--in" || is_for_a_program(o.first); }); }
 
+// What is started and seen to by this program.
+int run_here(const Wanted& w, bool json) {
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, json), kFailed;
+    auto post = Post::open(*home);
+    if (!post) return refuse("nothing was started", post.error(), json), kFailed;
+    if (const auto status = join(post->manager(), w, json)) return *status;
+    if (w.detached) return run_elsewhere(post->manager(), w, json);
+    const auto begun = post->manager().ask("begin", to_json(w.request));
+    if (!begun) return not_started(begun.error(), w, json);
+    const auto record = read_record(*begun);
+    if (!record) return misunderstood(record.error()), kFailed;
+    const bool seen = os::terminal::interactive(os::terminal::stream::err);
+    if (w.request.arguments.empty() && seen) greet(*home, *record);
+    if (begun->value("held_unasked", false) && seen && !json) tell_it_is_held(*home, called(record->path));
+    return supervise(*home, *post, *record, variables(), voice());
+}
+
+// A command of luban's for somebody who came from another node, `dev:lap`: a run of this system's as any other, whose program is luban.
+// The admin of the node the owner chose is the admin here, and is where that one is; a guest is in a directory of its own, and may what
+// nobody was let, whatever it is called.
+int visit_here(bool admin, const std::string& who, std::vector<std::string> words) {
+    Typed t {.command = "run", .options = {}, .words = command_of(Part::luban, std::move(words))};
+    if (admin) t.options.emplace_back("--as", std::string{kAdmin});
+    else t.options.append_range(std::array<std::pair<std::string, std::string>, 2>{{{"--agent", ""}, {"--in", "confined"}}});
+    auto w = wanted(t);
+    if (!w) return w.error();
+    w->request.visits = who;
+    return run_here(*w, false);
+}
+
 int run(const Typed& t) {
     if (const auto in = t.value("--in"); in && only_in(t) && !t.words.empty() && !Outside::of_this_run())
         if (const auto home = Home::of_this_person())
@@ -337,21 +387,7 @@ int run(const Typed& t) {
         if (!*outside) return refuse("nothing was started", outside->error(), t.json()), kFailed;
         return t.has("--explain") ? explain(*w, &**outside, t.json()) : run_elsewhere(**outside, *w, t.json());
     }
-    if (t.has("--explain")) return explain(*w, nullptr, t.json());
-    const auto home = Home::of_this_person();
-    if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, t.json()), kFailed;
-    auto post = Post::open(*home);
-    if (!post) return refuse("nothing was started", post.error(), t.json()), kFailed;
-    if (const auto status = join(post->manager(), *w, t.json())) return *status;
-    if (w->detached) return run_elsewhere(post->manager(), *w, t.json());
-    const auto begun = post->manager().ask("begin", to_json(w->request));
-    if (!begun) return not_started(begun.error(), *w, t.json());
-    const auto record = read_record(*begun);
-    if (!record) return misunderstood(record.error()), kFailed;
-    const bool seen = os::terminal::interactive(os::terminal::stream::err);
-    if (w->request.arguments.empty() && seen) greet(*home, *record);
-    if (begun->value("held_unasked", false) && seen && !t.json()) tell_it_is_held(*home, called(record->path));
-    return supervise(*home, *post, *record, variables(), voice());
+    return t.has("--explain") ? explain(*w, nullptr, t.json()) : run_here(*w, t.json());
 }
 
 // The supervisor of a run asked for elsewhere.
@@ -375,6 +411,7 @@ int supervisor_of(const std::string& number, const std::string& term) {
 
 // How a run stands, as a list has it. What it changed waits for a word where `undecided`.
 Cell standing(const Record& r, bool undecided) {
+    if (r.away) return {std::format("{} {}", r.away->settled ? "at" : "on its way to", r.away->called), Tone::quiet};
     if (r.state != State::ended || !r.ending) return {std::string{name_of(r.state)}, r.state == State::running ? Tone::good : r.state == State::lost ? Tone::bad : Tone::quiet};
     const bool well = r.ending->how == How::terminated || (r.ending->how == How::returned && r.ending->status == 0);
     return undecided ? Cell{how(*r.ending) + ", undecided", Tone::waits} : Cell{how(*r.ending), well ? Tone::quiet : Tone::bad};
@@ -466,6 +503,7 @@ int show(const Typed& t) {
     // What it was given is all it finds, and that is all: one that looks for a way out has it.
     const bool by_agreement = r->environment.finds == subos::Finds::given && r->boundary == subos::Isolation::agreed;
     if (by_agreement) rows.push_back({"held by", "agreement alone: its programs find nothing else, and nothing here holds them to that"}), next.push_back({"what this system can hold", {"luban", "setup", "--check"}});
+    rows.append_range(nodes_of_it(*r));
     if (!r->through.empty()) rows.push_back({"through", by_names(r->through)});
     if (r->parent) rows.push_back({"asked for by", std::format("run {}", *r->parent)});
     if (r->beside) rows.push_back({"asked for by", std::format("run {}, and beside it", *r->beside)});
@@ -644,6 +682,21 @@ int choose_language(const Typed& t) {
     return 0;
 }
 
+// Whether a copy of each project is there before a run asks for a branch: it takes the room of the project once more, and is the
+// person's to choose. What keeps the versions reads it whenever it makes a branch, and lets the copies go where it is off.
+int choose_spare(const Typed& t) {
+    if (Outside::of_this_run()) return refuse("nothing was changed", {{"this", "is asked in a run", "ask it outside of every run"}}, t.json());
+    const auto home = Home::of_this_person();
+    if (!home) return refuse("nothing was changed", {{"luban's directory", home.error(), {}}}, t.json());
+    const auto word = *t.value("--spare");
+    if (word != "on" && word != "off") return refuse("nothing was changed", {{"--spare", std::format("`{}` is neither on nor off", word), {}}}, t.json());
+    if (const auto chosen = choose(*home, "spare", word == "on" ? "true" : "false"); !chosen) return refuse("nothing was changed", {{"--spare", chosen.error(), {}}}, t.json());
+    if (t.json()) return give(Json{{"spare", word == "on"}});
+    if (word == "on") did("a copy of each project is kept from its next branch on; it takes as much room as the project's files");
+    else did("no copy is kept beforehand; those that are there go when luban next has nothing to do with branches");
+    return 0;
+}
+
 // Of the commands both have, whether this is about a system: `luban stop <name>` ends what runs there, where
 // `luban stop <number>` ends a run, and `luban run <name> [options] -- <command>` runs one in a system. Where a program
 // has the name too, it is the system's if there is that system; `luban run -- <name>` always means the program.
@@ -726,7 +779,17 @@ int does(std::vector<std::string> words) {
         works_for_a_flow(std::move(words[1]));
         words.erase(words.begin(), words.begin() + 2);
     }
+    if (words.size() > 2 && words.front() == kAt) {
+        asked_from_elsewhere(std::move(words[1]));
+        words.erase(words.begin(), words.begin() + 2);
+    }
+    if (words.size() > 3 && words.front() == kVisit) return visit_here(words[1] == "admin", words[2], {words.begin() + 3, words.end()});
     if ((words.size() == 2 || words.size() == 3) && words.front() == "__supervise") return supervisor_of(words[1], words.size() == 3 ? words[2] : "1");
+    if (!words.empty() && words.front() == kBorrow) return borrows(std::span{words}.subspan(1));
+    if (!words.empty() && words.front() == kLend) return lends(std::span{words}.subspan(1));
+    if (words.size() == 1 && words.front() == kCome) return comes();
+    if (!words.empty() && words.front() == kGive) return gives({words.begin() + 1, words.end()});
+    if (!words.empty() && words.front() == kMoved) return became_of_a_move({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__complete") return complete({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__git") return git_of_a_run({words.begin() + 1, words.end()});
     if (!words.empty() && words.front() == "__packages") return change_packages({words.begin() + 1, words.end()});
@@ -789,11 +852,14 @@ int does(std::vector<std::string> words) {
     if (const auto status = of_the_images(*t)) return *status;
     if (const auto status = of_the_systems(*t)) return *status;
     if (t->command == "run") return run(*t);
+    if (t->command == "host" && !t->words.empty()) return run_on_the_host(*t);
+    if (name == "host") return host(*t);
     if (name == "aflow") return aflow(*t);
     if (name == "ps") return ps(*t);
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
-    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "move") return move(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_spare(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "windows") {
         // `12`, or `study:12`: of another node.

@@ -103,3 +103,10 @@ UTest Description__ARequestThatIsTooLongIsRefused{"Description.ARequestThatIsToo
     expect(refused(r).contains("`wide.toml` is 65537 bytes")) << refused(r);
 }};
 
+// What an agent program was asked to begin with is said once: where it goes on, it is started with the rest.
+UTest Description__WhatIsSaidOnceIsNotSaidAgain{"Description.WhatIsSaidOnceIsNotSaidAgain", tag{"run"}, clause{"RUN-MOVE"}, clause{"RUN-SLEEP"}, [] {
+    using Words = std::vector<std::string>;
+    for (const auto& [all, rest] : {std::pair{Words{"omp"}, Words{"omp"}}, {{"omp", "fix it"}, {"omp"}}, {{"omp", "--model", "small", "fix it"}, {"omp", "--model", "small"}},
+                                    {{"omp", "--approval-mode=yolo", "fix it", "all"}, {"omp", "--approval-mode=yolo"}}, {{"omp", "-c", "--thinking"}, {"omp", "-c", "--thinking"}}})
+        expect(without_what_is_said_once(all) == rest) << rest.size();
+}};

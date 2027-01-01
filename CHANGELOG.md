@@ -2,6 +2,25 @@
 
 What a person who has luban finds changed, the newest first. A release has the section of its version.
 
+## Next
+
+- **A run uses the devices of another computer of yours**: its sound, its microphone, its screen with what is typed and pointed with there.
+  `devices = ["display@study", "audio@study"]` in an environment is all there is to write. The window there says whose it is, is listed by
+  `luban node`, and is closed by whoever is there ([13](docs/13-others.md#a-device-of-one-used-from-another)). What changes as a whole again and again,
+  as a film or a game does, goes as video and is exact once it stands still: 3840 by 2160 at 120 pictures a second on a link of 50 Mbit/s with a
+  GeForce RTX 4080 at both ends, at 86 with an Apple M1 Pro.
+- **What a held run may have of the computer it was started on is said outside**, when it is started: `--host=none`, `ask`, `common` or `all`, or
+  `host` in an environment. Within it `luban host -- git push` runs a command there, `luban host open` opens a link, and the prompt says so
+  ([03](docs/03-environments.md#the-computer-outside)).
+- **One admin looks after all your computers**, where you choose so: `luban node set --admin study`. An agent of one may be a guest at another.
+- **A run goes on at another computer of yours**, an experiment: with its branch and the session of its agent, and at one of the two alone
+  ([13](docs/13-others.md#a-run-goes-on-at-another-device)).
+- **Two computers behind routers come to reach one another directly**, by datagrams, where a third one joined them before; what is under way goes
+  on over it. `luban node` says how each is reached and how long a word there and back takes. Where something is lost on the way, a file no longer
+  holds up what is typed.
+- **`devices = ["codec"]`** gives a run video, encoded and decoded by the system's hardware where there is some.
+- **What a run is given beneath your home it finds beneath its own** (`HOME`), on every system.
+
 ## 2027.1.1.1
 
 - **`confined` on macOS.** A run has the files, the programs and the network it was given and nothing else, held by the system's sandbox:

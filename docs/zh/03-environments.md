@@ -93,6 +93,47 @@ connect = ["packages"]
 别的网络。旁边的 `connect` 说明可以连哪些主机，不写就是全部。也认得 `http://` 和 `socks5://`。它再要求的运行用同一个代理，不能换别的；外面的运行只写明了主机而没有代理时，
 里面的也不能写代理，因为代理本身就是一个地址。
 
+### 外面的计算机
+
+受限的运行也可以使用启动它的那台计算机（**host**）的一部分，由你在外面启动时决定，里面改不了。
+
+```bash
+luban host                         # 这里允许哪些，由哪个文件决定
+luban host -- git push             # 在 host 上执行，用这里的终端和输入，退出状态也在这里
+luban host open https://example.org    # 用 host 的程序打开链接，或打开一个文件来查看
+luban host port 5432               # host 的 5432 端口接到这次运行的 127.0.0.1:5432，Ctrl-C 结束
+luban host copy "一段文字"          # 放进 host 的剪贴板；`luban host paste` 读出来
+```
+
+```toml
+[has]
+host = "common"                    # none、ask、common 或 all；不写就是 ask
+
+[has.host_may]                     # 五项里要单独改的
+run   = ["git", "code"]            # 只允许这些命令；写 "yes" 或 "*" 是任何命令
+ports = ["5432"]
+```
+
+| | 含义 | `none` | `ask` | `common` | `all` |
+|---|---|---|---|---|---|
+| `notify` | 向你发通知 | 否 | 是 | 是 | 是 |
+| `open` | 用 host 的程序打开链接或文件 | 否 | 问 | 是 | 是 |
+| `clipboard` | 读写 host 的剪贴板 | 否 | 问 | 问 | 是 |
+| `ports` | 连接 host 的本机端口 | 否 | 问 | 问 | 是 |
+| `run` | 在 host 上执行命令 | 否 | 问 | 问 | 是 |
+
+- **问**：第一次提出一个[问题](11-agents.md#能做什么)，准许以后，同一类在这次运行结束前都有效；用 `luban allow 4 --always` 准许，就对同一位请求者以后的运行都有效。
+  **是**：谁也不问，agent 请求时也一样。列了清单，清单以外的直接拒绝，不再问。
+- 只对一次运行：`luban run --in confined --host=none -- make`，`luban enter box --host=common`。项目里的文件不能写这一项，因为运行里的程序改得了那个文件。
+  运行里再开的运行，不会比外层的多。
+- 命令以你的身份执行，目录是这次运行所在目录在 host 上的位置；运行用的是项目的分支时，命令操作的是项目本身。它是并列的另一次运行，`luban ps` 看得到，
+  提出它的那次运行结束，它就结束。
+- 打开不等于执行。能打开的有 `http`、`https`、`mailto` 链接，目录，以及按扩展名看是用来查看的文件；其他的用 `luban host -- <程序> <文件>` 指明由哪个程序打开。
+- 写 `none` 时，host 的端口也连不到。系统本来用 host 的网络，这时改用自己的，其中的程序经 luban 设置的代理访问外面的主机。
+
+**能执行任何命令，就等于没有限制。** 一条命令就能改掉这里的设置和 luban 保存的数据；`git`、`docker` 和编辑器也能替别人执行别的程序。所以 `run` 写 `yes`，
+或者清单里有这几样，只适合你本来就愿意直接运行的程序。agent 的环境一开始两样都没有，要由你写上。
+
 ### 窗口
 
 `windows = true` 让这次运行的程序能在这个桌面上有窗口，除此之外得不到桌面的任何东西。只能用所给内容的程序看不到别人的窗口，按不到别人的按钮，也读不到人在
@@ -112,8 +153,9 @@ connect = ["packages"]
 | `gamepad` | 手柄 |
 | `audio` | 播放声音 |
 | `microphone` | 录音 |
+| `codec` | 视频的编码和解码，有硬件时由显卡或 Mac 的硬件完成：HEVC；VP9 在每个系统上都有，由程序完成 |
 
-环境写了哪个，运行才有哪个。程序按 [openhal](https://github.com/openlifa/openhal) 的方式找到设备，即 `OPENHAL_GPU`、`OPENHAL_DISPLAY`、`OPENHAL_AUDIO`，
+环境写了哪个，运行才有哪个。程序按 [openhal](https://github.com/openlifa/openhal) 的方式找到设备，即 `OPENHAL_GPU`、`OPENHAL_DISPLAY`、`OPENHAL_AUDIO`、`OPENHAL_CODEC`，
 得到的不是驱动本身：驱动在 [ohal](https://github.com/luban-os/ohal) 的提供者那里，它在运行之外，只为这一个程序启动，随它结束。提供者随 luban 一起安装；
 缺了某个时什么也不启动，并说明原因。`direct`、`branch` 这类环境里，设备与系统上的每个程序所有的相同。
 
@@ -122,11 +164,17 @@ connect = ["packages"]
 `devices = ["gpu"]` 让这次运行能用这个系统的显卡。它的程序看不到系统驱动的文件，也不需要：[mvulkan](https://github.com/luban-os/mvulkan) 就是经它工作的
 Vulkan，在 ok 镜像里和在本机程序里都一样。显存和提供者占用的内存不计入 `[bounds]`。
 
+#### 你的另一台电脑上的设备
+
+设备名后面写 `@` 和[你的一个节点](13-others.md#在一台上使用另一台的设备)的名字，用的就是那台电脑的：`devices = ["audio@study"]`。声音在 `study` 放出，
+`microphone@study` 在那里录音，`display@study` 加 `input@study` 是那里的一个窗口，以及在它里面打的字和指针。程序找到它的方式与本机的设备一样。
+放音和录音必须来自同一台电脑，屏幕、输入和手柄也是。显卡在它所在的地方使用：把运行放到那里去（`luban at study run`）。
+
 #### 在自己的 Linux 里
 
 自己有一个 Linux 的运行（见下一节）得到的是机器的设备。屏幕在这里是一个窗口，在里面是一台显示器，有 `/dev/dri` 和 `/dev/input`，Linux 的桌面可以在上面运行；
 声音是一块声卡，内核从 `6.12.112-r4` 起支持。显卡是 `virtio-gpu`：里面的程序用 Mesa 为它写的 Vulkan 驱动，由这个系统安装（Debian 和 Ubuntu 的
-`mesa-vulkan-drivers`）；内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡。`windows` 和 `gamepad` 在那里没有。给不了的，在启动任何东西之前说明。
+`mesa-vulkan-drivers`）；内存页大于 4 KiB 的系统（例如 Apple 处理器上的）不给它显卡。`windows`、`gamepad` 和 `codec` 在那里没有。给不了的，在启动任何东西之前说明。
 
 ### 另一个内核
 
@@ -227,6 +275,9 @@ connect = ["models"]
 `own_sandbox = ["--no-sandbox"]` 写出用哪几个参数关掉这个程序自带的沙箱。在 macOS、Windows，以及程序得不到命名空间的 Linux 上，
 `confined` 的运行里不能再建一层沙箱：luban 带上这几个参数启动它，并说明这一点。它执行的命令受这次运行的约束，也读得到给了它的东西，
 包括它的登录信息。luban 已知 `codex` 的参数；其他 agent 的沙箱默认是关的。
+
+`sessions = "~/.tool/sessions"` 写明 agent 程序把会话记在哪里，`resume = ["--resume", "${session}"]` 写明用哪几个参数接着某个会话做，
+不论这个会话放在哪里：这样的运行可以[搬到另一台设备上继续](13-others.md#把运行搬到另一台设备上继续)。
 
 给了可写的目录，写进去的东西以后谁读都算数。agent 程序得到的是它登录和设置所在的目录（`~/.omp`）：它放进去的东西，包括扩展，下次启动这个程序时
 还在，不经 luban 启动时也一样。

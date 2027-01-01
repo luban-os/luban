@@ -1,0 +1,25 @@
+[package]
+namespace   = "luban"
+name        = "lending"
+version     = "0.1.0"
+description = "The sound, the screen and the keyboard of one computer for a run at another"
+license     = "Apache-2.0"
+
+[targets.lending]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home                 = { path = "../home" }
+luban.environment          = { path = "../environment" }
+luban.ipc                  = { path = "../ipc" }
+luban.windows              = { path = "../windows" }
+luban.subos-core.workspace = true
+mcpplibs.openkal.workspace = true
+mcpplibs.os.workspace      = true
+openhal.link.workspace     = true
+openhal.display.workspace  = true
+openhal.audio.workspace    = true
+openhal.far.workspace      = true

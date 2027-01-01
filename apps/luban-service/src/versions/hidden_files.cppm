@@ -75,6 +75,7 @@ private:
 // The files named here that are never in a history but where they are hidden: what is turned back has to be in one. Those that
 // are in a directory now.
 std::vector<std::string> carried_beneath(kal_dir directory, const std::vector<std::string>& names);
+std::vector<std::string> carried_in(kal_dir directory);    // all of those
 
 xfs::Result<std::string> contents_of(xfs::Scope& scope, const xfs::ContentId& id);
 // Whether what was a file is none any more.
@@ -318,6 +319,8 @@ Json Hiding::told_first(RunId run, const std::string& at, const Kept& given, std
     }
     return out;
 }
+
+std::vector<std::string> carried_in(kal_dir directory) { return carried_beneath(directory, kCarried); }
 
 std::vector<std::string> carried_beneath(kal_dir directory, const std::vector<std::string>& names) {
     const auto carried = places_of(kCarried), those = places_of(names);

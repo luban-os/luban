@@ -26,6 +26,7 @@ import luban.home.services;
 import luban.cli.asking;
 import luban.cli.at;
 import luban.cli.standby;
+import luban.cli.visit;
 import luban.authority.verbs;
 import luban.xbus.node;
 import openas;
@@ -52,13 +53,17 @@ Steps next_of_question(const Json& q, bool mine) {
     if (state == "let") return mine ? Steps{} : Steps{{"take it back", {"luban", "deny", id}}};
     if (state != "waits") return {};
     if (mine) return {{"wait for the answer", {"luban", "may", id, "--wait"}}, {"take the question back", {"luban", "deny", id}}};
-    Steps next {{"let it be done once", {"luban", "allow", id}}, {"say no to it", {"luban", "deny", id}}};
+    // Of the host such a thing is let for the run that asks, and for every run of the one that asks where that was let before.
+    const bool of_the_host = word(q, "verb").starts_with("host.");
+    Steps next {{of_the_host ? "let it do such things until that run is over" : "let it be done once", {"luban", "allow", id}}, {"say no to it", {"luban", "deny", id}}};
+    if (of_the_host && q.contains("before")) next.insert(next.end() - 1, {"let it do such things in every run", {"luban", "allow", id, "--always"}});
     if (q.contains("proposed")) next.insert(next.begin() + 1, {"let it for as long as the admin would", {"luban", "allow", id, "--for", std::format("{}h", std::max<std::int64_t>(1, q["proposed"].get<std::int64_t>() / 3600))}});
     if (q.contains("like")) next.insert(next.end() - 1, {"let it, and leave the like to the admin from now on", {"luban", "allow", id, "--admin"}});
     return next;
 }
 
 std::string until(const Json& q) {
+    if (q.contains("holds_for")) return std::format("as long as run {}", q["holds_for"].get<RunId>());
     const auto grant = openas::parse_grant(word(q, "grant"));
     if (!grant) return {};
     if (grant->until) return std::format("for another {}", since(now(), std::chrono::duration_cast<std::chrono::milliseconds>(grant->until->time_since_epoch()).count()));
@@ -210,7 +215,7 @@ int may(const Typed& t) {
                 if ((word(q, "state") == "waits") == waits && !lasts(q)) {
                     tell("{}", line_of_question(q));
                     // The first, and what is there for this one alone.
-                    go_on(next_of_question(q, outside.in_a_run()), 1 + (q.contains("proposed") ? 1 : 0) + (q.contains("like") ? 1 : 0));
+                    go_on(next_of_question(q, outside.in_a_run()), 1 + (q.contains("proposed") ? 1 : 0) + (q.contains("like") ? 1 : 0) + (q.contains("before") && word(q, "verb").starts_with("host.") ? 1 : 0));
                     ++shown;
                 }
         if (shown == 0) tell("nothing waits for a word");
@@ -523,6 +528,13 @@ int agent(const Typed& t) {
     }
     for (const auto option : {"purpose", "in", "when", "tick", "limit", "idle", "standby", "lease"})
         if (const auto said = t.value(std::format("--{}", option))) with[option] = *said;
+    if (with.value("standby", std::string{}) == "primary") {
+        auto       outside = Outside::here();
+        const auto node    = outside ? outside->ask("node") : Answer{std::unexpected(outside.error())};
+        const auto one     = node ? node_meant(*node, "primary") : std::unexpected(node.error());
+        if (!one) return refuse("the agent is as it was", one.error(), t.json());
+        with["standby"] = *one;
+    }
     if (t.has("--wake")) with["wake"] = t.values("--wake");
     if (t.words.size() > 1) {
         std::vector<std::string> body {t.words.begin() + 1, t.words.end()};

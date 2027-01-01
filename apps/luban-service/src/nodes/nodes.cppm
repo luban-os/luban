@@ -122,6 +122,7 @@ private:
         std::string                                             kept;        // where the keys are
         std::uint64_t                                           n { 0 };
         std::vector<std::string>                                nodes;       // of the same owner
+        std::string                                             admin, primary;    // two of them, or empty
         std::optional<oself::Bytes32>                           secret;
         std::string                                             said;        // the owner's statement of them
     };
@@ -229,6 +230,11 @@ Nodes::Nodes(const Home& home, std::shared_ptr<xbus::Node> node, Node_settings s
         if (door) door_ = std::move(*door);
         else no_door_ = door.error();
     }
+    // By datagrams two nodes come to reach one another directly where no connection can be made to either, as behind the routers of two homes
+    // (openferry 5.8): at the port others come in at, where there is one. Where no such socket is to be had what goes through another stays there.
+    auto by = oferry::Endpoint::parse(settings_.listen).value_or(oferry::Endpoint{});
+    by.port = door_ ? door_->port() : std::uint16_t{0};
+    if (auto sockets = oferry::udp(by)) ferry_->datagrams(std::move(*sockets), door_ != nullptr);
     if (!settings_.link) return;
     auto link = std::make_shared<oferry::Link>(door_ ? door_->port() : std::uint16_t{0}, [this] {
         const auto is = who();
@@ -287,10 +293,10 @@ Nodes::Who Nodes::who() {
     const auto said = ask("node-who", Json::object());
     const std::scoped_lock held{lock_};
     if (!said) return who_ ? who_->first : Who{};    // as it was, where it cannot be told
-    Who out {.node = word(*said, "node"), .owner = word(*said, "owner"), .subjects = {}, .kept = word(*said, "kept"), .n = 0, .nodes = {}, .secret = {}, .said = {}};
+    Who out {.node = word(*said, "node"), .owner = word(*said, "owner"), .subjects = {}, .kept = word(*said, "kept"), .n = 0, .nodes = {}, .admin = {}, .primary = {}, .secret = {}, .said = {}};
     for (const auto& one : said->value("subjects", Json::array())) out.subjects.emplace(word(one, "name"), word(one, "called"));
     if (const auto d = said->find("domain"); d != said->end())
-        out.n = d->value("n", std::uint64_t{0}), out.nodes = d->value("nodes", std::vector<std::string>{}), out.secret = oself::bytes32(word(*d, "secret")), out.said = word(*d, "text");
+        out.n = d->value("n", std::uint64_t{0}), out.nodes = d->value("nodes", std::vector<std::string>{}), out.secret = oself::bytes32(word(*d, "secret")), out.said = word(*d, "text"), out.admin = word(*d, "admin"), out.primary = word(*d, "primary");
     // One that is new is told of where letters are kept for those here.
     const bool grew = who_ && std::ranges::any_of(out.subjects | std::views::keys, [&](const std::string& one) { return !who_->first.subjects.contains(one); });
     who_ = {out, Clock::now() + kKnown};
@@ -690,7 +696,10 @@ void Nodes::keep_unjoined(const std::string& cards, const Statement& said) {
 
 // What comes by it is not read here: it is passed on to the program beside this one, where whoever opened it proves the name again.
 std::function<void(oferry::Way)> Nodes::bus(std::string_view peer) {
-    if (!settings_.lets || !std::ranges::contains(who().nodes, peer)) return {};
+    // Whom it comes for is said to the program that is trusted, beyond this one: here it is seen whether anybody from there is heard. The
+    // owner at another of their nodes is, also where that node may do nothing by itself: a device of this one is asked for there.
+    const auto is = who();
+    if (peer == is.node || !std::ranges::contains(is.nodes, peer) || (settings_.own && !settings_.lets)) return {};
     return [this](oferry::Way way) { static_cast<void>(pass_on(home_, kCame, *way)); };
 }
 
@@ -744,7 +753,7 @@ void Nodes::look() {
 Answer Nodes::shown() {
     const auto is = who();
     if (is.node.empty()) return no("this node", "cannot be told: the manager of runs does not say it");
-    Json out {{"settings", settings_.print}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", held_}, {"nodes", is.nodes}, {"on", settings_.on},
+    Json out {{"settings", settings_.print}, {"domain", is.n}, {"lets", settings_.lets ? "domain" : "none"}, {"node", is.node}, {"owner", is.owner}, {"owns", is.subjects.contains(is.owner)}, {"called", settings_.called}, {"keys", is.kept}, {"held", held_}, {"nodes", is.nodes}, {"on", settings_.on}, {"admin", is.admin}, {"primary", is.primary}, {"own", settings_.own}, {"tries", settings_.tries},
               {"contacts", contacts().size()}, {"takes", openferry::name_of(settings_.takes)}, {"relays", openferry::name_of(settings_.relays)}, {"inbox", inbox()}, {"at", settings_.at}};
     std::size_t waits = 0;
     {
@@ -760,6 +769,12 @@ Answer Nodes::shown() {
     out["kept"] = stands.kept, out["paths"] = stands.paths, out["inboxes"] = stands.inboxes;
     for (const auto& [node, ahead] : stands.clocks) out["clocks"].push_back({{"node", node}, {"ahead", std::chrono::round<std::chrono::seconds>(ahead).count()}});
     for (const auto& [to, why] : stands.why) out["held_up"].push_back({{"to", to}, {"node", why.node}, {"why", why.why}});
+    for (const auto& [node, how] : stands.reaches) {
+        using enum oferry::Ferry::By;
+        Json one {{"node", node}, {"by", how.by == direct ? "direct" : how.by == datagrams ? "datagrams" : "relay"}, {"round", std::chrono::round<std::chrono::milliseconds>(how.round).count()}};
+        if (!how.relay.empty()) one["relay"] = how.relay;
+        out["reached"].push_back(std::move(one));
+    }
     if (door_) out["listens"] = std::format("{}:{}", settings_.listen.substr(0, settings_.listen.rfind(':')), door_->port());
     else if (!no_door_.empty()) out["no_door"] = no_door_;
     out["link"] = link_ && link_->listening();

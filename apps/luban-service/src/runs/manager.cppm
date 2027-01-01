@@ -25,7 +25,9 @@ import luban.service.runs.carriers;
 import luban.service.runs.devices;
 import luban.ipc.client;
 import luban.service.runs.links;
+import luban.service.runs.host;
 import luban.service.runs.live_runs;
+import luban.service.runs.moving;
 import luban.environment.choice;
 import luban.environment.launch;
 import luban.service.runs.flows;
@@ -162,6 +164,9 @@ private:
     void                                   looked(RunId id);
     Answer bring(RunId id, const Json& with, From from, Handles streams);
     Answer connect(RunId id, const Json& with, Handles& out);
+    std::expected<Request, Problems> on_the_host(Request request, RunId id);
+    Answer host(std::string_view asked, const Json& with, From from, Handles& out);
+    std::expected<void, Problems> of_the_host(RunId id, Of_host kind, std::string_view verb_name, const std::string& what, std::string does);
 
     void later(std::function<void()> what);
     bool open_door(RunId id);
@@ -194,6 +199,7 @@ private:
     std::multimap<std::uint32_t, std::shared_ptr<xbus::Call>> for_answers_;    // by the question
     std::map<RunId, std::vector<xbus::Call>>          attended_;    // persons at the terminals of runs
     std::set<RunId>                                   looking_;     // whose files a look is at; under the board's lock
+    std::vector<std::string>                          desktop_;     // where the person's desktop was found last; under the board's lock
     bool little_ { false };                                         // that there is little room was said
     std::atomic<int>        met_ { 0 }, opened_ { 0 };    // how often the bus was met, and that all doors were opened for it
     int                     looked_ { 0 };                // and that the runs were looked at on it
@@ -202,6 +208,8 @@ private:
     Flows                   flows_;
     Subjects                subjects_;
     On_links                links_;
+    Moving                  moving_;
+    std::atomic<bool>       unsettled_ { false };    // a run is on its way between nodes, and nobody of this program is at it
     // The names by which something is asked, by whom they are for: a run, or whoever is in none. Each name is an answer of
     // the bus that is waited for, so those of one run keep nobody else waiting.
     struct Names { std::mutex lock; std::vector<std::string> all; };
@@ -219,7 +227,12 @@ Manager::Manager(Home home, Table table)
                                 .finish   = [this](RunId id, const Ending& ending) { finish(id, ending); },
                                 .happened = [this](Weight weight, std::string_view kind, RunId id, std::string what) { happened(weight, kind, std::format("{}/{}", at::runs, id), std::move(what)); },
                                 .later    = [this](std::function<void()> what) { later(std::move(what)); }}),
-      subjects_(board_.home), links_(board_) {
+      subjects_(board_.home), links_(board_),
+      moving_(board_, authority_, carriers_, files_, {.who      = [this] { return subjects_.answer("node-who", Json::object()); },
+                                                       .finish   = [this](RunId id, const Ending& ending) { finish(id, ending); },
+                                                       .look     = [this](RunId id) { look_at_its_changes(id); },
+                                                       .happened = [this](Weight weight, std::string_view kind, RunId id, std::string what) { happened(weight, kind, std::format("{}/{}", at::runs, id), std::move(what)); },
+                                                       .later    = [this](std::function<void()> what) { later(std::move(what)); }}) {
     number_events();
     authority_.at_the_top = [this](RunId id) { return board_.at_the_top(id); };
     authority_.at_work    = [this](RunId top) { return board_.at_work(top); };
@@ -305,6 +318,9 @@ void Manager::finish(RunId id, const Ending& ending) {
         std::error_code ignored;
         std::filesystem::remove_all(board_.home.door(id), ignored);
     });
+    // What it had done on the host goes with it.
+    for (const auto& other : runs)
+        if (other.on_the_host && other.beside == id && other.active()) later([this, of = other.id] { static_cast<void>(stop(of, kGrace)); });
     // Its terminal is there for a moment more.
     if (r.terminal) later([this, id, at = terminal_of(id, r.term)] {
         if (auto text = written_last(*board_.node, at, kLast); !text.empty()) static_cast<void>(write_passing(board_.home.last(id), without_secrets(board_.home, text)));
@@ -505,7 +521,7 @@ void Manager::look() {
 }
 
 bool Manager::idle() {
-    if (attending_ > 0) return false;
+    if (attending_ > 0 || unsettled_) return false;
     if (Clock::now().time_since_epoch().count() - asked_ < std::chrono::duration_cast<Clock::duration>(kIdle).count()) return false;
     const std::scoped_lock held{board_.lock};
     // A run that sleeps needs nobody, but for whoever waits for its end.
@@ -518,9 +534,81 @@ bool Manager::idle() {
 
 // ── the questions ────────────────────────────────────────────────────
 
+// What a run has of the computer outside, and what it asks of it.
+Answer Manager::host(std::string_view asked, const Json& with, From from, Handles& out) {
+    std::optional<Record> run;
+    if (from) {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(*from)) run = *r;
+    }
+    const bool held = run && run->environment.finds == subos::Finds::given;
+    if (asked == "host") {
+        const auto here = format_here();    // `linux-x86_64`
+        Json       is {{"system", system_here()}, {"processor", here.substr(here.find('-') + 1)}, {"within", held}};
+        if (from) is["run"] = *from;
+        if (held) is.update(to_json(run->host)), is["may_run"] = runs_there(run->host);
+        return is;
+    }
+    if (!run) return refused("the host", "is this computer", "luban host is for a run that is held to what it is given");
+    if (asked == "host-port") {
+        const auto port = with.value("port", 0);
+        if (port <= 0 || port > 65535) return refused(std::format("port {}", port), "is none");
+        return connect(*from, {{"host", "127.0.0.1"}, {"port", port}, {"ports", true}}, out);
+    }
+    if (asked == "host-paste") {
+        if (auto may = of_the_host(*from, Of_host::clipboard, "host.paste", {}, "read what is copied on this computer"); !may) return std::unexpected(std::move(may.error()));
+        return copied_here().transform([](std::string text) { return Json{{"text", std::move(text)}}; });
+    }
+    if (asked == "host-copy") {
+        const auto text = with.value("text", std::string{});
+        if (auto may = of_the_host(*from, Of_host::clipboard, "host.copy", {}, std::format("replace what is copied on this computer by {} bytes: {}", text.size(), in_short(text, 200))); !may) return std::unexpected(std::move(may.error()));
+        return copy_here(text).transform([] { return nothing(); });
+    }
+    const auto what = with.value("what", std::string{});
+    if (what.empty()) return refused("the host", "is told nothing to open", "luban host open <link or file>");
+    const auto link  = is_a_link(what);
+    const auto there = link ? std::optional{what} : outside_of(*run, beneath(plain(what), with.value("work", std::string{"/"})));
+    if (!there) return refused(what, std::format("is there for run {} alone", *from), "put it into the project, or into a directory of the host's that it is given");
+    const auto opens = link ? openable_link(*there) : openable_file(*there);
+    if (!opens) return std::unexpected(opens.error());
+    if (auto may = of_the_host(*from, Of_host::open, "host.open", {}, std::format("open {} on this computer", *opens)); !may) return std::unexpected(std::move(may.error()));
+    return open_here(*opens).transform([&] { return Json{{"opened", *opens}}; });
+}
+
+// A command of the host's for a run: its program is the one that is found there, it is where the run is, as the host has that, and it has
+// nothing else of what was asked for.
+std::expected<Request, Problems> Manager::on_the_host(Request request, RunId id) {
+    std::optional<Record> run;
+    {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(id)) run = *r;
+    }
+    if (!run) return refused(std::format("run {}", id), "is not there");
+    if (request.arguments.empty()) return refused("the host", "is told no command", "luban host -- git push");
+    const auto& name   = request.arguments.front();
+    const bool  by_name = !name.contains('/') && !name.contains('\\');
+    const auto  file   = by_name ? os::env::find_executable(name).transform([](const auto& p) { return plain(p.string()); }) : outside_of(*run, beneath(plain(name), request.work));
+    if (!file) return refused(name, by_name ? "is not on the path of the host" : std::format("is there for run {} alone", id));
+    const auto  work    = outside_of(*run, request.work);
+    const auto  command = request.arguments | std::views::join_with(' ') | std::ranges::to<std::string>();
+    const auto  where   = work.value_or(board_.home.person_home);
+    if (auto may = of_the_host(id, Of_host::run, "host.run", by_name ? name : std::string{}, std::format("run `{}` on this computer, in {}", in_short(command, 400), where)); !may) return std::unexpected(std::move(may.error()));
+    auto through = through_here(*file, board_.home);
+    if (!through) return std::unexpected(through.error());
+    Request out {.path = *file, .arguments = request.arguments, .through = std::move(*through), .work = where, .finds = finds_in(os::env::variables()), .person = request.person, .line = {.in = "direct"},
+                 .file = {}, .environment = {}, .once = request.once, .definition = {}, .otherwise = {}, .beside = true, .on_the_host = true, .may = {}};
+    return out;
+}
+
 std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bool by_luban) {
-    const auto request = asked_for(with, from);
+    auto request = asked_for(with, from);
     if (!request) return refused("the question", request.error());
+    if (request->on_the_host) {
+        if (!from) return refused("the host", "is where this is asked", "without `luban host --`");
+        auto there = on_the_host(std::move(*request), *from);
+        if (!there) return std::unexpected(std::move(there.error()));
+        *request = std::move(*there);
+    }
     const Turns::Turn turn{turns_, request->once};
     auto admitted = luban::admitted(board_, authority_, *request, from, by_luban);
     if (!admitted || admitted->again) return admitted;
@@ -723,6 +811,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
     const bool first = record->state == State::preparing;
     board_.change(id, [&](Record& r) {
         r.happen(Happened::started);
+        r.wakes     = 0;
         r.reference = with.value("reference", std::string{});
         r.belonging = with.value("belonging", std::string{});
         r.since     = with.value("started", std::int64_t{0});
@@ -738,7 +827,7 @@ Answer Manager::hold(const Json& with, Handles brought) {
     if (unit) h.unit = std::move(unit);
     if (const auto p = with.find("proxies"); p != with.end())
         h.proxies = {p->value("https", std::string{}), p->value("http", std::string{}), p->value("all", std::string{}), p->value("none", std::string{})};
-    if (with.contains("desktop")) h.desktop = with.value("desktop", std::vector<std::string>{});
+    if (with.contains("desktop")) desktop_ = h.desktop = with.value("desktop", std::vector<std::string>{});
     if (first) board_.note(luban::journal::Kind::Lifecycle, term > 1 ? "woken" : "started", *board_.table.find(id));
     if (first) h.since = Clock::now();
     if (h.running || with.value("running", true)) runs_now(id);
@@ -827,7 +916,7 @@ Answer Manager::try_to(RunId id, std::uint64_t term, std::vector<std::string> de
     if (r->next == term && r->carried() && board_.held[id].next) return nothing();
     if (r->state != State::preparing || r->term != term) return refused(std::format("run {}", id), "was stopped before it started");
     board_.change(id, [](Record& r) { r.tried = true; });
-    if (!desktop.empty()) board_.held[id].desktop = std::move(desktop);
+    if (!desktop.empty()) desktop_ = board_.held[id].desktop = std::move(desktop);
     return nothing();
 }
 
@@ -846,7 +935,8 @@ Answer Manager::carry(std::string_view asked, RunId id, const Json& with, bool b
 Json Manager::told_of(const Record& r, bool own) const {
     auto out = to_json(r);
     if (!own) return all_without_secrets(board_.home, std::move(out));
-    out["arguments"] = all_without_secrets(board_.home, std::move(out["arguments"]));
+    for (const auto* words : {"arguments", "own_words", "again"})
+        if (const auto it = out.find(words); it != out.end()) *it = all_without_secrets(board_.home, std::move(*it));
     return out;
 }
 
@@ -978,7 +1068,10 @@ Answer Manager::stop(RunId id, std::chrono::milliseconds grace) {
             if (!r->active()) continue;
             // Of one that sleeps nothing is left to end.
             if (r->state == State::asleep) {
-                board_.change(one, [](Record& r) { r.stopped = true; });
+                board_.change(one, [](Record& r) {
+                    r.stopped = true;
+                    if (r.is_away()) r.away.reset();    // what it had changed when it left waits for a word here
+                });
                 finish(one, {How::terminated, 0, {}});
                 continue;
             }
@@ -1171,18 +1264,51 @@ void Manager::looked(RunId id) {
 }
 
 // A connection to a host for a run whose environment names it, made by the program that has the network.
+// Whether a run may have that of the computer outside: by the word it was started with; else by the owner's, who is asked once of each
+// kind, and whose yes holds until the run at its top is over.
+std::expected<void, Problems> Manager::of_the_host(RunId id, Of_host kind, std::string_view verb_name, const std::string& what, std::string does) {
+    Host_may may;
+    RunId    top = id;
+    {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        if (!r || r->environment.finds == subos::Finds::all) return {};    // it is on the host
+        may = r->host;
+    }
+    top = board_.at_the_top(id);
+    const std::string name {verb_name};
+    const auto said = lets(may, kind, what);
+    if (said == Lets::no) {
+        const auto& only = may[kind].only;
+        return refused(name, only.empty() ? std::format("is not let here: `{}`, said by {}", may.level, may.by.empty() ? kDefault : std::string_view{may.by}) : std::format("is let for {} alone, by {}", in_words(may[kind]), may.by),
+                       "luban host   what is let, and by which file; it is changed outside, and for the next run");
+    }
+    if (said == Lets::yes) {
+        const std::scoped_lock held{board_.lock};
+        if (const auto* r = board_.table.find(id)) board_.note(luban::journal::Kind::Perm, "had something of the host", *r, {{"kind", name_of(kind)}, {"what", does}});
+        return {};
+    }
+    auto yes = authority_.judge({.verb = verb(name), .place = std::format("{}/{}/{}", at::host, name.substr(name.find('.') + 1), top), .own = false, .known = true}, whoever(board_, id),
+                                std::format("{}; and from then on whatever run {} asks for of this kind", does, top), id);
+    return yes;
+}
+
 Answer Manager::connect(RunId id, const Json& with, Handles& out) {
     const auto host = with.value("host", std::string{});
     const auto port = with.value("port", std::uint16_t{0});
     std::string proxy;
     bool        elsewhere = false;    // every host but this computer, which is reached where it is named
+    // A port of this computer that is asked for as such is one more thing of the host's, whatever hosts are named.
+    if (with.value("ports", false) && is_this_computer(host))
+        if (auto may = of_the_host(id, Of_host::ports, "host.ports", std::to_string(port), std::format("reach port {} of this computer", port)); !may) return std::unexpected(std::move(may.error()));
     {
         const std::scoped_lock held{board_.lock};
         const auto& r = *board_.table.find(id);
         const auto& e = r.environment;
         auto&       h = board_.held[id];
-        const bool may = e.network == subos::Network::all || (e.network == subos::Network::named && named(e.hosts, host));
-        elsewhere = e.network == subos::Network::all;
+        const bool here = is_this_computer(host), port_is_let = here && (with.value("ports", false) || lets(r.host, Of_host::ports, std::to_string(port)) == Lets::yes);
+        const bool may  = port_is_let || e.network == subos::Network::all || (e.network == subos::Network::named && named(e.hosts, host) && !(here && e.hosts == std::vector<std::string>{"*"}));
+        elsewhere = !port_is_let && (e.network == subos::Network::all || e.hosts == std::vector<std::string>{"*"});
         if (h.reached.size() <= kHosts && h.reached.insert(std::format("{}{}", may ? "" : "not ", host)).second) {
             if (h.reached.size() <= kHosts) board_.note(luban::journal::Kind::Net, may ? "connected" : "not connected", r, {{"host", host}, {"port", port}});
             else board_.note(luban::journal::Kind::Net, "more hosts than are written down", r);
@@ -1322,6 +1448,11 @@ Answer Manager::hand_on(const Ask& ask, Json with, From from, Handles brought, H
     const auto who   = asker(board_, from);
     const auto may   = read_may(board_.home);
     if (!may) return std::unexpected(may.error());    // whose system this is, is not known: that is said, and not that nothing is there
+    // Which others the owner has is for whoever sees them.
+    if (from && ask.asked == "node" && !desk_.sees(from, at::nodes)) return refused("the owner's nodes", std::string{kNotThere});
+    // A person is told something by a run where that is let.
+    if (from && ask.asked == "notify")
+        if (auto told = of_the_host(*from, Of_host::notify, "notify", {}, "tell its person something"); !told) return std::unexpected(std::move(told.error()));
     with["asks"] = {{"who", openas::format(who)}, {"owner", openas::format(may->owner)}, {"owns", is_owner(*may, who)}};
     if (from) with["asks"]["run"] = *from;
     auto said = board_.ask_service(ask.service, ask.asked, with, std::move(brought), &out);
@@ -1452,7 +1583,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         auto said = subjects_.answer(asked, with);
         // Whose node this is, and which others there are, the service of the nodes is to know at once, where it is there; and by the
         // cards that were given where they are.
-        if (said && (asked == "node-add" || asked == "node-rm" || asked == "node-join"))
+        if (said && (asked == "node-add" || asked == "node-rm" || asked == "node-join" || asked == "node-set"))
             this->later([this, cards = with.value("cards", std::string{})] {
                 if (!cards.empty()) static_cast<void>(board_.ask_service("nodes", "node-meet", Json{{"cards", cards}}));
                 if (is_there(*board_.node, "nodes")) static_cast<void>(board_.ask_service("nodes", "changed", Json::object()));
@@ -1490,9 +1621,19 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         if (const auto yes = judge("connect", host, true, host, std::format("connect to {}", host), from); !yes) return std::unexpected(yes.error());
         return connect(*from, with, out);
     }
+    if (asked.starts_with("host")) return host(asked, with, from, out);
     if (asked == "datagram") return from ? links_.datagram(*from, with) : refused("a datagram", "is a machine's to send");
     if (asked == "links") return from ? refused("the links", "are a person's to ask for, outside of every run") : links_.list();
     if (asked == "link-move") return from ? refused("the links", "are a person's to change, outside of every run") : links_.move(with.value("run", RunId{0}), with.value("link", std::string{}));
+    // Asked by the service of the nodes, for one of the owner's others (luban.service.nodes.lending).
+    if (asked == "lend") {
+        if (from) return refused("a device of this computer", "is lent to another by luban itself");
+        if (auto may = may_lend(board_, authority_, with); !may) return std::unexpected(std::move(may.error()));
+        const auto node = with.value("node", std::string{}), what = with.value("devices", std::vector<std::string>{}) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+        happened(what.contains("microphone") ? Weight::soon : Weight::later, "device lent", std::format("{}/{}", at::nodes, node), std::format("{} uses a device of this computer, {}, for {}: luban node", node, what, with.value("by", std::string{})));
+        const std::scoped_lock held{board_.lock};
+        return Json{{"desktop", desktop_}};
+    }
     if (asked == "device") {
         // Of a run that is held to nothing its supervisor asks: it has no luban of its own in it.
         const auto id = from ? *from : with.value("run", RunId{0});
@@ -1536,6 +1677,8 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         board_.held[*from].refused = {{board_.table.find(*from)->path, with.value("why", std::string{}), {}}};
         return nothing();
     }
+    if (asked == "move-in") return moving_.comes(with);
+    if (asked == "move-was") return moving_.moved(with);
     if (asked == "hold") return hold(with, call.take_handles());
     if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), with.value("after", RunId{0}), from) : list(with, from);
     const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
@@ -1594,11 +1737,13 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     const auto how = asked == "bring" ? kHow | std::views::filter([&](std::string_view word) { return with.value(word, false); }) | std::views::join_with('+') | std::ranges::to<std::string>() : std::string{};
     // What a grant covers is its place and all beneath, so the ways of taking stand beside each other: a yes for one is
     // none for another. By the parts whoever asks chooses the way themselves.
-    const auto way   = part ? std::string{kByHand} : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
+    const auto way   = part ? std::string{kByHand} : asked == "move" ? with.value("node", std::string{}) : asked == "bring" ? (how.empty() ? std::string{kAsItIs} : how) : std::string{};
     const auto place = std::format("{}/{}{}{}", at::runs, id, way.empty() ? "" : "/", way);
-    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : how;
+    const auto told  = part ? std::string{"by its own hand, in whatever way it chooses"} : asked == "move" ? std::format("to {}", with.value("node", std::string{})) : how;
     // What comes into what is in one's own hands is taken there, part by part, and the parts are what is judged.
     if (from && asked == "bring" && of->own && files_.in_its_hands(*from, id)) return Json{{"yourself", true}};
+    if (asked == "move")
+        if (const auto can = moving_.can_go(id); !can) return std::unexpected(can.error());
     bool goes_on = false;
     if (from && part) {
         const std::scoped_lock held{board_.lock};
@@ -1642,6 +1787,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
         return said;
     }
     if (asked == "sleep" || asked == "wake" || asked == "renew") return carry(asked, id, with, is_beneath(board_, id, from));
+    if (asked == "move") return moving_.go(id, with.value("node", std::string{}), call.take_handles());
     if (asked == "pause") return pause(id, true);
     if (asked == "resume") return pause(id, false);
     if (asked == "stop") return stop(id, grace);
@@ -1692,8 +1838,8 @@ void Manager::attend(xbus::Call call, std::string_view verb, From from) {
 void Manager::offer(const std::string& prefix, From from) {
     // Beside what has a verb: what luban's own programs ask of the run they are in, and those outside of all of them.
     static constexpr std::string_view everybody[] = {"decide", "git", "started", "not-started", "hello", "datagram", "flow-next", "flow-did", "flow-text", "flow-ask", "flow-print", "flow-end"};
-    constexpr std::string_view persons[]   = {"begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
-                                              "sees", "comes", "judge", "system", "attended", "told", "happened"};
+    constexpr std::string_view persons[]   = {"move-in", "move-was", "begin", "take", "try", "hold", "over", "left", "refused", "look", "files", "open", "attend",
+                                              "sees", "comes", "judge", "system", "attended", "told", "happened", "lend"};
     const auto of = [&] {
         const std::scoped_lock held{offering_};
         auto& there = offered_[from];
@@ -1768,7 +1914,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
     board_.node = std::move(*node);
     if (have_service(*board_.node, "bus", 10s)) open_doors();
     {
-        // Those that ended long ago are not told of any more, unless something of them waits for a decision.
+        // Those that ended long ago are not told of any more, unless something of them waits for a decision, or another node for a word.
         const std::scoped_lock held{board_.lock};
         for (const auto& [id, record] : board_.table.all())
             // Another manager did not come to it.
@@ -1776,13 +1922,13 @@ std::expected<void, std::string> Manager::run(Over& over) {
             else if (record.uncounted && record.waits()) later([this, id] { look_at_its_changes(id); });
         std::vector<RunId> ended;
         for (const auto& [id, record] : board_.table.all())
-            if (!record.active() && !record.undecided() && !record.undo && !record.going) ended.push_back(id);
+            if (!record.active() && !record.undecided() && !record.undo && !record.going && record.owed.empty()) ended.push_back(id);
         for (std::size_t i = 0; i + kEnded < ended.size(); ++i) board_.table.forget(ended[i]);
     }
     offer("runs/", std::nullopt);
     // The supervisors of what runs tell each manager what they hold.
     board_.node->publish(std::string{kAnother}, "{}");
-    Clock::time_point swept {};
+    Clock::time_point swept {}, settled {};
     do {
         open_doors();
         look();
@@ -1792,6 +1938,7 @@ std::expected<void, std::string> Manager::run(Over& over) {
             swept = now + 1min;
             later([this] { files_.tidy(); authority_.settle(); });
         }
+        if (const auto now = Clock::now(); now >= settled) settled = now + 20s, later([this] { unsettled_ = moving_.look(); });
     } while (!over.within(kTick) && !idle());
     // What is asked from now on is asked of the next one. What was asked before the names went is answered, but for what
     // takes longer than whoever ends this one waits.

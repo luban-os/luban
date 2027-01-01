@@ -266,3 +266,8 @@ are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what luba
 such rights; what is kept of a project goes once that is gone. The files of its last branch stay there too, so that the next one is
 made of what changed since: of a project nobody used for a week they go, and before that where all of them take more than 10 GB or
 more than a tenth of what the disk has free.
+
+On Windows, and for a smaller project elsewhere, a branch is a copy of the project's files, and making many files takes Windows
+seconds. `luban setup --spare on` has one made beforehand, while nothing is asked of luban: the next branch takes it, and only what
+changed since is written. It takes the room of the project's files once more, within the limits above. It is off until you say so,
+and `off` lets the copies go.

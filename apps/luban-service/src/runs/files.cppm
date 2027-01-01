@@ -33,6 +33,8 @@ public:
     std::expected<void, Problems> can_be_decided(RunId id) const;
     // Whether what of it was taken goes back when somebody asks for that, or why not.
     std::expected<void, Problems> can_be_undone(RunId id) const;
+    // Of a run that moves between nodes: `knows`, `leaves` and `arrives` are the versions' to do.
+    Answer moves(std::string_view verb, RunId id, Json with);
     // What nobody can ask for any more goes: the branches of runs that were decided about, where whoever was to see to that ended
     // before, and what was kept of what was taken long ago.
     void tidy();
@@ -249,6 +251,7 @@ std::expected<Record, Problems> Files::with_branches(RunId id, bool to_change) c
     if (r.branches.empty()) return refused(run, "works on the original files: what it changed is changed there");
     if (r.outcome == Outcome::none) return refused(run, "changed nothing");
     if (r.outcome != Outcome::undecided) return refused(run, std::format("had changes, which were {}", name_of(r.outcome)));
+    if (r.is_away()) return refused(run, std::format("is at {}, with what it changed", r.away->called), std::format("luban move {}:{}", r.away->called, r.away->run));
     if (r.active() && r.branches.front().began.empty()) return refused(run, "has no files yet");
     if (to_change) {
         if (r.active()) return refused(run, std::format("is {}", name_of(r.state)), std::format("luban stop {}, or wait for its end", id));
@@ -316,6 +319,18 @@ Answer Files::look(RunId id) {
         r = *board_.table.find(id);
     }
     return versions("look", {{"run", id}, {"places", places_of(r)}});
+}
+
+Answer Files::moves(std::string_view verb, RunId id, Json with) {
+    Record r;
+    {
+        const std::scoped_lock held{board_.lock};
+        r = *board_.table.find(id);
+    }
+    auto places = places_of(r);
+    for (std::size_t i = 0; i < places.size(); ++i) places[i]["version"] = r.branches[i].began;
+    with["run"] = id, with["places"] = std::move(places);
+    return versions(verb, with);
 }
 
 Answer Files::open(RunId id, const Json& with, Handles& out) {

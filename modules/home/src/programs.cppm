@@ -29,6 +29,11 @@ std::vector<std::string> started_from(std::string_view name, const std::string& 
 std::vector<std::string> files_of(Part part);
 // How it is started, with these words after its name.
 std::vector<std::string> command_of(Part part, std::vector<std::string> words = {});
+// The first word of luban for a command of somebody who came from another node (luban.service.nodes.visits). The second is `admin` for
+// one that has the place of this system's, and `guest` for any other; the third says who, `dev:lap`, whatever they call themselves.
+inline constexpr std::string_view kVisit = "__visit";
+// And before a command that is asked for from another node: what that calls this one, by which whoever is there goes on.
+inline constexpr std::string_view kAt = "__at";
 // The first word of luban-init for a program in an environment made for it alone (luban.init.within).
 inline constexpr std::string_view kWithin = "within";
 
