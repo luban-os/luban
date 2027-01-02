@@ -273,6 +273,7 @@ UTest Run__WhatItDoesIsSaidFirst{"Run.WhatItDoesIsSaidFirst", tag{"run"}, clause
 
 UTest Run__HowAProgramCrashedIsSaid{"Run.HowAProgramCrashedIsSaid", tag{"run"}, clause{"RUN-REPORT"}, [] {
     if (!keeps_reports()) skip("what runs these programs keeps no word of how one ended");
+    if (reports_kept() == Reports::innermost) skip("before okrun 0.10.15 the innermost function alone is known here, where return addresses are signed");
     const Luban luban;
     const auto  shown = [&](std::string_view how) {
         auto words = agent("crashes", {std::string{how}});

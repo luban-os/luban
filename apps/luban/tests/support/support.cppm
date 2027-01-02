@@ -227,21 +227,44 @@ const child kAtOnce{"at-once", [](std::vector<std::string> a) {
     return failed;
 }};
 
-// Whether what runs these programs writes down how one ended that did not return (okrun 0.10.14).
-bool keeps_reports() {
-    static const bool keeps = [] {
-        const auto at  = fs::temp_directory_path() / std::format("luban-keeps-{}", std::random_device{}());
+// What is written down beneath these programs of one that did not return: nothing before okrun 0.10.14; and before 0.10.15 the innermost
+// function alone where an image signs the addresses it returns to, as on AArch64: with the signature in them they are places of no program. A
+// later one is held to the whole, whatever it writes.
+enum class Reports : std::uint8_t { none, innermost, whole };
+Reports reports_kept() {
+    static const Reports kept = [] {
+        const auto at = fs::temp_directory_path() / std::format("luban-keeps-{}", std::random_device{}());
         fs::create_directories(at);
         auto how = again("crashes", {"reaches"});
         how.env.emplace_back("KAL_REPORTS", at.string());
         if (auto one = process::spawn(how)) static_cast<void>(one->wait());
         std::error_code ignored;
-        const bool any = !fs::is_empty(at, ignored);
+        std::string     text;
+        for (const auto& file : fs::directory_iterator(at, ignored)) text += read(file.path());
         fs::remove_all(at, ignored);
-        return any;
+        if (text.empty()) return Reports::none;
+        bool is_signed = false;
+        for (const auto line : text | std::views::split('\n')) {
+            const std::string_view one{line};
+            const auto             from = one.find(" 0x");
+            std::uint64_t          place = 0;
+            if (from != one.npos && one.contains("#")) std::from_chars(one.data() + from + 3, one.data() + one.size(), place, 16);
+            is_signed |= place >> 48 != 0;
+        }
+        const auto loader = os::env::loader();
+        std::string said;
+        if (is_signed && loader)
+            if (auto asked = os::process::run(spawn_options{.program = loader->string(), .args = {"--version"}}, os::process::bounds{.hard = 60s})) said = std::move(asked->out);
+        std::array<unsigned, 3> version {};    // `okrun 0.10.14`
+        for (std::string_view left = said; auto& part : version) {
+            left.remove_prefix(std::min(left.find_first_of("0123456789"), left.size()));
+            left.remove_prefix(static_cast<std::size_t>(std::from_chars(left.data(), left.data() + left.size(), part).ptr - left.data()));
+        }
+        return is_signed && version < std::array{0u, 10u, 15u} ? Reports::innermost : Reports::whole;
     }();
-    return keeps;
+    return kept;
 }
+bool keeps_reports() { return reports_kept() != Reports::none; }
 
 // This test program as one of them: the image itself, which is started as any program is.
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
