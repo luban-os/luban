@@ -257,6 +257,20 @@ UTest Run__PausedProgramsStandStill{"Run.PausedProgramsStandStill", tag{"run"}, 
     std::ofstream{service.string() + std::string{kEnough}} << ".";
 }};
 
+UTest Run__WhatItDoesIsSaidFirst{"Run.WhatItDoesIsSaidFirst", tag{"run"}, clause{"RUN-DOING"}, [] {
+    const Luban luban;
+    const auto first = [&](RunId id) { return lines(luban({"show", std::to_string(id)}).out).front(); };
+    const auto doing = [&](RunId id) { return Json::parse(luban({"show", std::to_string(id), "--json"}).out, nullptr, false).value("doing", Json::object()).value("is", std::string{}); };
+    RunId busy = 0, quiet = 0;
+    auto  computes = luban.start({}, agent("computes", {}), busy);
+    auto  waits    = luban.start({}, agent("does", {"await", (luban.here / "never").string()}), quiet);
+    const bool counted = Json::parse(luban({"show", std::to_string(busy), "--json"}).out).value("use", Json::object()).contains("processor");
+    expect(eventually([&] { return doing(quiet) == "quiet"; })) << luban({"show", std::to_string(quiet)}).out;
+    if (counted) expect(doing(busy) == "computes" && first(busy).contains("computes, on ")) << first(busy);
+    expect(eq(luban({"pause", std::to_string(busy)}).status, 0) && eq(doing(busy), "paused") && first(busy).contains("is paused"));
+    for (const auto id : {busy, quiet}) expect(eq(luban({"stop", std::to_string(id)}).status, 0) && doing(id).empty());
+}};
+
 UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-SERVICES"}, clause{"RUN-ENDING"}, [] {
     const Luban luban;
     const auto a = luban.here / "a", b = luban.here / "b";

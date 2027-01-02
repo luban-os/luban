@@ -112,7 +112,7 @@ Ubuntu 23.10 及以后，不许没有 AppArmor profile 的程序使用 user name
 
 ```bash
 luban me                 # 你在这里是谁、什么在等你、最近发生了什么
-luban show 12            # 一次运行：怎样结束的，为什么
+luban show 12            # 一次运行：在做什么、在等什么；怎样结束的，为什么
 luban show service/runs  # luban 的一个服务，以及它日志的末尾
 luban status box --check # 一个系统：由什么组成，里面能不能运行程序
 ```

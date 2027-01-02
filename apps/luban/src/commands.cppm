@@ -31,6 +31,7 @@ import luban.provision.places;
 import luban.home.experiments;
 import luban.home.programs;
 import luban.home.version;
+import luban.run.doing;
 import luban.run.record;
 import luban.run.table;
 import luban.cli.move;
@@ -485,6 +486,27 @@ std::optional<RunId> number(std::string_view text) {
     return error == std::errc{} && end == text.data() + text.size() && id != 0 ? std::optional{id} : std::nullopt;
 }
 
+// What a run does now, in a sentence.
+std::string says(const Doing& d, RunId id) {
+    using Is = Doing::Is;
+    const auto lasts = since(0, d.lasts);
+    switch (d.is) {
+        case Is::prepares: return std::format("Its environment is being made ready, for {}.", lasts);
+        case Is::asks: return d.run == id ? std::format("It waits for an answer to question {}, for {}.", d.question, lasts) : std::format("Run {}, which it started, waits for an answer to question {}, for {}.", d.run, d.question, lasts);
+        case Is::paused: return "It is paused.";
+        case Is::rests: return "It rests: nothing of it is carried until it is woken.";
+        case Is::moves: return std::format("It goes on at {}.", d.host);
+        case Is::full: return std::format("It is at the limit of its memory: {} of {}.", bytes(d.memory), bytes(d.most));
+        case Is::waits:
+            if (d.connecting) return std::format("It waits to be connected to {}, for {}.", d.host.empty() ? "a host" : d.host, lasts);
+            return std::format("It waits for {}, which has not answered for {}.", d.host.empty() ? "a host" : d.host, lasts);
+        case Is::computes: return std::format("It computes, on {:.1f} processors.", d.processors);
+        case Is::quiet: return "It is quiet: it waits for something that luban does not see.";
+        case Is::ends: return "It was asked to end.";
+    }
+    return {};
+}
+
 int show(const Typed& t) {
     // `agent/dev`, or as a place is written, `agents/dev`.
     const auto& what  = t.words.front();
@@ -499,7 +521,7 @@ int show(const Typed& t) {
     if (kind != "run") return show(t, kind, name);
     auto outside = Outside::here();
     if (!outside) return refuse("the run is not known", outside.error(), t.json());
-    const auto shown = outside->ask("show", {{"run", *id}, {"last", true}});
+    const auto shown = outside->ask("show", {{"run", *id}, {"last", true}, {"doing", true}});
     if (!shown) return refuse("the run is not known", shown.error(), t.json());
     const auto r = read_record(*shown);
     if (!r) return misunderstood(r.error());
@@ -511,7 +533,11 @@ int show(const Typed& t) {
                           ? std::optional{Step{"its files are not here: this asks for a look at them", {"luban", "run", "--beside", "--", "ls", "-la", r->work}}}
                           : std::nullopt;
     if (away) next.push_back(*away);
+    const auto doing = read_doing(shown->value("doing", Json{}));
+    if (doing && doing->is == Doing::Is::asks) next.insert(next.begin(), {"what it asks", {"luban", "show", std::format("question/{}", doing->question)}});
     if (t.json()) return give(*shown, next);
+    // What the person has to do something about is marked.
+    if (doing) (doing->is == Doing::Is::asks || doing->is == Doing::Is::full ? warned_text : tell_text)(Stream::Out, says(*doing, r->id));
     const auto lasted = r->started ? since(r->started, r->over ? r->over : now()) : std::string{};
     const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {

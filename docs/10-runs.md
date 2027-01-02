@@ -264,6 +264,28 @@ xlings is installed it has that prepare what it makes the systems of `luban new`
 | another kernel | with `/dev/kvm` | with Apple silicon and macOS 15 | on x86_64, with the Windows Hypervisor Platform switched on |
 | a unit no program leaves | where the service manager gives one | a background service may leave it, which `luban ps` marks | yes |
 
+## What a run does now
+
+```text
+$ luban show 12
+  It waits for api.example.org, which has not answered for 12s.
+run           12
+...
+```
+
+The first line of `luban show <run>` says what the run does at this moment, or what it waits for, and there is always one:
+
+| It says | When |
+|---|---|
+| it waits for an answer to question 7 | it, or a run it started, asked for something that is yours to decide |
+| it is at the limit of its memory | it has 95 % of what its environment gives it |
+| it computes, on 1.9 processors | its programs took that much while `luban show` looked, for a fifth of a second |
+| it waits for a host | that was told something a second ago or longer and is silent; known of hosts that luban connects it to (`connect = [...]`) |
+| it is paused, rests, is being made ready, was asked to end, goes on at another node | its state says so |
+| it is quiet | none of these: it waits for something that luban does not see, as what is typed |
+
+A program reads the same as `doing` (`--json`).
+
 ## Luban's own services
 
 Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network, the

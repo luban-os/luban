@@ -28,6 +28,9 @@ RUN-STATES
 # who runs, since when and with what is listed: every run, a run's own beneath it, and what waits for a word
 RUN-LIST
 
+# what a run does now, or what it waits for, is said first where it is shown: one reason, and where it waits for the person, that
+RUN-DOING
+
 # all that a run started stands still while it is paused, ends when it is stopped, and nothing else does; a request to
 # end is made first, and what does not hear it is ended after the time stated
 RUN-PAUSE

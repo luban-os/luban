@@ -401,6 +401,25 @@ UTest Confined__ARunInARunHasItsWayToHosts{"Confined.ARunInARunHasItsWayToHosts"
     expect(another.asked().empty() && eq(person.asked().size(), 1uz));
 }};
 
+// What keeps a program waiting is named where the run is shown: a host that was asked and is silent.
+UTest Confined__AHostThatIsSilentIsNamed{"Confined.AHostThatIsSilentIsNamed", tag{"confined"}, clause{"RUN-DOING"}, clause{"RUN-NETWORK"}, [] {
+    Person   me;
+    Upstream person;
+    for (const auto name : {"https_proxy", "HTTPS_PROXY"}) me.more.emplace_back(name, person.at());
+    for (const auto name : {"no_proxy", "NO_PROXY"}) me.more.emplace_back(name, "");
+    me.defines("net", "[has]\nconnect = [\"silent.test\", \"example.test\"]\n");
+    std::jthread waits{[&] { static_cast<void>(me.does({"--in", "net"}, {"sends", "example.test", "x", ";", "sends", "silent.test", "hello"})); }};
+    Json doing;
+    expect(eventually([&] {
+        const auto all = me.runs(false);
+        if (all.empty()) return false;
+        doing = Json::parse(me({"show", std::to_string(all.begin()->first), "--json"}).out, nullptr, false).value("doing", Json::object());
+        return doing.value("is", std::string{}) == "waits";
+    }, 15s)) << doing.dump();
+    expect(eq(doing.value("host", std::string{}), "silent.test") && !doing.value("connecting", false) && doing.value("milliseconds", 0) >= 1000) << doing.dump();
+    me({"stop", "--all"});
+}};
+
 // luban's own program carries the connections of every run: one that opens many has its share, and another has its own.
 UTest Confined__ARunHasItsShareOfTheConnections{"Confined.ARunHasItsShareOfTheConnections", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
     Person   me;

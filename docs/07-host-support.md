@@ -123,7 +123,7 @@ from before 2026.12.29.2, which `luban setup` has prepare its own part as well. 
 
 ```bash
 luban me                 # who this is, what waits, what happened last
-luban show 12            # one run: how it ended, and why
+luban show 12            # one run: what it does or waits for; how it ended, and why
 luban show service/runs  # one of luban's services, and the end of its log
 luban status box --check # a system: what it is made of, and whether something runs in it
 ```

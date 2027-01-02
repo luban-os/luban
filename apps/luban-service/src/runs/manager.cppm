@@ -39,6 +39,7 @@ import luban.service.runs.subjects;
 import luban.provision.places;
 import luban.home.devices;
 import luban.provision.proxy;
+import luban.run.doing;
 import luban.run.record;
 import luban.home.services;
 import luban.home.version;
@@ -153,7 +154,7 @@ private:
     Json   told(const std::vector<Event>& events, std::uint64_t before) const;
     void   number_events();
     Json   told_of(const Record& record, bool own) const;
-    Answer show(RunId id, bool own);
+    Answer show(RunId id, bool own, bool doing);
     // Of a run that has ended and had a terminal of its own: what was written on that last.
     std::string wrote_last(RunId id) const;
     bool        may_come_to(const std::string& place, From from);
@@ -948,14 +949,39 @@ std::vector<Json> Manager::uses(std::span<const Record> records, bool soon) {
     return out;
 }
 
-Answer Manager::show(RunId id, bool own) {
-    Record r;
+// `doing`: with what it does now, which takes a moment to see.
+Answer Manager::show(RunId id, bool own, bool doing) {
+    constexpr auto kMoment = 200ms;
+    Record             r;
+    std::vector<RunId> family;
     {
         const std::scoped_lock held{board_.lock};
         r = *board_.table.find(id);
+        if (doing) family = board_.table.family(id);
     }
-    auto out = told_of(r, own);
-    if (auto use = board_.use_of(id); !use.is_null()) out["use"] = own ? std::move(use) : all_without_secrets(board_.home, std::move(use));
+    auto       out   = told_of(r, own);
+    const auto began = Clock::now();
+    auto       use   = board_.use_of(id);
+    if (doing) {
+        Seen seen {.questions = authority_.waiting_in(family)};
+        // Who carries its connections to hosts is asked where it is there, and is not started for this.
+        const auto waits = [&] {
+            const auto said = board_.node->call("network/waits", Json{{"run", id}}.dump(), 1s);
+            return said ? read_json(*said | std::views::join | std::ranges::to<std::string>()) : Json{};
+        };
+        for (const auto& one : r.carried() ? waits() : Json{})
+            seen.hosts.push_back({own ? one.value("host", std::string{}) : std::string{}, one.value("connecting", false), std::chrono::milliseconds{one.value("silent", std::int64_t{0})}});
+        if (use.contains("memory")) seen.memory = use["memory"].get<std::uint64_t>();
+        if (use.contains("processor") && seen.questions.empty()) {
+            std::this_thread::sleep_until(began + kMoment);
+            if (auto later = board_.use_of(id); later.contains("processor")) {
+                seen.used = Used{std::chrono::milliseconds{later["processor"].get<std::int64_t>() - use["processor"].get<std::int64_t>()}, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began)};
+                use = std::move(later);
+            }
+        }
+        if (const auto is = doing_of(r, seen, now())) out["doing"] = to_json(*is);
+    }
+    if (!use.is_null()) out["use"] = own ? std::move(use) : all_without_secrets(board_.home, std::move(use));
     return out;
 }
 
@@ -1739,7 +1765,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "changes" || asked == "texts" || asked == "meet" || asked == "merge" || asked == "write") return files_.about(asked, id, with, from, call.take_handles());
     if (asked == "decide") return files_.decide(id, with);
     if (asked == "show") {
-        auto shown = show(id, of->own);
+        auto shown = show(id, of->own, with.value("doing", false));
         if (shown && with.value("last", false)) {
             if (of->own || may_come_to(std::format("{}/{}", at::runs, id), from)) {
                 if (auto text = wrote_last(id); !text.empty()) (*shown)["wrote_last"] = std::move(text);
