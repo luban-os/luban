@@ -126,6 +126,11 @@ UTest Tradeoff__ARuleChoosesWhileItIsSo{"Tradeoff.ARuleChoosesWhileItIsSo", tag{
     const auto listed = luban({"tradeoff", "rules"});
     expect(listed.out.contains("holds") && listed.out.contains("xfs.age=2d, xfs.spare=on") && listed.out.contains("1 / 1")) << listed.out;
     expect(luban({"tradeoff"}).out.contains("those that count"));
+    // Written otherwise while it holds, it is soon as it is written now.
+    auto text = read(luban.home.rules());
+    expect(fatal(text.contains("\"2d\"")));
+    write(luban.home.rules(), text.replace(text.find("\"2d\""), 4, "\"4d\""));
+    expect(eventually([&] { return is("xfs.age").value("is", std::string{}) == "4d"; }, 20s)) << is("xfs.age").dump();
     expect(eq(luban({"tradeoff", "set", "xfs.age", "3d"}).status, 0) && eq(is("xfs.age").value("is", std::string{}), "3d"));
 
     std::ofstream{at.string() + std::string{kEnough}} << ".";

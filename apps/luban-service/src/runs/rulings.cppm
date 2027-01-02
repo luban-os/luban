@@ -94,15 +94,16 @@ void Rulings::happened(const Moment& moment) {
     auto text = read_file(home_.rules()).value_or(std::nullopt).value_or("");
     if (text.empty() && text_.empty()) return;
     auto before = standings_;
-    // Written otherwise, each has its chance again.
-    if (const bool other = text != text_; other) {
+    // Written otherwise, each has its chance again, and what it chooses is as it is written now.
+    const bool other = text != text_;
+    if (other) {
         text_ = std::move(text);
         for (auto& s : before | std::views::values) s.off = false, s.turns.clear();
         if (const auto reads = read_rules(text_); !reads) told_("rules", std::format("the rules for trade-offs do not read, and none holds: {} {}", reads.error().front().where, reads.error().front().what), true);
     }
     const auto rules = read_rules(text_).value_or(std::vector<Rule>{});
     auto       now   = after(rules, before, moment);
-    if (now != standings_ || text_.empty()) settle(rules, std::move(now));
+    if (other || now != standings_) settle(rules, std::move(now));
 }
 
 void Rulings::begins(const std::function<bool(RunId)>& goes_on) {
