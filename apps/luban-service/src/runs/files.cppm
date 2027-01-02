@@ -150,12 +150,13 @@ Answer Files::still(RunId id, const std::function<Answer()>& what) {
 
 Answer Files::given(RunId id, Handles& out) {
     Record r;
-    std::optional<Record> above, shared;
+    std::optional<Record> above, shared, earlier;
     {
         const std::scoped_lock held{board_.lock};
         r = *board_.table.find(id);
         if (r.parent) if (const auto* p = board_.table.find(*r.parent)) above = *p;
         if (r.shares) if (const auto* s = board_.table.find(*r.shares)) shared = *s;
+        if (r.upon) if (const auto* e = board_.table.find(*r.upon)) earlier = *e;
     }
     if (r.shares) {
         const auto whose = std::format("run {}", *r.shares);
@@ -186,6 +187,10 @@ Answer Files::given(RunId id, Handles& out) {
                 for (std::size_t i = 0; i < now->size() && i < theirs.size(); ++i)
                     if (theirs[i]["at"] == p["at"]) p["version"] = (*now)[i]["version"];
         }
+        // What is a branch of a branch begins with what is on that now.
+        if (earlier && !owner)
+            for (auto& p : ask["places"])
+                if (const auto b = std::ranges::find(earlier->branches, p["at"].get<std::string>(), &Branch::at); b != earlier->branches.end() && !b->began.empty()) p["version"] = b->began;
         auto made = versions("derive", ask, {}, &out);
         if (!made) return made;
         const std::scoped_lock held{board_.lock};

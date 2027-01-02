@@ -142,6 +142,7 @@ std::vector<std::vector<std::string>> shown_rows(const Record& record, const nlo
     if (!record.work.empty()) rows.push_back({"starts in", record.work});
     rows.push_back({"in", std::format("{}  ({}){}", record.environment.name, by("in"), defined.empty() ? "" : ", defined by " + defined)});
     if (record.shares) rows.push_back({"", std::format("the environment of run {}", *record.shares)});
+    if (record.upon) rows.push_back({"runs again", std::format("run {}, with the files that one began with", *record.upon)});
     if (record.beside) rows.push_back({"beside", std::format("run {}, {}", *record.beside, record.on_the_host ? "for which it is done on the host and with which it ends" : "and not within what that may")});
     if (!record.visits.empty()) rows.push_back({"asked from", std::format("{}, another node of its owner", record.visits)});
     rows.push_back({"files", std::format("{}  ({})", record.files, by("files"))});

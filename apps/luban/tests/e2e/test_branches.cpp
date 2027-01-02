@@ -61,6 +61,50 @@ UTest Branch__TheProjectStaysAsItIs{"Branch.TheProjectStaysAsItIs", tag{"branch"
     expect(eq(decide(luban, "take", plain).status, 0) && eq(read(luban.here / "plain/file"), "changed\n") && eq(read(luban.here / "plain/deep/file"), "new\n"));
 }};
 
+// The same command, with the files that the earlier one began with: what was mended since is not seen, and nothing is left of it.
+UTest Branch__ARunIsRunAgainWithWhatItBeganWith{"Branch.ARunIsRunAgainWithWhatItBeganWith", tag{"branch"}, clause{"RUN-AGAIN"}, [] {
+    const Luban luban;
+    const Project p{luban.here / "app"};
+    const auto status = p.at / "src/status";
+    const auto runs = [&](Words words) {
+        auto how = luban.how(words);
+        how.cwd = p.at / "src";
+        const auto done = os::process::run(how, os::process::bounds{.hard = 60s});
+        expect(fatal(done.has_value()));
+        return std::pair{done->status.shell_code(), done->err};
+    };
+    const auto fails = [&](Words options) {
+        auto words = agent("returns", {"status"});
+        options.insert(options.begin(), "run");
+        options.push_back("--");
+        words.insert_range(words.begin(), options);
+        return runs(words).first;
+    };
+    write(status, "3\n");
+    expect(eq(fails({"--branch"}), 3));
+    write(status, "0\n");
+    const auto before = shape(p.at);
+    const auto [same, said] = runs({"debug", "again", "1"});
+    expect(eq(same, 3) && said.contains("with the files run 1 began with") && said.contains("It ended with status 3, as run 1 did.")) << said;
+    expect(shape(p.at) == before) << differs(before, shape(p.at));
+    expect(eq(outcome(luban, 2), "dropped") || eq(outcome(luban, 2), "none"));
+    // Whatever became of what the earlier one changed.
+    expect(eq(decide(luban, "drop", 1).status, 0));
+    const auto [later, of_it] = runs({"debug", "again", "1"});
+    expect(eq(later, 3) && of_it.contains("with the files run 1 began with")) << of_it;
+
+    // One that was on no branch: the files are as they are, which is said.
+    write(status, "4\n");
+    expect(eq(fails({}), 4));
+    const auto last = luban.runs(true).rbegin()->first;
+    write(status, "0\n");
+    fs::remove(p.at / "src/status.made");
+    const auto [other, how] = runs({"debug", "again", std::to_string(last)});
+    expect(eq(other, 0) && how.contains("with the files as they are now") && how.contains(std::format("It went well, where run {} did not.", last)) && !fs::exists(p.at / "src/status.made")) << how;
+
+    expect(ne(runs({"debug", "again", "99"}).first, 0) && ne(runs({"debug", "again", "what"}).first, 0));
+}};
+
 UTest Branch__WhatIsNoProjectIsRefused{"Branch.WhatIsNoProjectIsRefused", tag{"branch"}, clause{"RUN-PROJECT"}, [] {
     const Luban luban;
     const Project p{luban.here / "app"};

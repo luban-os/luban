@@ -161,7 +161,7 @@ All made() {
                  under("How it is started", {{"--detach", "It goes on by itself, without this terminal"}, {"--explain", "Say what would run and what decided it, and run nothing"},
                                              more("--from <FILE>", "Read these options from a file")})})}},
         {"ps", {"run.list", {}, {{"--all", "Those that have ended as well"}, {"--undecided", "Those whose changes wait for your word"}, {"--ids", "Their numbers alone, one a line: for another command, as in `luban stop $(luban ps --ids)`"}}}},
-        {"debug", {"run.debug", {{"what", "The number of a run, or a problem as it is listed; else all problems", false}}}},
+        {"debug", {"run.debug", {{"what", "The number of a run, or a problem as it is listed; else all problems", false}}, {}, {{"again", {"run.again", {run}}}}}},
         {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
         {"attach", {"run.attach", {run}}},
         {"stop", {"run.stop", {{"run", "Its number, or those of several; or the name of a system, for all that runs there", false, true}}, {{"--now", "End it at once, instead of asking it first"}, {"--all", "Everything that runs"}, {"-y, --yes", "Without asking"}}}},

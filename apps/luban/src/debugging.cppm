@@ -124,6 +124,7 @@ int debug_run(const Typed& t, RunId id) {
     return asks(t, "show", {{"run", id}, {"doing", true}, {"last", true}}, "the run is not known", [&](Outside& outside, const Json& shown) {
         const auto  reports = read_reports(shown.value("reports", Json{}));
         Steps       next {{"how it ended, and what it was given", {"luban", "show", std::to_string(id)}}};
+        if (shown.value("over", std::int64_t{0}) != 0 && !shown.value("agent", false) && !shown.contains("shares")) next.push_back({"run it once more, with the files it began with", {"luban", "debug", "again", std::to_string(id)}});
         if (t.json()) {
             Json out {{"run", id}, {"reports", Json::array()}};
             for (const auto* part : {"reports", "computer", "earlier", "wrote_last"})

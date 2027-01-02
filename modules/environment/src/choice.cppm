@@ -35,6 +35,7 @@ struct Request {
     bool                     on_the_host { false };    // beside, a command of the computer outside: `luban host -- git push`
     std::vector<std::string> may;          // what is passed on of what whoever asks may: grants without their actor
     std::vector<std::string> again {};     // the arguments it goes on with where it was, where whoever asks knows them
+    std::optional<RunId>     upon {};      // its branch begins with what that run's began with, where that had one
     std::string              visits {};    // of somebody who came from another node (luban.service.nodes.visits): `<name>:<node>`
     // Of a run that comes from another node (luban.service.runs.moving), which nobody's question says: the directories it has branches
     // of, which need not be here, the first the project's top.
@@ -349,6 +350,10 @@ public:
         }
         r.id        = before_.id;
         r.parent    = before_.parent ? std::optional{before_.parent->id} : std::nullopt;
+        if (request_.upon) {
+            if (!before_.run || !before_.run(*request_.upon)) return std::unexpected(Problems{{"upon", std::format("names run {}, and there is none for whoever asks", *request_.upon), {}}});
+            r.upon = request_.upon;
+        }
         r.agent     = from.agent.value;
         r.path      = path_;
         // Whoever goes into a system without a word is at its shell, as one who logs in.
@@ -937,6 +942,7 @@ Json to_json(const Request& r) {
     if (!r.visits.empty()) out["visits"] = r.visits;
     if (!r.may.empty()) out["may"] = r.may;
     if (!r.again.empty()) out["again"] = r.again;
+    if (r.upon) out["upon"] = *r.upon;
     if (r.file) out["file"] = {{"name", r.file->name}, {"text", r.file->text}};
     if (r.environment) out["environment"] = {{"name", r.environment->name}, {"text", r.environment->text}};
     return out;
@@ -948,7 +954,7 @@ std::expected<Request, std::string> read_request(const Json& json) {
                        .through = read_through(json.value("through", Json::array())), .work = json.at("work").get<std::string>(), .finds = json.value("finds", std::vector<std::string>{}), .person = json.value("person", std::string{}),
                        .line = read_line(json.at("line")), .file = read_text(json, "file"), .environment = read_text(json, "environment"),
                        .once = json.value("once", std::string{}), .definition = read_text(json, "definition"), .otherwise = json.value("otherwise", std::string{}),
-                       .beside = json.value("beside", false), .on_the_host = json.value("on_the_host", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{}), .visits = json.value("visits", std::string{})};
+                       .beside = json.value("beside", false), .on_the_host = json.value("on_the_host", false), .may = json.value("may", std::vector<std::string>{}), .again = json.value("again", std::vector<std::string>{}), .upon = json.contains("upon") ? std::optional{json.at("upon").get<RunId>()} : std::nullopt, .visits = json.value("visits", std::string{})};
         if (auto more = too_much(out)) return std::unexpected(std::move(*more));
         return out;
     } catch (const Json::exception& e) {

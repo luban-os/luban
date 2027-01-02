@@ -15,7 +15,7 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     r.path = "/at/the-program", r.work = "/the-start", r.files = "the-files", r.agent = true;
     r.through = {{.name = "the-runner", .command = {"/at/the-runner"}}};
     r.arguments = {"the-program"}, r.again = {"the-program", "--the-again"};
-    r.may = {"the-grant"}, r.beside = 5, r.shares = 4, r.visits = "the-other-node";
+    r.may = {"the-grant"}, r.beside = 5, r.shares = 4, r.upon = 6, r.visits = "the-other-node";
     r.hide_secrets_in = {"the-marked"}, r.copies = {"~/the-copy"}, r.keys = {"THE_KEY"}, r.proxy = "the-proxy", r.root = true, r.disk = true, r.ahead = 40 * 86400, r.tools = "/the-tools";
     r.outside     = true;
     r.host        = *host_at("common"), r.host[Of_host::run] = *read_of_it(Of_host::run, std::vector<std::string>{"the-command"}), r.host.by = "the-word-of-the-host";
@@ -33,14 +33,14 @@ UTest Shown__AllThatARunIsGivenIsShown{"Shown.AllThatARunIsGivenIsShown", tag{"r
     const auto& [at, from, write, hidden, read_only] = r.environment.places.front();
     const auto& [memory, processors, time] = r.environment.limits;
     [[maybe_unused]] const auto& [id, parent, actor, once, beside, on_the_host, visits, may, stopped, agent, path, arguments, through, work, files, hide_secrets_in, detached, terminal,
-                                  environment, boundary, notes, branches, generation, shares, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, host, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
+                                  environment, boundary, notes, branches, generation, shares, upon, copies, keys, proxy, root, disk, ahead, linked, tools_at, elsewhere, still, outside, host, outcome, undo, going, uncounted, state, before, tried, reference, belonging,
                                   asked, started, over, ending, term, next, given, again, own_words, resume, sessions, saved, lies_down, before_this, since, away, came, owed, wakes, known_as, session] = r;
 
     const nlohmann::json told {{"by", {{"in", "the-source-of-in"}}}, {"defined", "whoever asks"}};
     std::string shown;
     for (const auto& row : shown_rows(r, told))
         for (const auto& cell : row) shown += cell + "\n";
-    for (const std::string_view one : {"/at/the-program", "/at/the-runner", "--the-again", "/the-start", "the-files", "a new one", "the-grant", "run 5", "run 4", "the-other-node", "the-marked", "~/the-copy",
+    for (const std::string_view one : {"/at/the-program", "/at/the-runner", "--the-again", "/the-start", "the-files", "a new one", "the-grant", "run 5", "run 4", "run 6", "the-other-node", "the-marked", "~/the-copy",
                                        "THE_KEY", "/the-tools", "the-name", "defined by whoever asks", "a Linux of its own, whose root it is", "on a disk that others", "40 days ahead of this computer's", "/the-place  read and written", "/the-source",
                                        "without the-hidden", "only read: the-read-only", "the-tool", "the-device", "the.host, through the-proxy alone", "2.0K", "45 s", "take effect at once",
                                        "as long as its agent", "the-link: the others there find it as the-name-there and the-address", "nothing else", "what came from outside of this system", "let notify, open, run: the-command; asked for clipboard, ports", "the-word-of-the-host", "the-study, as run 70 there", "the-lap, as run 71 there"})

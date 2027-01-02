@@ -153,7 +153,7 @@ private:
     struct Place {
         std::string              at;
         std::vector<std::string> hidden, read_only;
-        std::string              version;    // to branch from; empty: as the directory is now
+        std::string              version;    // to branch from, of the run `of` or of what was kept with an earlier one; empty: as the directory is now
     };
     struct Question {
         RunId                run { 0 };
@@ -429,12 +429,19 @@ std::expected<Versions::Begin, Problems> Versions::begin_with(const Question& q,
         if (!scope) return wrong(p.at, scope.error());
         std::expected<xfs::Version, Problems> version = std::unexpected(Problems{});
         if (kept) version = *kept;
-        else if (!owner) version = recorded(*scope, q.run, p.at, std::format("before run {}", q.run), &out.notes);
+        else if (!owner && p.version.empty()) version = recorded(*scope, q.run, p.at, std::format("before run {}", q.run), &out.notes);
         else {
             const auto id = xfs::ContentId::parse(p.version);
             auto       of = id ? scope->version(*id) : xfs::Result<xfs::Version>{xfs::fail(xfs::Cause::invalid, "names no version")};
+            if (!of && !owner) return std::unexpected(Problems{{p.at, "what it was when the earlier run began is kept no more", "luban run --branch --temp -- <the same command>"}});
             if (!of) return wrong(p.at, of.error());
-            version = with_carried(*scope, p.at, std::move(*of), owner->directory(), q.run);
+            xfs::Directory here;
+            if (!owner) {
+                auto named = named_directory(p.at);
+                if (!named) return wrong(p.at, named.error());
+                here = std::move(*named);
+            }
+            version = with_carried(*scope, p.at, std::move(*of), owner ? owner->directory() : here.get(), q.run);
         }
         if (!version) return std::unexpected(version.error());
         out.version = std::move(*version);
@@ -469,7 +476,7 @@ Answer Versions::derive(const Question& q, Handles&, Handles& out) {
         std::expected<Working, Problems> work = std::unexpected(Problems{});
         if (*began) work = working(q.run, p.at);
         Working owner;
-        if (!work && !p.version.empty()) {
+        if (!work && !p.version.empty() && q.of) {
             auto of = working(q.of.value_or(0), p.at);
             if (!of) return std::unexpected(of.error());
             owner = std::move(*of);

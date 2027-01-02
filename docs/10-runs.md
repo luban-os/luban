@@ -326,6 +326,19 @@ What a run wrote that was waited for went to whoever waited, and is not kept.
 It is known of images, and of programs built upon openkal: what runs them writes it down as they end, and the program does nothing for it. A program of
 the system's own, as its `python3`, and one in a machine leave nothing, and `luban show` says how they ended.
 
+### Once more
+
+`luban debug again 14` runs what run 14 was once more: the same command, in the environment of that name, on a branch that is dropped as it ends. Nothing it
+does stays. Where run 14 was on a branch, the files are those it began with, whatever was written since and whatever became of its changes; else they are as
+they are now, and that is said. At the end stands whether it ended as the first one did.
+
+```bash
+luban debug again 14                # It crashed as run 14 did: cart.oke: it reached for memory that is not there, in total
+```
+
+Its input, the network, the clock and the order of its threads are those of now. An agent is not run again: what it was told is not all it knew. Nor is one in
+another run's environment.
+
 ## Luban's own services
 
 Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network, the

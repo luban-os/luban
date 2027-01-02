@@ -25,6 +25,7 @@ inline constexpr Verb kVerbs[] = {
     {"run.list",        openas::Effect::read,         "What runs, who started it, and what it uses"},
     {"run.show",        openas::Effect::read,         "All about one run, agent, service or environment"},
     {"run.debug",       openas::Effect::read,         "The crashes of programs; where each was, in which runs, and what is known of it"},
+    {"run.again",       openas::Effect::external,     "Run it once more, and say whether it ends as it did; nothing it changes stays"},
     {"run.pause",       openas::Effect::reversible,   "Hold a run still, with all it started"},
     {"run.resume",      openas::Effect::reversible,   "Let a paused run go on"},
     {"run.sleep",       openas::Effect::reversible,   "Keep a run without its program; woken, it goes on where it was"},

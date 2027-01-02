@@ -119,6 +119,13 @@ bool in_the_background(std::string_view child, std::vector<std::string> words) {
 }
 
 const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
+// Ends with the number a file holds, and leaves one beside it.
+const child kReturns{"returns", [](std::vector<std::string> a) {
+    int status = 99;
+    std::ifstream{a.at(0)} >> status;
+    std::ofstream{a.at(0) + ".made"} << status;
+    return status;
+}};
 [[gnu::noinline]] int reaches(const volatile int* where) { return *where + 1; }
 // It says why on its error output, and fails.
 const child kFails{"fails", [](std::vector<std::string> a) { return std::println(std::cerr, "{}", a.at(0)), 1; }};
