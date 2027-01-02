@@ -271,6 +271,37 @@ UTest Run__WhatItDoesIsSaidFirst{"Run.WhatItDoesIsSaidFirst", tag{"run"}, clause
     for (const auto id : {busy, quiet}) expect(eq(luban({"stop", std::to_string(id)}).status, 0) && doing(id).empty());
 }};
 
+UTest Run__HowAProgramCrashedIsSaid{"Run.HowAProgramCrashedIsSaid", tag{"run"}, clause{"RUN-REPORT"}, [] {
+    if (!keeps_reports()) skip("what runs these programs keeps no word of how one ended");
+    const Luban luban;
+    const auto  shown = [&](std::string_view how) {
+        auto words = agent("crashes", {std::string{how}});
+        words.insert_range(words.begin(), std::vector<std::string>{"run", "--"});
+        const auto done = luban(words);
+        expect(done.status >= 128) << done.status;
+        const auto id = luban.runs(true).rbegin()->first;
+        Json reports;
+        expect(eventually([&] { return !(reports = Json::parse(luban({"show", std::to_string(id), "--json"}).out, nullptr, false).value("reports", Json::array())).empty(); }));
+        return std::pair{reports, luban({"show", std::to_string(id)}).out};
+    };
+    const auto names = [](const Json& reports) { return reports.at(0).value("frames", Json::array()) | std::views::transform([](const Json& f) { return f.value("function", std::string{}); }) | std::ranges::to<std::vector>(); };
+    const auto [fault, told] = shown("reaches");
+    expect(eq(fault.at(0).value("why", std::string{}), "absent") && names(fault).front().ends_with("reaches") && eq(names(fault).back(), "main")) << fault.dump();
+    expect(lines(told).front().contains("it reached for memory that is not there") && told.contains("stack ")) << told;
+    const auto [thrown, said] = shown("throws");
+    expect(eq(thrown.at(0).value("why", std::string{}), "exception") && eq(names(thrown).back(), "main")) << thrown.dump();
+    expect(lines(said).front().contains("an exception was thrown there that nothing caught")) << said;
+
+    // The same again is known to be that, and what somebody learnt of it is said where it comes again; whoever looks after the system is told which it is.
+    expect(told.contains("A pointer that it uses there is null.") && !told.contains("in the same way before"));
+    const auto problem = fault.at(0).value("problem", std::string{});
+    expect(problem.starts_with("problem-") && eq(luban({"remember", "ask whether there is one", "--about", problem}).status, 0)) << problem;
+    const auto [again, more] = shown("reaches");
+    expect(eq(again.at(0).value("problem", std::string{}), problem) && more.contains("It ended in the same way before, in run 1.") && more.contains("Learnt of it: ask whether there is one")) << more;
+    const auto events = Json::parse(luban({"events", "--json"}).out, nullptr, false);
+    expect(std::ranges::count_if(events.is_array() ? events : events.value("events", Json::array()), [&](const Json& e) { return e.value("problem", std::string{}) == problem; }) == 2) << events.dump();
+}};
+
 UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-SERVICES"}, clause{"RUN-ENDING"}, [] {
     const Luban luban;
     const auto a = luban.here / "a", b = luban.here / "b";

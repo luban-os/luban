@@ -33,6 +33,7 @@ import luban.home.programs;
 import luban.home.version;
 import luban.run.doing;
 import luban.run.record;
+import luban.run.reports;
 import luban.run.table;
 import luban.cli.move;
 import luban.cli.network;
@@ -507,6 +508,44 @@ std::string says(const Doing& d, RunId id) {
     return {};
 }
 
+// What leads to the cause, each in a sentence: of the fault itself, and of the runs earlier.
+std::vector<std::string> leads(const Report& r, const Earlier& earlier) {
+    using Why = Report::Why;
+    constexpr std::uint64_t kNearNothing = 4096;
+    std::vector<std::string> out;
+    if ((r.why == Why::absent || r.why == Why::forbidden) && r.address && *r.address < kNearNothing)
+        out.push_back(*r.address == 0 ? std::string{"A pointer that it uses there is null."} : std::format("A pointer that it uses there is null: it reached for what would be {} bytes behind it.", *r.address));
+    if (r.why == Why::stack && std::ranges::count(r.frames, where(r).function, &Frame::function) >= 8) out.push_back(std::format("{} calls itself, over and over.", named(where(r))));
+    if (!earlier.same.empty()) {
+        const auto some = earlier.same | std::views::take(5) | std::views::transform([](RunId id) { return std::to_string(id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+        out.push_back(std::format("It ended in the same way before, in run {}.", some));
+    }
+    if (earlier.well) {
+        if (earlier.written) out.push_back(std::format("The same command went well in run {}, and the program was written since.", *earlier.well));
+        else if (earlier.from != earlier.to) out.push_back(std::format("The same command went well in run {}; the packages went from generation {} to {} since.", *earlier.well, earlier.from, earlier.to));
+        else out.push_back(std::format("The same command went well in run {}, by the same program: look at what it reads.", *earlier.well));
+    }
+    return out;
+}
+
+// Where it was, from the innermost function outwards: several calls of one in a row are one line.
+std::vector<std::vector<std::string>> stack_of(const Report& r) {
+    constexpr std::size_t kMost = 12;
+    std::vector<std::vector<std::string>> rows;
+    for (std::size_t i = 0; i < r.frames.size();) {
+        const auto name = named(r.frames[i]);
+        std::size_t same = 1;
+        while (i + same < r.frames.size() && named(r.frames[i + same]) == name) ++same;
+        if (rows.size() == kMost) {
+            rows.push_back({"", std::format("{} more", r.frames.size() - i)});
+            break;
+        }
+        rows.push_back({rows.empty() ? "stack" : "", same == 1 ? name : std::format("{}, {} times in a row", name, same)});
+        i += same;
+    }
+    return rows;
+}
+
 int show(const Typed& t) {
     // `agent/dev`, or as a place is written, `agents/dev`.
     const auto& what  = t.words.front();
@@ -538,6 +577,21 @@ int show(const Typed& t) {
     if (t.json()) return give(*shown, next);
     // What the person has to do something about is marked.
     if (doing) (doing->is == Doing::Is::asks || doing->is == Doing::Is::full ? warned_text : tell_text)(Stream::Out, says(*doing, r->id));
+    // What came last, first. A run that ended well had them end, as its tests may.
+    const auto reports = read_reports(shown->value("reports", Json{}));
+    const bool well    = !r->ending || (r->ending->how == How::returned && r->ending->status == 0);
+    for (const auto& one : reports | std::views::take(3)) {
+        (well ? tell_text : warned_text)(Stream::Out, line_of(one));
+        if (one.times > 1) tell("It came by the same way {} times.", one.times);
+    }
+    if (!reports.empty()) {
+        for (const auto& line : leads(reports.front(), read_earlier(shown->value("earlier", Json{})))) tell_text(Stream::Out, line);
+        // What somebody here learnt of this very problem.
+        const auto problem = problem_of(reports.front());
+        const auto learnt  = outside->ask("recall", {{"print", problem}, {"words", Json::array()}, {"most", 2}}, {}, nullptr, std::chrono::seconds{3});
+        for (const auto& l : learnt ? *learnt : Json::array()) tell("Learnt of it: {}", l.value("how", std::string{}));
+        if (!learnt || learnt->empty()) next.push_back({"keep what solved it, for the next time", {"luban", "remember", "<what to do>", "--about", problem}});
+    }
     const auto lasted = r->started ? since(r->started, r->over ? r->over : now()) : std::string{};
     const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {
@@ -560,9 +614,11 @@ int show(const Typed& t) {
                                    : r->waits()    ? std::format("{}undecided", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "")
                                                    : std::string{name_of(r->decided_already().value_or(r->outcome))} + (r->can_be_undone(now()) ? std::format(", and can be taken back for {}", since(now(), r->undo->until)) : "")});
     // Whoever looks for why finds that nothing it wrote is here.
+    if (!reports.empty()) rows.append_range(stack_of(reports.front()));
     if (!r->terminal && r->ending && (r->ending->how != How::returned || r->ending->status != 0)) rows.push_back({"output", "went to where it was started, and is not kept"});
     const auto use = shown->value("use", Json::object());
     if (use.contains("memory")) rows.push_back({"memory", bytes(use["memory"].get<std::uint64_t>())});
+    else if (!reports.empty() && reports.front().most) rows.push_back({"memory", std::format("{} as it ended, {} at most", bytes(reports.front().memory), bytes(reports.front().most))});
     if (use.contains("processor")) rows.push_back({"processor", std::format("{:.1f}s", use["processor"].get<double>() / 1000)});
     for (std::string_view head = "programs"; const auto& p : use.value("programs", Json::array()))
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}", p.value("id", std::uint64_t{0}), p.value("name", std::string{}))});

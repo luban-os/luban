@@ -57,6 +57,7 @@ import luban.home.devices;
 import luban.home.programs;
 import luban.provision.devices;
 import luban.provision.proxy;
+import luban.run.reports;
 import luban.run.table;
 import luban.environment.contents;
 import luban.environment.launch;
@@ -446,11 +447,16 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
     if (!record.environment.devices.empty() && !record.parent && !record.beside)
         std::ranges::copy_if(variables, std::back_inserter(desktop), [](const std::string& v) { return std::ranges::contains(kDesktop, v.substr(0, v.find('=', 1))); });
     if (const auto may = manager.ask("try", Json{{"run", record.id}, {"term", record.term}, {"desktop", desktop}}); !may) return refuse(kFailed, may.error());
-    std::erase_if(variables, [](const std::string& v) { return v.starts_with(std::string{kOutside} + "=") || v.starts_with(std::string{xbus::kHandoverVariable} + "="); });
+    std::erase_if(variables, [](const std::string& v) { return std::ranges::contains(std::initializer_list<std::string_view>{kOutside, xbus::kHandoverVariable, kKeepsReports}, std::string_view{v}.substr(0, v.find('='))); });
     const auto proxies = record.proxy.empty() ? proxies_of(variables) : Proxies{record.proxy, record.proxy, record.proxy, {}};
     const auto door = door_of(record.environment);
     const auto at_the_door = door.empty() ? plain(home.door(record.id).string()) : door;
     variables.push_back(std::format("{}={}", kOutside, door.empty() ? home.door(record.id).string() : door));
+    // Where a program of it that does not return leaves word of how it ended: a run that is held to what it is given has a place for that.
+    std::error_code without;
+    std::filesystem::create_directories(home.reports(record.id), without);
+    if (const auto place = door.empty() ? plain(home.reports(record.id).string()) : reports_of(record.environment); !place.empty() && !without)
+        variables.push_back(std::format("{}={}", kKeepsReports, place));
     // What the one before it left for it (openbus 13.3).
     if (!record.saved.empty()) variables.push_back(std::format("{}={}/{}", xbus::kHandoverVariable, at_the_door, record.saved));
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.

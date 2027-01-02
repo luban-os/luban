@@ -119,6 +119,8 @@ bool in_the_background(std::string_view child, std::vector<std::string> words) {
 }
 
 const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
+[[gnu::noinline]] int reaches(const volatile int* where) { return *where + 1; }
+const child kCrashes{"crashes", [](std::vector<std::string> a) { return a.at(0) == "throws" ? std::stoi("no number") : reaches(nullptr); }};
 const child kCount{"count", [](std::vector<std::string> a) { return count(a.at(0)); }};
 const child kComputes{"computes", [](std::vector<std::string>) {
     for (const auto until = std::chrono::steady_clock::now() + 60s; std::chrono::steady_clock::now() < until;) {}
@@ -215,6 +217,22 @@ const child kAtOnce{"at-once", [](std::vector<std::string> a) {
         if (const auto ended = one.wait(); !ended || !ended->success()) ++failed;
     return failed;
 }};
+
+// Whether what runs these programs writes down how one ended that did not return (okrun 0.10.14).
+bool keeps_reports() {
+    static const bool keeps = [] {
+        const auto at  = fs::temp_directory_path() / std::format("luban-keeps-{}", std::random_device{}());
+        fs::create_directories(at);
+        auto how = again("crashes", {"reaches"});
+        how.env.emplace_back("KAL_REPORTS", at.string());
+        if (auto one = process::spawn(how)) static_cast<void>(one->wait());
+        std::error_code ignored;
+        const bool any = !fs::is_empty(at, ignored);
+        fs::remove_all(at, ignored);
+        return any;
+    }();
+    return keeps;
+}
 
 // This test program as one of them: the image itself, which is started as any program is.
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {

@@ -305,7 +305,7 @@ agents::Happened Agents_system::events(std::uint64_t since, agents::As as) {
     if (!said) return out;
     out.last = said->value("last", since);
     for (const auto& one : said->value("events", Json::array()))
-        if (const auto e = read_event(one)) out.events.push_back({.id = e->id, .weight = static_cast<agents::Weight>(e->weight), .kind = e->kind, .place = e->place, .what = e->what, .times = e->times});
+        if (const auto e = read_event(one)) out.events.push_back({.id = e->id, .weight = static_cast<agents::Weight>(e->weight), .kind = e->kind, .place = e->place, .what = e->what, .times = e->times, .problem = e->problem});
     return out;
 }
 

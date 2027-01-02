@@ -25,6 +25,7 @@ import luban.environment.contents;
 import luban.environment.systems;
 import luban.home.devices;
 import luban.home.finding;
+import luban.run.reports;
 import luban.provision.proxy;
 import luban.provision.zone;
 import mcpplibs.os.env;
@@ -44,7 +45,7 @@ bool holds_a_key(std::string_view variable) {
 // A system has names and words of its own: of the person's variables those are passed that say what terminal they are at, how the
 // network is reached, and what is named.
 std::vector<std::string> as_in(const Home& home, const std::string& system, const Record& record, std::vector<std::string> variables) {
-    static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", kOutside, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
+    static constexpr std::string_view passed[] = {"TERM", "COLORTERM", "NO_COLOR", kOutside, kKeepsReports, "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"};
     const auto tz   = std::ranges::find_if(variables, [](const std::string& v) { return v.starts_with("TZ="); });
     const auto zone = zone_rule(tz == variables.end() ? std::string_view{} : std::string_view{*tz}.substr(3));
     std::erase_if(variables, [&](const std::string& v) {

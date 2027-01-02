@@ -23,6 +23,7 @@ struct Event {
     std::string   place;           // what it is about, as a grant names one
     std::string   what;            // in a line
     std::uint32_t times { 1 };
+    std::string   problem;         // which problem it is, where that is known better than by its words (luban.run.reports)
 };
 Json                 to_json(const Event& event);
 std::optional<Event> read_event(const Json& json);
@@ -82,7 +83,9 @@ std::string size_of(std::uint64_t n) {
 }
 
 Json to_json(const Event& e) {
-    return {{"id", e.id}, {"when", e.when}, {"weight", kWeights[std::to_underlying(e.weight)]}, {"kind", e.kind}, {"place", e.place}, {"what", e.what}, {"times", e.times}};
+    Json out {{"id", e.id}, {"when", e.when}, {"weight", kWeights[std::to_underlying(e.weight)]}, {"kind", e.kind}, {"place", e.place}, {"what", e.what}, {"times", e.times}};
+    if (!e.problem.empty()) out["problem"] = e.problem;
+    return out;
 }
 
 std::optional<Event> read_event(const Json& json) {
@@ -90,7 +93,7 @@ std::optional<Event> read_event(const Json& json) {
     const auto weight = std::ranges::find(kWeights, json.value("weight", std::string{}));
     if (weight == std::end(kWeights)) return std::nullopt;
     return Event{.id = json.value("id", std::uint64_t{0}), .when = json.value("when", std::int64_t{0}), .weight = static_cast<Weight>(weight - std::begin(kWeights)),
-                 .kind = json.value("kind", std::string{}), .place = json.value("place", std::string{}), .what = json.value("what", std::string{}), .times = json.value("times", 1u)};
+                 .kind = json.value("kind", std::string{}), .place = json.value("place", std::string{}), .what = json.value("what", std::string{}), .times = json.value("times", 1u), .problem = json.value("problem", std::string{})};
 }
 
 std::uint64_t Events::last() const {

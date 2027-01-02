@@ -286,6 +286,35 @@ The first line of `luban show <run>` says what the run does at this moment, or w
 
 A program reads the same as `doing` (`--json`).
 
+## Why a program crashed
+
+```text
+$ luban show 14
+⚠  app.oke ended in sum_of: it reached for memory that is not there.
+   A pointer that it uses there is null.
+   It ended in the same way before, in run 11.
+   The same command went well in run 9, and the program was written since.
+   Learnt of it: ask whether there is a next one
+   run           14
+   ...
+   stack         sum_of
+                 works, 4 times in a row
+                 main
+   memory        2.5M as it ended, 80M at most
+```
+
+Where a program of a run ended and did not return, the first line says why and in which function, and `stack` from which functions it came there. An exception
+that nothing caught is found where it was thrown, and a stack that was used up is called that. Several crashes by the same way are one line, with how many
+there were. It is kept with the run; a program reads it as `reports` (`--json`), with the place in the file beside each function.
+
+What may lead to the cause follows, from facts alone: what the address says, the runs of this program that ended in the same way, and the last run of the same
+command that went well, with what has changed since. The same way to the same end is one problem, whatever the run, its arguments and the build; it has a name
+as `problem-af63b79ae9d5`. What solved it is kept under that name and said where it comes again, whether a person or an agent wrote it:
+`luban remember "ask whether there is a next one" --about problem-af63b79ae9d5` ([11](11-agents.md#what-is-learnt)). All of it is there without an agent.
+
+It is known of images, and of programs built upon openkal: what runs them writes it down as they end, and the program does nothing for it. A program of
+the system's own, as its `python3`, and one in a machine leave nothing, and `luban show` says how they ended.
+
 ## Luban's own services
 
 Behind the commands are a few small programs: the bus, the manager of runs, the versions of files, the network, the

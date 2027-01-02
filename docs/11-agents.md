@@ -254,7 +254,8 @@ luban recall --agent dev            # what dev knows, for whoever may look into 
 
 An agent has a book of its own and reads the one all share, which the owner writes. A problem it is told of has a print,
 by which it is known again: what was done about it is noted, and whether that solved it, which is so when the problem
-stays away. What is remembered is never a permission.
+stays away. What is remembered is never a permission. The print of a crash is made of the reason and the functions it came through
+([10](10-runs.md#why-a-program-crashed)); that of anything else, of the words without their numbers and paths.
 
 A **skill** is what was learnt in a form that runs: a directory with `SKILL.md` (when and how), and, where there is one,
 `run` (the program) and `check` (which proves it).

@@ -420,6 +420,17 @@ UTest Confined__AHostThatIsSilentIsNamed{"Confined.AHostThatIsSilentIsNamed", ta
     me({"stop", "--all"});
 }};
 
+// What a program leaves of its end it leaves at the run's door, which is all of luban's that it finds.
+UTest Confined__HowAProgramCrashedIsSaid{"Confined.HowAProgramCrashedIsSaid", tag{"confined"}, clause{"RUN-REPORT"}, [] {
+    if (!keeps_reports()) skip("what runs these programs keeps no word of how one ended");
+    const Person me;
+    auto words = agent("crashes", {"reaches"});
+    words.insert_range(words.begin(), Words{"run", "--in", "confined", "--"});
+    expect(me(words).status >= 128);
+    const auto told = me({"show", std::to_string(me.last())}).out;
+    expect(lines(told).front().contains("it reached for memory that is not there")) << told;
+}};
+
 // luban's own program carries the connections of every run: one that opens many has its share, and another has its own.
 UTest Confined__ARunHasItsShareOfTheConnections{"Confined.ARunHasItsShareOfTheConnections", tag{"confined"}, clause{"RUN-NETWORK"}, [] {
     Person   me;

@@ -41,6 +41,7 @@ import luban.home.devices;
 import luban.provision.proxy;
 import luban.run.doing;
 import luban.run.record;
+import luban.run.reports;
 import luban.home.services;
 import luban.home.version;
 import luban.environment.contents;
@@ -140,7 +141,7 @@ private:
     void   tell_who_waits(std::uint32_t question, const Answer& said);
     Answer stop_all(std::chrono::milliseconds grace, From from);
     Answer together(const Json& with, From from);
-    void   happened(Weight weight, std::string_view kind, std::string place, std::string what);
+    void   happened(Weight weight, std::string_view kind, std::string place, std::string what, std::string problem = {});
     void   told_to_those_who_wait();
     Answer hold(const Json& with, Handles brought);
     Answer over(RunId id, const Json& with);
@@ -155,6 +156,7 @@ private:
     void   number_events();
     Json   told_of(const Record& record, bool own) const;
     Answer show(RunId id, bool own, bool doing);
+    Earlier earlier(const Record& r, const std::string& problem);
     // Of a run that has ended and had a terminal of its own: what was written on that last.
     std::string wrote_last(RunId id) const;
     bool        may_come_to(const std::string& place, From from);
@@ -282,6 +284,8 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     const auto& r = *board_.table.find(id);
     board_.note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
+    const auto reports = reports_in(board_.home.reports(id));
+    if (!reports.empty()) static_cast<void>(write_passing(board_.home.reported(id), to_json(reports).dump()));
     // What becomes of the branches it worked on is somebody's to say once nobody works on them, but where nothing on
     // them changed or all of it was to be forgotten. Its supervisor looked before it said that it is over: where
     // another run ever worked there, and may have written since, or where no supervisor looked, that is found now.
@@ -304,11 +308,12 @@ void Manager::finish(RunId id, const Ending& ending) {
     }
     const bool well = r.ending->how == How::returned && r.ending->status == 0;
     if (!well && !r.stopped) {
-        std::string why = r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
+        std::string why = !reports.empty() ? line_of(reports.front()) : r.ending->how == How::returned ? std::format("returned {}", r.ending->status) : std::string{name_of(r.ending->how)};
         for (const auto& p : r.ending->why) why += std::format("; {} {}", p.where, p.what);
         if (r.terminal) why += std::format("; what it wrote last: luban show {}", id);
+        else if (!reports.empty()) why += std::format(" More: luban show {}", id);
         // Whoever waited for it has its status: it is news where nobody did.
-        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}{}", id, line_of(r), why, to_decide));
+        happened(r.detached ? Weight::soon : Weight::later, "run failed", std::format("{}/{}", at::runs, id), std::format("run {} ({}) failed: {}{}", id, line_of(r), why, to_decide), reports.empty() ? std::string{} : problem_of(reports.front()));
     } else {
         happened(Weight::later, "run ended", std::format("{}/{}", at::runs, id), std::format("run {} ({}) ended{}", id, line_of(r), to_decide));
     }
@@ -316,6 +321,7 @@ void Manager::finish(RunId id, const Ending& ending) {
         close_door(id);    // however far its way came
         std::error_code ignored;
         std::filesystem::remove_all(board_.home.door(id), ignored);
+        std::filesystem::remove_all(board_.home.reports(id), ignored);
     });
     // What it had done on the host goes with it.
     for (const auto& other : runs)
@@ -950,6 +956,34 @@ std::vector<Json> Manager::uses(std::span<const Record> records, bool soon) {
 }
 
 // `doing`: with what it does now, which takes a moment to see.
+// What the runs of the same program say about how one ended: in which it was the same, and when it last went well.
+Earlier Manager::earlier(const Record& r, const std::string& problem) {
+    constexpr std::size_t kLooked = 50;
+    std::vector<Record> those;
+    {
+        const std::scoped_lock held{board_.lock};
+        for (const auto& [id, one] : board_.table.all() | std::views::reverse)
+            if (id < r.id && !one.active() && one.ending && one.path == r.path && those.size() < kLooked) those.push_back(one);
+    }
+    Earlier out;
+    for (const auto& one : those) {
+        if (one.ending->how == How::returned && one.ending->status == 0) {
+            if (!out.well && one.arguments == r.arguments) out.well = one.id;
+            continue;
+        }
+        const auto kept = read_file(board_.home.reported(one.id)).value_or(std::nullopt);
+        if (kept && std::ranges::contains(read_reports(read_json(*kept)), problem, problem_of)) out.same.push_back(one.id);
+    }
+    if (!out.well) return out;
+    const auto& well = *std::ranges::find(those, *out.well, &Record::id);
+    if (well.generation != r.generation) out.from = well.generation, out.to = r.generation;
+    // The file is the host's own where the run is in no system.
+    std::error_code none;
+    if (const auto written = std::filesystem::last_write_time(r.path, none); !none && system_in(r.environment).empty())
+        out.written = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::file_clock::to_sys(written).time_since_epoch()).count() > well.started;
+    return out;
+}
+
 Answer Manager::show(RunId id, bool own, bool doing) {
     constexpr auto kMoment = 200ms;
     Record             r;
@@ -982,6 +1016,11 @@ Answer Manager::show(RunId id, bool own, bool doing) {
         if (const auto is = doing_of(r, seen, now())) out["doing"] = to_json(*is);
     }
     if (!use.is_null()) out["use"] = own ? std::move(use) : all_without_secrets(board_.home, std::move(use));
+    if (doing) {
+        const auto kept    = r.active() ? std::nullopt : read_file(board_.home.reported(id)).value_or(std::nullopt);
+        const auto reports = r.active() ? reports_in(board_.home.reports(id)) : read_reports(kept ? read_json(*kept) : Json{});
+        if (!reports.empty()) out["reports"] = to_json(reports), out["earlier"] = to_json(earlier(r, problem_of(reports.front())));
+    }
     return out;
 }
 
@@ -1295,8 +1334,8 @@ std::expected<void, Problems> Manager::judge(std::string_view name, const std::s
     return may;
 }
 
-void Manager::happened(Weight weight, std::string_view kind, std::string place, std::string what) {
-    events_.add({.when = now(), .weight = weight, .kind = std::string{kind}, .place = std::move(place), .what = without_secrets(board_.home, what)});
+void Manager::happened(Weight weight, std::string_view kind, std::string place, std::string what, std::string problem) {
+    events_.add({.when = now(), .weight = weight, .kind = std::string{kind}, .place = std::move(place), .what = without_secrets(board_.home, what), .problem = std::move(problem)});
     number_events();
     // Told by a thread of its own: this may be said where something is held.
     later([this] { told_to_those_who_wait(); });
@@ -1515,7 +1554,7 @@ Answer Manager::of_services(std::string_view asked, const Json& with, From from)
     if (asked == "told") return events_.told_up_to(with.at("up_to").get<std::uint64_t>()), nothing();
     const auto event = read_event(with);
     if (!event) return refused("the question", "names no event");
-    return happened(event->weight, event->kind, event->place, event->what), nothing();
+    return happened(event->weight, event->kind, event->place, event->what, event->problem), nothing();
 }
 
 Answer Manager::of_the_system(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later) {

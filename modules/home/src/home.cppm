@@ -29,6 +29,9 @@ struct Home {
     std::filesystem::path record(RunId id) const { return run(id) / "run.json"; }
     std::filesystem::path ending(RunId id) const { return run(id) / "ending.json"; }
     std::filesystem::path last(RunId id) const { return run(id) / "last.txt"; }    // what was on its terminal last
+    // Where a program of it leaves word of how it ended, where it did not return, and what was read there (luban.run.reports).
+    std::filesystem::path reports(RunId id) const { return run(id) / "reports"; }
+    std::filesystem::path reported(RunId id) const { return run(id) / "reports.json"; }
     // All of luban's that the run's programs are given: the name they reach it by.
     std::filesystem::path door(RunId id) const { return run(id) / "door"; }
     // Directories only the run has: its home, its temporary files, what is kept apart for it. They go with it.
