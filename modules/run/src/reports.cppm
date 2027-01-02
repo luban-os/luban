@@ -10,6 +10,8 @@ import luban.run.record;
 export namespace luban {
 
 inline constexpr std::string_view kKeepsReports = "KAL_REPORTS";
+// What a program is told may be spent for its speed, `performance` or `economy` (openkal, kal_env_resources).
+inline constexpr std::string_view kResources = "KAL_RESOURCES";
 
 struct Frame {
     std::string   function;          // as it is written in the program, without its arguments; empty where the program does not name it

@@ -382,9 +382,14 @@ luban tradeoff set xfs.spare default   # as if nobody had chosen
 
 | Trade-off | Without a choice | Gives | Costs |
 |---|---|---|---|
+| `luban.prefer` | `balanced` | `speed`, `latency`, `memory` or `power`, in all of them at once | the others |
 | `xfs.spare` | `off` | the next branch of a project is there at once | the room of its files once more |
 | `xfs.age` | `7d` | longer: a branch made days later begins with what is there | longer: the room stays taken |
 | `xfs.size` | `10G` | more: more projects have a branch soon | more: room |
+
+`luban.prefer` is the one the others follow: with `speed` a copy is kept ready and more of it stays longer, with `memory` less does. One that was chosen by
+itself stays as it was chosen. What is started is told as well: an image may read itself in ahead, or not (`KAL_RESOURCES`), and a value of your own there
+goes first.
 
 Nothing of this changes by itself. A choice is a line in `settings.toml`; it holds at once, and a person may write it there as well. The admin
 agent sees all of them and can suggest one. Before it changes one it asks, unless `may.toml` says otherwise ([11](11-agents.md#maytoml)), and

@@ -80,6 +80,24 @@ UTest Tradeoff__APersonSeesBothSidesAndChooses{"Tradeoff.APersonSeesBothSidesAnd
     // The same by the words of setup.
     expect(eq(luban({"setup", "--spare", "off"}).status, 0) && eq(one("xfs.spare").value("is", std::string{}), "off"));
 
+    // What the system prefers moves those nobody chose, and is told to what is started; whoever starts it has the last word.
+    expect(eq(luban({"tradeoff", "set", "xfs.spare", "default"}).status, 0));
+    const auto speed = luban({"tradeoff", "set", "luban.prefer", "speed"});
+    expect(eq(speed.status, 0) && speed.out.contains("xfs.spare") && speed.out.contains("40G")) << speed.out << speed.err;
+    expect(eq(one("xfs.spare").value("is", std::string{}), "on") && luban({"tradeoff", "xfs.spare"}).out.contains("it follows luban.prefer, which is speed"));
+    const auto finds = [&](std::vector<std::string> options) {
+        auto words = agent("does", {"variable", "KAL_RESOURCES"});
+        options.insert(options.begin(), "run");
+        options.push_back("--");
+        words.insert_range(words.begin(), options);
+        return luban(words).out;
+    };
+    expect(finds({}).contains("performance") && finds({"--in", "confined"}).contains("performance"));
+    luban.more = {{"KAL_RESOURCES", "economy"}};
+    expect(finds({}).contains("economy"));
+    luban.more.clear();
+    expect(eq(luban({"tradeoff", "set", "luban.prefer", "default"}).status, 0) && finds({}).contains("unset"));
+
     // What it cannot be is not written, and it says what it can.
     const auto before = read(luban.home.settings());
     const auto never  = luban({"tradeoff", "set", "xfs.age", "soon"});

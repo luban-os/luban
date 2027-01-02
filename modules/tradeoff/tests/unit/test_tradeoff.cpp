@@ -55,7 +55,7 @@ UTest Tradeoff__WhatIsMissingIsSaid{"Tradeoff.WhatIsMissingIsSaid", tag{"run"}, 
     const auto with = [](std::string_view what, std::string_view other) { return std::string{kWell}.replace(kWell.find(what), what.size(), other); };
     expect(!read_tradeoffs(with(R"("off"
 zh)", R"("never"
-zh)")) && !read_tradeoffs(with("a.b", "ab")) && !read_tradeoffs(with("a.b", "a.")) && !read_tradeoffs(with(R"(["off", "on"])", R"("often")")));
+zh)")) && !read_tradeoffs(with("normally = \"off\"\n", "normally = \"off\"\nunder = { speed = \"never\" }\n")) && !read_tradeoffs(with("a.b", "ab")) && !read_tradeoffs(with("a.b", "a.")) && !read_tradeoffs(with(R"(["off", "on"])", R"("often")")));
     expect(!read_tradeoffs(std::string{kWell} + "color = \"red\"\n"));
 }};
 
@@ -65,6 +65,25 @@ UTest Tradeoff__NothingIsOtherThanItWasUntilSomebodyChooses{"Tradeoff.NothingIsO
     expect(!now.on("xfs.spare") && now.time("xfs.age") == std::chrono::days{7} && eq(now.bytes("xfs.size"), 10ull << 30));
     const auto told = now.told(*tradeoff("xfs.spare"));
     expect(eq(told["chosen"], Json(false)) && !told.contains("by") && !fs::exists(p.home.root)) << told.dump();
+}};
+
+// What the system prefers moves those nobody chose, and no other; and everything it can prefer is known to those that follow it.
+UTest Tradeoff__TheOthersFollowWhatTheSystemPrefers{"Tradeoff.TheOthersFollowWhatTheSystemPrefers", tag{"run"}, clause{"RUN-TRADEOFF"}, [] {
+    const auto& prefers = *tradeoff(kPrefers);
+    for (const auto& one : tradeoffs())
+        for (const auto& [by, is] : one.under) expect(takes(prefers, by).has_value() && takes(one, is).has_value() && ne(by, prefers.normally)) << one.name << by;
+    const Place p;
+    expect(Chosen{p.home}.resources().empty());
+    p.write("\"xfs.age\" = \"2d\"\n");
+    expect(fatal(choose(p.home, prefers, "speed", "person:me").has_value()));
+    const Chosen quick {p.home};
+    expect(quick.on("xfs.spare") && eq(quick.bytes("xfs.size"), 40ull << 30) && quick.time("xfs.age") == std::chrono::days{2} && eq(quick.resources(), "performance"));
+    const auto told = quick.told(*tradeoff("xfs.spare"));
+    expect(eq(told["prefers"], Json("speed")) && eq(told["chosen"], Json(false)) && !quick.told(*tradeoff("xfs.age")).contains("prefers")) << told.dump();
+    expect(choose(p.home, *tradeoff("xfs.spare"), "off", "person:me").has_value() && !Chosen{p.home}.on("xfs.spare"));
+    expect(choose(p.home, prefers, "power", "person:me").has_value());
+    const Chosen last {p.home};
+    expect(eq(last.bytes("xfs.size"), 10ull << 30) && eq(last.resources(), "economy"));
 }};
 
 UTest Tradeoff__AChoiceIsThePersonsFileAndKeepsTheRestOfIt{"Tradeoff.AChoiceIsThePersonsFileAndKeepsTheRestOfIt", tag{"run"}, clause{"RUN-TRADEOFF"}, [] {

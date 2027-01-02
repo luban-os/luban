@@ -1751,7 +1751,12 @@ Answer Manager::choose_tradeoff(const std::string& name, const Json& with, From 
     was = Chosen{board_.home}.word(name);    // it may have been asked about for long
     if (auto done = choose(board_.home, *one, value, openas::format(by)); !done) return std::unexpected(std::move(done.error()));
     if (is != was) happened(Weight::later, "trade-off", std::format("{}/{}", at::tradeoffs, name), std::format("the trade-off {} is {}, by {}; it was {}", name, is, openas::short_form(by), was));
-    return Chosen{board_.home}.told(*one);
+    const Chosen chosen {board_.home};
+    auto         told = chosen.told(*one);
+    if (name == kPrefers)
+        for (const auto& other : tradeoffs())
+            if (!other.under.empty() && !chosen.by_somebody(other.name)) told["with_it"].push_back({{"name", other.name}, {"is", chosen.word(other.name)}});
+    return told;
 }
 
 Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {

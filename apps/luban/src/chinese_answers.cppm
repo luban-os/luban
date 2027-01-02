@@ -771,6 +771,8 @@ constexpr i18n::Entry kAnswers[] = {
     {"all about one", "看其中一个"},
     {"choose it", "选它"},
     {"as it is when nobody chooses", "恢复默认值"},
+    {"nobody: it follows luban.prefer, which is {}", "没有人：随 luban.prefer，现在是 {}"},
+    {"With it, where nobody chose otherwise:", "随它改变的，没有人另外选过的那些："},
     {"nobody: it is as luban has it", "没有人：这是默认值"},
     {"whoever wrote settings.toml", "写 settings.toml 的人"},
     {"ask it outside of every run", "请在运行之外提出"},

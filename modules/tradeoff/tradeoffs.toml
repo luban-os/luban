@@ -4,7 +4,20 @@
 #   says       what is chosen; `gives`: what there is to have; `costs`: what it takes
 #   values     the words it can be, or "time" (as in 7d), or "bytes" (as in 10G)
 #   normally   the value it has until a person chooses, or an agent they let
+#   under      by the value of `luban.prefer`: what it is instead, where nobody chose this one
 #   zh         the same in Chinese
+
+[[tradeoff]]
+name     = "luban.prefer"
+says     = "What this system is to do where speed, memory and energy are not to be had together; the others follow it, and so does how images are started"
+gives    = "the one that is named, in all of them at once"
+costs    = "the others: speed and latency take memory and disk, memory and power take time"
+values   = ["balanced", "speed", "latency", "memory", "power"]
+normally = "balanced"
+[tradeoff.zh]
+says  = "速度、内存和耗电不能兼得时，这个系统偏向哪一边；其他取舍和映像的启动方式都随它"
+gives = "所选的那一边，在所有取舍上一并生效"
+costs = "另外几边：speed 和 latency 多占内存和磁盘，memory 和 power 多花时间"
 
 [[tradeoff]]
 name     = "xfs.spare"
@@ -13,6 +26,7 @@ gives    = "the next branch is there at once, where making it takes seconds"
 costs    = "as much room on the disk as the files of the project"
 values   = ["off", "on"]
 normally = "off"
+under    = { speed = "on", latency = "on" }
 [tradeoff.zh]
 says  = "为每个项目预先备好一份副本，给它的下一个分支用"
 gives = "下一个分支立即就有，不用等几秒"
@@ -25,6 +39,7 @@ gives    = "longer: a branch made days later still begins with what is there"
 costs    = "longer: their room on the disk stays taken"
 values   = "time"
 normally = "7d"
+under    = { speed = "30d", memory = "1d" }
 [tradeoff.zh]
 says  = "项目上一个分支的文件，没有人用时保留多久"
 gives = "更久：隔几天再建的分支仍然接着已有的文件做"
@@ -37,6 +52,7 @@ gives    = "more: more projects have a branch soon"
 costs    = "more: room on the disk"
 values   = "bytes"
 normally = "10G"
+under    = { speed = "40G", memory = "1G" }
 [tradeoff.zh]
 says  = "所有项目保留下来的文件合计最多占多少；无论选多少，都不超过磁盘可用空间的十分之一"
 gives = "更多：更多的项目能很快建好分支"

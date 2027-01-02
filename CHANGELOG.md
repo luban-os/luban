@@ -13,7 +13,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **`luban debug again <run>` runs it once more with the files it began with**, on a branch that is dropped, and says whether it ends in the same way
   ([10](docs/10-runs.md#once-more)).
 - **`luban tradeoff` lists the choices that have no better side**, with what each gives and what it costs: a copy of each project kept ready for its next
-  branch, how long what is kept for branches stays, and how much it may take. `luban tradeoff set xfs.age 30d` chooses. Without a choice all is as it was. An
+  branch, how long what is kept for branches stays, and how much it may take. `luban tradeoff set xfs.age 30d` chooses, and `luban tradeoff set luban.prefer speed` has all
+  of them lean to one side: speed, latency, memory or power. Without a choice all is as it was. An
   agent sees them and asks before it changes one. A rule chooses by itself where you write one: `luban tradeoff rule "large builds" --on run.started --if
   "run.command is make*" --set xfs.spare=on` ([10](docs/10-runs.md#trade-offs)).
 - **A system that is written into a file leaves out what is in a cache**, `.cache` of each person as well as `/var/cache`: it can be made again.

@@ -322,9 +322,13 @@ luban tradeoff set xfs.spare default   # 恢复为没有人选过
 
 | 取舍 | 没有人选时 | 得到 | 付出 |
 |---|---|---|---|
+| `luban.prefer` | `balanced` | `speed`、`latency`、`memory` 或 `power`，在所有取舍上一并生效 | 另外几边 |
 | `xfs.spare` | `off` | 项目的下一个分支立即就有 | 项目的文件再占一份空间 |
 | `xfs.age` | `7d` | 更久：隔几天再建的分支接着已有的文件做 | 更久：空间一直占着 |
 | `xfs.size` | `10G` | 更多：更多的项目能很快建好分支 | 更多：空间 |
+
+其他取舍都随 `luban.prefer`：选 `speed` 时预先备好副本，保留得更多、更久；选 `memory` 时更少。单独选定过的保持原来的选择。启动的程序也会知道（`KAL_RESOURCES`）：
+映像据此决定要不要把自己提前读入；自己设过这个变量的，以自己的为准。
 
 它们不会自己改变。选定的值是 `settings.toml` 里的一行，立即生效，人也可以直接写在那里。admin 看得到全部取舍，可以提出建议；改之前先问 owner，
 除非 `may.toml` 另有规定（[11](11-agents.md#maytoml)）。每次改变和改变它的人都在 `luban events` 里。

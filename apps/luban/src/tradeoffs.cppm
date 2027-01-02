@@ -32,6 +32,7 @@ std::string said(const Json& one, const char* of, std::string Tradeoff::Said::* 
 
 std::string chosen_by(const Json& one) {
     if (one.contains("rule")) return std::format("the rule `{}`, {} ago", word(one, "rule"), since(one.value("when", std::int64_t{0}), now()));
+    if (one.contains("prefers")) return std::format("nobody: it follows luban.prefer, which is {}", word(one, "prefers"));
     if (!one.value("chosen", false)) return "nobody: it is as luban has it";
     if (!one.contains("by")) return "whoever wrote settings.toml";
     return std::format("{}, {} ago", who_of(word(one, "by")), since(one.value("when", std::int64_t{0}), now()));
@@ -42,7 +43,7 @@ Step as_nobody_chose(const std::string& name) { return {"as it is when nobody ch
 int list_tradeoffs(const Json& all) {
     std::vector<std::vector<Cell>> rows;
     for (const auto& one : all)
-        rows.push_back({word(one, "name"), {word(one, "is"), one.value("chosen", false) || one.contains("rule") ? Tone::good : Tone::plain}, one.contains("rule") ? word(one, "rule") : one.value("chosen", false) ? one.contains("by") ? who_of(word(one, "by")) : "settings.toml" : "", said(one, "gives", &Tradeoff::Said::gives), said(one, "costs", &Tradeoff::Said::costs)});
+        rows.push_back({word(one, "name"), {word(one, "is"), one.value("chosen", false) || one.contains("rule") || one.contains("prefers") ? Tone::good : Tone::plain}, one.contains("prefers") ? std::string{kPrefers} : one.contains("rule") ? word(one, "rule") : one.value("chosen", false) ? one.contains("by") ? who_of(word(one, "by")) : "settings.toml" : "", said(one, "gives", &Tradeoff::Said::gives), said(one, "costs", &Tradeoff::Said::costs)});
     list({{"TRADE-OFF"}, {"VALUE"}, {"BY WHOM", 2}, {"IT GIVES", 0, Holds::text}, {"IT COSTS", 1, Holds::text}}, rows);
     if (!rows.empty()) go_on({{"all about one", {"luban", "tradeoff", rows.front().front().text}}});
     return 0;
@@ -108,6 +109,10 @@ int choose_tradeoff(const Typed& t, const std::string& name, std::string_view va
         did("the trade-off {} is {}", word(one, "name"), word(one, "is"));
         tell("It gives: {}", said(one, "gives", &Tradeoff::Said::gives));
         tell("It costs: {}", said(one, "costs", &Tradeoff::Said::costs));
+        // What follows it, and how it is now.
+        std::vector<std::vector<std::string>> follow;
+        for (const auto& other : one.value("with_it", Json::array())) follow.push_back({word(other, "name"), word(other, "is")});
+        if (!follow.empty()) tell("With it, where nobody chose otherwise:"), facts(follow);
         if (one.value("chosen", false)) go_on({as_nobody_chose(name)});
         return 0;
     });

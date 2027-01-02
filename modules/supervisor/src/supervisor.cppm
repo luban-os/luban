@@ -63,6 +63,7 @@ import luban.environment.contents;
 import luban.environment.launch;
 import luban.run.usage;
 import luban.provision.variables;
+import luban.tradeoff;
 import luban.subos.core;
 import luban.xbus.handover;
 import luban.xbus.node;
@@ -459,6 +460,9 @@ int supervise(const Home& home, Post& post, const Record& record, std::vector<st
         variables.push_back(std::format("{}={}", kKeepsReports, place));
     // What the one before it left for it (openbus 13.3).
     if (!record.saved.empty()) variables.push_back(std::format("{}={}/{}", xbus::kHandoverVariable, at_the_door, record.saved));
+    // What the system prefers; whoever starts it has the last word.
+    if (std::ranges::none_of(variables, [](const std::string& v) { return v.starts_with(kResources) && v.size() > kResources.size() && v[kResources.size()] == '='; }))
+        if (const auto may_spend = Chosen{home}.resources(); !may_spend.empty()) variables.push_back(std::format("{}={}", kResources, may_spend));
     // Said before it is waited for: a directory nothing is known of yet is copied as a whole, once.
     if (!record.branches.empty())
         if (const auto much = manager.ask("look", which, {}, nullptr, kLong); much)
