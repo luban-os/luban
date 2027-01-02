@@ -1,1 +1,3 @@
 # The cases that no job can run yet, each with what it waits for. One that does run is taken out of here (tools/ci/skipped.py).
+Confined.HowAProgramCrashedIsSaid okrun 0.10.14, which keeps how a program ended; the cases run by 0.10.11
+Run.HowAProgramCrashedIsSaid okrun 0.10.14, as the one above
