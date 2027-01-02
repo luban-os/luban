@@ -103,6 +103,8 @@ namespace fs = std::filesystem;
 using Why = Report::Why;
 
 constexpr std::size_t kMostFiles = 64, kMostBytes = 64 << 10, kMostFrames = 64, kMostName = 200;
+// A page: what a null pointer leads to, and the members of what it was to be.
+constexpr std::uint64_t kAboutNull = 4096;
 constexpr std::array<std::string_view, 9> kWhy {"absent", "forbidden", "memory", "instruction", "arithmetic", "stack", "itself", "exception", "other"};
 // As the implementations word it. The first that is found in the line stands.
 constexpr std::pair<std::string_view, Why> kSaid[] = {
@@ -230,6 +232,8 @@ std::optional<Report> report_of(std::string_view text) {
             const auto is = std::ranges::find_if(kSaid, [&](const auto& one) { return line.contains(one.first); });
             out.why = is == std::end(kSaid) ? Why::other : is->second, told = true;
             if (const auto at = line.rfind(" at 0x"); at != line.npos && (out.why == Why::absent || out.why == Why::forbidden || out.why == Why::memory)) out.address = hex(line.substr(at + 4));
+            // What lies about null is there for nobody. macOS keeps it taken, with no right to any of it, and says that.
+            if (out.why == Why::forbidden && out.address && *out.address < kAboutNull) out.why = Why::absent;
         }
         else if (line.starts_with("memory: ")) {
             const auto number = [](std::string_view text) {
