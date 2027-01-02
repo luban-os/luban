@@ -85,7 +85,7 @@ const std::vector<Category>& categories() {
         {{"permissions", "Permissions", "What waits for your answer, and what was allowed"}, {"may", "allow", "deny"}, {}},
         {{"agents", "Agents", "Agents that have a name, what they know and what they can do"}, {"admin", "agent"}, {"skill", "recall", "remember", "forget", "sessions"}},
         {{"devices", "Devices", "Your other computers, and other people and their agents"}, {"node", "at", "port"}, {"matter", "task", "work", "relation"}},
-        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "host", "link", "setup"}},
+        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "tradeoff", "host", "link", "setup"}},
     };
     return all;
 }
@@ -288,6 +288,8 @@ All made() {
         {"notices", {"notices", {}, {{"--all", "Those that were seen as well"}}}},
         {"events", {"events", {}, {{"--wait", "Until there is one that was not told yet"}, {"--since <NUMBER>", "Those after this one"}}}},
         {"services", {"service.list", {}, {}, {{"restart", {"service.restart", {name}}}, {"start", {"service.start"}}}}},
+        {"tradeoff", {"tradeoff.list", {{"name", "One of them, as in `xfs.spare`; else all", false}}, {},
+                      {{"set", {"tradeoff.set", {{"name", "As `luban tradeoff` lists it", true}, {"value", "One of those it can have; or `default`, as luban has it where nobody chooses", true}}}}}}},
         {"host", {"host.show", {{"command", "What is to be run there, as in `git push`; without one, what is let", false, true, true}}, {},
                   {{"open", {"host.open", {{"what", "A link, or a file to look at", true}}}},
                    {"copy", {"host.copy", {{"text", "What is to be copied there; else what is typed or piped", false, true}}}},

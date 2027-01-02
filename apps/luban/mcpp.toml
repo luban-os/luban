@@ -26,6 +26,7 @@ luban.image                = { path = "../../modules/image" }
 luban.standby              = { path = "../../modules/standby" }
 luban.windows              = { path = "../../modules/windows" }
 luban.lending              = { path = "../../modules/lending" }
+luban.tradeoff             = { path = "../../modules/tradeoff" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 openlifa.openas.workspace  = true

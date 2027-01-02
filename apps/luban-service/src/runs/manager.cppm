@@ -50,6 +50,7 @@ import luban.ipc.terminal;
 import luban.secrets.unsaid;
 import luban.run.usage;
 import luban.journal;
+import luban.tradeoff;
 import luban.subos.core;
 import luban.subos.core.path;
 import luban.xbus.node;
@@ -139,6 +140,7 @@ private:
     Answer of_services(std::string_view asked, const Json& with, From from);
     Answer answered_by(const Json& with, bool let, From from);
     void   tell_who_waits(std::uint32_t question, const Answer& said);
+    Answer choose_tradeoff(const std::string& name, const Json& with, From from);
     Answer stop_all(std::chrono::milliseconds grace, From from);
     Answer together(const Json& with, From from);
     void   happened(Weight weight, std::string_view kind, std::string place, std::string what, std::string problem = {});
@@ -192,6 +194,7 @@ private:
     Files     files_;
     Authority authority_;
     Events    events_;
+    std::mutex    choosing_;    // of the trade-offs: one at a time writes what is chosen
     std::mutex    numbering_;
     std::uint64_t numbers_;     // of events, that are written down as given
     const std::string marked_ { std::format("{:08x}{:08x}-", std::random_device{}(), std::random_device{}()) };    // of this manager
@@ -1621,11 +1624,36 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
         if (const auto yes = may("service.restart", at::services, "service", Wording{}.say("start {} again", {name})); !yes) return std::unexpected(yes.error());
         return desk_.service_again(name);
     }
+    if (asked == "tradeoffs") {
+        if (!desk_.sees(from, at::tradeoffs)) return refused("the trade-offs", std::string{kNotThere});
+        const Chosen now {board_.home};
+        return tradeoffs() | std::views::transform([&](const Tradeoff& one) { return now.told(one); }) | std::ranges::to<Json::array_t>();
+    }
+    if (asked == "tradeoff-set") return choose_tradeoff(name, with, from);
     return refused("the question", std::format("`{}` is not one of luban's", asked));
 }
 
+// Nothing of it changes but by a word of somebody: the owner's, or that of an agent, which is asked about like all it does.
+Answer Manager::choose_tradeoff(const std::string& name, const Json& with, From from) {
+    const auto* one = tradeoff(name);
+    if (!one) return refused(std::format("the trade-off {}", legible(name)), std::string{kNotThere}, "luban tradeoff");
+    const auto value = with.contains("value") ? std::optional{with["value"].get<std::string>()} : std::nullopt;    // without one, as nobody chose it
+    if (value)
+        if (auto may = takes(*one, *value); !may) return std::unexpected(std::move(may.error()));
+    const auto is = value.value_or(one->normally);
+    auto       was = Chosen{board_.home}.word(name);
+    if (const auto yes = judge("tradeoff.set", std::format("{}/{}", at::tradeoffs, name), false, std::format("the trade-off {}", name), Wording{}.say("have the trade-off {} be {}, which is {}", {name, is, was}), from); !yes)
+        return std::unexpected(yes.error());
+    const auto             by = whoever(board_, from).who;
+    const std::scoped_lock held {choosing_};
+    was = Chosen{board_.home}.word(name);    // it may have been asked about for long
+    if (auto done = choose(board_.home, *one, value, openas::format(by)); !done) return std::unexpected(std::move(done.error()));
+    if (is != was) happened(Weight::later, "trade-off", std::format("{}/{}", at::tradeoffs, name), std::format("the trade-off {} is {}, by {}; it was {}", name, is, openas::short_form(by), was));
+    return Chosen{board_.home}.told(*one);
+}
+
 Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
-    constexpr std::string_view of_all[] = {"me", "may", "allow", "deny", "events", "services", "service-restart"};
+    constexpr std::string_view of_all[] = {"me", "may", "allow", "deny", "events", "services", "service-restart", "tradeoffs", "tradeoff-set"};
     constexpr std::string_view of_services_[] = {"sees", "comes", "judge", "system", "attended", "told", "happened"};
     // Whoever is outside of every run may ask in the place of one, which may do less.
     if (!from && with.contains("for")) {

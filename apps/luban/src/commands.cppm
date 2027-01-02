@@ -30,6 +30,7 @@ import luban.systems.settled;
 import luban.provision.places;
 import luban.home.experiments;
 import luban.home.programs;
+import luban.home.settings;
 import luban.home.version;
 import luban.run.doing;
 import luban.run.record;
@@ -47,6 +48,7 @@ import luban.cli.several;
 import luban.cli.sharing;
 import luban.cli.images;
 import luban.cli.systems;
+import luban.cli.tradeoffs;
 import luban.cli.windows;
 import luban.cli.attaching;
 import luban.cli.output;
@@ -843,20 +845,6 @@ int choose_language(const Typed& t) {
     return 0;
 }
 
-// Whether a copy of each project is there before a run asks for a branch: it takes the room of the project once more, and is the
-// person's to choose. What keeps the versions reads it whenever it makes a branch, and lets the copies go where it is off.
-int choose_spare(const Typed& t) {
-    const auto home = where_it_is_chosen();
-    if (!home) return refuse("nothing was changed", home.error(), t.json());
-    const auto word = *t.value("--spare");
-    if (word != "on" && word != "off") return refuse("nothing was changed", {{"--spare", std::format("`{}` is neither on nor off", word), {}}}, t.json());
-    if (const auto chosen = choose(*home, "spare", word == "on" ? "true" : "false"); !chosen) return refuse("nothing was changed", {{"--spare", chosen.error(), {}}}, t.json());
-    if (t.json()) return give(Json{{"spare", word == "on"}});
-    if (word == "on") did("a copy of each project is kept from its next branch on; it takes as much room as the project's files");
-    else did("no copy is kept beforehand; those that are there go when luban next has nothing to do with branches");
-    return 0;
-}
-
 // Which experiments are on: these, and no others.
 int choose_what_is_tried(const Typed& t) {
     const auto home = where_it_is_chosen();
@@ -1072,8 +1060,9 @@ int does(std::vector<std::string> words) {
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
     if (name == "move") return move(*t);
-    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_spare(*t) : t->has("--try") ? choose_what_is_tried(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_tradeoff(*t, "xfs.spare", *t->value("--spare")) : t->has("--try") ? choose_what_is_tried(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
+    if (name == "tradeoff") return tradeoff(*t);
     if (name == "windows") {
         // `12`, or `study:12`: of another node.
         const auto& of     = t->words.front();

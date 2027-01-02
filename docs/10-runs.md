@@ -331,7 +331,7 @@ luban services start               # those that are there without being asked fo
 
 ## Files
 
-Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `settings.toml`, `environments/`, `links.toml`, `programs/`, `runners/`, `agents/`, `may.toml`,
+Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `settings.toml` and `choices.json`, what was chosen and by whom; `environments/`, `links.toml`, `programs/`, `runners/`, `agents/`, `may.toml`,
 `secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
 made from; `keys/` and `node/`, who speaks for this system and what was agreed on ([13](13-others.md)); `standby/`, agents of your other nodes that can go on here; `secrets.key`, what marks
 are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
@@ -340,6 +340,31 @@ made of what changed since: of a project nobody used for a week they go, and bef
 more than a tenth of what the disk has free.
 
 On Windows, and for a smaller project elsewhere, a branch is a copy of the project's files, and making many files takes Windows
-seconds. `luban setup --spare on` has one made beforehand, while nothing is asked of luban: the next branch takes it, and only what
+seconds. `luban tradeoff set xfs.spare on` has one made beforehand, while nothing is asked of luban: the next branch takes it, and only what
 changed since is written. It takes the room of the project's files once more, within the limits above. It is off until you say so,
 and `off` lets the copies go.
+
+## Trade-offs
+
+Some choices have no better side: a copy of a project that is kept ready makes the next branch quick, and takes room on the disk.
+`luban tradeoff` lists these, with what each gives, what it costs and how it is:
+
+```bash
+luban tradeoff                         # all of them
+luban tradeoff xfs.spare               # one: what it gives and costs, what it can be, and who chose it
+luban tradeoff set xfs.spare on        # choose
+luban tradeoff set xfs.spare default   # as if nobody had chosen
+```
+
+| Trade-off | Without a choice | Gives | Costs |
+|---|---|---|---|
+| `xfs.spare` | `off` | the next branch of a project is there at once | the room of its files once more |
+| `xfs.age` | `7d` | longer: a branch made days later begins with what is there | longer: the room stays taken |
+| `xfs.size` | `10G` | more: more projects have a branch soon | more: room |
+
+Nothing of this changes by itself. A choice is a line in `settings.toml`; it holds at once, and a person may write it there as well. The admin
+agent sees all of them and can suggest one. Before it changes one it asks, unless `may.toml` says otherwise ([11](11-agents.md#maytoml)), and
+`luban events` tells of each change and whose it was.
+
+What always has a better side is not in the list: luban does it without asking. The boundary of a run is not in it either, nor is what luban
+said it keeps.

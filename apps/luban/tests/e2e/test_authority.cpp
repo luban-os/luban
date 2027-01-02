@@ -233,6 +233,28 @@ UTest Authority__WhatIsNotOnesOwnIsAskedOnce{"Authority.WhatIsNotOnesOwnIsAskedO
     expect(eq(asks(luban, "admin", another).status, 0) && !fs::exists(luban.home.agents() / "dev"));
 }};
 
+// What has two sides here an agent that looks after the system sees, and asks before it chooses; one that does not is told of nothing.
+UTest Authority__AnAgentAsksBeforeItChoosesASide{"Authority.AnAgentAsksBeforeItChoosesASide", tag{"authority"}, clause{"RUN-TRADEOFF"}, clause{"RUN-ADMIN-MAY"}, [] {
+    const Luban luban;
+    expect(eq(luban({"agent", "new", "dev"}).status, 0));
+    const Words chooses {"tradeoff", "set", "xfs.age", "2d"};
+    const auto  now = [&] { return Json::parse(luban({"tradeoff", "xfs.age", "--json"}).out, nullptr, false); };
+    for (const Words& asked : {Words{"tradeoff"}, chooses}) {
+        const auto dev = asks(luban, "dev", asked);
+        expect(ne(dev.status, 0) && ne(dev.status, kAsked) && dev.err.contains("is not there for whoever asks")) << dev.out << dev.err;
+    }
+    const auto sees = asks(luban, "admin", {"tradeoff"});
+    expect(eq(sees.status, 0) && sees.out.contains("xfs.age")) << sees.err;
+    const auto first = asks(luban, "admin", chooses);
+    expect(eq(first.status, kAsked) && eq(now().value("is", std::string{}), "7d")) << first.out << first.err;
+    const auto waits = luban({"may"});
+    expect(waits.out.contains("have the trade-off xfs.age be 2d, which is 7d")) << waits.out;
+    expect(eq(luban({"allow", "1"}).status, 0) && eq(asks(luban, "admin", chooses).status, 0));
+    const auto told = now();
+    expect(eq(told.value("is", std::string{}), "2d") && told.value("by", std::string{}).starts_with("agent:admin") && luban({"tradeoff", "xfs.age"}).out.contains("agent admin")) << told.dump();
+    expect(luban({"events"}).out.contains("the trade-off xfs.age is 2d, by agent:admin")) << luban({"events"}).out;
+}};
+
 // Several of them in one request are one question, which says all of them; a yes lets each once, and a no is for each.
 UTest Authority__ARunThatWaitsForAnAnswerSaysSo{"Authority.ARunThatWaitsForAnAnswerSaysSo", tag{"authority"}, clause{"RUN-DOING"}, [] {
     const Luban luban;

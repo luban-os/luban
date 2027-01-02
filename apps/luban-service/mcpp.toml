@@ -20,6 +20,7 @@ luban.environment            = { path = "../../modules/environment" }
 luban.ipc                    = { path = "../../modules/ipc" }
 luban.secrets                = { path = "../../modules/secrets" }
 luban.provision              = { path = "../../modules/provision" }
+luban.tradeoff               = { path = "../../modules/tradeoff" }
 mcpplibs.openkal.workspace   = true
 mcpplibs.os.workspace        = true
 mcpplibs.mwrap.workspace     = true

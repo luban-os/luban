@@ -31,6 +31,7 @@ import luban.environment.project;
 import luban.home.config;
 import luban.run.record;
 import luban.journal;
+import luban.tradeoff;
 import luban.subos.core.path;
 import luban.xbus.node;
 import luban.xfs;
@@ -51,14 +52,13 @@ constexpr std::string_view kDirectories = "directories.json";
 constexpr auto kIdle = 30s;
 
 // And of each project the version laid out last stays, with what changed since, for the branch that is made tomorrow: where nobody
-// used it for a week, or all of them take more than that much, or more than a tenth of what the volume has free, the least lately
-// used goes.
-constexpr xfs::Keeping kKept {.age = std::chrono::days{7}, .bytes = 10ull << 30, .of_free_percent = 10, .spares = true};
+// used it for long, or all of them take much (the trade-offs `xfs.age` and `xfs.size`), or more than this part of what the volume has
+// free, the least lately used goes.
+constexpr std::uint32_t kOfFreePercent = 10;
 
-// A person can have a copy of each project there beforehand (`spare` in settings.toml), which the next branch begins with: where the
-// system keeps no changes apart, as on Windows, that is most of the wait for one. It is made when nothing was asked for a moment.
-constexpr std::string_view kSpare = "spare";
-constexpr auto             kQuiet = 1s;
+// A person can have a copy of each project there beforehand (`xfs.spare`), which the next branch begins with: where the system keeps no
+// changes apart, as on Windows, that is most of the wait for one. It is made when nothing was asked for a moment.
+constexpr auto kQuiet = 1s;
 
 // A directory that somebody writes into at this moment, as an editor does and `git gc`, is waited for.
 constexpr auto kWritten = 10s;
@@ -1279,10 +1279,8 @@ void Versions::run(Over& over) {
 }
 
 xfs::Keeping Versions::kept_now() const {
-    auto out = kKept;
-    const auto text = read_file(home_.settings()).value_or(std::nullopt);
-    out.spares = text && Written{*text}.yes(kSpare).value_or(false);
-    return out;
+    const Chosen now {home_};
+    return {.age = now.time("xfs.age"), .bytes = now.bytes("xfs.size"), .of_free_percent = kOfFreePercent, .spares = now.on("xfs.spare")};
 }
 
 void Versions::spare_soon(const std::string& at, xfs::Scope scope, const xfs::Version& version, const Place& place) {

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh/91-architecture.md)
 
-For developers: how Luban is put together. It is four programs over fourteen modules, and the one place where subsystems that
+For developers: how Luban is put together. It is four programs over the modules they share, and the one place where subsystems that
 do not know each other are joined. The idea it is built on: whatever is started is a **run**, a program in an environment
 for somebody, and there is one place that knows all runs and decides who may what.
 
@@ -35,8 +35,8 @@ for somebody, and there is one place that knows all runs and decides who may wha
                                                     nodes, plugins
  ─────────────────────────────────────────────────────────────────────────────────────────────
  modules/     image  systems  changes  supervisor  machine  provision              do something
-              secrets  ipc  standby  windows
-              environment  authority  run  runner  home                            data and rules
+              secrets  ipc  standby  windows  lending
+              environment  authority  run  runner  tradeoff  home                  data and rules
  ─────────────────────────────────────────────────────────────────────────────────────────────
  joined       subos    xfs    mvm with ohal's devices    agentsys    osal    oself, oanet, oferry
  ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -48,12 +48,14 @@ Every program is an ok image: the same bytes on every system. Each module depend
 | Module | What it is about |
 |---|---|
 | `home` | luban's own: the directory of each person, its programs, its services, the files a person writes |
+| `tradeoff` | what has two sides here: what each choice gives, what it costs, and what is chosen. Each is declared by whoever owns it ([10](10-runs.md#trade-offs)) |
 | `runner` | what a file is (a format), and what starts it here (a runner) |
 | `run` | a run as it is written down: its record, the table of all, what happened, what it uses |
 | `authority` | what can be asked of luban (a verb on a place), and who may ask it |
 | `environment` | what environment a run is to have: from what is asked, defined and known |
 | `ipc` | how the programs speak: questions, the handles beside them, streams, terminals |
 | `windows` | the windows of a run upon a person's desktop, here or on another device |
+| `lending` | the sound, the screen and what is typed of one computer, for a run at another |
 | `secrets` | keys and passwords taken out of text, and put back |
 | `standby` | an agent that another node of its owner's can go on with |
 | `provision` | that environment as a run is given it: its directories, its network, its variables |

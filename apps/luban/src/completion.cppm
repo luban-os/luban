@@ -26,6 +26,7 @@ import luban.home.experiments;
 import luban.home.terms;
 import luban.i18n;
 import luban.run.record;
+import luban.tradeoff;
 
 namespace luban {
 
@@ -96,6 +97,7 @@ Candidates values(const Home& home, const completion::Request& asked) {
     if (asked.command == "setup" && asked.option == "--try") return of({"none", std::string{kMove}}, kExperiment);
     if (asked.option == "--completion") return of(kShells | std::ranges::to<std::vector<std::string>>(), kShell);
     if (!asked.option.empty()) return {};
+    if (asked.command.starts_with("tradeoff") && asked.argument == "name") return tradeoffs() | std::views::transform([](const Tradeoff& one) { return Candidates::value_type{one.name, i18n::language().starts_with("zh") ? one.in_chinese.says : one.said.says}; }) | std::ranges::to<std::vector>();
     if (asked.argument == "run") return runs(home, asked.command);
     if (asked.argument == "what" && asked.command == "show") {
         auto out = runs(home, asked.command);

@@ -139,6 +139,7 @@ agent 占用时，用 `--as <名字>`。带入的东西不会自己动起来：�
 | agent | 新建、修改、带话；共享技能；让一个技能自行运行 | 可以 |
 | 运行 | 暂停、继续、停止一个运行；取回它的改动，由 luban 自己放进项目 | 可以 |
 | 系统 | 重启服务；答复别的 agent 的问题 | 可以 |
+| 取舍 | 给一个取舍换一个值（`tradeoff.set`，[10](10-runs.md#取舍)） | 先问 owner |
 | 在自己环境之外 | 在自己旁边启动一个运行（`run.beside`） | 先问 owner |
 | 做了就找不回来的 | 删除一个 agent（`agent.remove`）；丢弃一个运行的改动（`run.drop`） | 先问 owner |
 | 谁说了算 | owner、`cap` 和 admin 自己的权限；它自己的问题，以及它启动的、启动它的那些的问题 | 只归 owner |
@@ -161,7 +162,8 @@ ops    = "strict"
 
 [admin]
 may    = "external"                                   # 对不属于自己的东西，不问就能做到的最高一级
-asks   = ["run.beside", "agent.remove", "run.drop"]   # 这些先问 owner
+# 这些先问 owner
+asks   = ["run.beside", "agent.remove", "run.drop", "tradeoff.set"]
 never  = []                                           # 这些不许
 ```
 
@@ -170,7 +172,7 @@ never  = []                                           # 这些不许
 | `[admin]` | 内容 | 不写时 |
 |---|---|---|
 | `may` | `none`、`read`、`reversible`、`irreversible` 或 `external`：不问就能做到的最高一级。`read` 时它只能查看和停止；`none` 时除了自己的什么也不告诉它 | `external` |
-| `asks` | `luban help --json` 里的命令名，或 `<词>.*`。写了就代替那三个 | `run.beside`、`agent.remove`、`run.drop` |
+| `asks` | `luban help --json` 里的命令名，或 `<词>.*`。写了就代替那四个 | `run.beside`、`agent.remove`、`run.drop`、`tradeoff.set` |
 | `never` | 同上。不是先问而是拒绝，自己的也一样；停止对谁都不禁 | 无 |
 | `gives` | 它可以给别人长期准许的几类，写作 `<effect>[@<命令>,...][#<地方>,...]`。不能挽回的和影响别人的，要写出命令的全名才算 | 你用 `--admin` 交给它的 |
 | `asks_to_give` | `false`：提问时不再给出 `--admin` 这个选择 | `true` |

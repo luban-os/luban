@@ -280,10 +280,32 @@ luban services start               # 不用人要就该在的那些：给计算�
 
 ## 文件
 
-全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`settings.toml`、`environments/`、`links.toml`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
+全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`settings.toml` 和 `choices.json`，选了什么、由谁选；`environments/`、`links.toml`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
 `versions/` 是分支所依据的历史；`keys/` 和 `node/` 是谁代表这个系统说话、约定过什么（[13](13-others.md)）；`standby/` 是你其他节点的、可以在这里继续的 agent；`secrets.key` 是生成标记所用的密钥；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。`versions/` 里有
 整个项目的副本，所以在有这种权限的系统上，别人打不开这个目录；项目不在了以后，为它保留的内容也会清除。上一个分支的文件也留在那里，下一个分支
 只处理之后的改动。一个项目一周没有用过，它们就清除；全部加起来超过 10 GB，或者超过磁盘可用空间的十分之一，会更早清除。
 
-在 Windows 上，以及在其他系统上项目较小时，分支是项目文件的一份副本，而 Windows 建很多文件要几秒。`luban setup --spare on` 让 luban 在空闲时
+在 Windows 上，以及在其他系统上项目较小时，分支是项目文件的一份副本，而 Windows 建很多文件要几秒。`luban tradeoff set xfs.spare on` 让 luban 在空闲时
 预先备好一份：下一个分支直接用它，只写之后改动的部分。它和项目的文件占同样多的空间，受上面的限额约束。默认不开；写 `off` 后副本会清除。
+
+## 取舍
+
+有些选择没有更好的一边：预先备好一份项目副本，下一个分支就快，同时也占磁盘。`luban tradeoff` 列出这样的选择，以及每个得到什么、付出什么、现在是什么值：
+
+```bash
+luban tradeoff                         # 全部
+luban tradeoff xfs.spare               # 其中一个：得到和付出什么、可以是什么、由谁选定
+luban tradeoff set xfs.spare on        # 选定
+luban tradeoff set xfs.spare default   # 恢复为没有人选过
+```
+
+| 取舍 | 没有人选时 | 得到 | 付出 |
+|---|---|---|---|
+| `xfs.spare` | `off` | 项目的下一个分支立即就有 | 项目的文件再占一份空间 |
+| `xfs.age` | `7d` | 更久：隔几天再建的分支接着已有的文件做 | 更久：空间一直占着 |
+| `xfs.size` | `10G` | 更多：更多的项目能很快建好分支 | 更多：空间 |
+
+它们不会自己改变。选定的值是 `settings.toml` 里的一行，立即生效，人也可以直接写在那里。admin 看得到全部取舍，可以提出建议；改之前先问 owner，
+除非 `may.toml` 另有规定（[11](11-agents.md#maytoml)）。每次改变和改变它的人都在 `luban events` 里。
+
+总有一边更好的不在这里，luban 直接那样做。运行的边界不在这里，luban 说过会保留的内容也不在。

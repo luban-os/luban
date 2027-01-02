@@ -20,7 +20,7 @@ export namespace luban {
 // cannot be had back: an agent that is removed, a branch that is dropped before anybody decided on it.
 struct Admin {
     openas::Cap              may { openas::Effect::external };    // the highest effect it has, unasked, on what is not its own
-    std::vector<std::string> asks { "run.beside", "agent.remove", "run.drop" };    // of what is not its own, asked for first
+    std::vector<std::string> asks { "run.beside", "agent.remove", "run.drop", "tradeoff.set" };    // of what is not its own, asked for first
     std::vector<std::string> never;                               // not let at all; both name verbs, or `<word>.*`
     // What it may let others do for longer than once, as a grant says it without whose it is: `reversible@agent.*#agents`. Where
     // nothing is written it is what the owner said with an answer.
@@ -62,7 +62,7 @@ std::expected<std::string, Problems> without_grant(std::string_view toml, const 
 
 // The places there are that are not a host: what is in one is at `<place>/<its name>`.
 namespace at {
-inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills", systems = "systems", nodes = "nodes", host = "host";
+inline constexpr std::string_view runs = "runs", agents = "agents", services = "services", questions = "questions", memory = "memory", skills = "skills", systems = "systems", nodes = "nodes", host = "host", tradeoffs = "tradeoffs";
 }
 
 // A grant that holds, and where it comes from.
@@ -338,7 +338,7 @@ std::expected<std::string, Problems> without_grant(std::string_view toml, const 
 std::vector<Given> given_by(const May& may) {
     std::vector<Given> out;
     for (const auto& g : may.grants) out.push_back({g, Given::By::written, 0});
-    const std::vector<std::string> everywhere {std::string{at::runs}, std::string{at::agents}, std::string{at::services}, std::string{at::questions}, std::string{at::memory}, std::string{at::skills}, std::string{at::systems}, std::string{at::nodes}};
+    const std::vector<std::string> everywhere {std::string{at::runs}, std::string{at::agents}, std::string{at::services}, std::string{at::questions}, std::string{at::memory}, std::string{at::skills}, std::string{at::systems}, std::string{at::nodes}, std::string{at::tradeoffs}};
     // What goes with being the admin: to look after all there is, and to answer for the owner as far.
     if (const auto most = may.admin.may.effect) {
         const openas::Actor admin {openas::Kind::agent, std::string{kAdmin}, {}};

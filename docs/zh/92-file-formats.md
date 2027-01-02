@@ -20,6 +20,7 @@ qcow2、PNG。
 | `keys/` | owner、节点和 agent 的密钥，密封存放；旁边是说明先后次序的那一行 | 文本 | `luban.service.runs.keys` |
 | `node/` | 约定过和做过的事、随它们的文件、认识的人、在路上的信 | openself 的文本、文件 | `luban.oanet.keeper`、`luban.oferry.ferry` |
 | `runs/<n>/run.json`、`ending.json`、`journal.ndjson` | 一次运行是什么、怎样结束，以及做过什么 | JSON | `luban.run.record`、`luban.journal` |
+| `tradeoffs.toml`，在拥有它的源码里 | 一个有两面的选择：得到什么、付出什么、可以是什么 | TOML | `modules/tradeoff/tradeoffs.toml` |
 
 从一台计算机带到另一台的只有前四种、磁盘和签过名的陈述。其余是 luban 自己的，在 `~/.luban` 里。
 

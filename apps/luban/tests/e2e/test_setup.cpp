@@ -60,6 +60,36 @@ UTest Setup__ItIsChosenBeforeAnythingElseIsThere{"Setup.ItIsChosenBeforeAnything
     }
 }};
 
+// What has two sides is said with both of them, and is as luban has it until a person chooses; then it says who did.
+UTest Tradeoff__APersonSeesBothSidesAndChooses{"Tradeoff.APersonSeesBothSidesAndChooses", tag{"run"}, clause{"RUN-TRADEOFF"}, [] {
+    Luban      luban;
+    const auto  one = [&](const std::string& name) { return Json::parse(luban({"tradeoff", name, "--json"}).out, nullptr, false); };
+    const auto  all = luban({"tradeoff"});
+    for (const auto* said : {"xfs.spare", "xfs.age", "xfs.size", "7d", "10G", "the next branch is there at once", "as much room on the disk"}) expect(all.out.contains(said)) << said << all.out << all.err;
+    expect(!fs::exists(luban.home.settings()) && eq(one("xfs.spare").value("is", std::string{}), "off"));
+    luban.more = {{"LUBAN_LANG", "zh"}};
+    const auto chinese = luban({"tradeoff", "xfs.spare"});
+    luban.more.clear();
+    expect(chinese.out.contains("下一个分支立即就有") && chinese.out.contains("没有人") && luban({"tradeoff"}).out.contains("7d")) << chinese.out << chinese.err;
+
+    const auto set = luban({"tradeoff", "set", "xfs.spare", "on"});
+    expect(eq(set.status, 0) && set.out.contains("xfs.spare is on") && set.out.contains("as much room on the disk")) << set.out << set.err;
+    const auto told = one("xfs.spare");
+    expect(eq(told.value("is", std::string{}), "on") && told.value("chosen", false) && told.value("by", std::string{}).starts_with("person") && eq(told.value("was", std::string{}), "off")) << told.dump();
+    expect(luban({"tradeoff", "xfs.spare"}).out.contains("luban tradeoff set xfs.spare default"));
+    // The same by the words of setup.
+    expect(eq(luban({"setup", "--spare", "off"}).status, 0) && eq(one("xfs.spare").value("is", std::string{}), "off"));
+
+    // What it cannot be is not written, and it says what it can.
+    const auto before = read(luban.home.settings());
+    const auto never  = luban({"tradeoff", "set", "xfs.age", "soon"});
+    expect(ne(never.status, 0) && never.err.contains("cannot be `soon`") && never.err.contains("7d")) << never.err;
+    const auto none = luban({"tradeoff", "set", "xfs.color", "red"});
+    expect(ne(none.status, 0) && none.err.contains("luban tradeoff") && ne(luban({"tradeoff", "xfs.color"}).status, 0)) << none.err;
+    expect(eq(read(luban.home.settings()), before));
+    expect(eq(luban({"tradeoff", "set", "xfs.spare", "default"}).status, 0) && !read(luban.home.settings()).contains("xfs.spare"));
+}};
+
 // What is no more than tried is off, and in no list, until the person turns it on; no program in a run does.
 UTest Setup__AnExperimentIsOffUntilItIsTurnedOn{"Setup.AnExperimentIsOffUntilItIsTurnedOn", tag{"run"}, clause{"RUN-EXPERIMENTS"}, [] {
     const Luban luban;

@@ -1,0 +1,23 @@
+[package]
+namespace   = "luban"
+name        = "tradeoff"
+version     = "0.1.0"
+description = "What has no better side: what each choice gives, what it costs, and what is chosen on this system"
+license     = "Apache-2.0"
+
+[targets.tradeoff]
+kind = "lib"
+
+[build]
+sources = ["src/*.cppm"]
+
+[dependencies]
+luban.home              = { path = "../home" }
+nlohmann.json.workspace = true
+
+[dev-dependencies]
+mcpplibs.mtest.workspace = true
+
+[test]
+programs = "directory"
+discover = ["tests/**/*.cpp"]

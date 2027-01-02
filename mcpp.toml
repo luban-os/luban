@@ -2,6 +2,7 @@
 # (modules/), each of which depends only on those named before it (docs/91-architecture.md):
 #
 #   home          luban's own: the directory of each person, its programs, its services, the files a person writes
+#   tradeoff      what has two sides here: what each choice gives, what it costs, and what is chosen
 #   runner        what a file is, and what starts it here
 #   run           a run as it is written down: its record, the table of all, what happened, what it uses
 #   authority     what can be asked of luban, and who may ask it
@@ -20,7 +21,7 @@
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
-    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows", "modules/lending",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows", "modules/lending", "modules/tradeoff",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
 ]
 

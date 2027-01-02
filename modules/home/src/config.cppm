@@ -383,7 +383,9 @@ std::optional<std::string> with_word(std::string_view toml, std::string_view nam
         for (const auto& [key, one] : table)
             if (one.is_value() || (one.is_array() && !one.as_array()->is_array_of_tables())) at = std::max(at, place(one.source().end));
         if (at != 0) at = std::min(text.find('\n', at), text.size());
-        const auto line = std::format("{} = {}", name, value);
+        // A name with a dot in it is one word, and a dot would make it a table.
+        const bool bare = std::ranges::all_of(name, [](unsigned char c) { return (c < 0x80 && std::isalnum(c) != 0) || c == '-' || c == '_'; });
+        const auto line = std::format("{} = {}", bare ? std::string{name} : as_toml(name), value);
         return at == 0 ? std::format("{}\n{}", line, text) : text.insert(at, "\n" + line);
     } catch (const toml::parse_error&) {
         return std::nullopt;

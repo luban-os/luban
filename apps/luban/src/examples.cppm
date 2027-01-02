@@ -88,6 +88,8 @@ const std::vector<Of>& all() {
         {"notify", {{"luban notify the release is out", "it stands in `luban me` until it is seen"}}},
         {"events", {{"luban events --wait", "the next one"}}},
         {"services", {{"luban services", "which run"}, {"luban services restart runs", "a new one"}}},
+        {"tradeoff", {{"luban tradeoff", "all of them, and what is chosen"}, {"luban tradeoff xfs.spare", "what it gives, and what it costs"}}},
+        {"tradeoff set", {{"luban tradeoff set xfs.spare on", "the next branch is made at once"}, {"luban tradeoff set xfs.age 30d", "what is kept for branches stays a month"}, {"luban tradeoff set xfs.spare default", "as if nobody had chosen"}}},
         {"link", {{"luban run --link home --in vm -- sh", "a machine on the network home"}, {"luban link move 12 none", "its cable is out"}}},
         {"setup", {{"luban setup", "prepare what an administrator does once"}, {"luban setup --check", "what this system can do"}, {"luban setup --language zh", "the help in Chinese"}, {"luban setup --spare on", "the next branch is made at once"}, {"luban setup --try move", "an experiment is on"}, {"luban setup --undo", "remove what luban keeps"}}},
     };

@@ -11,6 +11,7 @@ person writes. Every other module stands on it.
 | `devices.cppm` | the table of devices a run can have: a name, who gives it, which part of what that gives, how a program finds it |
 | `finding.cppm` | programs luban does not consist of and uses, where they are: said by a variable, beside the loader, in a package, on `PATH` |
 | `config.cppm` | `Written`: a TOML file read by asking for words; what is mistyped or unknown is told with its place, all at once |
+| `settings.cppm` | `settings.toml`: what a person chose for all of luban, read whenever it is asked about |
 | `version.cppm` | which luban this is, said once |
 | `terms.cppm` | words every module uses: the number of a run, JSON, `Problems` |
 

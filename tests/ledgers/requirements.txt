@@ -132,6 +132,10 @@ RUN-VERSIONS
 # copies go when they are wanted no more
 RUN-SPARE
 
+# what has two sides here is said with both of them, by whoever owns it; it is as luban has it until a person chooses, or an agent they let,
+# and then it says who did; the rest of what the person wrote stays
+RUN-TRADEOFF
+
 # what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
 RUN-KNOWN
 
