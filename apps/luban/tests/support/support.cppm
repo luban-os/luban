@@ -525,7 +525,8 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     // Their terminal obeys sequences where it is asked to, on a system that has to ask.
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
-    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
+    // What their terminal is called is said by it, and not by the one the cases were started at.
+    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}, {"TERM", "xterm-256color"}, {"NO_COLOR", std::nullopt}};
     read_by_a_person(how.env, a.at(2));
     for (auto it = a.begin() + 3; it != words; ++it) how.env.emplace_back(it->substr(0, it->find('=')), it->substr(it->find('=') + 1));
     how.in = how.out = how.err = stdio::inherit;
