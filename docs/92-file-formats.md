@@ -20,6 +20,7 @@ define is taken as it is: `tar`, ISO 9660, FAT, ext4, GPT, qcow2, PNG.
 | `keys/` | the keys of the owner, the node and the agents, sealed; beside each the line that says which came after which | text | `luban.service.runs.keys` |
 | `node/` | what was agreed on and done, files that go with it, whom this node knows, letters on their way | text of openself, files | `luban.oanet.keeper`, `luban.oferry.ferry` |
 | `runs/<n>/run.json`, `ending.json`, `journal.ndjson` | what a run was, how it ended, and what was done | JSON | `luban.run.record`, `luban.journal` |
+| `tradeoffs.toml`, in the source of whoever owns one | a choice with two sides: what it gives, what it costs, and what it can be | TOML | `modules/tradeoff/tradeoffs.toml` |
 
 Only the first four, a disk and what is signed go from one computer to another. The rest is luban's own, in `~/.luban`.
 

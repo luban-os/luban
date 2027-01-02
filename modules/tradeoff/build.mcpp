@@ -1,0 +1,24 @@
+// The trade-offs each owner declares (`tradeoffs.toml` in its package), gathered into one module, so that what is listed is what was
+// built. An owner in another repository is a dependency of this package, and is named here.
+import mcpp;
+import std;
+
+int main() {
+    const std::filesystem::path owners[] = {mcpp::manifest_dir()};
+    std::string out = "export module luban.tradeoff.declared;\nimport std;\nexport namespace luban {\ninline constexpr std::string_view kDeclared[] = {\n";
+    for (const auto& owner : owners) {
+        const auto    file = (owner / "tradeoffs.toml").string();
+        std::ifstream in {file, std::ios::binary};
+        if (!in) {
+            std::println(std::cerr, "{} cannot be read", file);
+            return 1;
+        }
+        mcpp::rerun_if_changed(file.c_str());
+        out += std::format("R\"toml({})toml\",\n", std::string{std::istreambuf_iterator<char>{in}, {}});
+    }
+    out += "};\n}\n";
+    const auto made = (std::filesystem::path{mcpp::out_dir()} / "declared.cppm").string();
+    std::ofstream{made, std::ios::binary} << out;
+    mcpp::rerun_if_changed("build.mcpp");
+    mcpp::generated(made.c_str());
+}

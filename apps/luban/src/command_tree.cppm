@@ -79,20 +79,20 @@ struct Category {
 };
 const std::vector<Category>& categories() {
     static const std::vector<Category> all {
-        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"pause", "resume", "sleep", "wake", "renew", "move", "windows"}},
+        {{"runs", "Runs", "Start programs and agents, and see or stop what runs"}, {"run", "ps", "show", "attach", "stop"}, {"debug", "pause", "resume", "sleep", "wake", "renew", "move", "windows"}},
         {{"changes", "Changes", "What a run changed on its branch: look at it, take it, or drop it"}, {"diff", "take", "drop"}, {}},
         {{"systems", "Systems", "Linux systems of your own: make one, go into it, upgrade it, go back"}, {"new", "enter", "ls", "status", "upgrade", "rm"}, {"search", "history", "rollback", "config", "export", "import", "write"}},
         {{"permissions", "Permissions", "What waits for your answer, and what was allowed"}, {"may", "allow", "deny"}, {}},
         {{"agents", "Agents", "Agents that have a name, what they know and what they can do"}, {"admin", "agent"}, {"skill", "recall", "remember", "forget", "sessions"}},
         {{"devices", "Devices", "Your other computers, and other people and their agents"}, {"node", "at", "port"}, {"matter", "task", "work", "relation"}},
-        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "host", "link", "setup"}},
+        {{"computer", "This computer", "What luban has to tell you, and how it is set up here"}, {"me", "notify"}, {"notices", "events", "services", "tradeoff", "host", "link", "setup"}},
     };
     return all;
 }
 
 // The words others use for it, and what it is here.
 const std::vector<std::pair<std::string, std::string>> kSynonyms {
-    {"start", "run"}, {"exec", "run"}, {"list", "ls"}, {"logs", "show"}, {"log", "show"}, {"kill", "stop"}, {"end", "stop"}, {"merge", "take"}, {"apply", "take"}, {"undo", "take --undo"}, {"discard", "drop"},
+    {"start", "run"}, {"exec", "run"}, {"list", "ls"}, {"crash", "debug"}, {"crashes", "debug"}, {"problems", "debug"}, {"logs", "show"}, {"log", "show"}, {"kill", "stop"}, {"end", "stop"}, {"merge", "take"}, {"apply", "take"}, {"undo", "take --undo"}, {"discard", "drop"},
     {"create", "new"}, {"shell", "enter"}, {"login", "enter"}, {"info", "status"}, {"update", "upgrade"}, {"remove", "rm"}, {"delete", "rm"}, {"find", "search"},
     {"approve", "allow"}, {"yes", "allow"}, {"grant", "allow"}, {"reject", "deny"}, {"no", "deny"}, {"revoke", "deny"}, {"questions", "may"}, {"agents", "agent"}, {"skills", "skill"}, {"pair", "node pair"},
     {"devices", "node"}, {"nodes", "node"}, {"ssh", "at"}, {"whoami", "me"}, {"doctor", "setup --check"}, {"check", "setup --check"}, {"uninstall", "setup --undo"}};
@@ -161,6 +161,7 @@ All made() {
                  under("How it is started", {{"--detach", "It goes on by itself, without this terminal"}, {"--explain", "Say what would run and what decided it, and run nothing"},
                                              more("--from <FILE>", "Read these options from a file")})})}},
         {"ps", {"run.list", {}, {{"--all", "Those that have ended as well"}, {"--undecided", "Those whose changes wait for your word"}, {"--ids", "Their numbers alone, one a line: for another command, as in `luban stop $(luban ps --ids)`"}}}},
+        {"debug", {"run.debug", {{"what", "The number of a run, or a problem as it is listed; else all problems", false}}}},
         {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
         {"attach", {"run.attach", {run}}},
         {"stop", {"run.stop", {{"run", "Its number, or those of several; or the name of a system, for all that runs there", false, true}}, {{"--now", "End it at once, instead of asking it first"}, {"--all", "Everything that runs"}, {"-y, --yes", "Without asking"}}}},
@@ -288,6 +289,8 @@ All made() {
         {"notices", {"notices", {}, {{"--all", "Those that were seen as well"}}}},
         {"events", {"events", {}, {{"--wait", "Until there is one that was not told yet"}, {"--since <NUMBER>", "Those after this one"}}}},
         {"services", {"service.list", {}, {}, {{"restart", {"service.restart", {name}}}, {"start", {"service.start"}}}}},
+        {"tradeoff", {"tradeoff.list", {{"name", "One of them, as in `xfs.spare`; else all", false}}, {},
+                      {{"set", {"tradeoff.set", {{"name", "As `luban tradeoff` lists it", true}, {"value", "One of those it can have; or `default`, as luban has it where nobody chooses", true}}}}}}},
         {"host", {"host.show", {{"command", "What is to be run there, as in `git push`; without one, what is let", false, true, true}}, {},
                   {{"open", {"host.open", {{"what", "A link, or a file to look at", true}}}},
                    {"copy", {"host.copy", {{"text", "What is to be copied there; else what is typed or piped", false, true}}}},

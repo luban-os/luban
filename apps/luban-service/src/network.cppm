@@ -139,6 +139,49 @@ private:
     std::multimap<RunId, std::weak_ptr<Wire>> of_;
 };
 
+// Which hosts were told something by a run and have not answered since.
+class Talks {
+public:
+    struct Talk {
+        RunId                    run;
+        std::string              host;
+        std::atomic<Clock::rep>  asked, heard {0};    // `asked` begins with the connecting
+        std::atomic<bool>        connected {false};
+    };
+    std::shared_ptr<Talk> begins(RunId run, std::string host) {
+        auto talk = std::make_shared<Talk>(run, std::move(host), Clock::now().time_since_epoch().count());
+        const std::scoped_lock held{lock_};
+        std::erase_if(all_, [](const auto& one) { return one.expired(); });
+        return all_.push_back(talk), talk;
+    }
+    Json waits(RunId run) {
+        const std::scoped_lock held{lock_};
+        Json out = Json::array();
+        for (const auto& one : all_)
+            if (const auto talk = one.lock(); talk && talk->run == run && talk->asked > talk->heard)
+                out.push_back({{"host", talk->host}, {"connecting", !talk->connected}, {"silent", std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch() - Clock::duration{talk->asked}).count()}});
+        return out;
+    }
+    // The far side of it, which notes what goes and what comes.
+    static Side noted(Side far, std::shared_ptr<Talk> talk) {
+        return {.read = [read = std::move(far.read), talk](std::chrono::milliseconds wait) {
+                    auto piece = read(wait);
+                    if (piece) talk->heard = Clock::now().time_since_epoch().count();
+                    return piece;
+                },
+                // Of a question in several pieces the last counts, and one that is not answered yet is no newer for that.
+                .write = [write = std::move(far.write), talk](std::string_view bytes) {
+                    talk->asked = Clock::now().time_since_epoch().count();
+                    return write(bytes);
+                },
+                .finish = std::move(far.finish)};
+    }
+
+private:
+    std::mutex                       lock_;
+    std::vector<std::weak_ptr<Talk>> all_;
+};
+
 struct Counting {
     std::atomic<int>&        n;
     std::atomic<Clock::rep>& last;
@@ -157,6 +200,7 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
     std::atomic<int>        carrying {0};
     Shares                  shares;
     Wires                   wires;
+    Talks                   talks;
     std::atomic<Clock::rep> last {Clock::now().time_since_epoch().count()};
     const auto connect = [&](xbus::Call call) {
         const Counting count {carrying, last};
@@ -168,6 +212,7 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
         const std::unique_ptr<void, std::function<void(void*)>> share {&shares, [&shares, run](void*) { shares.gives(run); }};
         const auto host = with.value("host", std::string{}), proxy = with.value("proxy", std::string{});
         auto       to   = host;
+        const auto talk = talks.begins(run, host);
         if (with.value("elsewhere", false)) {
             const auto address = Socket::resolve_address(host.c_str());
             if (address.empty() && proxy.empty()) return refuse(std::format("{} has no address", host));
@@ -176,13 +221,14 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
         }
         const auto far = connected(to, with.value("port", std::uint16_t{0}), proxy);
         if (!far) return refuse(std::format("{} {}", host, far.error()));
+        talk->connected = true, talk->heard = Clock::now().time_since_epoch().count();
         auto near = ends();
         if (!near) return refuse("has no room for another connection");
         const auto wire = wires.between({run}, with);
         Handles    out;
         out.push_back(std::move(near->theirs));
         answer_call(call, nothing(), std::move(out));
-        relay(side_of(near->mine), side_of(*far), *wire);
+        relay(side_of(near->mine), Talks::noted(side_of(*far), talk), *wire);
     };
     // Two machines, each of which is given an end, that of whoever asked first.
     const auto join = [&](xbus::Call call) {
@@ -208,6 +254,11 @@ std::expected<void, std::string> serve_network(const Home& home, Over& over) {
     static_cast<void>(node->offer("network/join", {}, [&](xbus::Call call) {
         ++carrying;
         std::thread(join, std::move(call)).detach();
+    }));
+    static_cast<void>(node->offer("network/waits", {}, [&](xbus::Call call) {
+        const auto with = read_json(call.body());
+        call.reply(talks.waits(with.is_object() ? with.value("run", RunId{0}) : RunId{0}).dump());
+        call.end();
     }));
     static_cast<void>(node->offer("network/part", {}, [&](xbus::Call call) {
         if (const auto with = read_json(call.body()); with.is_object()) wires.part(with.value("run", RunId{0}));

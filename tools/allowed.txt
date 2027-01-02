@@ -50,6 +50,9 @@ depend luban.agentsys
 in modules/provision
 import luban.xfs*
 depend luban.xfs
+# What build.mcpp makes of the declarations.
+in modules/tradeoff
+import luban.tradeoff.declared
 # The windows of a run upon a desktop, here or on another device.
 in modules/windows
 import osal.far*

@@ -4,6 +4,15 @@ What a person who has luban finds changed, the newest first. A release has the s
 
 ## Next
 
+- **`luban show <run>` begins with what the run does now, or what it waits for**: an answer of yours, a host that is silent, the end of its memory, or that it
+  computes, and on how many processors ([10](docs/10-runs.md#what-a-run-does-now)).
+- **`luban show <run>` says why a program crashed and where**: the reason, the function and those it came through, also of an exception that nothing
+  caught. It says in which runs it was the same, when the command last went well and what has changed since, and what was learnt of it. An agent knows a crash
+  again by where it was, not by the words it is told in. `luban debug` lists the problems of all runs, each once, and says whether the command went well since
+  ([10](docs/10-runs.md#why-a-program-crashed)).
+- **`luban tradeoff` lists the choices that have no better side**, with what each gives and what it costs: a copy of each project kept ready for its next
+  branch, how long what is kept for branches stays, and how much it may take. `luban tradeoff set xfs.age 30d` chooses. Without a choice all is as it was. An
+  agent sees them and asks before it changes one ([10](docs/10-runs.md#trade-offs)).
 - **One command takes several runs**: `luban stop 3 5 9`, and `pause`, `resume`, `sleep`, `wake`, `renew`, `take` and `drop` likewise. Each is done by
   itself, and whoever has to agree is asked once, with all of them. `luban ps --ids` and `luban ps --undecided` give the numbers to a shell:
   `luban take $(luban ps --undecided --ids)` ([10](docs/10-runs.md#several-at-once)).

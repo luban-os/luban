@@ -72,9 +72,9 @@ status=0
 if grep -qE 'skip[^A-Za-z]*Terminal\.' "$root/cases.log"; then fail "a case of a terminal was skipped"; fi
 grep -qF 'Terminal.' "$root/cases.log" || fail "no case of a terminal was run"
 # Linux holds a program to what it is given, so every case of that runs there; only the one that needs
-# a package from xlings may find none.
+# a package from xlings may find none, and the one about crashes asks for a runner that keeps word of them (openkal-image 0.10.14).
 if [[ "$(uname -s)" == Linux ]]; then
-    skipped=$(grep -E 'skip[^A-Za-z]*Confined\.' "$root/cases.log" | grep -vF 'Confined.ToolsAreThePackagesNamed' || true)
+    skipped=$(grep -E 'skip[^A-Za-z]*Confined\.' "$root/cases.log" | grep -vF -e 'Confined.ToolsAreThePackagesNamed' -e 'keeps no word of how one ended' || true)
     [[ -z "$skipped" ]] || fail "a case of confinement was skipped on Linux: $skipped"
     grep -qF 'Confined.' "$root/cases.log" || fail "no case of confinement was run"
 fi

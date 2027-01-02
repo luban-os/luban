@@ -70,6 +70,9 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
 std::string name_in(const subos::Environment& environment, const std::string& path);
 // Where the environment has the way to luban outside; empty where it has none of its own.
 std::string door_of(const subos::Environment& environment);
+// Luban's own of a run: the way to it, and where programs of the run leave word of how they ended (luban.run.reports), beside that.
+std::vector<subos::Place> lubans_own(const std::string& door);
+std::string reports_of(const subos::Environment& environment);    // empty where it has no such place
 
 }  // namespace luban
 
@@ -314,7 +317,8 @@ Outfit in_a_system(Completing& now, subos::Environment& e, const Definition& def
     // A machine has some of its own already, and luban in it.
     const bool machine = e.kernel != subos::Kernel::outer;
     now.own_places(kOwnInSystem | std::views::filter([&](auto at) { return !machine || !std::ranges::contains(kOwnInMachine, at); }) | std::ranges::to<std::vector<std::string>>());
-    if (!machine) now.add({.at = std::string{kLubansDoor}, .from = std::string{kLubans} + "door"});
+    if (!machine)
+        for (auto& one : lubans_own(std::string{kLubansDoor})) now.add(std::move(one));
     if (!around.cache.empty() && around.there(around.cache)) now.add({.at = std::string{kLoadersFiles}, .from = std::string{kHost} + around.cache});
 
     // A program that is named by its place is one of the project, or of another directory that was named, before it is the
@@ -341,9 +345,21 @@ std::string name_in(const subos::Environment& environment, const std::string& pa
     return beneath.empty() ? innermost->at : std::format("{}/{}", innermost->at, beneath);
 }
 
-std::string door_of(const subos::Environment& environment) {
-    const auto it = std::ranges::find_if(environment.places, [](const Place& p) { return source(p, kLubans) == "door"; });
+namespace {
+
+std::string at_of(const subos::Environment& environment, std::string_view what) {
+    const auto it = std::ranges::find_if(environment.places, [&](const Place& p) { return source(p, kLubans) == what; });
     return it == environment.places.end() ? std::string{} : it->at;
+}
+
+}  // namespace
+
+std::string door_of(const subos::Environment& environment) { return at_of(environment, "door"); }
+std::string reports_of(const subos::Environment& environment) { return at_of(environment, "reports"); }
+
+std::vector<Place> lubans_own(const std::string& door) {
+    return {{.at = door, .from = std::string{kLubans} + "door"},
+            {.at = door.substr(0, door.find_last_of("/\\") + 1) + "reports", .from = std::string{kLubans} + "reports", .write = true}};
 }
 
 Outfit complete(subos::Environment& environment, const Definition& definition, const Wants& needs, const Around& around, Problems& wrong) {
@@ -413,7 +429,9 @@ Outfit complete(subos::Environment& environment, const Definition& definition, c
     for (const auto& f : around.through) now.file(f, "what starts the program of the run");
     for (const auto& f : around.luban) now.file(f, "a file of luban's", false);
     if (!around.cache.empty()) now.known_places({around.cache}, kHost, false);
-    now.add({.at = around.door, .from = std::string{kLubans} + "door"});
+    if (environment.kernel != subos::Kernel::outer) now.add({.at = around.door, .from = std::string{kLubans} + "door"});    // a machine has its own way to the rest
+    else
+        for (auto& one : lubans_own(around.door)) now.add(std::move(one));
     return out;
 }
 

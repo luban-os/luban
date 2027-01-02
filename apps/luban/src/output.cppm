@@ -58,6 +58,8 @@ enum class Reader : std::uint8_t { person, program, each_step };
 void begin_to_speak(Reader reader);
 int  end_with(int status);
 bool a_program_reads();
+// Whether a person reads Chinese here: for a text somebody brings in both (luban.tradeoff).
+bool in_chinese_here();
 bool each_step_is_read();
 // Before another program writes here, and at the end: whether all that was said reached whoever reads it.
 bool hand_over();
@@ -189,8 +191,6 @@ void step_ends(bool well) {
 
 // Where a person is told something.
 Stream to_a_person() { return a_program_reads() ? Stream::Err : Stream::Out; }
-
-bool in_chinese_here() { return !a_program_reads() && i18n::language().starts_with("zh"); }
 
 std::string named(std::string_view text) { return in_chinese_here() ? name_in_chinese(text) : std::string{text}; }
 
@@ -377,6 +377,7 @@ void lines_return() {
         out.flush();
     });
 }
+bool in_chinese_here() { return !a_program_reads() && i18n::language().starts_with("zh"); }
 bool a_program_reads() { return reads != Reader::person; }
 bool each_step_is_read() { return reads == Reader::each_step; }
 
@@ -466,7 +467,7 @@ void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell
         out.header.push_back(goes_on && c.name == "FOR" ? (in_chinese_here() ? named("FOR WHAT") : c.name) : goes_on && c.name == "WHEN" && in_chinese_here() ? named("WHEN TO USE") : named(c.name));
     }
     // What stands in these is luban's word; in every other it is somebody's.
-    constexpr std::string_view ours[] = {"STATE", "WHAT IT IS", "STANDS", "NOW", "OUTCOME", "WHEN", "FOR HOW LONG", "LAST USED", "BY ITSELF", "WITHOUT ASKING", "MADE"};
+    constexpr std::string_view ours[] = {"STATE", "WHAT IT IS", "STANDS", "NOW", "OUTCOME", "WHEN", "FOR HOW LONG", "LAST", "LAST USED", "BY ITSELF", "WITHOUT ASKING", "MADE"};
     if (std::ranges::all_of(out.header, &std::string::empty)) out.header.clear();
     for (const auto& row : rows) {
         ui::Row one;
@@ -481,7 +482,7 @@ void facts(const std::vector<std::vector<std::string>>& rows) {
     std::vector<ui::Field> group;
     // How something stands is a word of luban's, and what somebody chose is as they wrote it; of the rest a sentence is known by its form.
     constexpr std::string_view ours[]      = {"state", "held by", "asked for by", "on the files of", "changes", "output", "systems", "xlings", "makes systems", "programs", "running", "network", "stays", "service"};
-    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent"};
+    constexpr std::string_view somebodys[] = {"command", "directory", "program", "who", "system", "through", "with marks in", "name", "called", "note", "purpose", "matter", "what", "agent", "value"};
     for (const auto& row : rows) {
         const auto& [label, value] = std::pair{row.front(), row.back()};
         // What luban says beside a name stands behind it, and no system's name has a space.

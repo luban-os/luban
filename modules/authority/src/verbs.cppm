@@ -24,6 +24,7 @@ inline constexpr Verb kVerbs[] = {
     {"system.enter",    openas::Effect::external,     "Go into a system, at its shell"},
     {"run.list",        openas::Effect::read,         "What runs, who started it, and what it uses"},
     {"run.show",        openas::Effect::read,         "All about one run, agent, service or environment"},
+    {"run.debug",       openas::Effect::read,         "The crashes of programs; where each was, in which runs, and what is known of it"},
     {"run.pause",       openas::Effect::reversible,   "Hold a run still, with all it started"},
     {"run.resume",      openas::Effect::reversible,   "Let a paused run go on"},
     {"run.sleep",       openas::Effect::reversible,   "Keep a run without its program; woken, it goes on where it was"},
@@ -115,6 +116,8 @@ inline constexpr Verb kVerbs[] = {
     {"service.list",    openas::Effect::read,         "Luban's own services; and since when each runs"},
     {"service.restart", openas::Effect::reversible,   "Start a service of luban's anew"},
     {"service.start",   openas::Effect::reversible,   "Start the services that are always there; as when a computer starts"},
+    {"tradeoff.list",   openas::Effect::read,         "The choices with no better side; what each gives, what it costs, and how it is"},
+    {"tradeoff.set",    openas::Effect::reversible,   "Choose for one of them; until then it is as luban has it"},
     {"memory.recall",   openas::Effect::read,         "What is known about something; the most useful first"},
     {"memory.remember", openas::Effect::reversible,   "Keep what was learnt, or say whether it helped"},
     {"memory.forget",   openas::Effect::irreversible, "Forget something that was kept", false, false, true},
@@ -156,7 +159,7 @@ namespace {
 
 constexpr std::string_view kAgents = "agents", kNodes = "nodes", kRuns = "runs";
 constexpr Ask kAsks[] = {
-    {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"},
+    {"me", "me"},             {"start", "run.start"},       {"explain", "run.show"},       {"list", "run.list"},         {"show", "run.show"},      {"wait", "run.show"}, {"crashes", "run.debug"},
     {"pause", "run.pause"},   {"resume", "run.resume"},     {"stop", "run.stop"}, {"sleep", "run.sleep"}, {"wake", "run.wake"}, {"renew", "run.renew"}, {"move", "run.move"},         {"connect", "connect"},  {"device", "device.use"}, {"pick", "device.use"}, {"windows", "run.windows"}, {"packages", "system.change"},
     {"host", "host.show"},    {"host-open", "host.open"}, {"host-copy", "host.copy"}, {"host-paste", "host.paste"}, {"host-port", "host.ports"},
     {"links", "link.list", kRuns, true}, {"link-move", "link.move", kRuns, true},
@@ -165,6 +168,7 @@ constexpr Ask kAsks[] = {
     {"changes", "run.diff"},  {"texts", "run.diff"},        {"meet", "run.take"},         {"merge", "run.take"},     {"write", "run.take"}, {"bring", "run.take"},
     {"drop", "run.drop"},     {"may", "may.list"},          {"allow", "may.allow"},       {"deny", "may.deny"},
     {"services", "service.list"},     {"service-restart", "service.restart"},     {"events", "events"},
+    {"tradeoffs", "tradeoff.list"},   {"tradeoff-set", "tradeoff.set"},
     {"mine", "me", kAgents},          {"as", "run.start", kAgents},
     {"agents", "agent.list", kAgents},         {"agent-new", "agent.new", kAgents},     {"agent-set", "agent.set", kAgents},
     {"agent-remove", "agent.remove", kAgents}, {"agent-tell", "agent.tell", kAgents},   {"want", "agent.admin", kAgents, true},

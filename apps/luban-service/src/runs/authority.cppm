@@ -9,6 +9,7 @@ import std;
 export import luban.ipc.client;
 export import luban.authority.may;
 export import luban.authority.wording;
+export import luban.run.doing;
 import openas;
 
 export namespace luban {
@@ -88,6 +89,8 @@ public:
     Answer deny(std::uint32_t id, const Whoever& by);
     // A grant that lasts and is no answer, by the word `list` has for it: one of may.toml goes out of the file.
     Answer take_back(std::string_view word, const Whoever& by);
+    // Those that wait and were asked in one of these runs.
+    std::vector<Question_of> waiting_in(std::span<const RunId> runs);
     // Writes down what only this knows: when each grant was used last. Called now and then, and at the end.
     void settle();
     // One question as it is told, where it is there for whoever asks.
@@ -440,6 +443,14 @@ bool Authority::left(const Question& q) const {
 }
 
 std::optional<RunId> holds_for(const Question& q);
+
+std::vector<Question_of> Authority::waiting_in(std::span<const RunId> runs) {
+    const std::scoped_lock held{lock_};
+    std::vector<Question_of> out;
+    for (const auto& q : book_.all)
+        if (q.state == Question::State::waits && q.run && std::ranges::contains(runs, *q.run)) out.push_back({q.id, *q.run, q.asked});
+    return out;
+}
 
 std::vector<Json> Authority::gone_with_their_runs() {
     const std::scoped_lock held{lock_};

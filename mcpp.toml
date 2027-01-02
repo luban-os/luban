@@ -2,6 +2,7 @@
 # (modules/), each of which depends only on those named before it (docs/91-architecture.md):
 #
 #   home          luban's own: the directory of each person, its programs, its services, the files a person writes
+#   tradeoff      what has two sides here: what each choice gives, what it costs, and what is chosen
 #   runner        what a file is, and what starts it here
 #   run           a run as it is written down: its record, the table of all, what happened, what it uses
 #   authority     what can be asked of luban, and who may ask it
@@ -20,7 +21,7 @@
 [workspace]
 members = [
     "modules/home", "modules/runner", "modules/run", "modules/authority", "modules/environment", "modules/ipc",
-    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows", "modules/lending",
+    "modules/secrets", "modules/provision", "modules/machine", "modules/supervisor", "modules/changes", "modules/systems", "modules/image", "modules/standby", "modules/windows", "modules/lending", "modules/tradeoff",
     "apps/luban", "apps/luban/tests/support", "apps/luban-init", "apps/luban-service", "apps/luban-agent",
 ]
 
@@ -44,24 +45,24 @@ mcpplibs.mtest      = "0.11.6"
 # Environments, the versions of files, machines, the agents, the bus and the records: each at its main branch.
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "b7fddf0bd8d7f8fba550b42c26f8c072f8a57132" }
-luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "8ca7612d6a478c87ec2d79c68b5c5b3a080905fd" }
-openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "705c7b2b8362f422b9c7443a275fdcf60f681643" }
-openhal.client   = { git = "https://github.com/luban-os/ohal.git", rev = "705c7b2b8362f422b9c7443a275fdcf60f681643" }
-openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "705c7b2b8362f422b9c7443a275fdcf60f681643" }
-openhal.display  = { git = "https://github.com/luban-os/ohal.git", rev = "705c7b2b8362f422b9c7443a275fdcf60f681643", default-features = false }
-openhal.audio    = { git = "https://github.com/luban-os/ohal.git", rev = "705c7b2b8362f422b9c7443a275fdcf60f681643", default-features = false }
-openhal.far      = { git = "https://github.com/luban-os/ohal.git", rev = "705c7b2b8362f422b9c7443a275fdcf60f681643" }
-osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
-osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
-osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
-osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
-luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "b6bc22fb2baf74bed720f8ffdaaf940212ee1894" }
-openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1d61042bd52a25ab3a3534280dfead36fa4" }
-luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1d61042bd52a25ab3a3534280dfead36fa4" }
-luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1d61042bd52a25ab3a3534280dfead36fa4" }
-luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1d61042bd52a25ab3a3534280dfead36fa4" }
-luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1d61042bd52a25ab3a3534280dfead36fa4" }
-luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1d61042bd52a25ab3a3534280dfead36fa4" }
+luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "bf40a0b1a462825e49c5975c9fca810fcbcfc25f" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "11f5aa7b35628defa716f900d520aafca441cd89" }
+openhal.client   = { git = "https://github.com/luban-os/ohal.git", rev = "11f5aa7b35628defa716f900d520aafca441cd89" }
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "11f5aa7b35628defa716f900d520aafca441cd89" }
+openhal.display  = { git = "https://github.com/luban-os/ohal.git", rev = "11f5aa7b35628defa716f900d520aafca441cd89", default-features = false }
+openhal.audio    = { git = "https://github.com/luban-os/ohal.git", rev = "11f5aa7b35628defa716f900d520aafca441cd89", default-features = false }
+openhal.far      = { git = "https://github.com/luban-os/ohal.git", rev = "11f5aa7b35628defa716f900d520aafca441cd89" }
+osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "4b4d37029b4594ee313a3d1a82e49d43db5e075e" }
+osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "4b4d37029b4594ee313a3d1a82e49d43db5e075e" }
+osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "4b4d37029b4594ee313a3d1a82e49d43db5e075e" }
+osal.far         = { git = "https://github.com/luban-os/osal.git", rev = "4b4d37029b4594ee313a3d1a82e49d43db5e075e" }
+luban.agentsys   = { git = "https://github.com/luban-os/agentsys.git", rev = "4606bf5c08dff057160fac5599a5206997bb5c81" }
+openbus.openbus  = { git = "https://github.com/luban-os/base.git", rev = "e9b0e9371c9fc391aa9b112efbf9d6f2840ea752" }
+luban.xbus       = { git = "https://github.com/luban-os/base.git", rev = "e9b0e9371c9fc391aa9b112efbf9d6f2840ea752" }
+luban.journal    = { git = "https://github.com/luban-os/base.git", rev = "e9b0e9371c9fc391aa9b112efbf9d6f2840ea752" }
+luban.sha        = { git = "https://github.com/luban-os/base.git", rev = "e9b0e9371c9fc391aa9b112efbf9d6f2840ea752" }
+luban.climodel   = { git = "https://github.com/luban-os/base.git", rev = "e9b0e9371c9fc391aa9b112efbf9d6f2840ea752" }
+luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "e9b0e9371c9fc391aa9b112efbf9d6f2840ea752" }
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { version = "0.5.0", override = true }

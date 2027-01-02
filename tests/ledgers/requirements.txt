@@ -28,6 +28,13 @@ RUN-STATES
 # who runs, since when and with what is listed: every run, a run's own beneath it, and what waits for a word
 RUN-LIST
 
+# what a run does now, or what it waits for, is said first where it is shown: one reason, and where it waits for the person, that
+RUN-DOING
+
+# what ended a program of a run that did not return is said where the run is shown, with where the program was: the reason, and its own functions; the
+# same over all runs is one problem
+RUN-REPORT
+
 # all that a run started stands still while it is paused, ends when it is stopped, and nothing else does; a request to
 # end is made first, and what does not hear it is ended after the time stated
 RUN-PAUSE
@@ -125,6 +132,10 @@ RUN-VERSIONS
 # where a person wants it, a copy of each project is there before a run asks for a branch; the branch is as any other, and the
 # copies go when they are wanted no more
 RUN-SPARE
+
+# what has two sides here is said with both of them, by whoever owns it; it is as luban has it until a person chooses, or an agent they let,
+# and then it says who did; the rest of what the person wrote stays
+RUN-TRADEOFF
 
 # what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
 RUN-KNOWN

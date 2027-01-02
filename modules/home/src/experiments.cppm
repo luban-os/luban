@@ -22,13 +22,12 @@ std::string turns_on(std::vector<std::string> on, std::string_view experiment);
 
 module :private;
 
-import luban.home.config;
+import luban.home.settings;
 
 namespace luban {
 
 std::vector<std::string> tried(const Home& home) {
-    const auto text = read_file(home.settings()).value_or(std::nullopt);
-    auto       out  = text ? Written{*text}.words(kTry).value_or(std::vector<std::string>{}) : std::vector<std::string>{};
+    auto out = settings_of(home).words(kTry).value_or(std::vector<std::string>{});
     std::erase_if(out, [](const auto& one) { return !std::ranges::contains(kExperiments, one); });
     return out;
 }

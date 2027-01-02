@@ -30,8 +30,11 @@ import luban.systems.settled;
 import luban.provision.places;
 import luban.home.experiments;
 import luban.home.programs;
+import luban.home.settings;
 import luban.home.version;
+import luban.run.doing;
 import luban.run.record;
+import luban.run.reports;
 import luban.run.table;
 import luban.cli.move;
 import luban.cli.network;
@@ -45,12 +48,14 @@ import luban.cli.several;
 import luban.cli.sharing;
 import luban.cli.images;
 import luban.cli.systems;
+import luban.cli.tradeoffs;
 import luban.cli.windows;
 import luban.cli.attaching;
 import luban.cli.output;
 import luban.ipc.terminal;
 import luban.environment.launch;
 import luban.cli.command_tree;
+import luban.cli.debugging;
 import luban.cli.completion;
 import luban.cli.help;
 import luban.cli.host;
@@ -485,6 +490,27 @@ std::optional<RunId> number(std::string_view text) {
     return error == std::errc{} && end == text.data() + text.size() && id != 0 ? std::optional{id} : std::nullopt;
 }
 
+// What a run does now, in a sentence.
+std::string says(const Doing& d, RunId id) {
+    using Is = Doing::Is;
+    const auto lasts = since(0, d.lasts);
+    switch (d.is) {
+        case Is::prepares: return std::format("Its environment is being made ready, for {}.", lasts);
+        case Is::asks: return d.run == id ? std::format("It waits for an answer to question {}, for {}.", d.question, lasts) : std::format("Run {}, which it started, waits for an answer to question {}, for {}.", d.run, d.question, lasts);
+        case Is::paused: return "It is paused.";
+        case Is::rests: return "It rests: nothing of it is carried until it is woken.";
+        case Is::moves: return std::format("It goes on at {}.", d.host);
+        case Is::full: return std::format("It is at the limit of its memory: {} of {}.", bytes(d.memory), bytes(d.most));
+        case Is::waits:
+            if (d.connecting) return std::format("It waits to be connected to {}, for {}.", d.host.empty() ? "a host" : d.host, lasts);
+            return std::format("It waits for {}, which has not answered for {}.", d.host.empty() ? "a host" : d.host, lasts);
+        case Is::computes: return std::format("It computes, on {:.1f} processors.", d.processors);
+        case Is::quiet: return "It is quiet: it waits for something that luban does not see.";
+        case Is::ends: return "It was asked to end.";
+    }
+    return {};
+}
+
 int show(const Typed& t) {
     // `agent/dev`, or as a place is written, `agents/dev`.
     const auto& what  = t.words.front();
@@ -499,7 +525,7 @@ int show(const Typed& t) {
     if (kind != "run") return show(t, kind, name);
     auto outside = Outside::here();
     if (!outside) return refuse("the run is not known", outside.error(), t.json());
-    const auto shown = outside->ask("show", {{"run", *id}, {"last", true}});
+    const auto shown = outside->ask("show", {{"run", *id}, {"last", true}, {"doing", true}});
     if (!shown) return refuse("the run is not known", shown.error(), t.json());
     const auto r = read_record(*shown);
     if (!r) return misunderstood(r.error());
@@ -511,7 +537,22 @@ int show(const Typed& t) {
                           ? std::optional{Step{"its files are not here: this asks for a look at them", {"luban", "run", "--beside", "--", "ls", "-la", r->work}}}
                           : std::nullopt;
     if (away) next.push_back(*away);
+    const auto doing = read_doing(shown->value("doing", Json{}));
+    if (doing && doing->is == Doing::Is::asks) next.insert(next.begin(), {"what it asks", {"luban", "show", std::format("question/{}", doing->question)}});
     if (t.json()) return give(*shown, next);
+    // What the person has to do something about is marked.
+    if (doing) (doing->is == Doing::Is::asks || doing->is == Doing::Is::full ? warned_text : tell_text)(Stream::Out, says(*doing, r->id));
+    // What came last, first. A run that ended well had them end, as its tests may.
+    const auto reports = read_reports(shown->value("reports", Json{}));
+    const bool well    = !r->ending || (r->ending->how == How::returned && r->ending->status == 0);
+    for (const auto& one : reports | std::views::take(3)) {
+        (well ? tell_text : warned_text)(Stream::Out, line_of(one));
+        if (one.times > 1) tell("It came by the same way {} times.", one.times);
+    }
+    if (!reports.empty()) {
+        for (const auto& line : leads(reports.front(), read_earlier(shown->value("earlier", Json{})), read_computer(shown->value("computer", Json{})))) tell_text(Stream::Out, line);
+        if (!tell_what_was_learnt(*outside, reports.front())) next.push_back(keep_what_solved(reports.front()));
+    }
     const auto lasted = r->started ? since(r->started, r->over ? r->over : now()) : std::string{};
     const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {
@@ -534,9 +575,11 @@ int show(const Typed& t) {
                                    : r->waits()    ? std::format("{}undecided", r->branches.front().changed ? count(*r->branches.front().changed, "file") + ", " : "")
                                                    : std::string{name_of(r->decided_already().value_or(r->outcome))} + (r->can_be_undone(now()) ? std::format(", and can be taken back for {}", since(now(), r->undo->until)) : "")});
     // Whoever looks for why finds that nothing it wrote is here.
+    if (!reports.empty()) rows.append_range(stack_of(reports.front()));
     if (!r->terminal && r->ending && (r->ending->how != How::returned || r->ending->status != 0)) rows.push_back({"output", "went to where it was started, and is not kept"});
     const auto use = shown->value("use", Json::object());
     if (use.contains("memory")) rows.push_back({"memory", bytes(use["memory"].get<std::uint64_t>())});
+    else if (!reports.empty() && reports.front().most) rows.push_back({"memory", std::format("{} as it ended, {} at most", bytes(reports.front().memory), bytes(reports.front().most))});
     if (use.contains("processor")) rows.push_back({"processor", std::format("{:.1f}s", use["processor"].get<double>() / 1000)});
     for (std::string_view head = "programs"; const auto& p : use.value("programs", Json::array()))
         rows.push_back({std::string{std::exchange(head, "")}, std::format("{} {}", p.value("id", std::uint64_t{0}), p.value("name", std::string{}))});
@@ -761,20 +804,6 @@ int choose_language(const Typed& t) {
     return 0;
 }
 
-// Whether a copy of each project is there before a run asks for a branch: it takes the room of the project once more, and is the
-// person's to choose. What keeps the versions reads it whenever it makes a branch, and lets the copies go where it is off.
-int choose_spare(const Typed& t) {
-    const auto home = where_it_is_chosen();
-    if (!home) return refuse("nothing was changed", home.error(), t.json());
-    const auto word = *t.value("--spare");
-    if (word != "on" && word != "off") return refuse("nothing was changed", {{"--spare", std::format("`{}` is neither on nor off", word), {}}}, t.json());
-    if (const auto chosen = choose(*home, "spare", word == "on" ? "true" : "false"); !chosen) return refuse("nothing was changed", {{"--spare", chosen.error(), {}}}, t.json());
-    if (t.json()) return give(Json{{"spare", word == "on"}});
-    if (word == "on") did("a copy of each project is kept from its next branch on; it takes as much room as the project's files");
-    else did("no copy is kept beforehand; those that are there go when luban next has nothing to do with branches");
-    return 0;
-}
-
 // Which experiments are on: these, and no others.
 int choose_what_is_tried(const Typed& t) {
     const auto home = where_it_is_chosen();
@@ -990,8 +1019,10 @@ int does(std::vector<std::string> words) {
     if (name == "show") return show(*t);
     if (name == "attach") return come_to(*t);
     if (name == "move") return move(*t);
-    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_spare(*t) : t->has("--try") ? choose_what_is_tried(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
+    if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_tradeoff(*t, "xfs.spare", *t->value("--spare")) : t->has("--try") ? choose_what_is_tried(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
+    if (name == "tradeoff") return tradeoff(*t);
+    if (name == "debug") return debug(*t);
     if (name == "windows") {
         // `12`, or `study:12`: of another node.
         const auto& of     = t->words.front();

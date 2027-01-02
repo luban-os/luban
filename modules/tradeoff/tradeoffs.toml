@@ -1,0 +1,43 @@
+# The trade-offs of luban itself. Each is a choice that what is known here cannot make: both sides are wanted by somebody.
+#
+#   name       <owner>.<what>, as it is typed and as settings.toml has it
+#   says       what is chosen; `gives`: what there is to have; `costs`: what it takes
+#   values     the words it can be, or "time" (as in 7d), or "bytes" (as in 10G)
+#   normally   the value it has until a person chooses, or an agent they let
+#   zh         the same in Chinese
+
+[[tradeoff]]
+name     = "xfs.spare"
+says     = "A copy of each project is kept ready for the next branch of it"
+gives    = "the next branch is there at once, where making it takes seconds"
+costs    = "as much room on the disk as the files of the project"
+values   = ["off", "on"]
+normally = "off"
+[tradeoff.zh]
+says  = "为每个项目预先备好一份副本，给它的下一个分支用"
+gives = "下一个分支立即就有，不用等几秒"
+costs = "磁盘上再占一份项目文件的空间"
+
+[[tradeoff]]
+name     = "xfs.age"
+says     = "How long the files of a project's last branch stay when nobody uses them"
+gives    = "longer: a branch made days later still begins with what is there"
+costs    = "longer: their room on the disk stays taken"
+values   = "time"
+normally = "7d"
+[tradeoff.zh]
+says  = "项目上一个分支的文件，没有人用时保留多久"
+gives = "更久：隔几天再建的分支仍然接着已有的文件做"
+costs = "更久：它们一直占着磁盘"
+
+[[tradeoff]]
+name     = "xfs.size"
+says     = "How much the kept files of all projects may take together; never more than a tenth of what the disk has free"
+gives    = "more: more projects have a branch soon"
+costs    = "more: room on the disk"
+values   = "bytes"
+normally = "10G"
+[tradeoff.zh]
+says  = "所有项目保留下来的文件合计最多占多少；无论选多少，都不超过磁盘可用空间的十分之一"
+gives = "更多：更多的项目能很快建好分支"
+costs = "更多：磁盘空间"

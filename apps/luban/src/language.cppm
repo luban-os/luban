@@ -11,8 +11,6 @@ export namespace luban {
 void speak_their_language(bool to_a_program);
 // What is written down of it: a language there is help in, or `auto`.
 std::expected<void, std::string> choose_language(const Home& home, std::string_view word);
-// A word of what they chose for all of luban (settings.toml), `value` as TOML writes it; else why it is as it was.
-std::expected<void, std::string> choose(const Home& home, std::string_view name, std::string_view value);
 
 // The language a file of a system's locale names (`LANG=zh_CN.UTF-8`); empty where it names none.
 std::string language_in(std::string_view file);
@@ -22,7 +20,7 @@ std::string language_in(std::string_view file);
 module :private;
 
 import luban.cli.chinese;
-import luban.home.config;
+import luban.home.settings;
 import luban.i18n;
 import mcpplibs.os.env;
 
@@ -59,8 +57,7 @@ void speak_their_language(bool to_a_program) {
     if (to_a_program) return i18n::set_language("en");
     i18n::set_override_env("LUBAN_LANG");
     i18n::set_system_language_source(systems_language);
-    if (const auto home = Home::of_this_person())
-        if (const auto text = read_file(home->settings()); text && *text) i18n::set_language(Written{**text}.word(kLanguage).value_or(""));
+    if (const auto home = Home::of_this_person()) i18n::set_language(settings_of(*home).word(kLanguage).value_or(""));
 }
 
 std::expected<void, std::string> choose_language(const Home& home, std::string_view word) {
@@ -68,17 +65,6 @@ std::expected<void, std::string> choose_language(const Home& home, std::string_v
     if (auto chosen = choose(home, kLanguage, as_toml(word)); !chosen) return chosen;
     i18n::set_language(std::string{word});
     return {};
-}
-
-std::expected<void, std::string> choose(const Home& home, std::string_view name, std::string_view value) {
-    const auto text = read_file(home.settings());
-    if (!text) return std::unexpected(text.error());
-    const auto changed = with_word(text->value_or(""), name, value);
-    if (!changed) return std::unexpected(std::format("{} does not read", plain(home.settings().string())));
-    // It may be the first thing that is kept of theirs.
-    std::error_code wrong;
-    if (std::filesystem::create_directories(home.root, wrong); wrong) return std::unexpected(std::format("{} cannot be made: {}", plain(home.root.string()), wrong.message()));
-    return write_file(home.settings(), *changed);
 }
 
 }  // namespace luban

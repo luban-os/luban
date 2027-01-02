@@ -119,7 +119,13 @@ bool in_the_background(std::string_view child, std::vector<std::string> words) {
 }
 
 const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
+[[gnu::noinline]] int reaches(const volatile int* where) { return *where + 1; }
+const child kCrashes{"crashes", [](std::vector<std::string> a) { return a.at(0) == "throws" ? std::stoi("no number") : reaches(nullptr); }};
 const child kCount{"count", [](std::vector<std::string> a) { return count(a.at(0)); }};
+const child kComputes{"computes", [](std::vector<std::string>) {
+    for (const auto until = std::chrono::steady_clock::now() + 60s; std::chrono::steady_clock::now() < until;) {}
+    return 3;
+}};
 // Starts a service in the background, then works itself.
 const child kFamily{"family", [](std::vector<std::string> a) { return in_the_background("count", {a.at(1)}) ? count(a.at(0)) : 9; }};
 // Starts one after the other, for as long as it lives.
@@ -211,6 +217,22 @@ const child kAtOnce{"at-once", [](std::vector<std::string> a) {
         if (const auto ended = one.wait(); !ended || !ended->success()) ++failed;
     return failed;
 }};
+
+// Whether what runs these programs writes down how one ended that did not return (okrun 0.10.14).
+bool keeps_reports() {
+    static const bool keeps = [] {
+        const auto at  = fs::temp_directory_path() / std::format("luban-keeps-{}", std::random_device{}());
+        fs::create_directories(at);
+        auto how = again("crashes", {"reaches"});
+        how.env.emplace_back("KAL_REPORTS", at.string());
+        if (auto one = process::spawn(how)) static_cast<void>(one->wait());
+        std::error_code ignored;
+        const bool any = !fs::is_empty(at, ignored);
+        fs::remove_all(at, ignored);
+        return any;
+    }();
+    return keeps;
+}
 
 // This test program as one of them: the image itself, which is started as any program is.
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
@@ -423,7 +445,8 @@ std::string sent_through(const std::string& proxy, const std::string& host, cons
 // A proxy as a person may have one: it notes whom it is asked for, and sends back what it is sent.
 class Upstream {
 public:
-    // Where a host's port is really: `git.test:9418` a port of this computer's. Every other host says what it is told.
+    // Where a host's port is really: `git.test:9418` a port of this computer's. Every other host says what it is told, and one whose
+    // name begins with `silent.` nothing.
     using Routes = std::map<std::string, std::uint16_t>;
     explicit Upstream(Routes routes = {}) : listener_(os::net::loopback_listener::listen().value()), routes_(std::move(routes)) {
         accepting_ = std::thread([this] {
@@ -442,9 +465,10 @@ public:
                     static_cast<void>(c->write("HTTP/1.1 200 yes\r\n\r\n"));
                     const auto first = head.find(' ') + 1;
                     if (const auto to = routes_.find(head.substr(first, head.find(' ', first) - first)); to != routes_.end()) return joined(c, to->second);
+                    const bool silent = head.contains(" silent.");
                     while (true) {
                         const auto piece = c->read();
-                        if (!piece || piece->empty() || !c->write(*piece)) return;
+                        if (!piece || piece->empty() || (!silent && !c->write(*piece))) return;
                     }
                 }).detach();
             }

@@ -273,7 +273,7 @@ public:
             // The way to luban is its own.
             std::erase_if(out_.record.environment.places, [](const auto& p) { return p.from.starts_with(kLubans); });
             if (!out_.record.environment.places.empty()) out_.record.shares = owner->shares.value_or(owner->id);
-            if (owner->environment.finds == subos::Finds::given) out_.record.environment.places.push_back(door_beside(owner->environment));
+            if (owner->environment.finds == subos::Finds::given) out_.record.environment.places.append_range(lubans_beside(owner->environment));
             // In a system, packages are asked for at a socket in `/run`, which the two have alike, and the one who hears
             // there asks with the other's rights: this one has a place of its own there, where its own first program hears.
             if (!system_in(owner->environment).empty()) out_.record.environment.places.push_back({.at = "/run/xlings", .from = std::string{kLubans} + "broker", .write = true});
@@ -899,8 +899,9 @@ private:
     }
 
     // The way to luban of a run that is in another's environment: at the name it has there, where that is one for every run.
-    subos::Place door_beside(const subos::Environment& theirs) const {
-        return {.at = system_in(theirs).empty() ? home_.door(before_.id).string() : std::string{kLubansDoor}, .from = std::string{kLubans} + "door"};
+    std::vector<subos::Place> lubans_beside(const subos::Environment& theirs) const {
+        const auto door = system_in(theirs).empty() ? home_.door(before_.id).string() : std::string{kLubansDoor};
+        return reports_of(theirs).empty() ? std::vector<subos::Place>{{.at = door, .from = std::string{kLubans} + "door"}} : lubans_own(door);
     }
 
     const Home&    home_;

@@ -161,6 +161,7 @@ Without a word in `may.toml` the admin may nearly all its owner may:
 | Agents | make, change and tell an agent; share a skill; let a skill run by itself | may |
 | Runs | pause, resume and stop a run; take what it changed, which luban itself brings into the project | may |
 | The system | restart a service; answer another agent's question | may |
+| Trade-offs | choose another side of one (`tradeoff.set`, [10](10-runs.md#trade-offs)) | asks the owner |
 | Outside its environment | start a run beside it (`run.beside`) | asks the owner |
 | What cannot be had back | remove an agent (`agent.remove`); drop what a run changed (`run.drop`) | asks the owner |
 | Who decides | owner, `cap` and the admin's own rights; its own questions, and those of whom it started or was started by | the owner's alone |
@@ -184,7 +185,8 @@ ops    = "strict"
 
 [admin]
 may    = "external"                                   # the highest effect it has, unasked, on what is not its own
-asks   = ["run.beside", "agent.remove", "run.drop"]   # asked of the owner first
+# asked of the owner first
+asks   = ["run.beside", "agent.remove", "run.drop", "tradeoff.set"]
 never  = []                                           # not let at all
 ```
 
@@ -193,7 +195,7 @@ With a `cap` or `grants` in it, what a run does to its own is judged as well.
 | `[admin]` | Holds | Without it |
 |---|---|---|
 | `may` | `none`, `read`, `reversible`, `irreversible` or `external`: the highest effect it has without asking. With `read` it only looks and stops; with `none` it is told of nothing but its own | `external` |
-| `asks` | commands as `luban help --json` names them, or `<word>.*`. What is written replaces the three | `run.beside`, `agent.remove`, `run.drop` |
+| `asks` | commands as `luban help --json` names them, or `<word>.*`. What is written replaces the four | `run.beside`, `agent.remove`, `run.drop`, `tradeoff.set` |
 | `never` | the same. Not asked but refused, its own included; stopping is kept from nobody | nothing |
 | `gives` | the kinds of things it may let others do for longer than once, as `<effect>[@<command>,...][#<place>,...]`. What cannot be had back, or reaches others, counts only where the command is named in full | the kinds you left to it with `--admin` |
 | `asks_to_give` | `false`: no question offers `--admin` | `true` |
@@ -254,7 +256,8 @@ luban recall --agent dev            # what dev knows, for whoever may look into 
 
 An agent has a book of its own and reads the one all share, which the owner writes. A problem it is told of has a print,
 by which it is known again: what was done about it is noted, and whether that solved it, which is so when the problem
-stays away. What is remembered is never a permission.
+stays away. What is remembered is never a permission. The print of a crash is made of the reason and the functions it came through
+([10](10-runs.md#why-a-program-crashed)); that of anything else, of the words without their numbers and paths.
 
 A **skill** is what was learnt in a form that runs: a directory with `SKILL.md` (when and how), and, where there is one,
 `run` (the program) and `check` (which proves it).
