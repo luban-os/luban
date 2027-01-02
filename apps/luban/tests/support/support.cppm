@@ -120,6 +120,8 @@ bool in_the_background(std::string_view child, std::vector<std::string> words) {
 
 const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
 [[gnu::noinline]] int reaches(const volatile int* where) { return *where + 1; }
+// It says why on its error output, and fails.
+const child kFails{"fails", [](std::vector<std::string> a) { return std::println(std::cerr, "{}", a.at(0)), 1; }};
 const child kCrashes{"crashes", [](std::vector<std::string> a) { return a.at(0) == "throws" ? std::stoi("no number") : reaches(nullptr); }};
 const child kCount{"count", [](std::vector<std::string> a) { return count(a.at(0)); }};
 const child kComputes{"computes", [](std::vector<std::string>) {

@@ -320,6 +320,9 @@ luban debug 14                      # one run: every function with its place in 
 luban debug problem-af63b79ae9d5    # one problem over all its runs
 ```
 
+Of a run in the background the end of what it wrote is there as well, the last 4 KB of both outputs, whether it crashed or only failed: nobody else saw it.
+What a run wrote that was waited for went to whoever waited, and is not kept.
+
 It is known of images, and of programs built upon openkal: what runs them writes it down as they end, and the program does nothing for it. A program of
 the system's own, as its `python3`, and one in a machine leave nothing, and `luban show` says how they ended.
 

@@ -310,6 +310,13 @@ UTest Run__HowAProgramCrashedIsSaid{"Run.HowAProgramCrashedIsSaid", tag{"run"}, 
     expect(one.contains("Learnt of it: ask whether there is one") && one.contains("3, 1") && one.contains(".oke+0x")) << one;
     expect(run.contains("reached for") && run.contains(".oke+0x") && run.contains(problem) && run.contains("the computer then")) << run;
     expect(ne(luban({"debug", "problem-none"}).status, 0) && ne(luban({"debug", "what"}).status, 0));
+
+    // Of one in the background the end of what it wrote is there as well, whether it crashed or not: nobody else saw it.
+    auto words = agent("fails", {"the port is in use"});
+    words.insert_range(words.begin(), std::vector<std::string>{"run", "--detach", "--"});
+    const auto begun = luban(words);
+    const auto id    = static_cast<RunId>(std::stoull(begun.out));
+    expect(ended(luban, id) && eventually([&] { return luban({"debug", std::to_string(id)}).out.contains("the port is in use"); })) << luban({"debug", std::to_string(id)}).out;
 }};
 
 UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-SERVICES"}, clause{"RUN-ENDING"}, [] {
