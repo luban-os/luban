@@ -12,7 +12,11 @@ if [ -n "$windows" ]; then
   done
   home=$(cygpath "$USERPROFILE")
 else
-  curl -fsSL --retry 5 https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash
+  for attempt in 1 2 3 4 5; do
+    if curl -fsSL --retry 5 https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash; then break; fi
+    [ "$attempt" != 5 ] || { echo "::error::xlings could not be installed"; exit 1; }
+    sleep 30
+  done
   home=$HOME
 fi
 
