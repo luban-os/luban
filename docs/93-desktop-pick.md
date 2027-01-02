@@ -23,6 +23,9 @@ A program calls `desktop/pick` at its run's door, the name in `LUBAN_OUTSIDE`. T
 The handle of a file is open for reading, that of `save` for writing, that of a directory reaches what is beneath it, to be read. **No names: the
 person chose none**, which is no error.
 
+A file to save under that is there already keeps what it holds until the program writes. The program gives it its length when it has written:
+what was longer before keeps its end otherwise. A program that ends before it writes has lost nothing of it.
+
 The answer comes when they have chosen, which may be long; a call that is taken back ends the question. One that is not answered
 in 30 minutes is as one where none was chosen. A run has at most 4 questions open at a time, 16 with virtual windows.
 

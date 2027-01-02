@@ -69,7 +69,7 @@ std::expected<Handle, std::string> chosen(const std::filesystem::path& file, boo
     }
     if (!saves) return to_be_read(file);
     kal_file   one {};
-    const auto how = kal::fs::open::write | kal::fs::open::create | kal::fs::open::truncate;
+    const auto how = kal::fs::open::write | kal::fs::open::create;    // one that is there keeps what it holds until the program writes
     const int  r   = kal_fs_open(at.base, rest.data(), rest.size(), how.bits, &one);
     if (r != kal_ok) return std::unexpected(r == kal_err_not_found ? "is not there" : r == kal_err_permission ? "is not yours to open" : r == kal_err_again ? "is held by another program" : "cannot be opened");
     return Handle{static_cast<std::intptr_t>(one.h), kal::kind::file};

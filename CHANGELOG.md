@@ -14,6 +14,8 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **Every reason is in Chinese for whoever reads Chinese**: 559 that the services give, as of a run that cannot be taken back or a directory that
   cannot be given, were said in English. What an agent asks the owner for is in Chinese too, sentence by sentence, with what the agent chose as it
   wrote it.
+- **A file chosen to save under keeps what it holds until the program writes**: a program that fails before then has lost nothing of it. The program gives
+  the file its length ([93](docs/93-desktop-pick.md#answered)).
 - **An agent is told at its start that several steps are one script** of luban's commands.
 - **`luban run -C <directory>`** begins in another directory.
 - **Experiments are off until they are turned on**, in one place: `luban setup --try move`, `--try none`. Until then they are in no list, and

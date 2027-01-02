@@ -45,12 +45,12 @@ mcpplibs.mtest      = "0.11.6"
 luban.subos-core = { git = "https://github.com/luban-os/subos.git", rev = "7852f596ab57edfdbb7c5f1f4260248acc11d1ec" }
 luban.xfs        = { git = "https://github.com/luban-os/xfs.git", rev = "b7fddf0bd8d7f8fba550b42c26f8c072f8a57132" }
 luban.mvm        = { git = "https://github.com/luban-os/mvm.git", rev = "8ca7612d6a478c87ec2d79c68b5c5b3a080905fd" }
-openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "b97cb45804dc554f209def5c57faa6cb833933db" }
-openhal.client   = { git = "https://github.com/luban-os/ohal.git", rev = "b97cb45804dc554f209def5c57faa6cb833933db" }
-openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "b97cb45804dc554f209def5c57faa6cb833933db" }
-openhal.display  = { git = "https://github.com/luban-os/ohal.git", rev = "b97cb45804dc554f209def5c57faa6cb833933db", default-features = false }
-openhal.audio    = { git = "https://github.com/luban-os/ohal.git", rev = "b97cb45804dc554f209def5c57faa6cb833933db", default-features = false }
-openhal.far      = { git = "https://github.com/luban-os/ohal.git", rev = "b97cb45804dc554f209def5c57faa6cb833933db" }
+openhal.disk     = { git = "https://github.com/luban-os/ohal.git", rev = "ea39af92355908fb488d043da5d48d3470de86bc" }
+openhal.client   = { git = "https://github.com/luban-os/ohal.git", rev = "ea39af92355908fb488d043da5d48d3470de86bc" }
+openhal.link     = { git = "https://github.com/luban-os/ohal.git", rev = "ea39af92355908fb488d043da5d48d3470de86bc" }
+openhal.display  = { git = "https://github.com/luban-os/ohal.git", rev = "ea39af92355908fb488d043da5d48d3470de86bc", default-features = false }
+openhal.audio    = { git = "https://github.com/luban-os/ohal.git", rev = "ea39af92355908fb488d043da5d48d3470de86bc", default-features = false }
+openhal.far      = { git = "https://github.com/luban-os/ohal.git", rev = "ea39af92355908fb488d043da5d48d3470de86bc" }
 osal.headless    = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
 osal.server      = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
 osal.client      = { git = "https://github.com/luban-os/osal.git", rev = "8a6b76369d4f82bca06d0c24034ea186189cad95" }
@@ -65,7 +65,7 @@ luban.i18n       = { git = "https://github.com/luban-os/base.git", rev = "b7bbf1
 mcpplibs.cliui   = { git = "https://github.com/mcpplibs/cliui.git", rev = "643e133e642a01ebfc76acbd543bef3e5d7ea930" }
 # Who somebody is, what they may do, what they say and agree on, and how it gets to them.
 openlifa.openas   = { version = "0.5.0", override = true }
-openlifa.openhal  = { git = "https://github.com/openlifa/openhal.git", rev = "18ce93fd553e4cb1d50e197b15509bd5b728b7f6", override = true }
+openlifa.openhal  = { version = "0.8.1", override = true }
 luban.oself       = { git = "https://github.com/luban-os/oself.git", rev = "506dbcb5434fcbd8618b889f929b7f6ae056f7d0" }
 luban.oanet       = { git = "https://github.com/luban-os/oanet.git", rev = "4f17edd060e68ab37d84793f9f57362f059f776f" }
 luban.oferry      = { git = "https://github.com/luban-os/oferry.git", rev = "626838567275300170d7775aeffcc47249e3b25b" }

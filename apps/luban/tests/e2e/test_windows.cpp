@@ -80,7 +80,8 @@ const child kPicks{"picks", [](Words a) {
             if (kal_fs_open(kal_dir{number}, beneath.data(), beneath.size(), kal::fs::open::read.bits, &file) != kal_ok) return 3;
         }
         if (a.at(1) == "save") {
-            if (kal_fs_write_at(file, "written by it", 13, 0) != 13) return 4;
+            if (a.size() > 2) continue;    // it ends before it has written
+            if (kal_fs_write_at(file, "written by it", 13, 0) != 13 || kal_fs_truncate(file, 13) != kal_ok) return 4;
         } else if (const auto n = kal_fs_read_at(file, text.data(), text.size(), 0); n > 0) std::print("{}: {}", names.at(i), std::string_view{text.data(), static_cast<std::size_t>(n)});
     }
     return 0;
@@ -237,9 +238,11 @@ UTest Windows__AFileIsChosenForAProgramThatAsks{"Windows.AFileIsChosenForAProgra
     AtWork<Person> me;
     const auto     letters = me.itself / "letters";
     write(letters / "one.txt", "dear reader\n");
-    const auto picks = [&](const std::string& what, const Words& chosen) {
+    const auto picks = [&](const std::string& what, const Words& chosen, const Words& more = {}) {
         // Its output comes when it ends, and meanwhile it is answered.
-        auto told = std::async(std::launch::async, [&] { return me.runs_in("confined-windows", agent("picks", {"x", what})); });
+        Words how {"x", what};
+        how.append_range(more);
+        auto told = std::async(std::launch::async, [&] { return me.runs_in("confined-windows", agent("picks", how)); });
         RunId id = 0;
         expect(fatal(eventually([&] {
             for (const auto& [n, r] : me.runs(false)) id = std::max(id, n);
@@ -261,6 +264,10 @@ UTest Windows__AFileIsChosenForAProgramThatAsks{"Windows.AFileIsChosenForAProgra
         expect(ne(none.status, 0) && none.out.contains("cannot be used by a program that is held")) << none.out;
     }
     expect(eq(picks("save", {(letters / "new.txt").string()}), "1 chosen\n") && eq(read(letters / "new.txt"), "written by it"));
+    // One that is there keeps what it holds until the program writes.
+    write(letters / "old.txt", "a letter that was there before");
+    expect(eq(picks("save", {(letters / "old.txt").string()}, {"leaves"}), "1 chosen\n") && eq(read(letters / "old.txt"), "a letter that was there before"));
+    expect(eq(picks("save", {(letters / "old.txt").string()}), "1 chosen\n") && eq(read(letters / "old.txt"), "written by it"));
     // Where there are no windows nobody is asked.
     const auto none = me.runs_in("confined", agent("picks", {"x", "file"}));
     expect(ne(none.status, 0) && none.out.contains("has none of")) << none.out;
