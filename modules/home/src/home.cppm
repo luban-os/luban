@@ -56,6 +56,8 @@ struct Home {
     std::filesystem::path node_settings() const { return root / "node.toml"; }    // what a person says of this node and the others
     std::filesystem::path settings() const { return root / "settings.toml"; }    // what a person chose for all of luban: the language of the help, experiments, and trade-offs (luban.tradeoff)
     std::filesystem::path choices() const { return root / "choices.json"; }    // who chose each trade-off, and when
+    std::filesystem::path rules() const { return root / "tradeoffs.toml"; }    // when a trade-off is chosen by itself (luban.tradeoff.rules)
+    std::filesystem::path ruled() const { return root / "rules.json"; }    // how each of those stands, and what they choose now
     std::filesystem::path links() const { return root / "links.toml"; }    // the networks between machines (luban.environment.links)
     std::filesystem::path runners() const { return root / "runners"; }
     // What luban knows of the systems of this person's beside their files: what was agreed to, which edition each generation was made from.
@@ -67,8 +69,8 @@ struct Home {
 };
 // Every name luban makes there, or a person for it: what is removed with luban is these and nothing else, wherever $LUBAN_HOME
 // leads.
-inline constexpr std::array<std::string_view, 32> kInHome {"agents", "authority.json", "beginning", "bus", "choices.json", "disks", "empty", "environments", "flows" /* of 2027.1.1.1 */, "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
-                                                          "programs", "relations.json", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "told", "versions"};
+inline constexpr std::array<std::string_view, 34> kInHome {"agents", "authority.json", "beginning", "bus", "choices.json", "disks", "empty", "environments", "flows" /* of 2027.1.1.1 */, "journal.ndjson", "keys", "links.toml", "log", "may.toml", "memory.json", "node", "node.toml", "notices.json",
+                                                          "programs", "relations.json", "rules.json", "runners", "runs", "secrets.key", "secrets.toml", "sessions.json", "settings.toml", "skills", "skills.json", "standby", "systems", "told", "tradeoffs.toml", "versions"};
 
 // An agent that has a name is a directory of that name beneath `agents`, with its home, its work and its skills; the one
 // that looks after the system is there without one. Small letters, digits, `-` and `_`.

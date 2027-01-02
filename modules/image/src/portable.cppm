@@ -197,8 +197,9 @@ std::expected<Portable, Problems> write_portable(const Systems& systems, const s
     };
     std::error_code none;
     const fs::path  root {system->here("/")};
-    // What is of the moment, or of this computer, is not the system's.
-    const Adding own {.without = {"state/etc/machine-id", "state/etc/resolv.conf", "state/var/tmp", "state/var/cache"}, .never = {}};
+    // What is of the moment, or of this computer, is not the system's; nor what a program can make again, as it is kept in a cache.
+    Adding own {.without = {"state/etc/machine-id", "state/etc/resolv.conf", "state/var/tmp", "state/var/cache", "state/root/.cache"}, .never = {}};
+    for (fs::directory_iterator it {root / "home", none}, end; !none && it != end; it.increment(none)) own.without.insert(std::format("state/home/{}/.cache", it->path().filename().string()));
     for (const auto part : kState)
         if (fs::is_directory(fs::symlink_status(root / part, none)))
             if (auto done = add(root / part, std::format("state/{}", part), own); !done) return no(std::format("the system {}", name), done.error());

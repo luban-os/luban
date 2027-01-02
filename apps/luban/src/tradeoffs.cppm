@@ -31,6 +31,7 @@ std::string said(const Json& one, const char* of, std::string Tradeoff::Said::* 
 }
 
 std::string chosen_by(const Json& one) {
+    if (one.contains("rule")) return std::format("the rule `{}`, {} ago", word(one, "rule"), since(one.value("when", std::int64_t{0}), now()));
     if (!one.value("chosen", false)) return "nobody: it is as luban has it";
     if (!one.contains("by")) return "whoever wrote settings.toml";
     return std::format("{}, {} ago", who_of(word(one, "by")), since(one.value("when", std::int64_t{0}), now()));
@@ -41,7 +42,7 @@ Step as_nobody_chose(const std::string& name) { return {"as it is when nobody ch
 int list_tradeoffs(const Json& all) {
     std::vector<std::vector<Cell>> rows;
     for (const auto& one : all)
-        rows.push_back({word(one, "name"), {word(one, "is"), one.value("chosen", false) ? Tone::good : Tone::plain}, one.value("chosen", false) ? one.contains("by") ? who_of(word(one, "by")) : "settings.toml" : "", said(one, "gives", &Tradeoff::Said::gives), said(one, "costs", &Tradeoff::Said::costs)});
+        rows.push_back({word(one, "name"), {word(one, "is"), one.value("chosen", false) || one.contains("rule") ? Tone::good : Tone::plain}, one.contains("rule") ? word(one, "rule") : one.value("chosen", false) ? one.contains("by") ? who_of(word(one, "by")) : "settings.toml" : "", said(one, "gives", &Tradeoff::Said::gives), said(one, "costs", &Tradeoff::Said::costs)});
     list({{"TRADE-OFF"}, {"VALUE"}, {"BY WHOM", 2}, {"IT GIVES", 0, Holds::text}, {"IT COSTS", 1, Holds::text}}, rows);
     if (!rows.empty()) go_on({{"all about one", {"luban", "tradeoff", rows.front().front().text}}});
     return 0;
@@ -60,6 +61,43 @@ int show_tradeoff(const Json& one) {
     return 0;
 }
 
+std::string listed(const std::vector<std::string>& all) { return all | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(); }
+
+int list_rules(const Json& all) {
+    if (all.empty()) {
+        tell("There is no rule: each trade-off is as it was chosen, or as luban has it.");
+        return go_on({{"write one", {"luban", "help", "tradeoff", "rule"}}}), 0;
+    }
+    std::vector<std::vector<Cell>> rows;
+    for (const auto& one : all) {
+        std::vector<std::string> sets;
+        for (auto it = one["set"].begin(); it != one["set"].end(); ++it) sets.push_back(legible(std::format("{}={}", it.key(), it->get<std::string>())));
+        auto needs = words_of(one, "needs");
+        if (one.contains("for")) needs.push_back(std::format("{}s", one.value("for", std::int64_t{0})));
+        rows.push_back({word(one, "name"), one.value("off", false) ? Cell{"let go", Tone::bad} : one.value("holds", false) ? Cell{"holds", Tone::good} : Cell{"waits", Tone::quiet}, listed(words_of(one, "on")), listed(needs), listed(sets),
+                        one.contains("fits") ? std::format("{} / {}", one.value("fits", 0), one.value("of", 0)) : ""});
+    }
+    list({{"RULE"}, {"STATE"}, {"LOOKED AT", 2}, {"WHERE", 0, Holds::text}, {"CHOOSES"}, {"FITTED RUNS", 1}}, rows);
+    if (std::ranges::any_of(all, [](const Json& one) { return one.value("off", false); })) warned("One that was let go went back and forth three times in an hour: write what it needs wider, or a time with --for.");
+    return 0;
+}
+
+int rules(const Typed& t) {
+    if (t.command == "tradeoff rules") return asks(t, "rules", Json::object(), "the rules do not read", [&](Outside&, const Json& all) { return t.json() ? give(all) : list_rules(all); });
+    const auto& name = t.words.front();
+    if (t.command == "tradeoff rm") return asks(t, "rule-rm", {{"name", name}}, "nothing was changed", [&](Outside&, const Json& said) { return t.json() ? give(said) : (did("the rule {} is taken out", name), 0); });
+    const auto on = t.value("--on").value_or("");
+    if (on.empty() || t.values("--set").empty()) return misunderstood("a rule says when it is looked at, and what it chooses: --on, --set", t.command);
+    Json with {{"name", name}, {"on", {on}}, {"if", t.values("--if")}, {"set", t.values("--set")}};
+    if (const auto lasting = t.value("--for")) with["for"] = *lasting;
+    if (on.starts_with("run.")) with["until"] = "run.ended";    // there is nothing else it could be
+    return asks(t, "rule-add", with, "nothing was changed", [&](Outside&, const Json& said) {
+        if (t.json()) return give(said);
+        did("the rule {} is written", name);
+        return go_on({{"how it stands", {"luban", "tradeoff", "rules"}}}), 0;
+    });
+}
+
 }  // namespace
 
 int choose_tradeoff(const Typed& t, const std::string& name, std::string_view value) {
@@ -76,6 +114,7 @@ int choose_tradeoff(const Typed& t, const std::string& name, std::string_view va
 }
 
 int tradeoff(const Typed& t) {
+    if (t.command.starts_with("tradeoff r")) return rules(t);
     if (t.command == "tradeoff set") return choose_tradeoff(t, t.words[0], t.words[1]);
     const auto typed = t.words.empty() ? std::string{} : t.words.front();
     return asks(t, "tradeoffs", Json::object(), "the trade-offs are not known", [&](Outside&, const Json& all) {

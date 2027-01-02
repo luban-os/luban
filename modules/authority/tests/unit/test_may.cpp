@@ -71,14 +71,14 @@ UTest May__WhatIsNotItsOwnIsHadWhereItWasNamed{"May.WhatIsNotItsOwnIsHadWhereItW
 
 UTest May__TheAdminLooksAfterAll{"May.TheAdminLooksAfterAll", tag{"run"}, clause{"RUN-ADMIN-MAY"}, [] {
     const Case c;
-    // Without a word of it, all its owner may but for four things.
+    // Without a word of it, all its owner may but for five things.
     expect(c.may.admin.may == openas::Cap{openas::Effect::external} && c.may.admin.never.empty());
-    expect(eq(c.may.admin.asks, std::vector<std::string>{"run.beside", "agent.remove", "run.drop", "tradeoff.set"}));
+    expect(eq(c.may.admin.asks, std::vector<std::string>{"run.beside", "agent.remove", "run.drop", "tradeoff.set", "tradeoff.rule"}));
     for (const auto& [name, place] : {std::pair{"run.show", "runs/7"}, {"run.pause", "runs/7"}, {"run.resume", "runs/7"}, {"run.stop", "runs/7"}, {"run.take", "runs/7"}, {"run.attach", "runs/7"},
                                       {"service.restart", "services/bus"}, {"agent.new", "agents/dev"}, {"agent.set", "agents/dev"}, {"agent.tell", "agents/dev"}, {"skill.share", "skills/unstick"},
                                       {"skill.reflex", "agents/dev/skills/unstick"}, {"memory.forget", "agents/dev/memory"}, {"may.list", "questions"}, {"tradeoff.list", "tradeoffs"}})
         expect(c.of_others(kAdminAgent, name, place) == Says::yes) << name;
-    for (const auto& [name, place] : {std::pair{"run.beside", "runs/new/0a1b"}, {"agent.remove", "agents/dev"}, {"run.drop", "runs/7"}, {"tradeoff.set", "tradeoffs/xfs.spare"}})
+    for (const auto& [name, place] : {std::pair{"run.beside", "runs/new/0a1b"}, {"agent.remove", "agents/dev"}, {"run.drop", "runs/7"}, {"tradeoff.set", "tradeoffs/xfs.spare"}, {"tradeoff.rule", "tradeoffs/rules"}})
         expect(c.of_others(kAdminAgent, name, place) == Says::ask) << name;
     // What is the owner's alone no right of the admin reaches.
     for (const auto* name : {"may.allow", "may.deny"}) expect(c.of_others(kAdminAgent, name, "questions/1") == Says::no) << name;
@@ -99,7 +99,7 @@ UTest May__WhatTheAdminMayIsWritten{"May.WhatTheAdminMayIsWritten", tag{"run"}, 
     expect(none.of_others(kAdminAgent, "run.show", "runs/7") == Says::none);
     const Case back {"[admin]\nmay = \"reversible\"\n"};
     expect(back.of_others(kAdminAgent, "run.pause", "runs/7") == Says::yes && back.of_others(kAdminAgent, "run.take", "runs/7") == Says::ask);
-    // `asks`: what is written stands in the place of the four.
+    // `asks`: what is written stands in the place of the five.
     const Case asks {"[admin]\nasks = [\"run.take\", \"agent.*\"]\n"};
     expect(asks.of_others(kAdminAgent, "run.take", "runs/7") == Says::ask && asks.of_others(kAdminAgent, "agent.new", "agents/dev") == Says::ask);
     expect(asks.of_others(kAdminAgent, "run.drop", "runs/7") == Says::yes && asks.of_others(kAdminAgent, "run.beside", "runs/new/0a") == Says::yes);

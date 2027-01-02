@@ -137,6 +137,10 @@ RUN-SPARE
 # and then it says who did; the rest of what the person wrote stays
 RUN-TRADEOFF
 
+# a trade-off is chosen by itself only where a person wrote a rule for it: when it is looked at, what has to be so, and what it is then; what they
+# chose themselves stands before it; one that goes back and forth is let go, and said to be
+RUN-RULES
+
 # what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
 RUN-KNOWN
 
