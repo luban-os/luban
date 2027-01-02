@@ -342,7 +342,7 @@ luban services start               # those that are there without being asked fo
 
 ## Files
 
-Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `settings.toml` and `choices.json`, what was chosen and by whom; `environments/`, `links.toml`, `programs/`, `runners/`, `agents/`, `may.toml`,
+Everything is beneath `~/.luban`, or `$LUBAN_HOME`: `settings.toml` and `choices.json`, what was chosen and by whom; `tradeoffs.toml` and `rules.json`, rules for trade-offs and how they stand; `environments/`, `links.toml`, `programs/`, `runners/`, `agents/`, `may.toml`,
 `secrets.toml`; `systems/`, what was agreed to of systems and what each of their generations was made from; `runs/<number>/` with the description and the end of each run; `versions/`, the histories branches are
 made from; `keys/` and `node/`, who speaks for this system and what was agreed on ([13](13-others.md)); `standby/`, agents of your other nodes that can go on here; `secrets.key`, what marks
 are told by; `journal.ndjson`, what was asked for and by whom; `log/`, what luban's services write. `versions/` has copies of whole projects, so nobody else may open the directory where the system knows
@@ -376,6 +376,37 @@ luban tradeoff set xfs.spare default   # as if nobody had chosen
 Nothing of this changes by itself. A choice is a line in `settings.toml`; it holds at once, and a person may write it there as well. The admin
 agent sees all of them and can suggest one. Before it changes one it asks, unless `may.toml` says otherwise ([11](11-agents.md#maytoml)), and
 `luban events` tells of each change and whose it was.
+
+### Chosen by themselves
+
+Where a side is right at some times and not at others, a person writes a rule: when it is looked at, what has to be so, and what is chosen then.
+
+```bash
+luban tradeoff rule "large builds" --on run.started --if "run.command is make*" --set xfs.spare=on
+luban tradeoff rule "little room" --on disk --if "disk.free < 10%" --for 5m --set xfs.size=1G
+luban tradeoff rules                   # each of them: whether it holds, and how many of the last runs it fits
+luban tradeoff rule "large builds" --remove
+```
+
+They are written into `~/.luban/tradeoffs.toml`, where a person may write them as well:
+
+```toml
+[[rule]]
+name  = "large builds"
+on    = "run.started"
+if    = { "run.command" = "make*", "run.environment" = "work" }
+set   = { "xfs.spare" = "on" }
+until = "run.ended"
+```
+
+| `on` | It is looked at | It holds |
+|---|---|---|
+| `run.started` | as a run starts: `run.command`, `run.program`, `run.environment`, `run.directory`, `run.agent`, where `*` stands for anything | until all such runs have ended |
+| `memory`, `disk` | every five seconds while something runs: `memory.free` and `disk.free`, compared with a size (`>= 8G`) or a part (`< 10%`) | as long as it is so; `for` says for how long it has to be so first |
+
+- A rule chooses what `luban tradeoff` lists, and nothing else. What somebody chose themselves stands before it; of two rules the later one counts.
+- One that holds stays for half a minute at least. One that goes back and forth three times in an hour is let go, and `luban events` says so.
+- An agent asks before it writes one, as before it chooses.
 
 What always has a better side is not in the list: luban does it without asking. The boundary of a run is not in it either, nor is what luban
 said it keeps.

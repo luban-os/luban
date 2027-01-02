@@ -290,7 +290,7 @@ luban services start               # 不用人要就该在的那些：给计算�
 
 ## 文件
 
-全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`settings.toml` 和 `choices.json`，选了什么、由谁选；`environments/`、`links.toml`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
+全部在 `~/.luban` 或 `$LUBAN_HOME` 之下：`settings.toml` 和 `choices.json`，选了什么、由谁选；`tradeoffs.toml` 和 `rules.json`，取舍的规则和它们的状态；`environments/`、`links.toml`、`programs/`、`runners/`、`agents/`、`may.toml`、`secrets.toml`；`runs/<编号>/` 是每次运行的描述和结束；
 `versions/` 是分支所依据的历史；`keys/` 和 `node/` 是谁代表这个系统说话、约定过什么（[13](13-others.md)）；`standby/` 是你其他节点的、可以在这里继续的 agent；`secrets.key` 是生成标记所用的密钥；`journal.ndjson` 记录谁要求了什么；`log/` 是 luban 的服务写出的内容。`versions/` 里有
 整个项目的副本，所以在有这种权限的系统上，别人打不开这个目录；项目不在了以后，为它保留的内容也会清除。上一个分支的文件也留在那里，下一个分支
 只处理之后的改动。一个项目一周没有用过，它们就清除；全部加起来超过 10 GB，或者超过磁盘可用空间的十分之一，会更早清除。
@@ -317,5 +317,36 @@ luban tradeoff set xfs.spare default   # 恢复为没有人选过
 
 它们不会自己改变。选定的值是 `settings.toml` 里的一行，立即生效，人也可以直接写在那里。admin 看得到全部取舍，可以提出建议；改之前先问 owner，
 除非 `may.toml` 另有规定（[11](11-agents.md#maytoml)）。每次改变和改变它的人都在 `luban events` 里。
+
+### 自动选定
+
+有的取舍这时该选这边、那时该选那边，可以写一条规则：什么时候看、要满足什么、选定什么。
+
+```bash
+luban tradeoff rule "大构建" --on run.started --if "run.command is make*" --set xfs.spare=on
+luban tradeoff rule "空间紧" --on disk --if "disk.free < 10%" --for 5m --set xfs.size=1G
+luban tradeoff rules                   # 每条规则：是否生效，符合最近多少次运行
+luban tradeoff rule "大构建" --remove
+```
+
+规则写在 `~/.luban/tradeoffs.toml`，人也可以直接写：
+
+```toml
+[[rule]]
+name  = "大构建"
+on    = "run.started"
+if    = { "run.command" = "make*", "run.environment" = "work" }
+set   = { "xfs.spare" = "on" }
+until = "run.ended"
+```
+
+| `on` | 什么时候看 | 生效到什么时候 |
+|---|---|---|
+| `run.started` | 运行开始时：`run.command`、`run.program`、`run.environment`、`run.directory`、`run.agent`，`*` 代表任意内容 | 到这样的运行全部结束 |
+| `memory`、`disk` | 有东西在运行时每五秒一次：`memory.free` 和 `disk.free`，与大小（`>= 8G`）或比例（`< 10%`）比较 | 条件成立期间；`for` 写明先要持续多久 |
+
+- 规则只能选定 `luban tradeoff` 列出的取舍。人自己选定的值优先；两条规则冲突时，写在后面的算数。
+- 生效后至少保持半分钟。一小时内来回三次的规则会停用，并写进 `luban events`。
+- 智能体写规则和选定取舍一样，先问 owner。
 
 总有一边更好的不在这里，luban 直接那样做。运行的边界不在这里，luban 说过会保留的内容也不在。

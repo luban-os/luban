@@ -161,7 +161,7 @@ Without a word in `may.toml` the admin may nearly all its owner may:
 | Agents | make, change and tell an agent; share a skill; let a skill run by itself | may |
 | Runs | pause, resume and stop a run; take what it changed, which luban itself brings into the project | may |
 | The system | restart a service; answer another agent's question | may |
-| Trade-offs | choose another side of one (`tradeoff.set`, [10](10-runs.md#trade-offs)) | asks the owner |
+| Trade-offs | choose another side of one (`tradeoff.set`), or write a rule for it (`tradeoff.rule`, [10](10-runs.md#trade-offs)) | asks the owner |
 | Outside its environment | start a run beside it (`run.beside`) | asks the owner |
 | What cannot be had back | remove an agent (`agent.remove`); drop what a run changed (`run.drop`) | asks the owner |
 | Who decides | owner, `cap` and the admin's own rights; its own questions, and those of whom it started or was started by | the owner's alone |
@@ -186,7 +186,7 @@ ops    = "strict"
 [admin]
 may    = "external"                                   # the highest effect it has, unasked, on what is not its own
 # asked of the owner first
-asks   = ["run.beside", "agent.remove", "run.drop", "tradeoff.set"]
+asks   = ["run.beside", "agent.remove", "run.drop", "tradeoff.set", "tradeoff.rule"]
 never  = []                                           # not let at all
 ```
 
@@ -195,7 +195,7 @@ With a `cap` or `grants` in it, what a run does to its own is judged as well.
 | `[admin]` | Holds | Without it |
 |---|---|---|
 | `may` | `none`, `read`, `reversible`, `irreversible` or `external`: the highest effect it has without asking. With `read` it only looks and stops; with `none` it is told of nothing but its own | `external` |
-| `asks` | commands as `luban help --json` names them, or `<word>.*`. What is written replaces the four | `run.beside`, `agent.remove`, `run.drop`, `tradeoff.set` |
+| `asks` | commands as `luban help --json` names them, or `<word>.*`. What is written replaces the five | `run.beside`, `agent.remove`, `run.drop`, `tradeoff.set`, `tradeoff.rule` |
 | `never` | the same. Not asked but refused, its own included; stopping is kept from nobody | nothing |
 | `gives` | the kinds of things it may let others do for longer than once, as `<effect>[@<command>,...][#<place>,...]`. What cannot be had back, or reaches others, counts only where the command is named in full | the kinds you left to it with `--admin` |
 | `asks_to_give` | `false`: no question offers `--admin` | `true` |

@@ -85,7 +85,7 @@ int list_rules(const Json& all) {
 int rules(const Typed& t) {
     if (t.command == "tradeoff rules") return asks(t, "rules", Json::object(), "the rules do not read", [&](Outside&, const Json& all) { return t.json() ? give(all) : list_rules(all); });
     const auto& name = t.words.front();
-    if (t.command == "tradeoff rm") return asks(t, "rule-rm", {{"name", name}}, "nothing was changed", [&](Outside&, const Json& said) { return t.json() ? give(said) : (did("the rule {} is taken out", name), 0); });
+    if (t.has("--remove")) return asks(t, "rule-rm", {{"name", name}}, "nothing was changed", [&](Outside&, const Json& said) { return t.json() ? give(said) : (did("the rule {} is taken out", name), 0); });
     const auto on = t.value("--on").value_or("");
     if (on.empty() || t.values("--set").empty()) return misunderstood("a rule says when it is looked at, and what it chooses: --on, --set", t.command);
     Json with {{"name", name}, {"on", {on}}, {"if", t.values("--if")}, {"set", t.values("--set")}};
@@ -114,7 +114,7 @@ int choose_tradeoff(const Typed& t, const std::string& name, std::string_view va
 }
 
 int tradeoff(const Typed& t) {
-    if (t.command.starts_with("tradeoff r")) return rules(t);
+    if (t.command.starts_with("tradeoff rule")) return rules(t);
     if (t.command == "tradeoff set") return choose_tradeoff(t, t.words[0], t.words[1]);
     const auto typed = t.words.empty() ? std::string{} : t.words.front();
     return asks(t, "tradeoffs", Json::object(), "the trade-offs are not known", [&](Outside&, const Json& all) {

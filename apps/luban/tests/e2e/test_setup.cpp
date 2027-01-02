@@ -115,7 +115,7 @@ UTest Tradeoff__ARuleChoosesWhileItIsSo{"Tradeoff.ARuleChoosesWhileItIsSo", tag{
     expect(eventually([&] { return is("xfs.spare").value("is", std::string{}) == "off"; }, 20s)) << is("xfs.spare").dump();
     const auto events = luban({"events"}).out;
     expect(events.contains("the trade-off xfs.spare is no longer on: the rule `those that count` holds no more") && !events.contains("xfs.age is no longer")) << events;
-    expect(eq(luban({"tradeoff", "rm", "those that count"}).status, 0) && luban({"tradeoff", "rules"}).out.contains("There is no rule"));
+    expect(eq(luban({"tradeoff", "rule", "those that count", "--remove"}).status, 0) && luban({"tradeoff", "rules"}).out.contains("There is no rule"));
 }};
 
 // What is no more than tried is off, and in no list, until the person turns it on; no program in a run does.
