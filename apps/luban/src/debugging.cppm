@@ -13,8 +13,8 @@ export namespace luban {
 
 int debug(const Typed& t);
 
-// What leads to the cause, each in a sentence: of the fault itself, and of the runs earlier.
-std::vector<std::string> leads(const Report& r, const Earlier& earlier);
+// What leads to the cause, each in a sentence: of the fault itself, of the computer then, and of the runs earlier.
+std::vector<std::string> leads(const Report& r, const Earlier& earlier, const Computer& computer = {});
 // Where it was, from the innermost function outwards: several calls of one in a row are one line. `places`: with the place in its file.
 std::vector<std::vector<std::string>> stack_of(const Report& r, std::size_t most = 12, bool places = false);
 // What somebody here learnt of this very problem; whether there is any of it.
@@ -30,13 +30,15 @@ import luban.home;
 
 namespace luban {
 
-std::vector<std::string> leads(const Report& r, const Earlier& earlier) {
+std::vector<std::string> leads(const Report& r, const Earlier& earlier, const Computer& computer) {
     using Why = Report::Why;
     constexpr std::uint64_t kNearNothing = 4096;
     std::vector<std::string> out;
     if ((r.why == Why::absent || r.why == Why::forbidden) && r.address && *r.address < kNearNothing)
         out.push_back(*r.address == 0 ? std::string{"A pointer that it uses there is null."} : std::format("A pointer that it uses there is null: it reached for what would be {} bytes behind it.", *r.address));
     if (r.why == Why::stack && std::ranges::count(r.frames, where(r).function, &Frame::function) >= 8) out.push_back(std::format("{} calls itself, over and over.", named(where(r))));
+    if (is_little(computer.memory, computer.of_memory)) out.push_back(std::format("The computer had little memory left as the run ended: {} of {}.", bytes(computer.memory), bytes(computer.of_memory)));
+    if (is_little(computer.room, computer.of_room)) out.push_back(std::format("The disk had little room left as the run ended: {} of {}.", bytes(computer.room), bytes(computer.of_room)));
     if (!earlier.same.empty()) {
         const auto some = earlier.same | std::views::take(5) | std::views::transform([](RunId id) { return std::to_string(id); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
         out.push_back(std::format("It ended in the same way before, in run {}.", some));
@@ -115,8 +117,9 @@ int show_problem(Outside& outside, const Crashes& c) {
 int debug_run(const Typed& t, RunId id) {
     return asks(t, "show", {{"run", id}, {"doing", true}}, "the run is not known", [&](Outside& outside, const Json& shown) {
         const auto  reports = read_reports(shown.value("reports", Json{}));
-        const Steps next {{"how it ended, and what it was given", {"luban", "show", std::to_string(id)}}};
-        if (t.json()) return give({{"run", id}, {"reports", shown.value("reports", Json::array())}, {"earlier", shown.value("earlier", Json::object())}}, next);
+        Steps       next {{"how it ended, and what it was given", {"luban", "show", std::to_string(id)}}};
+        if (t.json()) return give({{"run", id}, {"reports", shown.value("reports", Json::array())}, {"computer", shown.value("computer", Json::object())}, {"earlier", shown.value("earlier", Json::object())}}, next);
+        const auto computer = read_computer(shown.value("computer", Json{}));
         if (reports.empty()) {
             tell("No program of run {} crashed, or it is none that says so: those of this system itself leave no word of it.", id);
             return go_on(next), 0;
@@ -124,12 +127,13 @@ int debug_run(const Typed& t, RunId id) {
         for (bool first = true; const auto& r : reports) {
             warned("{}", line_of(r));
             if (r.times > 1) tell("It came by the same way {} times.", r.times);
-            for (const auto& line : leads(r, std::exchange(first, false) ? read_earlier(shown.value("earlier", Json{})) : Earlier{})) tell_text(Stream::Out, line);
+            for (const auto& line : leads(r, std::exchange(first, false) ? read_earlier(shown.value("earlier", Json{})) : Earlier{}, computer)) tell_text(Stream::Out, line);
             const bool learnt = tell_what_was_learnt(outside, r);
             facts({{"problem", problem_of(r)}});
             tell_crash(r);
-            if (!learnt) go_on({keep_what_solved(r)});
+            if (!learnt) next.push_back(keep_what_solved(r));
         }
+        if (computer.of_memory) facts({{"the computer then", std::format("{} of {} of its memory could be had; {} of {} on the disk", bytes(computer.memory), bytes(computer.of_memory), bytes(computer.room), bytes(computer.of_room))}});
         go_on(next);
         return 0;
     });

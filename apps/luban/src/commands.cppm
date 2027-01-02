@@ -550,7 +550,7 @@ int show(const Typed& t) {
         if (one.times > 1) tell("It came by the same way {} times.", one.times);
     }
     if (!reports.empty()) {
-        for (const auto& line : leads(reports.front(), read_earlier(shown->value("earlier", Json{})))) tell_text(Stream::Out, line);
+        for (const auto& line : leads(reports.front(), read_earlier(shown->value("earlier", Json{})), read_computer(shown->value("computer", Json{})))) tell_text(Stream::Out, line);
         if (!tell_what_was_learnt(*outside, reports.front())) next.push_back(keep_what_solved(reports.front()));
     }
     const auto lasted = r->started ? since(r->started, r->over ? r->over : now()) : std::string{};

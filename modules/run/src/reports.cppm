@@ -52,6 +52,17 @@ struct Earlier {
 Json   to_json(const Earlier& earlier);
 Earlier read_earlier(const Json& json);
 
+// How the computer was as the run ended; 0: not known.
+struct Computer {
+    std::uint64_t memory { 0 }, of_memory { 0 };    // that could be had, and that there is
+    std::uint64_t room { 0 }, of_room { 0 };        // the same on the disk where luban keeps its files
+    bool operator==(const Computer&) const = default;
+};
+Json   to_json(const Computer& computer);
+Computer read_computer(const Json& json);
+// So little that it may be why a program failed: less than a twentieth of it, and less than 1 GiB.
+bool   is_little(std::uint64_t left, std::uint64_t of);
+
 Json                to_json(const std::vector<Report>& reports);
 std::vector<Report> read_reports(const Json& json);
 
@@ -270,6 +281,20 @@ std::string problem_of(const Report& r) {
         if (const std::string_view name = f.function.empty() ? std::string_view{f.file} : std::string_view{f.function}; name != last) add(last = name);
     return std::format("problem-{:012x}", hash & 0xffff'ffff'ffffull);
 }
+
+Json to_json(const Computer& a) {
+    Json out = Json::object();
+    if (a.of_memory) out["memory"] = a.memory, out["of_memory"] = a.of_memory;
+    if (a.of_room) out["room"] = a.room, out["of_room"] = a.of_room;
+    return out;
+}
+
+Computer read_computer(const Json& j) {
+    if (!j.is_object()) return {};
+    return {j.value("memory", std::uint64_t{0}), j.value("of_memory", std::uint64_t{0}), j.value("room", std::uint64_t{0}), j.value("of_room", std::uint64_t{0})};
+}
+
+bool is_little(std::uint64_t left, std::uint64_t of) { return of != 0 && left < std::min(of / 20, std::uint64_t{1} << 30); }
 
 Json to_json(const Earlier& b) {
     Json out = Json::object();

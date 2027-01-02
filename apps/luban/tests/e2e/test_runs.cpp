@@ -308,7 +308,7 @@ UTest Run__HowAProgramCrashedIsSaid{"Run.HowAProgramCrashedIsSaid", tag{"run"}, 
     const auto listed = luban({"debug"}).out, one = luban({"debug", problem}).out, run = luban({"debug", "1"}).out;
     expect(listed.contains(problem) && listed.contains("3, 1")) << listed;
     expect(one.contains("Learnt of it: ask whether there is one") && one.contains("3, 1") && one.contains(".oke+0x")) << one;
-    expect(run.contains("reached for") && run.contains(".oke+0x") && run.contains(problem)) << run;
+    expect(run.contains("reached for") && run.contains(".oke+0x") && run.contains(problem) && run.contains("the computer then")) << run;
     expect(ne(luban({"debug", "problem-none"}).status, 0) && ne(luban({"debug", "what"}).status, 0));
 }};
 

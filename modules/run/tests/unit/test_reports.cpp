@@ -57,6 +57,12 @@ UTest Reports__WhereItWasIsTheProgramsOwn{"Reports.WhereItWasIsTheProgramsOwn", 
     expect(named(where(exception)) == "main" && named(where(fault)) == "sum_of");
 }};
 
+UTest Reports__HowTheComputerWasThenIsKept{"Reports.HowTheComputerWasThenIsKept", tag{"run"}, clause{"RUN-REPORT"}, [] {
+    const Computer computer {.memory = 100u << 20, .of_memory = 16ull << 30, .room = 50ull << 30, .of_room = 500ull << 30};
+    expect(read_computer(to_json(computer)) == computer && read_computer(Json::array()) == Computer{} && to_json(Computer{}).empty());
+    expect(is_little(computer.memory, computer.of_memory) && !is_little(computer.room, computer.of_room) && !is_little(0, 0) && !is_little(2ull << 30, 64ull << 30)) << "1 GiB is enough on any computer";
+}};
+
 // Over all runs the same problem is one: how often it came, in which of them, and when.
 UTest Reports__TheSameOverAllRunsIsOneProblem{"Reports.TheSameOverAllRunsIsOneProblem", tag{"run"}, clause{"RUN-REPORT"}, [] {
     const auto fault = report_of(kFault).value(), exception = report_of(kException).value();

@@ -57,6 +57,7 @@ import luban.xbus.node;
 import openas;
 import openbus;
 import openkal.types;
+import openkal.memory;
 import openkal.process;
 import mcpplibs.os.env;
 import mcpplibs.os.process;
@@ -159,7 +160,8 @@ private:
     Json   told_of(const Record& record, bool own) const;
     Answer show(RunId id, bool own, bool doing);
     Earlier earlier(const Record& r, const std::string& problem);
-    std::vector<Report> reports_of(const Record& r);
+    Computer computer_now() const;
+    std::pair<std::vector<Report>, Computer> reports_of(const Record& r) const;
     Answer crashes(From from);
     // Of a run that has ended and had a terminal of its own: what was written on that last.
     std::string wrote_last(RunId id) const;
@@ -290,7 +292,7 @@ void Manager::finish(RunId id, const Ending& ending) {
     const auto& r = *board_.table.find(id);
     board_.note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
     const auto reports = reports_in(board_.home.reports(id));
-    if (!reports.empty()) static_cast<void>(write_passing(board_.home.reported(id), to_json(reports).dump()));
+    if (!reports.empty()) static_cast<void>(write_passing(board_.home.reported(id), Json{{"reports", to_json(reports)}, {"computer", to_json(computer_now())}}.dump()));
     // What becomes of the branches it worked on is somebody's to say once nobody works on them, but where nothing on
     // them changed or all of it was to be forgotten. Its supervisor looked before it said that it is over: where
     // another run ever worked there, and may have written since, or where no supervisor looked, that is found now.
@@ -961,11 +963,24 @@ std::vector<Json> Manager::uses(std::span<const Record> records, bool soon) {
 }
 
 // `doing`: with what it does now, which takes a moment to see.
-// How programs of it ended that did not return: of one that goes on, those there are by now.
-std::vector<Report> Manager::reports_of(const Record& r) {
-    if (r.active()) return reports_in(board_.home.reports(r.id));
+Computer Manager::computer_now() const {
+    Computer            out;
+    kal_memory_status memory {};
+    memory.self_size = sizeof memory;
+    constexpr auto both = kal::mstatus::total | kal::mstatus::available;
+    if (kal_memory_info(&memory) == kal_ok && (memory.present & both) == both) out.memory = memory.available_bytes, out.of_memory = memory.total_bytes;
+    std::error_code none;
+    if (const auto space = std::filesystem::space(board_.home.root, none); !none) out.room = space.available, out.of_room = space.capacity;
+    return out;
+}
+
+// How programs of it ended that did not return: of one that goes on, those there are by now. And how the computer was then.
+std::pair<std::vector<Report>, Computer> Manager::reports_of(const Record& r) const {
+    if (r.active()) return {reports_in(board_.home.reports(r.id)), computer_now()};
     const auto kept = read_file(board_.home.reported(r.id)).value_or(std::nullopt);
-    return kept ? read_reports(read_json(*kept)) : std::vector<Report>{};
+    const auto json = kept ? read_json(*kept) : Json{};
+    if (!json.is_object()) return {};
+    return {read_reports(json.value("reports", Json{})), read_computer(json.value("computer", Json{}))};
 }
 
 // Of all the runs that whoever asks sees.
@@ -978,7 +993,7 @@ Answer Manager::crashes(From from) {
     if (!authority_.sees(at::runs, whoever(board_, from))) std::erase_if(those, [&](const Record& r) { return !is_own(board_, r.id, from); });
     std::vector<Crashed> all;
     for (const auto& r : those)
-        if (auto reports = reports_of(r); !reports.empty()) all.push_back({r.id, r.over ? r.over : now(), std::move(reports)});
+        if (auto reports = reports_of(r).first; !reports.empty()) all.push_back({r.id, r.over ? r.over : now(), std::move(reports)});
     auto out = crashes_of(all);
     for (auto& c : out) {
         const auto& latest = *std::ranges::find(those, c.runs.front(), &Record::id);
@@ -1005,7 +1020,7 @@ Earlier Manager::earlier(const Record& r, const std::string& problem) {
             if (!out.well && one.arguments == r.arguments) out.well = one.id;
             continue;
         }
-        if (std::ranges::contains(reports_of(one), problem, problem_of)) out.same.push_back(one.id);
+        if (std::ranges::contains(reports_of(one).first, problem, problem_of)) out.same.push_back(one.id);
     }
     if (!out.well) return out;
     const auto& well = *std::ranges::find(those, *out.well, &Record::id);
@@ -1050,8 +1065,8 @@ Answer Manager::show(RunId id, bool own, bool doing) {
     }
     if (!use.is_null()) out["use"] = own ? std::move(use) : all_without_secrets(board_.home, std::move(use));
     if (doing) {
-        const auto reports = reports_of(r);
-        if (!reports.empty()) out["reports"] = to_json(reports), out["earlier"] = to_json(earlier(r, problem_of(reports.front())));
+        const auto [reports, computer] = reports_of(r);
+        if (!reports.empty()) out["reports"] = to_json(reports), out["computer"] = to_json(computer), out["earlier"] = to_json(earlier(r, problem_of(reports.front())));
     }
     return out;
 }

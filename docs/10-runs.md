@@ -316,7 +316,7 @@ as `problem-af63b79ae9d5`. What solved it is kept under that name and said where
 
 ```bash
 luban debug                         # each problem once: where it was, how often, when last, in which runs, and whether its command went well since
-luban debug 14                      # one run: every function with its place in the file, the address, the memory
+luban debug 14                      # one run: every function with its place in the file, the address, the memory, and how much the computer had left
 luban debug problem-af63b79ae9d5    # one problem over all its runs
 ```
 
