@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """What the commands say to a person, held against the Chinese of it (apps/luban/src/chinese_answers.cppm).
 
-    tools/answers.py            what is said and has no Chinese, and what is in Chinese and nobody says; by tools/lint.py
-    tools/answers.py --reasons  the reasons the services give that have none: they are said in English until they have
+    tools/answers.py    what is said, by the commands or as a service's reason, and has no Chinese; and what is in Chinese and nobody says. By tools/lint.py
 
 A text is found where it is given to one of the functions that speak to a person (output.cppm), or stands in what is given to them."""
 import pathlib, re, sys
@@ -18,7 +17,9 @@ PARTS = {"of what is not its own, asked first: ", "its check failed", "its check
          "the language of this system", "what {} {} changed", "{} and this computer are {}.", "{} is in {}: {}{}", "{} known, {} on their way, {} kept for others", "as every system's: luban config ",
          "{} with what they need, {} of them {} not here yet: later systems use {}", "{} {}. With your yes {}{}."}
 # Built of parts that no line of the source has together: what is counted, and a state of a run.
-BUILT = re.compile(r"^(?:(?:file|package|commit|thing|other|letter|question)s?\b| ?(?:1 )?of them (?:are|is) not here yet|later systems use (?:it|them)|who is in it may be incomplete|and ending it may leave such|whose key is there|a program that makes itself a background service leaves the unit|is (?:asleep|preparing|stopping)$|there is none for that$|the help is in the language|changed \(\+| and this computer are )")
+BUILT = re.compile(r"^(?:(?:start|pause|resume|sleep|wake|renew|move|stop|attach|windows|diff|take|drop|show) (?:run|\{\} runs)?|(?:file|package|commit|thing|other|letter|question)s?\b| ?(?:1 )?of them (?:are|is) not here yet|later systems use (?:it|them)|who is in it may be incomplete|and ending it may leave such|whose key is there|a program that makes itself a background service leaves the unit|is (?:asleep|preparing|stopping)$|there is none for that$|the help is in the language|changed \(\+| and this computer are )")
+# Parts of a reason that is found whole as it comes out, with the state of a run or a name in it; and what another program says of itself.
+REASON_PARTS = {"has {}", "is {}", "'s next key", " --check", " and ", ", defined by ", "{}{} (line {})", "stat: {}", "chmod: {}", 'host_may = { ports = "yes" }'}
 # Not said to a person, or the same in both: commands, forms of nothing but places, and what is typed.
 NOT_WORDS = re.compile(r"^(?:luban|xlings|agent|git|node/|~|/|--?[a-z]|https?:)|^[^a-z]*$|^\W*$")
 
@@ -109,20 +110,33 @@ def left_behind():
 
 
 def reasons():
+    """The reasons the services and the modules give that have none."""
     keys = [pattern(k) for k, _ in table()]
     out = {}
     for path in sorted((ROOT / "apps/luban-service/src").rglob("*.cppm")) + sorted((ROOT / "modules").glob("*/src/*.cppm")) + sorted((ROOT / "apps/luban-agent/src").glob("*.cppm")):
         source = re.sub(r'"\s*\n\s*"', "", path.read_text(encoding="utf-8"))
         for found in re.finditer(r"\b(?:refused|not_done|wrong|refuse|no)\(|unexpected\(|Problems?\{\{|push_back\(\{", source):
             for text in map(plain, re.findall(STRING, source[found.end():found.end() + 500].split(";")[0])):
-                if " " in text and not NOT_WORDS.match(text) and not any(f.fullmatch(v) for v in variants(text) for f in keys): out.setdefault(text, path.name)
+                # One that ends with a space goes on with what is put after it.
+                whole = text + "x" if text.endswith(" ") else text
+                if " " in text and text not in REASON_PARTS and not NOT_WORDS.match(text) and not any(f.fullmatch(v) for v in variants(whole) for f in keys):
+                    out.setdefault(text, set()).add(path.name)
+    return out
+
+
+def sentences():
+    """The sentences a question is worded in (luban.authority.wording) that have none: then all of it is said in English. Each is looked up as it is."""
+    known = {k for k, _ in table()}
+    out = {}
+    for path in sorted((ROOT / "apps/luban-service/src").rglob("*.cppm")):
+        for call in re.findall(r"\.say\(([^;]*)", path.read_text(encoding="utf-8")):
+            for text in map(plain, re.findall(STRING, call)):
+                # One with the name of a verb in it is made of a form, and is in the table for each.
+                if re.search(r"[a-z] | [a-z]|^, $", text) and "{{" not in text and text not in known: out.setdefault(text, set()).add(path.name)
     return out
 
 
 if __name__ == "__main__":
-    if "--reasons" in sys.argv:
-        for text, where in reasons().items(): print(f"{where}: {text}")
-        sys.exit()
-    found = [f"{', '.join(sorted(where))}: {text!r} has no Chinese" for text, where in sorted(missing().items())] + left_behind()
+    found = [f"{', '.join(sorted(where))}: {text!r} has no Chinese" for text, where in sorted((missing() | reasons() | sentences()).items())] + left_behind()
     print("\n".join(found) if found else f"answers: PASS ({len(table())} texts)")
     sys.exit(1 if found else 0)

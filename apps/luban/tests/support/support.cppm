@@ -222,12 +222,27 @@ std::vector<std::string> agent(std::string_view name, std::vector<std::string> w
 
 // ── projects ─────────────────────────────────────────────────────────
 
+// A program that is ended from outside leaves the directories of its cases, hundreds of megabytes each. Those of more than a day ago go.
+void remove_what_was_left(const fs::path& within) {
+    std::error_code ignored;
+    for (fs::directory_iterator at{within, ignored}, end; !ignored && at != end; at.increment(ignored)) {
+        const auto name = at->path().filename().string();
+        if (name.size() != 22 || !name.starts_with("luban-") || name.find_first_not_of("0123456789abcdef", 6) != name.npos) continue;
+        std::error_code no;
+        if (const auto made = fs::last_write_time(at->path(), no); !no && fs::file_time_type::clock::now() - made > std::chrono::hours{24}) fs::remove_all(at->path(), no);
+    }
+}
+
 // A directory that goes with the case, in no repository: the one a test runner gives may lie in this one, and a project
 // begins at the first repository above.
 struct Scratch {
     fs::path at {fs::path{luban::plain(fs::canonical(fs::temp_directory_path()).string())}
                  / std::format("luban-{:08x}{:08x}", std::random_device{}(), std::random_device{}())};
-    Scratch() { fs::create_directories(at); }
+    Scratch() {
+        static const bool once = (remove_what_was_left(at.parent_path()), true);
+        static_cast<void>(once);
+        fs::create_directories(at);
+    }
     Scratch(const Scratch&) = delete;
     ~Scratch() {
         std::error_code ignored;

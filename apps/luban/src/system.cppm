@@ -72,7 +72,7 @@ std::string until(const Json& q) {
 
 std::string line_of_question(const Json& q) {
     const auto state = word(q, "state");
-    auto line = std::format("question {} of {}: {}", q.value("question", 0u), who_of(word(q, "who")), word(q, "what"));
+    auto line = std::format("question {} of {}: {}", q.value("question", 0u), who_of(word(q, "who")), asked_in(q));
     if (state == "let") line += std::format("; let {}", until(q));
     else if (state != "waits") line += std::format("; {}", state);
     if (const auto before = q.value("before", 0); before != 0 && state == "waits") line += std::format("; the like was let {} before", before == 1 ? "once" : std::format("{} times", before));
@@ -83,7 +83,7 @@ std::string line_of_question(const Json& q) {
 // A grant that lasts, as a row a person reads: by what word it is taken back, whose it is, what it lets, and for how long.
 std::string what_it_lets(const Json& g) {
     if (g.contains("class")) return std::format("lets others for longer: {}", word(g, "class"));
-    if (g.contains("what")) return word(g, "what");
+    if (g.contains("what")) return asked_in(g);
     auto out = g.contains("answers") ? std::format("answers for the owner what {} asks, up to {}", word(g, "answers") == "*" ? "anybody" : who_of(word(g, "answers")), word(g, "effect")) : word(g, "effect");
     for (const auto& [name, says] : {std::pair{"verbs", ": "}, {"places", ", at "}, {"asks_first", "; asks first: "}, {"never", "; never: "}})
         if (const auto those = words_of(g, name); !those.empty()) out += says + joined_words(those);

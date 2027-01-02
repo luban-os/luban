@@ -121,7 +121,7 @@ luban me                  # 你在这里是谁、能做什么、什么在等你
 ## 8. 清理
 
 ```bash
-luban stop --all          # 正在运行的一切
+luban stop --all          # 正在运行的一切：先列出来，再问一次
 luban drop 3              # 没人取走的改动
 ```
 

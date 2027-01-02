@@ -163,7 +163,7 @@ All made() {
         {"ps", {"run.list", {}, {{"--all", "Those that have ended as well"}, {"--undecided", "Those whose changes wait for your word"}, {"--ids", "Their numbers alone, one a line: for another command, as in `luban stop $(luban ps --ids)`"}}}},
         {"show", {"run.show", {{"what", "12, agent/<name>, service/<name>, skill/<name> or environment/<name>", true}}}},
         {"attach", {"run.attach", {run}}},
-        {"stop", {"run.stop", {{"run", "Its number, or those of several; or the name of a system, for all that runs there", false, true}}, {{"--now", "End it at once, instead of asking it first"}, {"--all", "Everything that runs"}}}},
+        {"stop", {"run.stop", {{"run", "Its number, or those of several; or the name of a system, for all that runs there", false, true}}, {{"--now", "End it at once, instead of asking it first"}, {"--all", "Everything that runs"}, {"-y, --yes", "Without asking"}}}},
         {"pause", {"run.pause", {runs}}},
         {"resume", {"run.resume", {runs}}},
         {"sleep", {"run.sleep", {runs}}},

@@ -121,7 +121,7 @@ should know. It asks before it starts something outside of its environment, remo
 ## 8. Clean up
 
 ```bash
-luban stop --all          # everything that runs
+luban stop --all          # everything that runs: it is shown, and you are asked once
 luban drop 3              # the changes of a run that nobody took
 ```
 

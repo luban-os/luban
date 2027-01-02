@@ -8,6 +8,7 @@ export module luban.service.runs.authority;
 import std;
 export import luban.ipc.client;
 export import luban.authority.may;
+export import luban.authority.wording;
 import openas;
 
 export namespace luban {
@@ -18,7 +19,7 @@ struct Question {
     std::string          verb;
     std::vector<std::string> places;           // of each thing it is asked for, once there; empty: of nothing but the run itself
     bool                 own { false };        // all of these are the asker's own
-    std::string          what;                 // for whoever answers: all that would be done
+    Wording              what {};              // for whoever answers: all that would be done
     Json                 would {};             // of a program that would be started: what it would have (luban.provision.explained)
     std::optional<RunId> run;                  // where it was asked
     std::set<RunId>      of {};                // the runs at the top that it came of
@@ -32,7 +33,7 @@ struct Question {
     std::optional<std::chrono::seconds> proposed {};  // the admin would let it for so long, which is the owner's to say
 };
 
-// Where this stands in what a question says, its number is said.
+// Where this is what stands in a place of what a question says, its number does.
 inline constexpr std::string_view kItsNumber = "\x01";
 
 // How somebody lets it.
@@ -68,10 +69,10 @@ public:
     std::function<std::vector<Handed>()> handed;    // of all that run
     // Nothing where it may, and then a grant with a number of uses has one less; else why not, or the question that
     // waits now. `what` is said whole; `would` is asked for only where a question is made of it.
-    std::expected<void, Problems> judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would = {});
+    std::expected<void, Problems> judge(Act act, const Whoever& by, Wording what, std::optional<RunId> run, const std::function<Json()>& would = {});
     // Of several things of one verb that are asked for together: those that wait for a word are one question, which is why not. Nothing is
     // let by this: each is judged by itself when it is done, and has its part of the answer. `what`: said of those, by their positions.
-    std::expected<void, Problems> asks_for(std::vector<Act> acts, const Whoever& by, const std::function<std::string(std::span<const std::size_t>)>& what, std::optional<RunId> run);
+    std::expected<void, Problems> asks_for(std::vector<Act> acts, const Whoever& by, const std::function<Wording(std::span<const std::size_t>)>& what, std::optional<RunId> run);
     bool sees(std::string_view place, const Whoever& by);
     // Whether it is let as things are: nobody is asked where it is not, and what a yes is counted where it is.
     bool let_now(Act act, const Whoever& by);
@@ -98,7 +99,7 @@ private:
     std::optional<Json> told(const Question& q, const May& may, std::span<const Given> given, const Whoever& by) const;
     Json told(const Question& q) const;
     // A question that is made, or waits already, for what `acts` are: why they are not done now.
-    std::expected<void, Problems> wait(std::span<const Act> acts, const openas::Actor& who, std::string what, std::optional<RunId> run, std::optional<RunId> top, const std::function<Json()>& would);
+    std::expected<void, Problems> wait(std::span<const Act> acts, const openas::Actor& who, Wording what, std::optional<RunId> run, std::optional<RunId> top, const std::function<Json()>& would);
     // The question by which this was denied to that one.
     std::optional<std::uint32_t> denied(const Act& act, const openas::Actor& who) const;
     bool open(const Question& q) const;    // a grant that still lets something, or a question that waits
@@ -160,7 +161,7 @@ openas::Actor the_admin() { return {openas::Kind::agent, std::string{kAdmin}, {}
 std::chrono::sys_seconds clock() { return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()); }
 
 Json to_json(const Question& q) {
-    Json out {{"question", q.id}, {"who", openas::format(q.who)}, {"verb", q.verb}, {"what", q.what}, {"asked", q.asked}, {"state", kStates[std::to_underlying(q.state)]}};
+    Json out {{"question", q.id}, {"who", openas::format(q.who)}, {"verb", q.verb}, {"what", q.what.text()}, {"in_sentences", to_json(q.what)}, {"asked", q.asked}, {"state", kStates[std::to_underlying(q.state)]}};
     if (q.places.size() == 1) out["place"] = q.places.front();
     else if (!q.places.empty()) out["places"] = q.places;
     if (!q.would.is_null()) out["would"] = q.would;
@@ -179,7 +180,7 @@ Json to_json(const Question& q) {
 
 std::optional<Question> read_question(const Json& json) {
     Question q {.id = json.value("question", 0u), .who = {}, .verb = json.value("verb", std::string{}), .places = json.value("places", std::vector<std::string>{}),
-                .own = json.value("own", false), .what = json.value("what", std::string{}), .would = json.value("would", Json{}), .run = std::nullopt,
+                .own = json.value("own", false), .what = json.contains("in_sentences") ? read_wording(json["in_sentences"]) : Wording{json.value("what", std::string{})}, .would = json.value("would", Json{}), .run = std::nullopt,
                 .asked = json.value("asked", std::int64_t{0}), .said = json.value("said", std::int64_t{0}), .state = {}, .grant = std::nullopt, .ran = json.value("ran", 0u), .lapsed = json.value("lapsed", false)};
     const auto who   = openas::parse(json.value("who", std::string{}));
     const auto state = std::ranges::find(kStates, json.value("state", std::string{}));
@@ -311,10 +312,10 @@ bool Authority::use(Book& book, std::span<const std::size_t> by, std::span<const
     return counted;
 }
 
-std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::string what, std::optional<RunId> run, const std::function<Json()>& would) {
+std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, Wording what, std::optional<RunId> run, const std::function<Json()>& would) {
     const auto& who = by.who;
     act.outside     = by.outside;
-    what            = without_secrets(home_, what);
+    what.change([&](std::string_view chosen) { return without_secrets(home_, chosen); });
     // Asked before this is held: it takes the table's lock.
     const auto top = run && at_the_top ? std::optional{at_the_top(*run)} : std::nullopt;
     const std::scoped_lock held{lock_};
@@ -335,7 +336,7 @@ std::expected<void, Problems> Authority::judge(Act act, const Whoever& by, std::
     return wait(std::span{&act, 1}, who, std::move(what), run, top, would);
 }
 
-std::expected<void, Problems> Authority::asks_for(std::vector<Act> acts, const Whoever& by, const std::function<std::string(std::span<const std::size_t>)>& what, std::optional<RunId> run) {
+std::expected<void, Problems> Authority::asks_for(std::vector<Act> acts, const Whoever& by, const std::function<Wording(std::span<const std::size_t>)>& what, std::optional<RunId> run) {
     const auto top = run && at_the_top ? std::optional{at_the_top(*run)} : std::nullopt;
     for (auto& act : acts) act.outside = by.outside;
     const std::scoped_lock held{lock_};
@@ -352,7 +353,9 @@ std::expected<void, Problems> Authority::asks_for(std::vector<Act> acts, const W
         wait_for_it.push_back(act), which.push_back(i);
     }
     if (wait_for_it.empty()) return {};
-    return wait(wait_for_it, by.who, without_secrets(home_, what(which)), run, top, {});
+    auto said = what(which);
+    said.change([&](std::string_view chosen) { return without_secrets(home_, chosen); });
+    return wait(wait_for_it, by.who, std::move(said), run, top, {});
 }
 
 std::optional<std::uint32_t> Authority::denied(const Act& act, const openas::Actor& who) const {
@@ -362,7 +365,7 @@ std::optional<std::uint32_t> Authority::denied(const Act& act, const openas::Act
     return same == book_.all.end() ? std::nullopt : std::optional{same->id};
 }
 
-std::expected<void, Problems> Authority::wait(std::span<const Act> acts, const openas::Actor& who, std::string what, std::optional<RunId> run, std::optional<RunId> top, const std::function<Json()>& would) {
+std::expected<void, Problems> Authority::wait(std::span<const Act> acts, const openas::Actor& who, Wording what, std::optional<RunId> run, std::optional<RunId> top, const std::function<Json()>& would) {
     const auto& act = acts.front();
     for (const auto& one : acts)
         if (const auto no = denied(one, who)) return refused(std::string{one.verb.name}, std::format("was denied: question {}", *no));
@@ -375,9 +378,9 @@ std::expected<void, Problems> Authority::wait(std::span<const Act> acts, const o
     if (top && of_one_run(who) && at_work && !at_work(*top))
         return refused(std::string{act.verb.name}, "needs the owner's word, and the run it comes of is over: nobody is there to have the answer");
     if (same == book_.all.end()) {
-        for (auto at = what.find(kItsNumber); at != what.npos; at = what.find(kItsNumber)) what.replace(at, kItsNumber.size(), std::to_string(book_.next));
-        if (what.size() > kRead)
-            return refused(std::string{act.verb.name}, std::format("needs the owner's word, and is said in {} bytes: nobody reads more than {} before they answer", what.size(), kRead), "put what is long into a file, and ask with its name");
+        what.change([&](std::string_view chosen) { return chosen == kItsNumber ? std::to_string(book_.next) : std::string{chosen}; });
+        if (const auto size = what.text().size(); size > kRead)
+            return refused(std::string{act.verb.name}, std::format("needs the owner's word, and is said in {} bytes: nobody reads more than {} before they answer", size, kRead), "put what is long into a file, and ask with its name");
         const auto waits = [](const Question& q) { return q.state == Question::State::waits; };
         const auto of_one = [&](auto&& theirs) { return std::ranges::count_if(book_.all, [&](const Question& q) { return waits(q) && theirs(q); }) >= kOfOne; };
         if ((top && of_one([&](const Question& q) { return q.of.contains(*top); }))
@@ -403,7 +406,7 @@ std::expected<void, Problems> Authority::wait(std::span<const Act> acts, const o
         if (auto kept = keep(std::move(next)); !kept) return kept;
         same = std::ranges::find(book_.all, id, &Question::id);
     }
-    return refused(std::format("{}{}", kQuestion, same->id), std::format("waits for the owner's word: {}", same->what), std::format("luban may {} --wait", same->id));
+    return refused(std::format("{}{}", kQuestion, same->id), std::format("waits for the owner's word: {}", same->what.text()), std::format("luban may {} --wait", same->id));
 }
 
 bool Authority::sees(std::string_view place, const Whoever& by) {
@@ -577,7 +580,7 @@ Answer Authority::list(const Whoever& by) {
         const Given g {q.grant.value_or(openas::Grant{}), Given::By::answered, q.ran};
         if (q.state != Question::State::let || !open(q) || !lasts(g) || !theirs(q.who)) continue;
         auto one = lasting(g, *may);
-        one.update({{"word", std::to_string(q.id)}, {"question", q.id}, {"what", q.what}, {"since", q.said}, {"back", {"luban", "deny", std::to_string(q.id)}}});
+        one.update({{"word", std::to_string(q.id)}, {"question", q.id}, {"what", q.what.text()}, {"in_sentences", to_json(q.what)}, {"since", q.said}, {"back", {"luban", "deny", std::to_string(q.id)}}});
         if (const auto run = holds_for(q)) one["run"] = *run;
         if (q.by_admin) one["by"] = "admin";
         if (q.unused) one["unused"] = q.unused->count();

@@ -26,6 +26,8 @@ depend openkal
 depend openkal-*
 depend openbus.openbus
 depend openlifa.openas
+# Its version alone, settled for the whole graph. Nothing here imports it.
+depend openlifa.openhal
 depend luban.subos-core
 depend luban.xbus
 depend luban.climodel

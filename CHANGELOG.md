@@ -7,6 +7,16 @@ What a person who has luban finds changed, the newest first. A release has the s
 - **One command takes several runs**: `luban stop 3 5 9`, and `pause`, `resume`, `sleep`, `wake`, `renew`, `take` and `drop` likewise. Each is done by
   itself, and whoever has to agree is asked once, with all of them. `luban ps --ids` and `luban ps --undecided` give the numbers to a shell:
   `luban take $(luban ps --undecided --ids)` ([10](docs/10-runs.md#several-at-once)).
+- **`luban stop --all` shows what it would end and asks once**, as does `luban stop <system>` where several runs are in it. `--yes` leaves the question
+  out, and where nobody is at a terminal nothing is asked. A run that is named by its number ends at once, as before.
+- **A large picture from another computer holds nothing up**: a window of 3840 by 2160 is seen after 0.3 to 0.5 s over a slow Wi-Fi, where it took 1.6 to
+  3.6 s, and becomes exact part by part.
+- **Every reason is in Chinese for whoever reads Chinese**: 559 that the services give, as of a run that cannot be taken back or a directory that
+  cannot be given, were said in English. What an agent asks the owner for is in Chinese too, sentence by sentence, with what the agent chose as it
+  wrote it.
+- **A file chosen to save under keeps what it holds until the program writes**: a program that fails before then has lost nothing of it. The program gives
+  the file its length ([93](docs/93-desktop-pick.md#answered)).
+- **An agent is told at its start that several steps are one script** of luban's commands.
 - **`luban run -C <directory>`** begins in another directory.
 - **Experiments are off until they are turned on**, in one place: `luban setup --try move`, `--try none`. Until then they are in no list, and
   `luban node set --try` is no more.

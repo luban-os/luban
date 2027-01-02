@@ -285,6 +285,38 @@ UTest Terminal__APersonIsAskedOnceAboutSeveralRuns{"Terminal.APersonIsAskedOnceA
     expect(eq(gone.first, 0) && me({"ps", "--undecided", "--ids"}).out.empty()) << gone.second;
 }};
 
+UTest Terminal__APersonSeesWhatEndsWithAllOfIt{"Terminal.APersonSeesWhatEndsWithAllOfIt", tag{"terminal"}, clause{"RUN-STOP"}, [] {
+    AtATerminal me;
+    std::vector<std::string> ids;
+    for (const auto* counter : {"one", "two"}) {
+        auto words = agent("obey", {(me.here / counter).string()});
+        words.insert_range(words.begin(), Words{"run", "--detach", "--"});
+        expect(fatal(eq(me(words).status, 0)));
+    }
+    for (const auto& [id, _] : me.runs(false)) ids.push_back(std::to_string(id));
+    expect(fatal(eq(ids.size(), 2uz)));
+    const auto asked = [&](Words words, std::string_view answer) {
+        auto screen = me.at({100, 30}, std::move(words));
+        expect(fatal(screen.shows("end all of them, with what they started?") && screen.shows("[y/N]"))) << screen.shown();
+        for (const auto& id : ids) expect(screen.shown().contains(std::format("run {}, for ", id))) << screen.shown();
+        screen.types(std::format("{}\r", answer));
+        return screen.ends();
+    };
+    expect(ne(asked({"stop", "--all"}, ""), 0) && eq(me.runs(false).size(), 2uz)) << "no word is no";
+    expect(eq(asked({"stop", "--all"}, "y"), 0) && me.runs(false).empty());
+
+    // Whoever says so beforehand is not asked, nor about one they name.
+    for (const Words& words : {Words{"stop", "--all", "--yes"}, Words{"stop"}}) {
+        auto run = agent("obey", {(me.here / "three").string()});
+        run.insert_range(run.begin(), Words{"run", "--detach", "--"});
+        expect(fatal(eq(me(run).status, 0)));
+        auto those = words;
+        if (those.size() == 1) those.push_back(std::to_string(me.runs(false).begin()->first));
+        auto screen = me.at({100, 30}, those);
+        expect(eq(screen.ends(), 0) && !screen.shown().contains("[y/N]") && me.runs(false).empty()) << screen.shown();
+    }
+}};
+
 // What is asked for daily, looked at as a person has it: what there is to say is longer than any window. Where $LUBAN_PICTURES names a
 // directory, what was looked at is drawn there. A command stays whole, to be copied, as a word does, and is none of what is wrong where
 // it is wider than the window.

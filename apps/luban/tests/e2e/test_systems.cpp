@@ -130,6 +130,27 @@ UTest Systems__WhatRunsThereIsEndedByItsName{"Systems.WhatRunsThereIsEndedByItsN
     expect(ne(me({"stop", "box"}).status, 0));
 }};
 
+// Of several that run in it a person sees which these are, and is asked once; of the one that runs there they are not asked.
+UTest Systems__APersonSeesWhatEndsWithASystem{"Systems.APersonSeesWhatEndsWithASystem", tag{"system"}, tag{"terminal"}, clause{"RUN-SYSTEM"}, clause{"RUN-STOP"}, [] {
+    const Owner me;
+    RunId one = 0, two = 0, beside = 0;
+    auto first  = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, one, me.project);
+    auto second = me.start({"--in", "box"}, {"tool", "--mtest-child", "does", "await", "never"}, two, me.project);
+    auto here   = me.start({}, agent("does", {"await", "never"}), beside, me.project);
+    const auto manager = luban::Outside::manager(me.home).value();
+    RunId      last    = 100;
+    const auto asked   = [&](std::string_view answer) {
+        Screen screen {*manager.node(), me.home, ++last, {100, 30}, child_command("person", Words{me.home.root.string(), me.project.string(), "en", "stop", "box"})};
+        expect(fatal(screen.shows("end all of them, with what they started?") && screen.shows("[y/N]"))) << screen.shown();
+        for (const auto& [id, listed] : {std::pair{one, true}, {two, true}, {beside, false}})
+            expect(eq(screen.shown().contains(std::format("run {}, for ", id)), listed)) << screen.shown();
+        screen.types(std::format("{}\r", answer));
+        return screen.ends();
+    };
+    expect(ne(asked("n"), 0) && me.of(one).active() && me.of(two).active());
+    expect(eq(asked("y"), 0) && ended(me, one) && ended(me, two) && me.of(beside).active());
+}};
+
 UTest Systems__WhatCannotBeMeantIsSaid{"Systems.WhatCannotBeMeantIsSaid", tag{"system"}, clause{"RUN-SYSTEM"}, clause{"RUN-DEFINITION"}, [] {
     const Owner me;
     const auto  why = [&](std::string_view text) {

@@ -60,7 +60,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
         if (!is.stays) return refused("the packages", std::format("of the system {} are changed for good, and what this run changes goes with it", is.in), std::format("luban run {} -- xlings ...", is.in));
         // It is in that system, so it knows of it.
         const Act act {.verb = verb("system.change"), .place = std::format("{}/{}", at::systems, is.in), .own = !is.agent, .known = true};
-        if (const auto yes = authority.judge(act, is.by, std::format("xlings {} in the system {}", joined(words), is.in), from); !yes) return std::unexpected(yes.error());
+        if (const auto yes = authority.judge(act, is.by, Wording{}.say("xlings {} in the system {}", {joined(words), is.in}), from); !yes) return std::unexpected(yes.error());
         std::vector<std::string> program {"__packages", is.in};
         if (with.value("tty", false)) program.emplace_back(kAtATerminal);
         program.append_range(words);
@@ -74,7 +74,7 @@ std::expected<std::vector<std::string>, Problems> system_asked(const Board& boar
              .own = (!is.agent && !is.held) || (within && (looks || !is.agent)), .known = !looks || within};
     // What comes from outside is let as it is said, and not another thing for the same system.
     if (does.effect == openas::Effect::external) act.place += "/" + sha256::hex(joined(words)).substr(0, 16);
-    if (const auto yes = authority.judge(act, is.by, std::format("luban {}", joined(words)), from); !yes) return std::unexpected(yes.error());
+    if (const auto yes = authority.judge(act, is.by, Wording{std::format("luban {}", joined(words))}, from); !yes) return std::unexpected(yes.error());
     std::vector<std::string> program {"__systems", std::string{does.name}, name, act.own ? "program" : "let"};
     program.append_range(words);
     return program;

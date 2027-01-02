@@ -99,7 +99,8 @@ std::expected<void, Problems> may_lend(Board& board, Authority& authority, const
     for (const auto& name : with.value("devices", std::vector<std::string>{})) {
         const auto* const one = device(name);
         if (!one || one->lends.empty() || name.contains('@')) return refused(name, "is no device that is lent");
-        const auto what = std::format("let {} use a device of this computer, {} ({}){}", node, one->name, one->is, by.empty() ? "" : ", for " + by);
+        auto what = Wording{}.say("let {} use a device of this computer, {} ({})", {node, std::string{one->name}, std::string{one->is}});
+        if (!by.empty()) what.say(", for {}", {by});
         if (!with.value("let", false))
             if (auto may = authority.judge({.verb = verb(one->lends), .place = place, .own = false, .known = true}, {.who = {openas::Kind::program, as_actors_name(node), {}}}, what, std::nullopt); !may) return may;
         luban::journal::append(board.home.journal(), {.kind = luban::journal::Kind::Perm, .ts = {}, .fields = {{"what", "a device is lent"}, {"device", one->name}, {"node", node}, {"for", by}}});

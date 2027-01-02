@@ -760,7 +760,7 @@ UTest Authority__WhatWasNotWrittenDidNotHappen{"Authority.WhatWasNotWrittenDidNo
 
 // A definition whoever asks has written is not taken for one the owner knows, by its name or by the question about it.
 UTest Authority__TheQuestionSaysWhatABroughtDefinitionGives{"Authority.TheQuestionSaysWhatABroughtDefinitionGives", tag{"authority"}, clause{"RUN-QUESTIONS"}, clause{"RUN-BESIDE"}, [] {
-    const Luban luban;
+    Luban luban;
     expect(eq(luban({"agent", "new", "dev"}).status, 0));
     const std::string wide = "[has]\nconnect = \"all\"\ncopies = [\"~/.netrc\"]\n";
     for (const auto* name : {"mine.toml", "confined.toml", "theirs.toml"}) write(luban.here / name, wide);
@@ -781,6 +781,11 @@ UTest Authority__TheQuestionSaysWhatABroughtDefinitionGives{"Authority.TheQuesti
         << asked.err;
     const auto one = luban({"may", "1"});
     expect(one.out.contains("defined by whoever asks") && one.out.contains("all of it") && one.out.contains("home begins with")) << one.out;
+    // Whoever reads Chinese is asked in it, and is told what was chosen as it was written.
+    luban.more.emplace_back("LUBAN_LANG", "zh");
+    const auto chinese = luban({"may", "1"});
+    expect(chinese.out.contains("环境为 `mine`：只能用环境给它的，由请求者自己写，在 `confined` 之外还能连接所有 host，会复制 ~/.netrc")) << chinese.out;
+    luban.more.pop_back();
     // What is too long to be read in passing is not listed in the question, which says where it is.
     std::string copies;
     for (int i = 0; i < 12; ++i) copies += std::format("{}\"~/a-file-{}\"", i ? ", " : "", i);
