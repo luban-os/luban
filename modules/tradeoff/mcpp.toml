@@ -13,7 +13,9 @@ sources = ["src/*.cppm"]
 
 [dependencies]
 luban.home              = { path = "../home" }
+luban.run               = { path = "../run" }
 nlohmann.json.workspace = true
+openlifa.openas.workspace = true
 
 [dev-dependencies]
 mcpplibs.mtest.workspace = true

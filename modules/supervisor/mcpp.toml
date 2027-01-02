@@ -18,6 +18,7 @@ luban.environment          = { path = "../environment" }
 luban.ipc                  = { path = "../ipc" }
 luban.provision            = { path = "../provision" }
 luban.machine              = { path = "../machine" }
+luban.tradeoff             = { path = "../tradeoff" }
 mcpplibs.openkal.workspace = true
 mcpplibs.os.workspace      = true
 luban.xbus.workspace       = true

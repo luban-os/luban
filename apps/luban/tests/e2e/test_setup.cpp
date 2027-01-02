@@ -80,6 +80,24 @@ UTest Tradeoff__APersonSeesBothSidesAndChooses{"Tradeoff.APersonSeesBothSidesAnd
     // The same by the words of setup.
     expect(eq(luban({"setup", "--spare", "off"}).status, 0) && eq(one("xfs.spare").value("is", std::string{}), "off"));
 
+    // What the system prefers moves those nobody chose, and is told to what is started; whoever starts it has the last word.
+    expect(eq(luban({"tradeoff", "set", "xfs.spare", "default"}).status, 0));
+    const auto speed = luban({"tradeoff", "set", "luban.prefer", "speed"});
+    expect(eq(speed.status, 0) && speed.out.contains("xfs.spare") && speed.out.contains("40G")) << speed.out << speed.err;
+    expect(eq(one("xfs.spare").value("is", std::string{}), "on") && luban({"tradeoff", "xfs.spare"}).out.contains("it follows luban.prefer, which is speed"));
+    const auto finds = [&](std::vector<std::string> options) {
+        auto words = agent("does", {"variable", "KAL_RESOURCES"});
+        options.insert(options.begin(), "run");
+        options.push_back("--");
+        words.insert_range(words.begin(), options);
+        return luban(words).out;
+    };
+    expect(finds({}).contains("performance") && finds({"--in", "confined"}).contains("performance"));
+    luban.more = {{"KAL_RESOURCES", "economy"}};
+    expect(finds({}).contains("economy"));
+    luban.more.clear();
+    expect(eq(luban({"tradeoff", "set", "luban.prefer", "default"}).status, 0) && finds({}).contains("unset"));
+
     // What it cannot be is not written, and it says what it can.
     const auto before = read(luban.home.settings());
     const auto never  = luban({"tradeoff", "set", "xfs.age", "soon"});
@@ -88,6 +106,39 @@ UTest Tradeoff__APersonSeesBothSidesAndChooses{"Tradeoff.APersonSeesBothSidesAnd
     expect(ne(none.status, 0) && none.err.contains("luban tradeoff") && ne(luban({"tradeoff", "xfs.color"}).status, 0)) << none.err;
     expect(eq(read(luban.home.settings()), before));
     expect(eq(luban({"tradeoff", "set", "xfs.spare", "default"}).status, 0) && !read(luban.home.settings()).contains("xfs.spare"));
+}};
+
+// What a person wrote holds while it is so, and what they chose themselves stands before it.
+UTest Tradeoff__ARuleChoosesWhileItIsSo{"Tradeoff.ARuleChoosesWhileItIsSo", tag{"run"}, clause{"RUN-RULES"}, [] {
+    const Luban luban;
+    const auto  is = [&](const std::string& name) { return Json::parse(luban({"tradeoff", name, "--json"}).out, nullptr, false); };
+    expect(luban({"tradeoff", "rules"}).out.contains("There is no rule"));
+    const auto wrong = luban({"tradeoff", "rule", "x", "--on", "run.started", "--if", "run.weather is fine", "--set", "xfs.spare=on"});
+    expect(ne(wrong.status, 0) && wrong.err.contains("run.weather") && !fs::exists(luban.home.rules())) << wrong.err;
+    const auto added = luban({"tradeoff", "rule", "those that count", "--on", "run.started", "--if", "run.command is *count*", "--set", "xfs.spare=on", "--set", "xfs.age=2d"});
+    expect(eq(added.status, 0)) << added.err;
+
+    RunId      id = 0;
+    const auto at = luban.here / "a";
+    auto       counts_on = luban.start({}, agent("count", {at.string()}), id);
+    expect(eventually([&] { return is("xfs.spare").value("is", std::string{}) == "on"; }, 20s)) << is("xfs.spare").dump();
+    expect(eq(is("xfs.spare").value("rule", std::string{}), "those that count") && eq(is("xfs.age").value("is", std::string{}), "2d"));
+    const auto listed = luban({"tradeoff", "rules"});
+    expect(listed.out.contains("holds") && listed.out.contains("xfs.age=2d, xfs.spare=on") && listed.out.contains("1 / 1")) << listed.out;
+    expect(luban({"tradeoff"}).out.contains("those that count"));
+    // Written otherwise while it holds, it is soon as it is written now.
+    auto text = read(luban.home.rules());
+    expect(fatal(text.contains("\"2d\"")));
+    write(luban.home.rules(), text.replace(text.find("\"2d\""), 4, "\"4d\""));
+    expect(eventually([&] { return is("xfs.age").value("is", std::string{}) == "4d"; }, 20s)) << is("xfs.age").dump();
+    expect(eq(luban({"tradeoff", "set", "xfs.age", "3d"}).status, 0) && eq(is("xfs.age").value("is", std::string{}), "3d"));
+
+    std::ofstream{at.string() + std::string{kEnough}} << ".";
+    expect(eq(counts_on.wait()->shell_code(), 0));
+    expect(eventually([&] { return is("xfs.spare").value("is", std::string{}) == "off"; }, 20s)) << is("xfs.spare").dump();
+    const auto events = luban({"events"}).out;
+    expect(events.contains("the trade-off xfs.spare is no longer on: the rule `those that count` holds no more") && !events.contains("xfs.age is no longer")) << events;
+    expect(eq(luban({"tradeoff", "rule", "those that count", "--remove"}).status, 0) && luban({"tradeoff", "rules"}).out.contains("There is no rule"));
 }};
 
 // What is no more than tried is off, and in no list, until the person turns it on; no program in a run does.

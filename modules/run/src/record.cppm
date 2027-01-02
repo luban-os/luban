@@ -139,6 +139,7 @@ struct Record {
     std::vector<Branch>      branches;     // with `branch` files; the first is the project's top
     int                      generation { 0 };    // of the packages of the system it is in, which it has until it ends; 0: it is in none
     std::optional<RunId>     shares;       // the run whose environment this one is in: its branches, its own directories
+    std::optional<RunId>     upon;         // its branches begin with what that run's began with (`luban debug again`)
     std::vector<std::string> copies;       // files its own home begins with
     std::vector<std::string> keys;         // variables that hold a key and are passed all the same
     std::string              proxy;        // the one its hosts are reached by; empty: as the programs of whoever starts it go
@@ -605,6 +606,7 @@ Json to_json(const Record& r) {
     if (r.over) out["over"] = r.over;
     if (r.generation) out["generation"] = r.generation;
     if (r.shares) out["shares"] = *r.shares;
+    if (r.upon) out["upon"] = *r.upon;
     if (!r.copies.empty()) out["copies"] = r.copies;
     if (!r.keys.empty()) out["keys"] = r.keys;
     if (!r.proxy.empty()) out["proxy"] = r.proxy;
@@ -705,6 +707,7 @@ std::expected<Record, std::string> read_record(const Json& json) {
     r.take("terminal", out.terminal);
     r.take("generation", out.generation);
     r.take("shares", out.shares);
+    r.take("upon", out.upon);
     r.take("copies", out.copies);
     r.take("keys", out.keys);
     r.take("proxy", out.proxy);

@@ -89,7 +89,9 @@ UTest Reports__ANameIsReadWithoutWhatSurroundsIt{"Reports.ANameIsReadWithoutWhat
 
 UTest Reports__EachReasonIsKnown{"Reports.EachReasonIsKnown", tag{"run"}, clause{"RUN-REPORT"}, [] {
     const auto why = [](std::string_view said) { return report_of(std::format("openkal: {}\nopenkal:   #0 0x10 /bin/app+0x10 works+0x1\n", said)).value().why; };
-    expect(why("fault: an access the program may not make (SIGSEGV, protection) at 0x1") == Why::forbidden && why("fault: an access to memory the program may not make (SIGSEGV) at 0x8") == Why::forbidden);
+    expect(why("fault: an access the program may not make (SIGSEGV, protection) at 0x7f0000001000") == Why::forbidden && why("fault: an access to memory the program may not make (SIGSEGV) at 0x8000000") == Why::forbidden);
+    // One system says so of null, another that there is no such memory: it is the same fault.
+    expect(why("fault: an access to memory the program may not make (SIGSEGV) at 0x8") == Why::absent && why("fault: an access to memory the program may not make (SIGSEGV) at 0x0") == Why::absent);
     expect(why("fault: an access the memory cannot serve (SIGBUS) at 0x1") == Why::memory && why("fault: an instruction the program may not execute (SIGILL) at 0x1") == Why::instruction);
     expect(why("fault: an arithmetic fault (EXCEPTION_INT_DIVIDE_BY_ZERO) at 0x1") == Why::arithmetic && why("fault: the stack is exhausted (EXCEPTION_STACK_OVERFLOW) at 0x1") == Why::stack);
     expect(why("fault: something of a later version at 0x1") == Why::other && why("abort: it cannot go on") == Why::itself);

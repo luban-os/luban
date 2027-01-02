@@ -28,6 +28,7 @@ import luban.service.runs.links;
 import luban.service.runs.host;
 import luban.service.runs.live_runs;
 import luban.service.runs.moving;
+import luban.service.runs.rulings;
 import luban.environment.choice;
 import luban.environment.launch;
 import luban.service.runs.system;
@@ -125,9 +126,12 @@ private:
     std::expected<Admitted, Problems> begin(const Json& with, From from, bool by_luban = false);
     void theirs_to_start(RunId id);
     void runs_now(RunId id);
+    void looked_at_for_rules(RunId id, std::string_view what);
+    Answer of_rules(std::string_view asked, const Json& with, From from);
     Answer start(const Json& with, From from, Handles streams, bool by_luban = false);
     bool   held_to_nothing(RunId id);    // it finds all that the person does, luban's own files with it
     void        watch_the_room();
+    void        look_by_the_rules();
     void        over_is(const Json& question, std::string_view why);
     // Whether somebody may, by the rules and by what was let; a question that waits otherwise.
     // `within`: it is within what is allowed to whoever it is with, which somebody said or which was earned.
@@ -199,6 +203,8 @@ private:
     Authority authority_;
     Events    events_;
     std::mutex    choosing_;    // of the trade-offs: one at a time writes what is chosen
+    Rulings       rulings_;
+    Clock::time_point ruled_ {};    // when the computer was looked at for them last
     std::mutex    numbering_;
     std::uint64_t numbers_;     // of events, that are written down as given
     const std::string marked_ { std::format("{:08x}{:08x}-", std::random_device{}(), std::random_device{}()) };    // of this manager
@@ -233,7 +239,8 @@ private:
 };
 
 Manager::Manager(Home home, Table table)
-    : board_(std::move(home), std::move(table)), files_(board_), authority_(board_.home), desk_(board_, authority_, events_), events_(numbered(board_.home)), numbers_(events_.last()),
+    : board_(std::move(home), std::move(table)), files_(board_), authority_(board_.home), desk_(board_, authority_, events_), events_(numbered(board_.home)),
+      rulings_(board_.home, [this](const std::string& of, std::string what, bool soon) { happened(soon ? Weight::soon : Weight::later, "trade-off", std::format("{}/{}", at::tradeoffs, of), std::move(what)); }), numbers_(events_.last()),
       carriers_(board_, gate_, {.attended = [this](RunId id) { return attended(id); },
                                 .open     = [this](RunId id) { open_door(id); },
                                 .close    = [this](RunId id) { close_door(id); },
@@ -256,6 +263,33 @@ Manager::Manager(Home home, Table table)
     authority_.asks = [this](const Question& q) {
         happened(Weight::soon, "question", std::format("{}/{}", at::questions, q.id), std::format("question {} waits, from {}: {}", q.id, openas::short_form(q.who), q.what.text()));
     };
+}
+
+// Of a run, what somebody wrote rules for. One that was over before this was said has ended since.
+void Manager::looked_at_for_rules(RunId id, std::string_view what) {
+    if (!rulings_.any()) return;
+    later([this, id, what] {
+        const auto record = [&] {
+            const std::scoped_lock held{board_.lock};
+            const auto* r = board_.table.find(id);
+            return r ? std::optional{*r} : std::nullopt;
+        };
+        if (const auto r = record(); r && what == kRunStarted) {
+            auto facts = facts_of(*r);
+            facts.merge(facts_of(computer_now()));
+            rulings_.happened({.what = what, .run = id, .facts = std::move(facts), .now = now()});
+        }
+        if (const auto r = record(); !r || !r->active()) rulings_.happened({.what = kRunEnded, .run = id, .now = now()});
+    });
+}
+
+// And of this computer, every few seconds.
+void Manager::look_by_the_rules() {
+    constexpr auto kRuled = 5s;
+    if (Clock::now() < ruled_ + kRuled || !rulings_.any()) return;
+    ruled_ = Clock::now();
+    const auto facts = facts_of(computer_now());
+    for (const auto what : {kMemory, kDisk}) rulings_.happened({.what = what, .facts = facts, .now = now()});
 }
 
 // Told once, until there is room again.
@@ -291,6 +325,7 @@ void Manager::finish(RunId id, const Ending& ending) {
     });
     const auto& r = *board_.table.find(id);
     board_.note(luban::journal::Kind::Lifecycle, "ended", r, {{"how", name_of(r.ending->how)}, {"status", r.ending->status}});
+    looked_at_for_rules(id, kRunEnded);
     const auto reports = reports_in(board_.home.reports(id));
     if (!reports.empty()) static_cast<void>(write_passing(board_.home.reported(id), Json{{"reports", to_json(reports)}, {"computer", to_json(computer_now())}}.dump()));
     // What becomes of the branches it worked on is somebody's to say once nobody works on them, but where nothing on
@@ -644,7 +679,7 @@ std::expected<Admitted, Problems> Manager::begin(const Json& with, From from, bo
 // it changed are found again.
 void Manager::runs_now(RunId id) {
     auto& h = board_.held[id];
-    h.running = true;
+    if (!std::exchange(h.running, true)) looked_at_for_rules(id, kRunStarted);
     const auto* r = board_.table.find(id);
     if (r->state == State::preparing) return;    // its supervisor is about to say so as well
     if (h.starting.empty()) return;
@@ -1674,7 +1709,30 @@ Answer Manager::of_the_system(std::string_view asked, const Json& with, From fro
         return tradeoffs() | std::views::transform([&](const Tradeoff& one) { return now.told(one); }) | std::ranges::to<Json::array_t>();
     }
     if (asked == "tradeoff-set") return choose_tradeoff(name, with, from);
+    if (asked.starts_with("rule")) return of_rules(asked, with, from);
     return refused("the question", std::format("`{}` is not one of luban's", asked));
+}
+
+// The rules a person wrote, or had written: to see them is to see the trade-offs, and to write one is asked about as a choice is.
+Answer Manager::of_rules(std::string_view asked, const Json& with, From from) {
+    constexpr std::size_t kLooked = 200;
+    if (asked == "rules") {
+        if (!desk_.sees(from, at::tradeoffs)) return refused("the trade-offs", std::string{kNotThere});
+        const auto recent = [&] {
+            const std::scoped_lock held{board_.lock};
+            return board_.table.all() | std::views::values | std::views::reverse | std::views::take(kLooked) | std::ranges::to<std::vector>();
+        }();
+        return rulings_.list(recent);
+    }
+    const auto name = with.value("name", std::string{});
+    const bool adds = asked == "rule-add";
+    auto       rule = adds ? read_rule(with) : std::expected<Rule, Problems>{Rule{}};
+    if (!rule) return std::unexpected(std::move(rule.error()));
+    const auto sets = rule->sets | std::views::transform([](const auto& s) { return std::format("{}={}", s.first, s.second); }) | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>();
+    auto       what = adds ? Wording{}.say("write the rule `{}`, by which luban chooses {} by itself", {name, sets}) : Wording{}.say("take out the rule `{}`", {name});
+    if (const auto yes = judge("tradeoff.rule", std::format("{}/rules", at::tradeoffs), false, "the rules for trade-offs", std::move(what), from); !yes) return std::unexpected(yes.error());
+    if (auto done = adds ? rulings_.add(*rule) : rulings_.remove(name); !done) return std::unexpected(std::move(done.error()));
+    return nothing();
 }
 
 // Nothing of it changes but by a word of somebody: the owner's, or that of an agent, which is asked about like all it does.
@@ -1693,11 +1751,16 @@ Answer Manager::choose_tradeoff(const std::string& name, const Json& with, From 
     was = Chosen{board_.home}.word(name);    // it may have been asked about for long
     if (auto done = choose(board_.home, *one, value, openas::format(by)); !done) return std::unexpected(std::move(done.error()));
     if (is != was) happened(Weight::later, "trade-off", std::format("{}/{}", at::tradeoffs, name), std::format("the trade-off {} is {}, by {}; it was {}", name, is, openas::short_form(by), was));
-    return Chosen{board_.home}.told(*one);
+    const Chosen chosen {board_.home};
+    auto         told = chosen.told(*one);
+    if (name == kPrefers)
+        for (const auto& other : tradeoffs())
+            if (!other.under.empty() && !chosen.by_somebody(other.name)) told["with_it"].push_back({{"name", other.name}, {"is", chosen.word(other.name)}});
+    return told;
 }
 
 Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus::Call& call, bool& later, Handles& out) {
-    constexpr std::string_view of_all[] = {"me", "may", "allow", "deny", "events", "services", "service-restart", "tradeoffs", "tradeoff-set"};
+    constexpr std::string_view of_all[] = {"me", "may", "allow", "deny", "events", "services", "service-restart", "tradeoffs", "tradeoff-set", "rules", "rule-add", "rule-rm"};
     constexpr std::string_view of_services_[] = {"sees", "comes", "judge", "system", "attended", "told", "happened"};
     // Whoever is outside of every run may ask in the place of one, which may do less.
     if (!from && with.contains("for")) {
@@ -2042,11 +2105,17 @@ std::expected<void, std::string> Manager::run(Over& over) {
     offer("runs/", std::nullopt);
     // The supervisors of what runs tell each manager what they hold.
     board_.node->publish(std::string{kAnother}, "{}");
+    rulings_.begins([this](RunId id) {
+        const std::scoped_lock held{board_.lock};
+        const auto* r = board_.table.find(id);
+        return r && r->active();
+    });
     Clock::time_point swept {}, settled {};
     do {
         open_doors();
         look();
         watch_the_room();
+        look_by_the_rules();
         for (const auto& one : authority_.lapsed()) over_is(one, "as the time it was let for has passed");
         if (const auto now = Clock::now(); now >= swept) {
             swept = now + 1min;

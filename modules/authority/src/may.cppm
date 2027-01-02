@@ -20,7 +20,7 @@ export namespace luban {
 // cannot be had back: an agent that is removed, a branch that is dropped before anybody decided on it.
 struct Admin {
     openas::Cap              may { openas::Effect::external };    // the highest effect it has, unasked, on what is not its own
-    std::vector<std::string> asks { "run.beside", "agent.remove", "run.drop", "tradeoff.set" };    // of what is not its own, asked for first
+    std::vector<std::string> asks { "run.beside", "agent.remove", "run.drop", "tradeoff.set", "tradeoff.rule" };    // of what is not its own, asked for first
     std::vector<std::string> never;                               // not let at all; both name verbs, or `<word>.*`
     // What it may let others do for longer than once, as a grant says it without whose it is: `reversible@agent.*#agents`. Where
     // nothing is written it is what the owner said with an answer.

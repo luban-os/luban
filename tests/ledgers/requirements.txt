@@ -35,6 +35,10 @@ RUN-DOING
 # same over all runs is one problem
 RUN-REPORT
 
+# a run that is over is run again with one word: the same command in the same environment, on a branch that is dropped, with the files it began
+# with where it was on one; and whether it ended as it did is said
+RUN-AGAIN
+
 # all that a run started stands still while it is paused, ends when it is stopped, and nothing else does; a request to
 # end is made first, and what does not hear it is ended after the time stated
 RUN-PAUSE
@@ -136,6 +140,10 @@ RUN-SPARE
 # what has two sides here is said with both of them, by whoever owns it; it is as luban has it until a person chooses, or an agent they let,
 # and then it says who did; the rest of what the person wrote stays
 RUN-TRADEOFF
+
+# a trade-off is chosen by itself only where a person wrote a rule for it: when it is looked at, what has to be so, and what it is then; what they
+# chose themselves stands before it; one that goes back and forth is let go, and said to be
+RUN-RULES
 
 # what luban knows of systems, tools, hosts and programs is data that reads, and a person's word on any of it is first
 RUN-KNOWN

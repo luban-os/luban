@@ -18,7 +18,10 @@ struct Tradeoff {
     Takes                    takes { Takes::words };
     std::vector<std::string> values;      // of one that takes words: these
     std::string              normally;    // until somebody chooses
+    std::map<std::string, std::string, std::less<>> under;    // what it is instead, by what the system prefers (`kPrefers`)
 };
+// The one the others follow where nobody chose them: what this system prefers of speed, memory and energy.
+inline constexpr std::string_view kPrefers = "luban.prefer";
 // Those of one owner, or what is wrong with how it declares them.
 std::expected<std::vector<Tradeoff>, Problems> read_tradeoffs(std::string_view toml);
 // All there are, by their names; and the one of that name.
@@ -28,7 +31,8 @@ const Tradeoff*           tradeoff(std::string_view name);
 std::expected<void, Problems> takes(const Tradeoff& one, std::string_view value);
 std::string                   values_of(const Tradeoff& one);    // `off or on`
 
-// What is in force on this system, as it stood when this was made. A value that is none of its own is not taken.
+// What is in force on this system, as it stood when this was made: what was chosen, else what a rule has it be (luban.tradeoff.rules), else
+// what holds without either. A value that is none of its own is not taken.
 class Chosen {
 public:
     explicit Chosen(const Home& home);
@@ -36,12 +40,15 @@ public:
     bool                 on(std::string_view name) const { return word(name) == "on"; }
     std::chrono::seconds time(std::string_view name) const;
     std::uint64_t        bytes(std::string_view name) const;
+    // What a program is told of it in `KAL_RESOURCES` (openkal): what may be spent for its speed. Nothing: as it finds right.
+    std::string_view     resources() const;
+    bool                 by_somebody(std::string_view name) const { return words_.contains(name); }    // chosen, and by no rule
     // All of one: its value, who chose it and when, where luban was asked to, and what it was before.
     Json told(const Tradeoff& one) const;
 
 private:
     std::map<std::string, std::string, std::less<>> words_;    // that were chosen
-    Json                                            by_;
+    Json                                            by_, ruled_;
 };
 // From now on it is `value`, `by` whom; without one it is again as it is when nobody chooses.
 std::expected<void, Problems> choose(const Home& home, const Tradeoff& one, std::optional<std::string_view> value, std::string_view by);
@@ -96,6 +103,8 @@ std::expected<std::vector<Tradeoff>, Problems> read_tradeoffs(std::string_view t
         if (one.takes == Takes::words && one.values.size() < 2) table.say("values", "are not two words or more, time, or bytes");
         one.normally = table.word("normally").value_or("");
         if (!takes(one, one.normally)) table.say("normally", "is none of its values");
+        for (auto under = table.table("under"); const auto& prefers : under.names())
+            if (auto is = under.word(prefers)) takes(one, *is) ? void(one.under.emplace(prefers, std::move(*is))) : under.say(prefers, "is none of its values");
         out.push_back(std::move(one));
     }
     if (auto wrong = file.problems(); !wrong.empty()) return std::unexpected(std::move(wrong));
@@ -130,7 +139,11 @@ std::expected<void, Problems> takes(const Tradeoff& one, std::string_view value)
     return {};
 }
 
-Chosen::Chosen(const Home& home) : by_(choices_of(home)) {
+Chosen::Chosen(const Home& home) : by_(choices_of(home)), ruled_(Json::object()) {
+    // Without the file of rules there is none that holds.
+    std::error_code none;
+    if (std::filesystem::exists(home.rules(), none))
+        if (const auto ruled = read_json(read_file(home.ruled()).value_or(std::nullopt).value_or("{}")); ruled.is_object()) ruled_ = ruled.value("chosen", Json::object());
     auto settings = settings_of(home);
     for (const auto& one : tradeoffs())
         if (auto word = settings.word(one.name); word && takes(one, *word)) words_[one.name] = std::move(*word);
@@ -139,7 +152,17 @@ Chosen::Chosen(const Home& home) : by_(choices_of(home)) {
 std::string Chosen::word(std::string_view name) const {
     if (const auto it = words_.find(name); it != words_.end()) return it->second;
     const auto* one = tradeoff(name);
-    return one ? one->normally : std::string{};
+    if (!one) return {};
+    if (const auto it = ruled_.find(name); it != ruled_.end() && it->is_object())
+        if (auto is = it->value("is", std::string{}); takes(*one, is)) return is;
+    if (!one->under.empty())
+        if (const auto it = one->under.find(word(kPrefers)); it != one->under.end()) return it->second;
+    return one->normally;
+}
+
+std::string_view Chosen::resources() const {
+    const auto prefers = word(kPrefers);
+    return prefers == "speed" || prefers == "latency" ? "performance" : prefers == "memory" || prefers == "power" ? "economy" : "";
 }
 
 std::chrono::seconds Chosen::time(std::string_view name) const { return time_in(word(name)).value_or(std::chrono::seconds{0}); }
@@ -148,8 +171,11 @@ std::uint64_t        Chosen::bytes(std::string_view name) const { return read_by
 Json Chosen::told(const Tradeoff& one) const {
     Json out {{"name", one.name}, {"is", word(one.name)}, {"normally", one.normally}, {"chosen", words_.contains(one.name)}, {"values", values_of(one)},
               {"says", one.said.says}, {"gives", one.said.gives}, {"costs", one.said.costs}};
+    const bool nobody = !words_.contains(one.name) && !ruled_.contains(one.name);
+    if (const auto prefers = word(kPrefers); nobody && one.under.contains(prefers)) out["prefers"] = prefers;
+    if (!words_.contains(one.name) && ruled_.contains(one.name)) out["rule"] = ruled_[one.name].value("rule", std::string{}), out["when"] = ruled_[one.name].value("when", std::int64_t{0});
     // A person writes the file as well: what was noted of another value is not about this one.
-    if (const auto it = by_.find(one.name); it != by_.end() && it->is_object() && it->value("is", std::string{}) == word(one.name))
+    else if (const auto it = by_.find(one.name); it != by_.end() && it->is_object() && it->value("is", std::string{}) == word(one.name))
         for (const auto* of : {"by", "when", "was"})
             if (it->contains(of)) out[of] = (*it)[of];
     return out;

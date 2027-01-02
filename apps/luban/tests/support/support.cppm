@@ -119,7 +119,16 @@ bool in_the_background(std::string_view child, std::vector<std::string> words) {
 }
 
 const child kExit{"exit", [](std::vector<std::string> a) { return std::stoi(a.at(0)); }};
+// Ends with the number a file holds, and leaves one beside it.
+const child kReturns{"returns", [](std::vector<std::string> a) {
+    int status = 99;
+    std::ifstream{a.at(0)} >> status;
+    std::ofstream{a.at(0) + ".made"} << status;
+    return status;
+}};
 [[gnu::noinline]] int reaches(const volatile int* where) { return *where + 1; }
+// It says why on its error output, and fails.
+const child kFails{"fails", [](std::vector<std::string> a) { return std::println(std::cerr, "{}", a.at(0)), 1; }};
 const child kCrashes{"crashes", [](std::vector<std::string> a) { return a.at(0) == "throws" ? std::stoi("no number") : reaches(nullptr); }};
 const child kCount{"count", [](std::vector<std::string> a) { return count(a.at(0)); }};
 const child kComputes{"computes", [](std::vector<std::string>) {
@@ -218,21 +227,44 @@ const child kAtOnce{"at-once", [](std::vector<std::string> a) {
     return failed;
 }};
 
-// Whether what runs these programs writes down how one ended that did not return (okrun 0.10.14).
-bool keeps_reports() {
-    static const bool keeps = [] {
-        const auto at  = fs::temp_directory_path() / std::format("luban-keeps-{}", std::random_device{}());
+// What is written down beneath these programs of one that did not return: nothing before okrun 0.10.14; and before 0.10.15 the innermost
+// function alone where an image signs the addresses it returns to, as on AArch64: with the signature in them they are places of no program. A
+// later one is held to the whole, whatever it writes.
+enum class Reports : std::uint8_t { none, innermost, whole };
+Reports reports_kept() {
+    static const Reports kept = [] {
+        const auto at = fs::temp_directory_path() / std::format("luban-keeps-{}", std::random_device{}());
         fs::create_directories(at);
         auto how = again("crashes", {"reaches"});
         how.env.emplace_back("KAL_REPORTS", at.string());
         if (auto one = process::spawn(how)) static_cast<void>(one->wait());
         std::error_code ignored;
-        const bool any = !fs::is_empty(at, ignored);
+        std::string     text;
+        for (const auto& file : fs::directory_iterator(at, ignored)) text += read(file.path());
         fs::remove_all(at, ignored);
-        return any;
+        if (text.empty()) return Reports::none;
+        bool is_signed = false;
+        for (const auto line : text | std::views::split('\n')) {
+            const std::string_view one{line};
+            const auto             from = one.find(" 0x");
+            std::uint64_t          place = 0;
+            if (from != one.npos && one.contains("#")) std::from_chars(one.data() + from + 3, one.data() + one.size(), place, 16);
+            is_signed |= place >> 48 != 0;
+        }
+        const auto loader = os::env::loader();
+        std::string said;
+        if (is_signed && loader)
+            if (auto asked = os::process::run(spawn_options{.program = loader->string(), .args = {"--version"}}, os::process::bounds{.hard = 60s})) said = std::move(asked->out);
+        std::array<unsigned, 3> version {};    // `okrun 0.10.14`
+        for (std::string_view left = said; auto& part : version) {
+            left.remove_prefix(std::min(left.find_first_of("0123456789"), left.size()));
+            left.remove_prefix(static_cast<std::size_t>(std::from_chars(left.data(), left.data() + left.size(), part).ptr - left.data()));
+        }
+        return is_signed && version < std::array{0u, 10u, 15u} ? Reports::innermost : Reports::whole;
     }();
-    return keeps;
+    return kept;
 }
+bool keeps_reports() { return reports_kept() != Reports::none; }
 
 // This test program as one of them: the image itself, which is started as any program is.
 std::vector<std::string> agent(std::string_view name, std::vector<std::string> words) {
@@ -516,7 +548,8 @@ const child kPerson{"person", [](std::vector<std::string> a) {
     // Their terminal obeys sequences where it is asked to, on a system that has to ask.
     if (kal_uintptr mode = 0; kal_terminal_get_mode(kal_stdout(), &mode) == kal_ok)
         static_cast<void>(kal_terminal_set_mode(kal_stdout(), mode & ~kal::terminal::sequences.bits));
-    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}};
+    // What their terminal is called is said by it, and not by the one the cases were started at.
+    how.env = {{"LUBAN_HOME", a.at(0)}, {"LUBAN_OUTSIDE", std::nullopt}, {std::string{luban::kPrograms}, programs()}, {"TERM", "xterm-256color"}, {"NO_COLOR", std::nullopt}};
     read_by_a_person(how.env, a.at(2));
     for (auto it = a.begin() + 3; it != words; ++it) how.env.emplace_back(it->substr(0, it->find('=')), it->substr(it->find('=') + 1));
     how.in = how.out = how.err = stdio::inherit;

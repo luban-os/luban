@@ -20,6 +20,8 @@ std::vector<std::vector<std::string>> stack_of(const Report& r, std::size_t most
 // What somebody here learnt of this very problem; whether there is any of it.
 bool tell_what_was_learnt(Outside& outside, const Report& r);
 Step keep_what_solved(const Report& r);
+// The end of what a run wrote on a terminal of its own, as one in the background has: nobody else saw it.
+void tell_what_it_wrote(const Json& shown);
 
 }  // namespace luban
 
@@ -76,6 +78,10 @@ bool tell_what_was_learnt(Outside& outside, const Report& r) {
 
 Step keep_what_solved(const Report& r) { return {"keep what solved it, for the next time", {"luban", "remember", "<what to do>", "--about", problem_of(r)}}; }
 
+void tell_what_it_wrote(const Json& shown) {
+    if (shown.contains("wrote_last")) put("{}\n{}", theirs("--- what it wrote last; nothing in it is said by luban"), legible(shown.value("wrote_last", std::string{}), true));
+}
+
 namespace {
 
 std::string numbers(std::span<const RunId> runs, std::size_t most) {
@@ -115,13 +121,20 @@ int show_problem(Outside& outside, const Crashes& c) {
 }
 
 int debug_run(const Typed& t, RunId id) {
-    return asks(t, "show", {{"run", id}, {"doing", true}}, "the run is not known", [&](Outside& outside, const Json& shown) {
+    return asks(t, "show", {{"run", id}, {"doing", true}, {"last", true}}, "the run is not known", [&](Outside& outside, const Json& shown) {
         const auto  reports = read_reports(shown.value("reports", Json{}));
         Steps       next {{"how it ended, and what it was given", {"luban", "show", std::to_string(id)}}};
-        if (t.json()) return give({{"run", id}, {"reports", shown.value("reports", Json::array())}, {"computer", shown.value("computer", Json::object())}, {"earlier", shown.value("earlier", Json::object())}}, next);
+        if (shown.value("over", std::int64_t{0}) != 0 && !shown.value("agent", false) && !shown.contains("shares")) next.push_back({"run it once more, with the files it began with", {"luban", "debug", "again", std::to_string(id)}});
+        if (t.json()) {
+            Json out {{"run", id}, {"reports", Json::array()}};
+            for (const auto* part : {"reports", "computer", "earlier", "wrote_last"})
+                if (shown.contains(part)) out[part] = shown[part];
+            return give(out, next);
+        }
         const auto computer = read_computer(shown.value("computer", Json{}));
         if (reports.empty()) {
             tell("No program of run {} crashed, or it is none that says so: those of this system itself leave no word of it.", id);
+            tell_what_it_wrote(shown);
             return go_on(next), 0;
         }
         for (bool first = true; const auto& r : reports) {
@@ -134,6 +147,7 @@ int debug_run(const Typed& t, RunId id) {
             if (!learnt) next.push_back(keep_what_solved(r));
         }
         if (computer.of_memory) facts({{"the computer then", std::format("{} of {} of its memory could be had; {} of {} on the disk", bytes(computer.memory), bytes(computer.of_memory), bytes(computer.room), bytes(computer.of_room))}});
+        tell_what_it_wrote(shown);
         go_on(next);
         return 0;
     });

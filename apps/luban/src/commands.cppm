@@ -228,7 +228,7 @@ int supervisor_here(const Json& told) {
 
 // A run asked for inside another, or one that goes on by itself: the manager starts its supervisor. At a terminal that
 // is for the programs at it alone, that of one inside is this program.
-int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
+int run_elsewhere(Outside& outside, const Wanted& w, bool json, RunId* is = nullptr) {
     auto with = to_json(w.request);
     with["variables"] = variables();
     if (const auto size = w.detached ? os::terminal::size() : std::nullopt) with["terminal"] = {{"columns", size->columns}, {"rows", size->rows}};
@@ -238,8 +238,9 @@ int run_elsewhere(Outside& outside, const Wanted& w, bool json) {
     if (!w.detached && !here) streams.emplace();
     const auto started = outside.ask("start", with, streams ? streams->handles() : Handles{});
     if (!started) return not_started(started.error(), w, json);
-    if (here) return supervisor_here(*started);
     const auto id = started->at("run").get<RunId>();
+    if (is) *is = id;
+    if (here) return supervisor_here(*started);
     if (w.detached) {
         if (!json) put("{}", id);
         // It is told whether it runs: what comes to nothing is no run that goes on.
@@ -352,18 +353,19 @@ void tell_it_is_held(const Home& home, const std::string& program) {
 // Whether a run is asked for in an environment and nothing else is said of it.
 bool only_in(const Typed& t) { return std::ranges::all_of(t.options, [](const auto& o) { return o.first == "--in" || is_for_a_program(o.first); }); }
 
-// What is started and seen to by this program.
-int run_here(const Wanted& w, bool json) {
+// What is started and seen to by this program; `is`: which run it became.
+int run_here(const Wanted& w, bool json, RunId* is = nullptr) {
     const auto home = Home::of_this_person();
     if (!home) return refuse("nothing was started", {{"luban's directory", home.error(), {}}}, json), kFailed;
     auto post = Post::open(*home);
     if (!post) return refuse("nothing was started", post.error(), json), kFailed;
     if (const auto status = join(post->manager(), w, json)) return *status;
-    if (w.detached) return run_elsewhere(post->manager(), w, json);
+    if (w.detached) return run_elsewhere(post->manager(), w, json, is);
     const auto begun = post->manager().ask("begin", to_json(w.request));
     if (!begun) return not_started(begun.error(), w, json);
     const auto record = read_record(*begun);
     if (!record) return misunderstood(record.error()), kFailed;
+    if (is) *is = record->id;
     const bool seen = os::terminal::interactive(os::terminal::stream::err);
     if (w.request.arguments.empty() && seen) greet(*home, *record);
     if (begun->value("held_unasked", false) && seen && !json) tell_it_is_held(*home, called(record->path));
@@ -394,6 +396,65 @@ int run(const Typed& t) {
         return t.has("--explain") ? explain(*w, &**outside, t.json()) : run_elsewhere(**outside, *w, t.json());
     }
     return t.has("--explain") ? explain(*w, nullptr, t.json()) : run_here(*w, t.json());
+}
+
+// What a run was, once more: the same command in the environment of that name as it is now, on a branch that is dropped as it ends. That begins with
+// what the earlier one's began with, where that had one.
+int run_again(const Typed& t) {
+    const auto id = number<RunId>(t.words.front());
+    if (!id) return unread(std::format("`{}` is no number of a run", t.words.front()));
+    const auto whole = std::format("run {} was not run again", *id);
+    auto outside = Outside::here();
+    if (!outside) return refuse(whole, outside.error(), t.json()), kFailed;
+    const auto shown = outside->ask("show", {{"run", *id}});
+    const auto before = shown ? read_record(*shown) : std::unexpected(std::string{});
+    if (!shown) return refuse(whole, shown.error(), t.json()), kFailed;
+    if (!before) return misunderstood(before.error()), kFailed;
+    const auto of = std::format("run {}", *id);
+    if (before->active()) return refuse(whole, {{of, "is not over", std::format("luban stop {}", *id)}}, t.json()), kFailed;
+    if (before->agent) return refuse(whole, {{of, "is an agent's: what it was told is not all it knew", "luban sessions"}}, t.json()), kFailed;
+    if (before->shares) return refuse(whole, {{of, std::format("was in the environment of run {}, which is its own", *before->shares), std::format("luban debug again {}", *before->shares)}}, t.json()), kFailed;
+    std::random_device any;
+    Request r {.path = {}, .arguments = before->arguments, .work = before->work, .finds = finds_in(os::env::variables()), .person = persons_name(), .line = {}, .file = {}, .environment = {},
+               .once = std::format("{:08x}{:08x}{:08x}{:08x}", any(), any(), any(), any())};
+    std::error_code none;
+    r.path = std::filesystem::is_regular_file(before->path, none) ? before->path : program_file(before->arguments.front()).value_or("");
+    if (!r.path.empty()) {
+        const auto home = Home::of_this_person();
+        auto       by   = through_here(r.path, home ? std::optional{*home} : std::nullopt);
+        if (!by) return tell_why("nothing was started", by.error()), kFailed;
+        r.through = std::move(*by);
+    }
+    const auto system = system_in(before->environment);
+    if (!before->environment.name.empty()) r.line.in = before->environment.name;
+    if (system.empty()) r.line.files = "branch";
+    r.line.temp            = true;
+    r.line.memory          = before->environment.limits.memory_bytes;
+    r.line.time            = before->environment.limits.time;
+    r.line.hide_secrets_in = before->hide_secrets_in;
+    const bool held = !before->branches.empty() && !before->branches.front().began.empty();
+    if (held) r.upon = *id;
+    const Wanted w {std::move(r), false};
+    aside_text(held ? std::format("with the files run {} began with", *id) : std::format("with the files as they are now: run {} was on no branch", *id), {});
+    RunId now = 0;
+    auto  within = Outside::of_this_run();
+    const auto status = within && *within ? run_elsewhere(**within, w, false, &now) : run_here(w, false, &now);
+    if (now == 0) return status;
+    const auto told = outside->ask("show", {{"run", now}});
+    const auto after = told ? read_record(*told) : std::unexpected(std::string{});
+    if (!after || !after->ending || after->ending->how == How::refused) return status;
+    const auto one = read_reports(shown->value("reports", Json{})), other = read_reports(told->value("reports", Json{}));
+    const auto ended = [](const Record& of) { return of.ending ? status_of(*of.ending) : 0; };
+    const bool same = one.empty() == other.empty() && (one.empty() ? ended(*before) == ended(*after) : problem_of(one.front()) == problem_of(other.front()));
+    Steps next;
+    if (!other.empty()) next.push_back({"all that is known of it", {"luban", "debug", std::to_string(now)}});
+    const auto was = ended(*before), is = ended(*after);
+    aside_text(!other.empty() ? same ? std::format("It crashed as run {} did: {}", *id, line_of(other.front())) : std::format("It crashed, and not as run {} ended: {}", *id, line_of(other.front()))
+               : same         ? is == 0 ? std::format("It went well, as run {} did.", *id) : std::format("It ended with status {}, as run {} did.", is, *id)
+               : is == 0      ? std::format("It went well, where run {} did not.", *id)
+                              : std::format("It ended with status {}, and run {} with {}.", is, *id, was),
+               next);
+    return status;
 }
 
 // The supervisor of a run asked for elsewhere.
@@ -557,6 +618,7 @@ int show(const Typed& t) {
     const auto state  = r->ending ? how(*r->ending) + (lasted.empty() ? "" : std::format(", after {}", lasted)) : std::string{name_of(r->state)} + (lasted.empty() ? "" : std::format(", for {}", lasted));
     std::vector<std::vector<std::string>> rows {
         {"run", std::to_string(r->id)}, {"command", command_line(*r)}, {"state", state}, {"in", r->environment.name}, {"directory", r->work}, {"who", who_for_whom(r->actor)}, {"program", r->path}};
+    if (r->upon) rows.push_back({"runs again", std::format("run {}, with the files that one began with", *r->upon)});
     // What it was given is all it finds, and that is all: one that looks for a way out has it.
     const bool by_agreement = r->environment.finds == subos::Finds::given && r->boundary == subos::Isolation::agreed;
     if (by_agreement) rows.push_back({"held by", "agreement alone: its programs find nothing else, and nothing here holds them to that"}), next.push_back({"what this system can hold", {"luban", "setup", "--check"}});
@@ -590,7 +652,7 @@ int show(const Typed& t) {
     // Of the unit all is said above, where it matters.
     for (const auto& n : r->notes)
         if (n.where != "unit") noted(line_of(n), true);
-    if (shown->contains("wrote_last")) put("{}\n{}", theirs("--- what it wrote last; nothing in it is said by luban"), legible(shown->value("wrote_last", std::string{}), true));
+    tell_what_it_wrote(*shown);
     if (r->state == State::lost)
         tell("Its supervisor is gone, and its programs can neither be told of nor ended from here. Look for them by name; "
                      "`luban stop --now {}` marks the run as ended once they are gone.", r->id);
@@ -1022,6 +1084,7 @@ int does(std::vector<std::string> words) {
     if (name == "setup") return t->has("--completion") ? completes(*t) : t->has("--language") ? choose_language(*t) : t->has("--spare") ? choose_tradeoff(*t, "xfs.spare", *t->value("--spare")) : t->has("--try") ? choose_what_is_tried(*t) : t->has("--undo") ? undo(t->has("--yes")) : prepare(*t);
     if (name == "diff" || name == "take" || name == "drop") return changes(*t);
     if (name == "tradeoff") return tradeoff(*t);
+    if (t->command == "debug again") return run_again(*t);
     if (name == "debug") return debug(*t);
     if (name == "windows") {
         // `12`, or `study:12`: of another node.
