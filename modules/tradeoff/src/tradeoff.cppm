@@ -64,6 +64,12 @@ Json choices_of(const Home& home) {
     return out.is_object() ? out : Json::object();
 }
 
+// Whoever asks for a time may count it in nanoseconds, in which there is room for 292 years.
+std::optional<std::chrono::seconds> time_in(std::string_view value) {
+    const auto time = read_time(value);
+    return time && *time <= std::chrono::years{100} ? time : std::nullopt;
+}
+
 Tradeoff::Said said_in(Written& table, std::string_view of) {
     Tradeoff::Said out;
     for (const auto& [name, to] : {std::pair{std::string_view{"says"}, &out.says}, {"gives", &out.gives}, {"costs", &out.costs}})
@@ -119,7 +125,7 @@ std::string values_of(const Tradeoff& one) {
 }
 
 std::expected<void, Problems> takes(const Tradeoff& one, std::string_view value) {
-    const bool well = one.takes == Takes::time ? read_time(value).has_value() : one.takes == Takes::bytes ? read_bytes(value).has_value() : std::ranges::contains(one.values, value);
+    const bool well = one.takes == Takes::time ? time_in(value).has_value() : one.takes == Takes::bytes ? read_bytes(value).has_value() : std::ranges::contains(one.values, value);
     if (!well) return std::unexpected(Problems{{one.name, std::format("cannot be `{}`", value), values_of(one)}});
     return {};
 }
@@ -136,7 +142,7 @@ std::string Chosen::word(std::string_view name) const {
     return one ? one->normally : std::string{};
 }
 
-std::chrono::seconds Chosen::time(std::string_view name) const { return read_time(word(name)).value_or(std::chrono::seconds{0}); }
+std::chrono::seconds Chosen::time(std::string_view name) const { return time_in(word(name)).value_or(std::chrono::seconds{0}); }
 std::uint64_t        Chosen::bytes(std::string_view name) const { return read_bytes(word(name)).value_or(0); }
 
 Json Chosen::told(const Tradeoff& one) const {

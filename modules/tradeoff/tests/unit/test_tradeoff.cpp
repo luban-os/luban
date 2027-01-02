@@ -79,6 +79,9 @@ UTest Tradeoff__AChoiceIsThePersonsFileAndKeepsTheRestOfIt{"Tradeoff.AChoiceIsTh
     expect(choose(p.home, *tradeoff("xfs.age"), "30d", "person:me").has_value() && Chosen{p.home}.time("xfs.age") == std::chrono::days{30});
     expect(!choose(p.home, spare, "perhaps", "person:me") && !choose(p.home, *tradeoff("xfs.size"), "much", "person:me") && Chosen{p.home}.on("xfs.spare"));
 
+    // A time that no count of nanoseconds holds would come out as none at all.
+    expect(!choose(p.home, *tradeoff("xfs.age"), "200000d", "person:me") && Chosen{p.home}.time("xfs.age") == std::chrono::days{30});
+
     // Without a value it is as if nobody had chosen, and the file has no word of it.
     expect(choose(p.home, spare, std::nullopt, "person:me").has_value() && !Chosen{p.home}.on("xfs.spare"));
     expect(eq(p.settings(), "# mine\nlanguage = \"zh\"\n\"xfs.age\" = \"30d\"\n"));
