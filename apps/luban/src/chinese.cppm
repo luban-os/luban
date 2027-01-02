@@ -34,6 +34,10 @@ constexpr i18n::Entry kEnglish[] = {
 };
 
 constexpr i18n::Entry kChinese[] = {
+    {"The crashes of programs; where each was, in which runs, and what is known of it", "程序的崩溃；每个在哪里、在哪些运行里，以及知道些什么"},
+    {"The number of a run, or a problem as it is listed; else all problems", "运行的编号，或列出的一个问题；不写则列出全部"},
+    {"the crashes there were, as problems", "发生过的崩溃，按问题列出"},
+    {"all that is known of how a program of run 12 crashed", "运行 12 的程序是怎样崩溃的，全部信息"},
     {"12, agent/<name>, service/<name>, skill/<name> or environment/<name>",
      "12、agent/<名字>、service/<名字>、skill/<名字> 或 environment/<名字>"},
     {"2 for a double click", "双击写 2"},

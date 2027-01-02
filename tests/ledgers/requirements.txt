@@ -31,7 +31,8 @@ RUN-LIST
 # what a run does now, or what it waits for, is said first where it is shown: one reason, and where it waits for the person, that
 RUN-DOING
 
-# what ended a program of a run that did not return is said where the run is shown, with where the program was: the reason, and its own functions
+# what ended a program of a run that did not return is said where the run is shown, with where the program was: the reason, and its own functions; the
+# same over all runs is one problem
 RUN-REPORT
 
 # all that a run started stands still while it is paused, ends when it is stopped, and nothing else does; a request to

@@ -57,6 +57,22 @@ UTest Reports__WhereItWasIsTheProgramsOwn{"Reports.WhereItWasIsTheProgramsOwn", 
     expect(named(where(exception)) == "main" && named(where(fault)) == "sum_of");
 }};
 
+// Over all runs the same problem is one: how often it came, in which of them, and when.
+UTest Reports__TheSameOverAllRunsIsOneProblem{"Reports.TheSameOverAllRunsIsOneProblem", tag{"run"}, clause{"RUN-REPORT"}, [] {
+    const auto fault = report_of(kFault).value(), exception = report_of(kException).value();
+    auto       twice = fault;
+    twice.times      = 2;
+    const Crashed all[] = {{.run = 9, .when = 900, .reports = {fault}}, {.run = 7, .when = 700, .reports = {exception, twice}}, {.run = 4, .when = 400, .reports = {exception}}};
+    auto out = crashes_of(all);
+    expect(fatal(eq(out.size(), 2uz)));
+    expect(out[0] == Crashes{.latest = fault, .runs = {9, 7}, .times = 3, .first = 700, .last = 900});
+    expect(out[1] == Crashes{.latest = exception, .runs = {7, 4}, .times = 2, .first = 400, .last = 700});
+    out[1].well = 12;
+    auto read = read_crashes(to_json(out));
+    for (auto& c : read) c.latest.times = 1;
+    expect(read == out && crashes_of({}).empty() && read_crashes(Json{{"no", "list"}}).empty());
+}};
+
 UTest Reports__ANameIsReadWithoutWhatSurroundsIt{"Reports.ANameIsReadWithoutWhatSurroundsIt", tag{"run"}, clause{"RUN-REPORT"}, [] {
     const auto read = [](std::string_view symbol) { return report_of(std::format("openkal: abort: \nopenkal:   #0 0x10 /bin/app+0x10 {}+0x1\n", symbol)).value().frames.front().function; };
     // int f<char>(char), std::pair<int, int> shop::price<std::map<std::string, std::vector<int>>>(), (anonymous namespace)::g(int), operator<<(S, int), S::operator()(int) const

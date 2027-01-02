@@ -312,6 +312,14 @@ command that went well, with what has changed since. The same way to the same en
 as `problem-af63b79ae9d5`. What solved it is kept under that name and said where it comes again, whether a person or an agent wrote it:
 `luban remember "ask whether there is a next one" --about problem-af63b79ae9d5` ([11](11-agents.md#what-is-learnt)). All of it is there without an agent.
 
+`luban debug` lists the problems of all the runs that are kept, and `luban debug 14` has all that was written down of one run:
+
+```bash
+luban debug                         # each problem once: where it was, how often, when last, in which runs, and whether its command went well since
+luban debug 14                      # one run: every function with its place in the file, the address, the memory
+luban debug problem-af63b79ae9d5    # one problem over all its runs
+```
+
 It is known of images, and of programs built upon openkal: what runs them writes it down as they end, and the program does nothing for it. A program of
 the system's own, as its `python3`, and one in a machine leave nothing, and `luban show` says how they ended.
 

@@ -159,6 +159,8 @@ private:
     Json   told_of(const Record& record, bool own) const;
     Answer show(RunId id, bool own, bool doing);
     Earlier earlier(const Record& r, const std::string& problem);
+    std::vector<Report> reports_of(const Record& r);
+    Answer crashes(From from);
     // Of a run that has ended and had a terminal of its own: what was written on that last.
     std::string wrote_last(RunId id) const;
     bool        may_come_to(const std::string& place, From from);
@@ -959,6 +961,35 @@ std::vector<Json> Manager::uses(std::span<const Record> records, bool soon) {
 }
 
 // `doing`: with what it does now, which takes a moment to see.
+// How programs of it ended that did not return: of one that goes on, those there are by now.
+std::vector<Report> Manager::reports_of(const Record& r) {
+    if (r.active()) return reports_in(board_.home.reports(r.id));
+    const auto kept = read_file(board_.home.reported(r.id)).value_or(std::nullopt);
+    return kept ? read_reports(read_json(*kept)) : std::vector<Report>{};
+}
+
+// Of all the runs that whoever asks sees.
+Answer Manager::crashes(From from) {
+    std::vector<Record> those;
+    {
+        const std::scoped_lock held{board_.lock};
+        those = board_.table.all() | std::views::values | std::views::reverse | std::ranges::to<std::vector>();
+    }
+    if (!authority_.sees(at::runs, whoever(board_, from))) std::erase_if(those, [&](const Record& r) { return !is_own(board_, r.id, from); });
+    std::vector<Crashed> all;
+    for (const auto& r : those)
+        if (auto reports = reports_of(r); !reports.empty()) all.push_back({r.id, r.over ? r.over : now(), std::move(reports)});
+    auto out = crashes_of(all);
+    for (auto& c : out) {
+        const auto& latest = *std::ranges::find(those, c.runs.front(), &Record::id);
+        const auto  well   = std::ranges::find_if(those, [&](const Record& r) {
+            return r.id > latest.id && r.path == latest.path && r.arguments == latest.arguments && r.ending && r.ending->how == How::returned && r.ending->status == 0;
+        });
+        if (well != those.end()) c.well = well->id;
+    }
+    return to_json(out);
+}
+
 // What the runs of the same program say about how one ended: in which it was the same, and when it last went well.
 Earlier Manager::earlier(const Record& r, const std::string& problem) {
     constexpr std::size_t kLooked = 50;
@@ -974,8 +1005,7 @@ Earlier Manager::earlier(const Record& r, const std::string& problem) {
             if (!out.well && one.arguments == r.arguments) out.well = one.id;
             continue;
         }
-        const auto kept = read_file(board_.home.reported(one.id)).value_or(std::nullopt);
-        if (kept && std::ranges::contains(read_reports(read_json(*kept)), problem, problem_of)) out.same.push_back(one.id);
+        if (std::ranges::contains(reports_of(one), problem, problem_of)) out.same.push_back(one.id);
     }
     if (!out.well) return out;
     const auto& well = *std::ranges::find(those, *out.well, &Record::id);
@@ -1020,8 +1050,7 @@ Answer Manager::show(RunId id, bool own, bool doing) {
     }
     if (!use.is_null()) out["use"] = own ? std::move(use) : all_without_secrets(board_.home, std::move(use));
     if (doing) {
-        const auto kept    = r.active() ? std::nullopt : read_file(board_.home.reported(id)).value_or(std::nullopt);
-        const auto reports = r.active() ? reports_in(board_.home.reports(id)) : read_reports(kept ? read_json(*kept) : Json{});
+        const auto reports = reports_of(r);
         if (!reports.empty()) out["reports"] = to_json(reports), out["earlier"] = to_json(earlier(r, problem_of(reports.front())));
     }
     return out;
@@ -1754,6 +1783,7 @@ Answer Manager::answer(std::string_view asked, const Json& with, From from, xbus
     if (asked == "move-in") return moving_.comes(with);
     if (asked == "move-was") return moving_.moved(with);
     if (asked == "hold") return hold(with, call.take_handles());
+    if (asked == "crashes") return crashes(from);
     if (asked == "list") return with.contains("since") ? since(with["since"].get<std::string>(), with.value("after", RunId{0}), from) : list(with, from);
     const std::chrono::milliseconds grace {with.value("grace", std::int64_t{std::chrono::milliseconds{kGrace}.count()})};
     if (asked == "stop" && with.value("all", false)) return stop_all(grace, from);

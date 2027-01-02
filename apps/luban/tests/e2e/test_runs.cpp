@@ -300,6 +300,16 @@ UTest Run__HowAProgramCrashedIsSaid{"Run.HowAProgramCrashedIsSaid", tag{"run"}, 
     expect(eq(again.at(0).value("problem", std::string{}), problem) && more.contains("It ended in the same way before, in run 1.") && more.contains("Learnt of it: ask whether there is one")) << more;
     const auto events = Json::parse(luban({"events", "--json"}).out, nullptr, false);
     expect(std::ranges::count_if(events.is_array() ? events : events.value("events", Json::array()), [&](const Json& e) { return e.value("problem", std::string{}) == problem; }) == 2) << events.dump();
+
+    // All of them are problems: one that came twice is one, and that its command went well since is said.
+    const auto all = Json::parse(luban({"debug", "--json"}).out, nullptr, false);
+    expect(fatal(all.is_array() && all.size() == 2)) << all.dump();
+    expect(eq(all.at(0).value("problem", std::string{}), problem) && all.at(0)["runs"] == Json({3, 1}) && eq(all.at(0).value("times", 0), 2) && all.at(1)["runs"] == Json({2}) && !all.at(0).contains("well")) << all.dump();
+    const auto listed = luban({"debug"}).out, one = luban({"debug", problem}).out, run = luban({"debug", "1"}).out;
+    expect(listed.contains(problem) && listed.contains("3, 1")) << listed;
+    expect(one.contains("Learnt of it: ask whether there is one") && one.contains("3, 1") && one.contains(".oke+0x")) << one;
+    expect(run.contains("reached for") && run.contains(".oke+0x") && run.contains(problem)) << run;
+    expect(ne(luban({"debug", "problem-none"}).status, 0) && ne(luban({"debug", "what"}).status, 0));
 }};
 
 UTest Run__TheManagerMayEndAtAnyTime{"Run.TheManagerMayEndAtAnyTime", tag{"run"}, clause{"RUN-SERVICES"}, clause{"RUN-ENDING"}, [] {

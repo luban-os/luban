@@ -8,7 +8,8 @@ What a person who has luban finds changed, the newest first. A release has the s
   computes, and on how many processors ([10](docs/10-runs.md#what-a-run-does-now)).
 - **`luban show <run>` says why a program crashed and where**: the reason, the function and those it came through, also of an exception that nothing
   caught. It says in which runs it was the same, when the command last went well and what has changed since, and what was learnt of it. An agent knows a crash
-  again by where it was, not by the words it is told in ([10](docs/10-runs.md#why-a-program-crashed)).
+  again by where it was, not by the words it is told in. `luban debug` lists the problems of all runs, each once, and says whether the command went well since
+  ([10](docs/10-runs.md#why-a-program-crashed)).
 - **`luban tradeoff` lists the choices that have no better side**, with what each gives and what it costs: a copy of each project kept ready for its next
   branch, how long what is kept for branches stays, and how much it may take. `luban tradeoff set xfs.age 30d` chooses. Without a choice all is as it was. An
   agent sees them and asks before it changes one ([10](docs/10-runs.md#trade-offs)).

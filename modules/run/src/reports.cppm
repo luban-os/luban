@@ -55,6 +55,26 @@ Earlier read_earlier(const Json& json);
 Json                to_json(const std::vector<Report>& reports);
 std::vector<Report> read_reports(const Json& json);
 
+// One problem over all the runs there are.
+struct Crashes {
+    Report               latest;
+    std::vector<RunId>   runs;             // that it was in, the latest first
+    std::uint32_t        times { 0 };      // in all of them
+    std::int64_t         first { 0 }, last { 0 };    // when
+    std::optional<RunId> well;             // that the latest one's command went well after it
+    bool operator==(const Crashes&) const = default;
+};
+// What ended one run, and when it did.
+struct Crashed {
+    RunId               run { 0 };
+    std::int64_t        when { 0 };
+    std::vector<Report> reports;
+};
+// `all`: the latest run first, as the problems are then.
+std::vector<Crashes> crashes_of(std::span<const Crashed> all);
+Json                 to_json(const std::vector<Crashes>& crashes);
+std::vector<Crashes> read_crashes(const Json& json);
+
 }  // namespace luban
 
 module :private;
@@ -304,6 +324,38 @@ Json to_json(const std::vector<Report>& reports) {
         if (r.most) one["memory"] = r.memory, one["most"] = r.most;
         out.push_back(std::move(one));
     }
+    return out;
+}
+
+std::vector<Crashes> crashes_of(std::span<const Crashed> all) {
+    std::vector<Crashes> out;
+    for (const auto& one : all)
+        for (const auto& report : one.reports) {
+            auto same = std::ranges::find(out, problem_of(report), [](const Crashes& c) { return problem_of(c.latest); });
+            if (same == out.end()) same = out.insert(out.end(), {.latest = report, .last = one.when});
+            if (!std::ranges::contains(same->runs, one.run)) same->runs.push_back(one.run);
+            same->times += report.times, same->first = one.when;
+        }
+    return out;
+}
+
+Json to_json(const std::vector<Crashes>& crashes) {
+    Json out = Json::array();
+    for (const auto& c : crashes) {
+        auto one = to_json(std::vector{c.latest}).front();
+        one["says"] = line_of(c.latest), one["runs"] = c.runs, one["times"] = c.times, one["first"] = c.first, one["last"] = c.last;
+        if (c.well) one["well"] = *c.well;
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+std::vector<Crashes> read_crashes(const Json& json) {
+    std::vector<Crashes> out;
+    for (const auto& j : json.is_array() ? json : Json::array())
+        if (auto latest = read_reports(Json::array({j})); !latest.empty())
+            out.push_back({.latest = std::move(latest.front()), .runs = j.value("runs", std::vector<RunId>{}), .times = j.value("times", 1u), .first = j.value("first", std::int64_t{0}), .last = j.value("last", std::int64_t{0}),
+                           .well = j.contains("well") ? std::optional{j.value("well", RunId{0})} : std::nullopt});
     return out;
 }
 

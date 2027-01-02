@@ -467,7 +467,7 @@ void list(const std::vector<Column>& columns, const std::vector<std::vector<Cell
         out.header.push_back(goes_on && c.name == "FOR" ? (in_chinese_here() ? named("FOR WHAT") : c.name) : goes_on && c.name == "WHEN" && in_chinese_here() ? named("WHEN TO USE") : named(c.name));
     }
     // What stands in these is luban's word; in every other it is somebody's.
-    constexpr std::string_view ours[] = {"STATE", "WHAT IT IS", "STANDS", "NOW", "OUTCOME", "WHEN", "FOR HOW LONG", "LAST USED", "BY ITSELF", "WITHOUT ASKING", "MADE"};
+    constexpr std::string_view ours[] = {"STATE", "WHAT IT IS", "STANDS", "NOW", "OUTCOME", "WHEN", "FOR HOW LONG", "LAST", "LAST USED", "BY ITSELF", "WITHOUT ASKING", "MADE"};
     if (std::ranges::all_of(out.header, &std::string::empty)) out.header.clear();
     for (const auto& row : rows) {
         ui::Row one;
